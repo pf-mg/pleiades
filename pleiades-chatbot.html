@@ -1,0 +1,703 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PLEIADES Chatbot</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #18201b;
+      --muted: #637067;
+      --paper: #f4f1e8;
+      --panel: #fbfaf5;
+      --panel-strong: #ebe4d4;
+      --line: #d7cfbd;
+      --green: #1d6f52;
+      --green-ink: #0e3d2d;
+      --blue: #315c8a;
+      --amber: #c9821e;
+      --red: #a43b32;
+      --shadow: 0 22px 55px rgba(37, 43, 35, .14);
+      --radius: 8px;
+      font-family: Avenir Next, Segoe UI, Helvetica Neue, Helvetica, Arial, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      color: var(--ink);
+      background:
+        linear-gradient(90deg, rgba(24, 32, 27, .045) 1px, transparent 1px) 0 0 / 42px 42px,
+        linear-gradient(0deg, rgba(24, 32, 27, .035) 1px, transparent 1px) 0 0 / 42px 42px,
+        radial-gradient(circle at 82% 12%, rgba(201, 130, 30, .22), transparent 28rem),
+        radial-gradient(circle at 12% 88%, rgba(49, 92, 138, .16), transparent 32rem),
+        var(--paper);
+    }
+
+    button, input, select, textarea { font: inherit; }
+
+    .app {
+      min-height: 100vh;
+      display: grid;
+      grid-template-columns: minmax(280px, 380px) minmax(0, 1fr);
+      gap: clamp(18px, 3vw, 34px);
+      padding: clamp(16px, 3.4vw, 42px);
+    }
+
+    .sidebar {
+      align-self: stretch;
+      display: grid;
+      grid-template-rows: auto auto 1fr auto;
+      gap: 18px;
+      min-height: calc(100vh - clamp(32px, 6.8vw, 84px));
+    }
+
+    .brand {
+      padding: 4px 2px 12px;
+      border-bottom: 1px solid rgba(24, 32, 27, .2);
+    }
+
+    .kicker {
+      margin: 0 0 10px;
+      color: var(--green-ink);
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: .12em;
+      text-transform: uppercase;
+    }
+
+    h1 {
+      margin: 0;
+      font-family: Georgia, Cambria, Times New Roman, serif;
+      font-size: clamp(38px, 5vw, 64px);
+      line-height: .88;
+      font-weight: 500;
+      letter-spacing: 0;
+    }
+
+    .subtitle {
+      max-width: 31ch;
+      margin: 18px 0 0;
+      color: var(--muted);
+      font-size: 15px;
+      line-height: 1.45;
+    }
+
+    .panel, .chat {
+      background: color-mix(in srgb, var(--panel) 92%, transparent);
+      border: 1px solid rgba(24, 32, 27, .16);
+      box-shadow: var(--shadow);
+    }
+
+    .panel {
+      padding: 18px;
+      border-radius: var(--radius);
+    }
+
+    .field {
+      display: grid;
+      gap: 7px;
+      margin-bottom: 13px;
+    }
+
+    label {
+      color: var(--green-ink);
+      font-size: 12px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: .08em;
+    }
+
+    input, select, textarea {
+      width: 100%;
+      border: 1px solid var(--line);
+      border-radius: 7px;
+      background: #fffdf7;
+      color: var(--ink);
+      outline: none;
+      transition: border-color .16s ease, box-shadow .16s ease, background .16s ease;
+    }
+
+    input, select {
+      min-height: 44px;
+      padding: 0 12px;
+    }
+
+    textarea {
+      min-height: 76px;
+      max-height: 220px;
+      resize: vertical;
+      padding: 12px;
+      line-height: 1.45;
+    }
+
+    input:focus, select:focus, textarea:focus {
+      border-color: var(--green);
+      box-shadow: 0 0 0 4px rgba(29, 111, 82, .14);
+      background: #fffefa;
+    }
+
+    .row {
+      display: grid;
+      grid-template-columns: 1fr 112px;
+      gap: 10px;
+    }
+
+    .actions {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      align-items: center;
+      margin-top: 12px;
+    }
+
+    button {
+      min-height: 42px;
+      border: 1px solid transparent;
+      border-radius: 7px;
+      padding: 0 14px;
+      cursor: pointer;
+      font-weight: 800;
+      color: #fffaf0;
+      background: var(--green);
+      transition: transform .16s ease, filter .16s ease, background .16s ease;
+    }
+
+    button:hover { transform: translateY(-1px); filter: brightness(1.04); }
+    button:active { transform: translateY(0); }
+    button:disabled { cursor: not-allowed; opacity: .52; transform: none; }
+
+    .ghost {
+      color: var(--green-ink);
+      background: transparent;
+      border-color: rgba(29, 111, 82, .28);
+    }
+
+    .status {
+      min-height: 22px;
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.35;
+    }
+
+    .status.ok { color: var(--green); }
+    .status.bad { color: var(--red); }
+
+    .models {
+      overflow: auto;
+      padding: 0;
+      background: transparent;
+      border: 0;
+      box-shadow: none;
+    }
+
+    .models h2 {
+      margin: 0 0 10px;
+      font-size: 13px;
+      color: var(--green-ink);
+      text-transform: uppercase;
+      letter-spacing: .08em;
+    }
+
+    .model-list {
+      display: grid;
+      gap: 8px;
+      max-height: 32vh;
+      overflow: auto;
+      padding-right: 4px;
+    }
+
+    .model-card {
+      border: 1px solid rgba(24, 32, 27, .14);
+      border-radius: 7px;
+      background: rgba(251, 250, 245, .74);
+      color: var(--ink);
+      padding: 10px 11px;
+      cursor: pointer;
+      text-align: left;
+    }
+
+    .model-card strong {
+      display: block;
+      overflow-wrap: anywhere;
+      font-size: 14px;
+    }
+
+    .model-card span {
+      display: block;
+      margin-top: 5px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .footnote {
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.4;
+    }
+
+    .chat {
+      min-height: calc(100vh - clamp(32px, 6.8vw, 84px));
+      border-radius: var(--radius);
+      display: grid;
+      grid-template-rows: auto 1fr auto;
+      overflow: hidden;
+    }
+
+    .chat-head {
+      display: flex;
+      justify-content: space-between;
+      gap: 14px;
+      align-items: center;
+      padding: 18px 20px;
+      background: rgba(235, 228, 212, .72);
+      border-bottom: 1px solid rgba(24, 32, 27, .14);
+    }
+
+    .chat-title {
+      min-width: 0;
+    }
+
+    .chat-title strong {
+      display: block;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-size: 18px;
+    }
+
+    .chat-title span {
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .pill {
+      flex: 0 0 auto;
+      border: 1px solid rgba(49, 92, 138, .28);
+      border-radius: 999px;
+      padding: 7px 11px;
+      color: var(--blue);
+      background: rgba(49, 92, 138, .08);
+      font-size: 12px;
+      font-weight: 800;
+    }
+
+    .messages {
+      overflow: auto;
+      padding: clamp(16px, 3vw, 30px);
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .empty {
+      margin: auto;
+      max-width: 560px;
+      color: var(--muted);
+      text-align: center;
+      line-height: 1.55;
+    }
+
+    .empty strong {
+      display: block;
+      margin-bottom: 8px;
+      color: var(--ink);
+      font-family: Georgia, Cambria, Times New Roman, serif;
+      font-size: clamp(26px, 4vw, 42px);
+      font-weight: 500;
+      line-height: 1;
+    }
+
+    .message {
+      width: min(760px, 88%);
+      border-radius: 8px;
+      padding: 14px 15px;
+      line-height: 1.52;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      animation: enter .22s ease-out both;
+    }
+
+    .message.user {
+      align-self: flex-end;
+      color: #fffaf0;
+      background: var(--green);
+    }
+
+    .message.assistant {
+      align-self: flex-start;
+      background: #fffdf7;
+      border: 1px solid rgba(24, 32, 27, .13);
+    }
+
+    .meta {
+      display: block;
+      margin-bottom: 7px;
+      opacity: .72;
+      font-size: 11px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: .08em;
+    }
+
+    .composer {
+      padding: 16px;
+      border-top: 1px solid rgba(24, 32, 27, .14);
+      background: rgba(251, 250, 245, .86);
+    }
+
+    .composer-grid {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 12px;
+      align-items: end;
+    }
+
+    .send {
+      min-width: 116px;
+      min-height: 76px;
+      background: var(--ink);
+    }
+
+    @keyframes enter {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    @media (max-width: 880px) {
+      .app {
+        grid-template-columns: 1fr;
+      }
+
+      .sidebar, .chat {
+        min-height: auto;
+      }
+
+      .model-list {
+        max-height: 220px;
+      }
+
+      .chat {
+        height: min(760px, calc(100vh - 20px));
+      }
+    }
+
+    @media (max-width: 560px) {
+      .row, .composer-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .chat-head {
+        align-items: flex-start;
+        flex-direction: column;
+      }
+
+      .message {
+        width: 100%;
+      }
+
+      .send {
+        min-height: 46px;
+        width: 100%;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <aside class="sidebar">
+      <section class="brand" aria-labelledby="page-title">
+        <p class="kicker">Cliente avulso</p>
+        <h1 id="page-title">PLEIADES Chatbot</h1>
+        <p class="subtitle">Uma página única para conversar com o servidor PLEIADES e conferir os modelos liberados pela governança central.</p>
+      </section>
+
+      <section class="panel" aria-label="Conexão">
+        <div class="field">
+          <label for="serverUrl">Endereço do servidor</label>
+          <input id="serverUrl" autocomplete="url" inputmode="url" placeholder="http://192.168.0.10:8000" value="http://localhost:8000">
+        </div>
+        <div class="field">
+          <label for="adminToken">Token de API admin</label>
+          <input id="adminToken" autocomplete="off" spellcheck="false" type="password" placeholder="demo-admin-key">
+        </div>
+        <div class="row">
+          <div class="field">
+            <label for="modelSelect">Modelo</label>
+            <select id="modelSelect">
+              <option value="">Carregue os modelos</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="timeout">Timeout</label>
+            <input id="timeout" type="number" min="5" max="600" step="5" value="120">
+          </div>
+        </div>
+        <div class="actions">
+          <button id="loadModels" type="button">Listar modelos</button>
+          <button id="healthCheck" class="ghost" type="button">Health</button>
+        </div>
+        <p id="status" class="status" role="status"></p>
+      </section>
+
+      <section class="models" aria-label="Modelos disponíveis">
+        <h2>Disponíveis agora</h2>
+        <div id="modelList" class="model-list"></div>
+      </section>
+
+      <p class="footnote">O token fica apenas no navegador desta máquina. O servidor v0 não suporta streaming; as respostas chegam quando o job termina.</p>
+    </aside>
+
+    <section class="chat" aria-label="Chat">
+      <header class="chat-head">
+        <div class="chat-title">
+          <strong id="activeModel">Nenhum modelo selecionado</strong>
+          <span id="sessionLabel"></span>
+        </div>
+        <span id="connectionPill" class="pill">desconectado</span>
+      </header>
+
+      <div id="messages" class="messages" aria-live="polite">
+        <div class="empty">
+          <strong>Pronto para apontar para qualquer servidor.</strong>
+          Informe IP, token admin, carregue os modelos e envie a primeira mensagem.
+        </div>
+      </div>
+
+      <form id="composer" class="composer">
+        <div class="composer-grid">
+          <div class="field" style="margin:0">
+            <label for="prompt">Mensagem</label>
+            <textarea id="prompt" placeholder="Digite sua pergunta para o modelo selecionado..." required></textarea>
+          </div>
+          <button id="send" class="send" type="submit">Enviar</button>
+        </div>
+      </form>
+    </section>
+  </main>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const state = {
+      models: [],
+      sessionId: `chatbot-${Date.now().toString(36)}`,
+      messages: []
+    };
+
+    const els = {
+      serverUrl: $("serverUrl"),
+      adminToken: $("adminToken"),
+      modelSelect: $("modelSelect"),
+      timeout: $("timeout"),
+      status: $("status"),
+      modelList: $("modelList"),
+      loadModels: $("loadModels"),
+      healthCheck: $("healthCheck"),
+      messages: $("messages"),
+      activeModel: $("activeModel"),
+      sessionLabel: $("sessionLabel"),
+      connectionPill: $("connectionPill"),
+      composer: $("composer"),
+      prompt: $("prompt"),
+      send: $("send")
+    };
+
+    function restore() {
+      els.serverUrl.value = localStorage.getItem("pleiades.serverUrl") || els.serverUrl.value;
+      els.adminToken.value = localStorage.getItem("pleiades.adminToken") || "";
+      els.sessionLabel.textContent = state.sessionId;
+    }
+
+    function persist() {
+      localStorage.setItem("pleiades.serverUrl", els.serverUrl.value.trim());
+      localStorage.setItem("pleiades.adminToken", els.adminToken.value);
+    }
+
+    function baseUrl() {
+      const raw = els.serverUrl.value.trim().replace(/\/+$/, "");
+      if (!raw) throw new Error("Informe o endereço do servidor.");
+      if (!/^https?:\/\//i.test(raw)) return `http://${raw}`;
+      return raw;
+    }
+
+    function headers(extra = {}) {
+      const token = els.adminToken.value.trim();
+      if (!token) throw new Error("Informe o token de API admin.");
+      return {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+        ...extra
+      };
+    }
+
+    function setStatus(text, kind = "") {
+      els.status.textContent = text;
+      els.status.className = `status ${kind}`.trim();
+      if (kind === "ok") els.connectionPill.textContent = "conectado";
+      if (kind === "bad") els.connectionPill.textContent = "atenção";
+    }
+
+    async function request(path, options = {}) {
+      const response = await fetch(`${baseUrl()}${path}`, options);
+      const text = await response.text();
+      let data = null;
+      try { data = text ? JSON.parse(text) : null; } catch { data = { raw: text }; }
+      if (!response.ok) {
+        const detail = data && (data.detail || data.error || data.message || data.raw);
+        const message = typeof detail === "string" ? detail : JSON.stringify(detail || data);
+        throw new Error(`${response.status} ${response.statusText}: ${message}`);
+      }
+      return data;
+    }
+
+    function renderModels() {
+      els.modelSelect.innerHTML = "";
+      if (!state.models.length) {
+        els.modelSelect.innerHTML = '<option value="">Nenhum modelo disponível</option>';
+        els.modelList.innerHTML = '<div class="model-card"><strong>Sem modelos</strong><span>Verifique whitelist, nodes ativos, heartbeat e Ollama seguro.</span></div>';
+        updateActiveModel();
+        return;
+      }
+
+      for (const model of state.models) {
+        const opt = document.createElement("option");
+        opt.value = model.model || model.model_name;
+        opt.textContent = model.display_name || model.model || model.model_name;
+        els.modelSelect.appendChild(opt);
+      }
+
+      els.modelList.innerHTML = "";
+      for (const model of state.models) {
+        const name = model.model || model.model_name;
+        const card = document.createElement("button");
+        card.type = "button";
+        card.className = "model-card";
+        card.innerHTML = `<strong>${escapeHtml(model.display_name || name)}</strong><span>${escapeHtml(name)} · ${model.active_safe_nodes_count || 0} node(s) seguro(s) ativo(s)</span>`;
+        card.addEventListener("click", () => {
+          els.modelSelect.value = name;
+          updateActiveModel();
+        });
+        els.modelList.appendChild(card);
+      }
+      updateActiveModel();
+    }
+
+    function updateActiveModel() {
+      const selected = els.modelSelect.value;
+      els.activeModel.textContent = selected || "Nenhum modelo selecionado";
+    }
+
+    function escapeHtml(value) {
+      return String(value ?? "").replace(/[&<>"']/g, (char) => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;"
+      }[char]));
+    }
+
+    function addMessage(role, content, meta) {
+      const empty = els.messages.querySelector(".empty");
+      if (empty) empty.remove();
+      state.messages.push({ role, content });
+      const bubble = document.createElement("article");
+      bubble.className = `message ${role}`;
+      bubble.innerHTML = `<span class="meta">${escapeHtml(meta || role)}</span>${escapeHtml(content)}`;
+      els.messages.appendChild(bubble);
+      els.messages.scrollTop = els.messages.scrollHeight;
+    }
+
+    async function loadModels() {
+      persist();
+      els.loadModels.disabled = true;
+      setStatus("Consultando /admin/models/available...");
+      try {
+        const data = await request("/admin/models/available", { headers: headers() });
+        state.models = Array.isArray(data.data) ? data.data : [];
+        renderModels();
+        setStatus(`${state.models.length} modelo(s) disponível(is) para inferência.`, "ok");
+      } catch (error) {
+        setStatus(error.message || "Falha ao listar modelos.", "bad");
+      } finally {
+        els.loadModels.disabled = false;
+      }
+    }
+
+    async function healthCheck() {
+      persist();
+      els.healthCheck.disabled = true;
+      setStatus("Testando /health...");
+      try {
+        const data = await request("/health");
+        setStatus(`${data.component || "servidor"} ${data.version || ""} respondeu ok.`, "ok");
+      } catch (error) {
+        setStatus(error.message || "Servidor não respondeu.", "bad");
+      } finally {
+        els.healthCheck.disabled = false;
+      }
+    }
+
+    async function sendMessage(event) {
+      event.preventDefault();
+      persist();
+      const content = els.prompt.value.trim();
+      const model = els.modelSelect.value;
+      if (!content) return;
+      if (!model) {
+        setStatus("Selecione um modelo antes de enviar.", "bad");
+        return;
+      }
+
+      addMessage("user", content, "você");
+      els.prompt.value = "";
+      els.send.disabled = true;
+      setStatus("Enviando job para /v1/chat/completions...");
+
+      const conversation = state.messages.map((message) => ({
+        role: message.role === "assistant" ? "assistant" : "user",
+        content: message.content
+      }));
+
+      try {
+        const data = await request("/v1/chat/completions", {
+          method: "POST",
+          headers: headers({ "X-PLEIADES-Timeout-Seconds": els.timeout.value || "120" }),
+          body: JSON.stringify({
+            model,
+            messages: conversation,
+            session_id: state.sessionId,
+            stream: false
+          })
+        });
+        const choice = data.choices && data.choices[0];
+        const answer = choice && choice.message ? choice.message.content : data.response;
+        addMessage("assistant", answer || "(resposta vazia)", data.pleiades ? `PLEIADES · ${data.pleiades.duration_ms || 0} ms` : "PLEIADES");
+        setStatus(`Job ${data.id || data.job_id || "concluído"} finalizado.`, "ok");
+      } catch (error) {
+        addMessage("assistant", error.message || "Falha ao chamar o servidor.", "erro");
+        setStatus(error.message || "Falha ao enviar mensagem.", "bad");
+      } finally {
+        els.send.disabled = false;
+        els.prompt.focus();
+      }
+    }
+
+    els.loadModels.addEventListener("click", loadModels);
+    els.healthCheck.addEventListener("click", healthCheck);
+    els.modelSelect.addEventListener("change", updateActiveModel);
+    els.composer.addEventListener("submit", sendMessage);
+    els.prompt.addEventListener("keydown", (event) => {
+      if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+        els.composer.requestSubmit();
+      }
+    });
+
+    restore();
+    updateActiveModel();
+  </script>
+</body>
+</html>
