@@ -1,0 +1,85 @@
+from dataclasses import dataclass
+from datetime import datetime
+from fastapi import Depends, Header, HTTPException
+from sqlalchemy.orm import Session
+from .api_keys import verify_api_key
+from .config import get_settings
+from .database import get_db
+from .models_orm import ApiKey, Application
+
+
+@dataclass
+class AuthContext:
+    credential_type: str
+    scopes: set[str]
+    application_id: str | None = None
+    owner_id: str | None = None
+    system_id: str | None = None
+    api_key_id: str | None = None
+    application_type: str | None = None
+    linked_node_id: str | None = None
+
+
+def _bearer(authorization: str | None) -> str:
+    if not authorization or not authorization.lower().startswith("bearer "):
+        raise HTTPException(status_code=401, detail={"error": "unauthorized"})
+    return authorization.split(" ", 1)[1]
+
+
+def authenticate(authorization: str | None = Header(None), db: Session = Depends(get_db)) -> AuthContext:
+    settings = get_settings()
+    if not settings.auth_enabled:
+        return AuthContext("admin", {"admin:applications", "admin:keys", "admin:nodes", "admin:jobs", "admin:models"})
+    token = _bearer(authorization)
+    if token == settings.admin_api_key:
+        return AuthContext("admin", {"admin:applications", "admin:keys", "admin:nodes", "admin:jobs", "admin:models"})
+    if token == settings.node_token:
+        return AuthContext("node", {"node:register", "node:heartbeat", "node:result"})
+    for key in db.query(ApiKey).filter(ApiKey.status == "active").all():
+        if verify_api_key(token, key.key_hash):
+            app = db.get(Application, key.application_id)
+            if not app or not app.is_active:
+                break
+            key.last_used_at = datetime.utcnow()
+            db.commit()
+            return AuthContext(
+                "application",
+                set(filter(None, key.scopes.split(","))),
+                app.application_id,
+                app.owner_id,
+                app.system_id,
+                key.key_id,
+                app.application_type,
+                app.linked_node_id,
+            )
+    raise HTTPException(status_code=401, detail={"error": "unauthorized"})
+
+
+def require_admin(ctx: AuthContext = Depends(authenticate)) -> AuthContext:
+    if ctx.credential_type == "admin" or "admin:applications" in ctx.scopes:
+        return ctx
+    raise HTTPException(status_code=403, detail={"error": "forbidden"})
+
+
+def require_node(ctx: AuthContext = Depends(authenticate)) -> AuthContext:
+    if ctx.credential_type == "node":
+        return ctx
+    raise HTTPException(status_code=403, detail={"error": "invalid_credential_type"})
+
+
+def require_application(scope: str):
+    def dep(ctx: AuthContext = Depends(authenticate)) -> AuthContext:
+        if ctx.credential_type == "node":
+            raise HTTPException(
+                status_code=403,
+                detail={
+                    "error": "invalid_credential_type",
+                    "message": "Node Token não autoriza chamadas de inferência. Use uma Application API Key.",
+                },
+            )
+        if ctx.credential_type == "admin":
+            return ctx
+        if ctx.credential_type == "application" and scope in ctx.scopes:
+            return ctx
+        raise HTTPException(status_code=403, detail={"error": "forbidden"})
+    return dep

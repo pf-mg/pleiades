@@ -1,0 +1,24 @@
+services:
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+
+  pleiades-server:
+    build: ./pleiades-server
+    depends_on:
+      - redis
+    env_file: .env
+    volumes:
+      - ./data:/data
+    ports:
+      - "8000:8000"
+
+  pleiades-observatory:
+    build: ./pleiades-observatory
+    depends_on:
+      - pleiades-server
+    env_file: .env
+    ports:
+      - "8501:8501"
+    profiles: ["v0.2"]
