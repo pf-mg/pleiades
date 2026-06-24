@@ -492,10 +492,11 @@ Contratos de modelo, permissoes, sandbox, redacao e integracao servidor-node dev
 
 A tela principal deve conter:
 
-- barra lateral de sessoes e workspaces;
+- barra lateral de threads/sessoes e projetos/workspaces;
 - area central de conversa;
 - painel de contexto/ferramentas;
 - seletor de modelo/provedor;
+- seletor de skills ativas na thread/sessao;
 - status discreto do nodo e do servidor;
 - acesso rapido a configuracoes.
 
@@ -504,9 +505,10 @@ A tela principal deve conter:
 Modos recomendados:
 
 - Chat: conversa direta com modelo.
-- Agente: trabalho sobre workspace com ferramentas.
+- Agente: trabalho sobre projeto/workspace com ferramentas.
 - Node: status operacional do nodo.
 - Modelos: modelos locais, compartilhamento e politica.
+- Skills: instalacao global, atualizacao e selecao de pacotes de skills.
 - Atividade: jobs, logs e auditoria local.
 - Configuracoes: servidor, credenciais, privacidade, sandbox, atualizacoes.
 
@@ -719,24 +721,28 @@ Rede deve ser bloqueavel por sessao/workspace. Quando habilitada, destinos devem
 
 ### Fase 2: Harness MVP
 
-- Workspaces locais.
+- Projetos/workspaces locais por selecao de pasta raiz.
 - Integracao inicial com Pi via RPC/processo.
 - Ferramentas: listar, ler, buscar e aplicar patch.
 - Permission gates.
 - Diff antes de escrita.
-- Historico de sessoes.
+- Historico de threads/sessoes.
+- Selecao de modelo, politica de inferencia e skills por thread/sessao.
 
 ### Fase 3: Sandbox forte
 
 - Isolamento por plataforma.
 - Politicas persistentes de comando, rede e filesystem.
+- Politicas persistentes de inferencia por projeto/workspace.
 - Auditoria local.
 - Segredos via keychain/Credential Manager/Secret Service.
 
 ### Fase 4: Skills e workflows
 
+- Gerenciador global de pacotes de skills.
 - Skills locais.
 - Skills centralizadas pelo PLEIADES Server.
+- Selecao de skills por projeto/workspace e por thread/sessao.
 - Templates institucionais.
 - Workflows periciais.
 - Exportacao governada.
@@ -759,8 +765,11 @@ O MVP deve entregar:
 - Tela de status operacional do nodo.
 - Governanca de modelos com dual whitelist.
 - Chat local e chat via servidor.
-- Workspaces locais.
+- Projetos/workspaces locais por selecao de pasta raiz.
 - Modo agente com Pi acoplado.
+- Selecao de modelo por thread/sessao.
+- Politica de inferencia por projeto/workspace e thread/sessao.
+- Gerenciador inicial de skills, com instalacao global e selecao por thread/sessao.
 - Ferramentas basicas de leitura/busca/escrita por patch.
 - Permission gates para escrita, comandos e envio ao servidor.
 - Armazenamento local com redacao por padrao.
@@ -795,9 +804,11 @@ Mitigacao: politicas centrais sempre prevalecem, com fallback local conservador 
 - O Pi sera dependencia obrigatoria, opcional ou vendorizada?
 - Quais operacoes agenticas devem ser permitidas no piloto?
 - O servidor PLEIADES deve distribuir skills e politicas ja no MVP?
+- Quais origens de pacotes de skills serao permitidas no piloto?
 - O conteudo de sessoes deve ser armazenado localmente em claro, criptografado ou apenas redigido?
 - O piloto aceitara Ollama como unico runtime local?
-- O app podera usar provedores externos quando uma politica institucional permitir?
+- O app podera usar provedores autenticados no Pi via `/login` quando uma politica institucional permitir?
+- Provedores autenticados no Pi via `/login` serao sempre tratados como externos para fins de alerta e auditoria?
 
 ## 20. Definicao de pronto
 
@@ -808,7 +819,8 @@ Uma versao piloto estara pronta quando:
 - listar modelos locais e modelos governados;
 - executar chat local e via servidor;
 - operar em modo offline limitado;
-- abrir um workspace local;
+- abrir um projeto/workspace local por selecao de pasta raiz;
+- selecionar modelo, politica de inferencia e skills por thread/sessao;
 - executar uma tarefa agentica simples com leitura, busca, diff e patch aprovado;
 - bloquear operacoes fora da politica;
 - registrar auditoria redigida;
