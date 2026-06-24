@@ -580,28 +580,61 @@ Campos minimos:
 - `session_id`
 - `title`
 - `mode`: `chat` ou `agent`
+- `project_id`
 - `workspace_id`
 - `provider`
 - `model`
+- `inference_policy`
+- `enabled_skill_ids`
 - `created_at`
 - `updated_at`
 - `storage_policy`
 - `redaction_policy`
 
-### 14.2 Workspace
+### 14.2 Project/Workspace
 
 Campos minimos:
 
+- `project_id`
 - `workspace_id`
 - `name`
 - `root_path`
+- `default_provider`
+- `default_model`
+- `default_inference_policy`
+- `default_skill_ids`
 - `read_policy`
 - `write_policy`
 - `command_policy`
 - `network_policy`
 - `allowed_tools`
 
-### 14.3 ToolCall
+### 14.3 SkillPackage
+
+Campos minimos:
+
+- `skill_package_id`
+- `name`
+- `version`
+- `origin`: `local`, `global`, `pleiades_server`, `repository`
+- `install_path`
+- `enabled`
+- `hash`
+- `signature_status`
+- `declared_permissions`
+- `installed_at`
+- `updated_at`
+
+### 14.4 ThreadSkillSelection
+
+Campos minimos:
+
+- `session_id`
+- `skill_package_id`
+- `enabled`
+- `source`: `project_default`, `thread_override`, `policy_required`
+
+### 14.5 ToolCall
 
 Campos minimos:
 
@@ -616,18 +649,30 @@ Campos minimos:
 - `finished_at`
 - `error_redacted`
 
-### 14.4 ModelEndpoint
+### 14.6 ModelEndpoint
 
 Campos minimos:
 
 - `model_id`
 - `display_name`
-- `provider`: `local`, `pleiades_server`, `future_provider`
+- `provider`: `local`, `pleiades_server`, `pi_authenticated_provider`, `future_provider`
 - `runtime`: `ollama`, `pleiades`, `llama_cpp`, `vllm`, etc.
 - `available`
 - `blocked_reason`
 - `context_window`
 - `capabilities`
+
+### 14.7 InferencePolicy
+
+Campos minimos:
+
+- `inference_policy_id`
+- `scope`: `project` ou `session`
+- `mode`: `local_only`, `pleiades_server_allowed`, `pi_authenticated_providers_allowed`
+- `allowed_providers`
+- `allowed_model_patterns`
+- `requires_confirmation_for_non_local_content`
+- `source`: `local_user`, `project_default`, `central_policy`
 
 ## 15. Politicas de seguranca
 
