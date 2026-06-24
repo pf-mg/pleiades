@@ -204,13 +204,14 @@ Criterios de aceite:
 
 Prioridade: obrigatorio
 
-O usuario deve poder escolher entre inferencia local, inferencia via servidor PLEIADES e, futuramente, provedores adicionais permitidos pela politica.
+O usuario deve poder escolher, por thread/sessao, entre inferencia local, inferencia via servidor PLEIADES e provedores adicionais permitidos pela politica do projeto.
 
 Criterios de aceite:
 
 - O seletor mostra nome do modelo, origem, disponibilidade e restricoes.
 - O app impede selecao de modelos bloqueados.
-- A troca de modelo durante uma sessao preserva o historico.
+- A troca de modelo durante uma thread/sessao preserva o historico.
+- O modelo selecionado fica registrado na thread/sessao e pode sobrescrever o modelo padrao do projeto.
 
 ### RF-007: Harness agentico
 
@@ -254,13 +255,14 @@ Criterios de aceite:
 
 Prioridade: obrigatorio para harness
 
-O app deve permitir cadastrar pastas de trabalho locais, com permissoes por pasta.
+O app deve permitir cadastrar pastas de trabalho locais como projetos/workspaces, com permissoes por pasta.
 
 Criterios de aceite:
 
-- Usuario adiciona/remova workspaces.
-- Cada workspace tem politica de leitura, escrita, execucao e rede.
-- O app nunca le arquivos fora do workspace sem permissao explicita.
+- Usuario adiciona/remove projetos/workspaces selecionando uma pasta raiz no computador, ao estilo OpenAI Codex.
+- Cada projeto/workspace tem politica de leitura, escrita, execucao, rede, skills e inferencia.
+- Cada thread/sessao pertence a zero ou um projeto/workspace.
+- O app nunca le arquivos fora do projeto/workspace sem permissao explicita.
 
 ### RF-011: Explorador de arquivos contextual
 
@@ -337,12 +339,16 @@ Criterios de aceite:
 
 Prioridade: desejavel para MVP, obrigatorio pos-MVP
 
-O app deve carregar skills locais e, quando autorizado, skills distribuidas pelo PLEIADES Server.
+O app deve instalar, carregar e gerenciar skills locais e, quando autorizado, skills distribuidas pelo PLEIADES Server.
 
 Criterios de aceite:
 
 - Skills possuem metadados: nome, versao, origem, permissoes, hash e assinatura quando aplicavel.
+- O usuario pode instalar pacotes globais de skills em um diretorio local gerenciado pelo aplicativo.
+- O usuario pode atualizar, desabilitar e remover pacotes globais de skills.
 - Skills centralizadas podem ser habilitadas/desabilitadas por politica.
+- Projetos/workspaces podem definir um conjunto padrao de skills habilitadas.
+- Cada thread/sessao pode selecionar quais skills serao aplicadas, herdando ou sobrescrevendo o conjunto padrao do projeto/workspace.
 - Skills nao executam codigo arbitrario sem permissao.
 
 ### RF-016: Templates de prompt e instrucoes de projeto
@@ -357,7 +363,28 @@ Criterios de aceite:
 - Usuario pode ativar/desativar instrucoes por sessao.
 - O app informa quais instrucoes influenciaram uma resposta.
 
-### RF-017: Automacoes locais
+### RF-017: Politica de inferencia por projeto e thread
+
+Prioridade: obrigatorio para harness
+
+O app deve permitir definir, por projeto/workspace e por thread/sessao, quais destinos de inferencia sao permitidos.
+
+Modos minimos:
+
+- `local_only`: apenas modelos instalados localmente e executados pelo runtime local aprovado.
+- `pleiades_server_allowed`: modelos locais e modelos remotos/distribuidos via PLEIADES Server.
+- `pi_authenticated_providers_allowed`: provedores autenticados no Pi via `/login`, como Codex/OpenAI ou outros provedores permitidos pela politica institucional.
+
+Criterios de aceite:
+
+- Cada projeto/workspace possui uma politica de inferencia padrao.
+- Cada thread/sessao herda a politica do projeto/workspace, podendo reduzir permissoes sem aprovacao adicional.
+- A ampliacao de permissao de inferencia exige aprovacao explicita e deve respeitar politica central.
+- A UI diferencia claramente inferencia local, inferencia via PLEIADES Server e inferencia via provedores autenticados no Pi.
+- Antes de enviar conteudo de arquivos a um destino nao local, o app mostra o destino, o modelo/provedor e o escopo de dados.
+- Provedores autenticados no Pi via `/login` sao tratados como destino externo salvo se uma politica institucional disser o contrario.
+
+### RF-018: Automacoes locais
 
 Prioridade: futuro
 
@@ -368,7 +395,7 @@ Criterios de aceite:
 - Automacoes possuem dono, agenda, escopo, logs e botao de pausa.
 - Tarefas agendadas nao podem ampliar permissao sem nova aprovacao.
 
-### RF-018: Observabilidade local
+### RF-019: Observabilidade local
 
 Prioridade: obrigatorio
 
@@ -380,7 +407,7 @@ Criterios de aceite:
 - Logs tecnicos podem ser exportados com redacao.
 - Erros de conectividade e politica tem mensagens acionaveis.
 
-### RF-019: Atualizacao e empacotamento
+### RF-020: Atualizacao e empacotamento
 
 Prioridade: obrigatorio para distribuicao
 
@@ -392,7 +419,7 @@ Criterios de aceite:
 - Configuracoes e sessoes sobrevivem a atualizacoes.
 - Atualizacoes podem ser desabilitadas ou controladas por TI.
 
-### RF-020: Modo offline
+### RF-021: Modo offline
 
 Prioridade: obrigatorio
 
