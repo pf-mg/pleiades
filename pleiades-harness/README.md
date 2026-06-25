@@ -61,6 +61,8 @@ The governed path (`pleiades_server`) is implemented and waits only on a credent
 Token only registers/heartbeats; inference uses the Application API Key obtained automatically via
 `/node/console-key` (§15.1). Point the app at a live instance with two env vars:
 
+**macOS / Linux (bash/zsh):**
+
 ```bash
 # 1) Verify the full server path end-to-end WITHOUT the UI
 #    (health → register → Application API Key → heartbeat → governed /chat):
@@ -73,6 +75,33 @@ npm run verify:server
 PLEIADES_API_URL=http://10.32.0.47:8000 \
 PLEIADES_NODE_TOKEN=<seu-node-token> \
 npm run dev
+```
+
+**Windows (PowerShell):** `$env:` sets the variables for the current session, so you only need to
+set them once before running either command.
+
+```powershell
+# 1) Verificar o caminho do servidor (sem UI):
+$env:PLEIADES_API_URL  = "http://10.32.0.47:8000"
+$env:PLEIADES_NODE_TOKEN = "<seu-node-token>"
+npm run verify:server
+
+# 2) Rodar o app já conectado ao servidor:
+$env:PLEIADES_API_URL  = "http://10.32.0.47:8000"
+$env:PLEIADES_NODE_TOKEN = "<seu-node-token>"
+npm run dev
+```
+
+For a single command without keeping the variables in the session, use a child scope:
+
+```powershell
+& { $env:PLEIADES_API_URL="http://10.32.0.47:8000"; $env:PLEIADES_NODE_TOKEN="<seu-node-token>"; npm run dev }
+```
+
+**Windows (cmd.exe):**
+
+```bat
+set "PLEIADES_API_URL=http://10.32.0.47:8000" && set "PLEIADES_NODE_TOKEN=<seu-node-token>" && npm run dev
 ```
 
 Alternatively, persist the credentials (no env needed next time) in
