@@ -130,7 +130,15 @@ select {
 .sidebar-actions {
   padding: 8px var(--space-4) 12px;
   display: grid;
+  justify-items: stretch;
   gap: 8px;
+  min-width: 0;
+}
+.sidebar-actions > .btn,
+.sidebar-actions .search {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
 }
 .search {
   display: flex;
@@ -148,6 +156,7 @@ select {
   background: transparent;
   outline: none;
   width: 100%;
+  min-width: 0;
   font-size: 13px;
 }
 
@@ -169,6 +178,32 @@ select {
   font-size: 10.5px;
   font-weight: 700;
   color: var(--faint);
+}
+.project-add-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: calc(100% - 16px);
+  min-height: 30px;
+  margin: 0 8px 8px;
+  padding: 0 9px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--raise);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  box-sizing: border-box;
+}
+.project-add-btn:hover {
+  color: var(--green-ink);
+  border-color: color-mix(in srgb, var(--green) 45%, var(--line));
+  background: color-mix(in srgb, var(--green) 10%, var(--raise));
+}
+.project-add-btn svg {
+  flex: 0 0 auto;
 }
 
 /* project group (collapsible, folder-style) */
@@ -299,6 +334,9 @@ select {
   cursor: pointer;
   transition: transform var(--dur) var(--ease), filter var(--dur) var(--ease),
     background var(--dur) var(--ease), border-color var(--dur) var(--ease);
+}
+.btn svg {
+  flex: 0 0 auto;
 }
 .btn:hover {
   filter: brightness(1.05);
@@ -1026,6 +1064,19 @@ select {
 }
 .popover.right {
   right: 0;
+}
+.popover.up {
+  bottom: calc(100% + 8px);
+  margin-top: 0;
+  max-height: min(58vh, 520px);
+  transform-origin: bottom right;
+}
+.popover.up-right {
+  left: 0;
+  bottom: calc(100% + 8px);
+  margin-top: 0;
+  max-height: min(58vh, 520px);
+  transform-origin: bottom left;
 }
 .pop-section {
   padding: 9px 13px 4px;

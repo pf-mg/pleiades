@@ -41,7 +41,6 @@ export function createRealBackend(): Backend {
   const server = new ServerConnector();
 
   let models: ModelEndpoint[] = [];
-  let piAvailable: boolean | null = null;
   let serverKicked = false;
 
   const localModelIds = (): string[] => models.filter((m) => m.provider === 'local').map((m) => m.model_id);
@@ -78,9 +77,7 @@ export function createRealBackend(): Backend {
   }
 
   async function probePi(): Promise<boolean> {
-    if (piAvailable !== null) return piAvailable;
-    piAvailable = await pi.available();
-    return piAvailable;
+    return pi.available(true);
   }
 
   /** Compose the prompt sent to the model: history + @-mention file contents (RF-011). */
@@ -197,7 +194,7 @@ export function createRealBackend(): Backend {
         },
         openshift_ai: { state: 'unavailable', detail: 'Endpoint institucional não configurado' },
         ollama: { state: sec.safe_to_use ? 'active' : 'degraded', secure: sec.safe_to_use, detail: sec.safe_to_use ? `${sec.ollama_url} · ${localModelIds().length} modelos · origem verificada` : `Inseguro: ${sec.warnings.join(', ') || 'verifique o runtime'}` },
-        pi: { state: pingPi ? 'active' : 'unavailable', detail: pingPi ? 'Harness Pi disponível (subprocesso)' : 'Pi não encontrado no PATH — chat básico' },
+        pi: { state: pingPi ? 'active' : 'unavailable', detail: pingPi ? `Harness Pi disponível (${pi.commandLabel()})` : 'Pi não encontrado no PATH — chat básico' },
         offline: srv.configured ? !srv.connected : true,
       };
     },

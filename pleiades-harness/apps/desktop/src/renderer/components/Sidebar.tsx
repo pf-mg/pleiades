@@ -68,15 +68,15 @@ export function Sidebar(): JSX.Element {
 
         <div className="group-label">
           <span className="eyebrow">Projetos</span>
-          <button
-            className="icon-btn"
-            style={{ width: 22, height: 22 }}
-            title="Adicionar projeto (pasta)"
-            onClick={() => setShowNew(true)}
-          >
-            <FolderPlus size={15} />
-          </button>
         </div>
+        <button
+          className="project-add-btn"
+          title="Adicionar projeto (pasta)"
+          onClick={() => setShowNew(true)}
+        >
+          <FolderPlus size={14} />
+          Adicionar projeto
+        </button>
 
         {projects.map((p) => {
           const isOpen = open[p.project_id] ?? true;

@@ -1,7 +1,8 @@
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { app, BrowserWindow, ipcMain, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import type { HarnessEvent } from '@pleiades/contracts';
+import type { OpenDialogOptions } from 'electron';
 import type { Backend } from '@shared/backend';
 import { createRealBackend } from './realBackend';
 
@@ -25,6 +26,18 @@ function registerIpc(backend: Backend): void {
     }
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     return (backend as any)[method](...args);
+  });
+
+  ipcMain.handle('pleiades:select-directory', async (event) => {
+    const owner = BrowserWindow.fromWebContents(event.sender);
+    const options: OpenDialogOptions = {
+      title: 'Escolher pasta do projeto',
+      properties: ['openDirectory', 'createDirectory'],
+    };
+    const result = owner
+      ? await dialog.showOpenDialog(owner, options)
+      : await dialog.showOpenDialog(options);
+    return result.canceled ? null : result.filePaths[0] ?? null;
   });
 }
 
