@@ -1,0 +1,391 @@
+/**
+ * @pleiades/project-store — in-memory store for projects, sessions, messages, Git and skills.
+ *
+ * MVP scaffold (GUI-first): state is seeded and held in memory so the desktop UI is fully
+ * demonstrable end-to-end. The production target is SQLite via better-sqlite3 (spec §9.4),
+ * with clear-by-default content and optional redaction/encryption.
+ */
+import type {
+  AuditEvent,
+  ChatMessage,
+  CreateProjectInput,
+  GitProjectState,
+  InferenceMode,
+  ModelProvider,
+  Project,
+  SecrecyProfile,
+  Session,
+  SkillPackage,
+  WorkspaceFile,
+} from '@pleiades/contracts';
+
+let idSeq = 0;
+export const uid = (prefix: string): string =>
+  `${prefix}_${(++idSeq).toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+
+const iso = (offsetMs = 0): string => new Date(Date.now() + offsetMs).toISOString();
+
+function inferenceForSecrecy(profile: SecrecyProfile): {
+  provider: ModelProvider;
+  model: string;
+  mode: InferenceMode;
+} {
+  switch (profile) {
+    case 'institutional_internal':
+      return { provider: 'pleiades_server', model: 'PLEIADES-Forense-70B', mode: 'pleiades_server_allowed' };
+    case 'pi_subscriptions_allowed':
+      return { provider: 'pi_authenticated_provider', model: 'claude-opus-4-8', mode: 'pi_authenticated_providers_allowed' };
+    case 'local_strict':
+    case 'mixed_controlled':
+    default:
+      return { provider: 'local', model: 'qwen2.5:14b', mode: 'local_only' };
+  }
+}
+const MIN = 60_000;
+const HOUR = 60 * MIN;
+const DAY = 24 * HOUR;
+
+export class ProjectStore {
+  private projects: Project[] = [];
+  private git = new Map<string, GitProjectState>();
+  private files = new Map<string, WorkspaceFile[]>();
+  private sessions: Session[] = [];
+  private messages = new Map<string, ChatMessage[]>();
+  private skills: SkillPackage[] = [];
+  private audit: AuditEvent[] = [];
+
+  constructor() {
+    this.seed();
+  }
+
+  /* ── projects ───────────────────────────────────────────────────────────── */
+  listProjects(): Project[] {
+    return structuredClone(this.projects);
+  }
+  getProject(id: string): Project | undefined {
+    return this.projects.find((p) => p.project_id === id);
+  }
+  getGitState(projectId: string): GitProjectState | null {
+    return this.git.get(projectId) ?? null;
+  }
+  createProject(input: CreateProjectInput): Project {
+    const inference = inferenceForSecrecy(input.secrecy_profile);
+    const project: Project = {
+      project_id: uid('proj'),
+      workspace_id: uid('ws'),
+      name: input.name,
+      root_path: input.root_path,
+      default_provider: inference.provider,
+      default_model: inference.model,
+      secrecy_profile: input.secrecy_profile,
+      default_inference_policy: inference.mode,
+      default_workflow_ids: [],
+      default_skill_ids: [],
+      default_tool_ids: [],
+      read_policy: 'workspace',
+      write_policy: input.permission_profile === 'free_read' ? 'approval' : 'approval',
+      command_policy: input.permission_profile === 'trusted_workspace' ? 'safe_auto' : 'approval',
+      network_policy: 'blocked',
+      git_policy: input.git_policy,
+      permission_profile: input.permission_profile,
+      allowed_tools: ['ler', 'buscar', 'aplicar_patch', 'rodar_comando'],
+    };
+    this.projects.push(project);
+    this.files.set(project.project_id, []);
+    this.git.set(project.project_id, {
+      project_id: project.project_id,
+      is_git_repo: false,
+      repo_root: null,
+      current_branch: null,
+      remotes: [],
+      working_tree_status: { staged: 0, unstaged: 0, untracked: 0 },
+      auto_commit_enabled: input.git_policy === 'auto_on_approval',
+      commit_policy: input.git_policy === 'auto_on_approval' ? 'auto_on_approval' : 'manual',
+      last_commit_hash: null,
+      last_commit_at: null,
+    });
+    this.pushAudit('project.create', `Projeto "${project.name}" adicionado (${input.secrecy_profile})`, 'notice');
+    return structuredClone(project);
+  }
+  listWorkspaceFiles(projectId: string): WorkspaceFile[] {
+    return structuredClone(this.files.get(projectId) ?? []);
+  }
+
+  /* ── sessions ───────────────────────────────────────────────────────────── */
+  listSessions(): Session[] {
+    return structuredClone(this.sessions).sort(
+      (a, b) => Date.parse(b.last_activity_at) - Date.parse(a.last_activity_at),
+    );
+  }
+  getSession(id: string): Session | null {
+    return this.sessions.find((s) => s.session_id === id) ?? null;
+  }
+  createSession(input: Partial<Session> & { title?: string }): Session {
+    const now = iso();
+    const project = input.project_id ? this.getProject(input.project_id) : undefined;
+    const session: Session = {
+      session_id: uid('ses'),
+      title: input.title ?? 'Nova conversa',
+      project_id: input.project_id ?? null,
+      workspace_id: project?.workspace_id ?? null,
+      provider: input.provider ?? project?.default_provider ?? 'local',
+      model: input.model ?? project?.default_model ?? 'llama3.1:8b',
+      inference_path: input.inference_path ?? 'local_only',
+      inference_policy: input.inference_policy ?? project?.default_inference_policy ?? 'local_only',
+      enabled_workflow_ids: project?.default_workflow_ids ?? [],
+      enabled_skill_ids: project?.default_skill_ids ?? [],
+      enabled_tool_ids: project?.default_tool_ids ?? [],
+      created_at: now,
+      updated_at: now,
+      last_activity_at: now,
+      storage_policy: 'clear',
+      redaction_policy: 'off',
+    };
+    this.sessions.unshift(session);
+    this.messages.set(session.session_id, []);
+    return structuredClone(session);
+  }
+  updateSession(id: string, patch: Partial<Session>): Session {
+    const s = this.sessions.find((x) => x.session_id === id);
+    if (!s) throw new Error(`session ${id} not found`);
+    Object.assign(s, patch, { updated_at: iso() });
+    return structuredClone(s);
+  }
+  deleteSession(id: string): void {
+    this.sessions = this.sessions.filter((s) => s.session_id !== id);
+    this.messages.delete(id);
+  }
+  touchSession(id: string): void {
+    const s = this.sessions.find((x) => x.session_id === id);
+    if (s) s.last_activity_at = iso();
+  }
+
+  /* ── messages ───────────────────────────────────────────────────────────── */
+  getMessages(sessionId: string): ChatMessage[] {
+    return structuredClone(this.messages.get(sessionId) ?? []);
+  }
+  appendMessage(msg: ChatMessage): void {
+    const list = this.messages.get(msg.session_id) ?? [];
+    list.push(msg);
+    this.messages.set(msg.session_id, list);
+    this.touchSession(msg.session_id);
+  }
+
+  /* ── skills & audit ───────────────────────────────────────────────────────── */
+  listSkillPackages(): SkillPackage[] {
+    return structuredClone(this.skills);
+  }
+  listAuditEvents(): AuditEvent[] {
+    return structuredClone(this.audit).sort(
+      (a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp),
+    );
+  }
+  pushAudit(kind: string, summary: string, severity: AuditEvent['severity'] = 'info'): void {
+    this.audit.unshift({ event_id: uid('aud'), kind, summary, severity, timestamp: iso() });
+  }
+
+  /* ── seed ─────────────────────────────────────────────────────────────────── */
+  private seed(): void {
+    const marola: Project = {
+      project_id: 'proj_marola',
+      workspace_id: 'ws_marola',
+      name: 'Operação Marola — Análise Documental',
+      root_path: '~/Casos/operacao-marola',
+      default_provider: 'local',
+      default_model: 'qwen2.5:14b',
+      secrecy_profile: 'local_strict',
+      default_inference_policy: 'local_only',
+      default_workflow_ids: ['sk_redator'],
+      default_skill_ids: ['sk_entidades'],
+      default_tool_ids: ['sk_escritorio'],
+      read_policy: 'workspace',
+      write_policy: 'approval',
+      command_policy: 'safe_auto',
+      network_policy: 'blocked',
+      git_policy: 'manual',
+      permission_profile: 'trusted_workspace',
+      allowed_tools: ['ler', 'buscar', 'aplicar_patch', 'rodar_comando'],
+    };
+    const acervo: Project = {
+      project_id: 'proj_acervo',
+      workspace_id: 'ws_acervo',
+      name: 'Acervo Regulatório — Pareceres',
+      root_path: '~/Trabalho/acervo-regulatorio',
+      default_provider: 'pleiades_server',
+      default_model: 'PLEIADES-Forense-70B',
+      secrecy_profile: 'institutional_internal',
+      default_inference_policy: 'pleiades_server_allowed',
+      default_workflow_ids: [],
+      default_skill_ids: ['sk_entidades'],
+      default_tool_ids: [],
+      read_policy: 'workspace',
+      write_policy: 'approval',
+      command_policy: 'approval',
+      network_policy: 'blocked',
+      git_policy: 'auto_on_approval',
+      permission_profile: 'conservative',
+      allowed_tools: ['ler', 'buscar'],
+    };
+    this.projects = [marola, acervo];
+
+    this.git.set('proj_marola', {
+      project_id: 'proj_marola',
+      is_git_repo: true,
+      repo_root: '~/Casos/operacao-marola',
+      current_branch: 'analise/2026-06',
+      remotes: [{ name: 'origin', url: 'git@gitlab.interno:pericia/operacao-marola.git' }],
+      working_tree_status: { staged: 0, unstaged: 2, untracked: 1 },
+      auto_commit_enabled: false,
+      commit_policy: 'manual',
+      last_commit_hash: 'a1c9f2e',
+      last_commit_at: iso(-6 * HOUR),
+    });
+    this.git.set('proj_acervo', {
+      project_id: 'proj_acervo',
+      is_git_repo: true,
+      repo_root: '~/Trabalho/acervo-regulatorio',
+      current_branch: 'main',
+      remotes: [{ name: 'origin', url: 'https://gitlab.interno/regulatorio/acervo.git' }],
+      working_tree_status: { staged: 0, unstaged: 0, untracked: 0 },
+      auto_commit_enabled: true,
+      commit_policy: 'auto_on_approval',
+      last_commit_hash: 'f30bb71',
+      last_commit_at: iso(-2 * DAY),
+    });
+
+    this.files.set('proj_marola', [
+      {
+        file_id: 'f_docs',
+        name: 'documentos',
+        relative_path: 'documentos',
+        kind: 'dir',
+        size_bytes: null,
+        children: [
+          { file_id: 'f_exemplo', name: 'exemplo.docx', relative_path: 'documentos/exemplo.docx', kind: 'file', size_bytes: 184320 },
+          { file_id: 'f_contrato', name: 'contrato-2024.pdf', relative_path: 'documentos/contrato-2024.pdf', kind: 'file', size_bytes: 932011 },
+          { file_id: 'f_oficio', name: 'oficio-1187.pdf', relative_path: 'documentos/oficio-1187.pdf', kind: 'file', size_bytes: 220114 },
+        ],
+      },
+      {
+        file_id: 'f_dados',
+        name: 'dados',
+        relative_path: 'dados',
+        kind: 'dir',
+        size_bytes: null,
+        children: [
+          { file_id: 'f_empresas', name: 'empresas.csv', relative_path: 'dados/empresas.csv', kind: 'file', size_bytes: 4096 },
+        ],
+      },
+      { file_id: 'f_relatorio', name: 'relatorio.md', relative_path: 'relatorio.md', kind: 'file', size_bytes: 12880 },
+      { file_id: 'f_agents', name: 'AGENTS.md', relative_path: 'AGENTS.md', kind: 'file', size_bytes: 2103 },
+    ]);
+    this.files.set('proj_acervo', [
+      { file_id: 'f_pareceres', name: 'pareceres', relative_path: 'pareceres', kind: 'dir', size_bytes: null, children: [
+        { file_id: 'f_p1', name: 'parecer-077.md', relative_path: 'pareceres/parecer-077.md', kind: 'file', size_bytes: 8800 },
+      ] },
+      { file_id: 'f_indice', name: 'indice.md', relative_path: 'indice.md', kind: 'file', size_bytes: 3400 },
+    ]);
+
+    this.skills = [
+      this.skill('sk_entidades', 'extrair-entidades', '1.4.0', 'skill', ['ler-arquivo', 'gravar-arquivo'], 'valid'),
+      this.skill('sk_redator', 'redator-pericial', '0.9.2', 'workflow', ['ler-arquivo', 'aplicar-patch'], 'valid'),
+      this.skill('sk_escritorio', 'ferramentas-escritorio', '2.1.0', 'tool_bundle', ['subprocesso:python', 'gravar-arquivo'], 'unsigned'),
+      this.skill('sk_ocr', 'ocr-documentos', '1.0.0', 'tool_bundle', ['subprocesso:python', 'rede:none'], 'unknown'),
+    ];
+
+    // Seed standalone chats + project chats.
+    const s1 = this.seedSession('Extrair empresas de exemplo.docx', 'proj_marola', 'local', 'qwen2.5:14b', 'local_only', 'local_only', -8 * MIN);
+    const s2 = this.seedSession('Comparar cláusulas do contrato', 'proj_marola', 'local', 'qwen2.5:14b', 'local_only', 'local_only', -3 * HOUR);
+    this.seedSession('Resumo do parecer 077', 'proj_acervo', 'pleiades_server', 'PLEIADES-Forense-70B', 'pleiades_server', 'pleiades_server_allowed', -1 * DAY);
+    this.seedSession('Rascunho de e-mail ao cartório', null, 'local', 'llama3.1:8b', 'local_only', 'local_only', -26 * HOUR);
+    this.seedSession('Glossário de termos técnicos', null, 'pi_authenticated_provider', 'Claude Opus 4.8', 'pi_provider', 'pi_authenticated_providers_allowed', -4 * DAY);
+
+    this.appendMessage(this.msg(s1, 'user', 'Quais empresas aparecem no documento exemplo.docx? Pode listar com CNPJ?'));
+    this.appendMessage(
+      this.msg(
+        s1,
+        'assistant',
+        'Localizei **7 empresas** citadas em `documentos/exemplo.docx`. Antes de gerar o CSV, confirme se quer incluir também o endereço completo de cada uma — isso exige ler as páginas 4 a 9, onde estão os qualificativos.\n\nPosso seguir só com nome + CNPJ, ou com nome + CNPJ + endereço.',
+      ),
+    );
+    this.appendMessage(this.msg(s2, 'user', 'Compare as cláusulas de rescisão do contrato-2024.pdf com o modelo padrão.'));
+
+    this.pushAudit('node.register', 'Nodo registrado no PLEIADES Server (node_id: nd_7f3a)', 'notice');
+    this.pushAudit('model.inventory', 'Inventário Ollama atualizado: 6 modelos detectados', 'info');
+    this.pushAudit('whitelist.local', 'Modelo qwen2.5:14b compartilhado localmente', 'info');
+    this.pushAudit('permission.grant', 'Escrita aprovada por sessão em ~/Casos/operacao-marola', 'notice');
+    this.pushAudit('tool.exec', 'Ferramenta "extrair-entidades" executada (s1)', 'info');
+    this.pushAudit('git.commit', 'Commit a1c9f2e em operacao-marola', 'info');
+  }
+
+  private skill(
+    id: string,
+    name: string,
+    version: string,
+    kind: SkillPackage['kind'],
+    perms: string[],
+    sig: SkillPackage['signature_status'],
+  ): SkillPackage {
+    return {
+      skill_package_id: id,
+      name,
+      version,
+      kind,
+      origin: 'global',
+      install_path: `~/.pleiades/skills/${name}`,
+      enabled: true,
+      hash: Math.random().toString(16).slice(2, 14),
+      signature_status: sig,
+      declared_permissions: perms,
+      installed_at: iso(-20 * DAY),
+      updated_at: iso(-2 * DAY),
+    };
+  }
+
+  private seedSession(
+    title: string,
+    projectId: string | null,
+    provider: Session['provider'],
+    model: string,
+    path: Session['inference_path'],
+    policy: Session['inference_policy'],
+    when: number,
+  ): string {
+    const project = projectId ? this.getProject(projectId) : undefined;
+    const s: Session = {
+      session_id: uid('ses'),
+      title,
+      project_id: projectId,
+      workspace_id: project?.workspace_id ?? null,
+      provider,
+      model,
+      inference_path: path,
+      inference_policy: policy,
+      enabled_workflow_ids: project?.default_workflow_ids ?? [],
+      enabled_skill_ids: project?.default_skill_ids ?? [],
+      enabled_tool_ids: project?.default_tool_ids ?? [],
+      created_at: iso(when),
+      updated_at: iso(when),
+      last_activity_at: iso(when),
+      storage_policy: 'clear',
+      redaction_policy: 'off',
+    };
+    this.sessions.push(s);
+    this.messages.set(s.session_id, []);
+    return s.session_id;
+  }
+
+  private msg(sessionId: string, role: ChatMessage['role'], content: string): ChatMessage {
+    return {
+      message_id: uid('msg'),
+      session_id: sessionId,
+      role,
+      content,
+      mentions: [],
+      streaming: false,
+      created_at: iso(),
+      tool_call_ids: [],
+      diff_proposal_id: null,
+    };
+  }
+}

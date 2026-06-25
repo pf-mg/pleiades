@@ -1,0 +1,465 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
+import type {
+  ApprovalScope,
+  AuditEvent,
+  ChatMessage,
+  CreateProjectInput,
+  DiffProposal,
+  FileMention,
+  HarnessEvent,
+  ModelEndpoint,
+  PermissionRequest,
+  Project,
+  Session,
+  SkillPackage,
+  SystemStatus,
+} from '@pleiades/contracts';
+import { getClient } from './client';
+
+export type View = 'conversa' | 'modelos' | 'nodo' | 'skills' | 'atividade' | 'config';
+export type Theme = 'light' | 'dark';
+
+export interface ToolCallView {
+  tool_call_id: string;
+  tool_name: string;
+  arguments_payload: Record<string, unknown>;
+  status: 'running' | 'succeeded' | 'failed';
+  log_lines: string[];
+}
+export type PermView = PermissionRequest & { resolved?: 'approved' | 'denied' };
+export type UiMessage = ChatMessage & { permission_request_ids: string[] };
+
+interface AppState {
+  ready: boolean;
+  onboarded: boolean;
+  theme: Theme;
+  view: View;
+  status: SystemStatus | null;
+  models: ModelEndpoint[];
+  projects: Project[];
+  sessions: Session[];
+  skills: SkillPackage[];
+  audit: AuditEvent[];
+  activeSessionId: string | null;
+  messages: Record<string, UiMessage[]>;
+  toolCalls: Record<string, ToolCallView>;
+  perms: Record<string, PermView>;
+  diffs: Record<string, DiffProposal>;
+  pendingApprovals: number;
+
+  setTheme(t: Theme): void;
+  setView(v: View): void;
+  finishOnboarding(): void;
+  selectSession(id: string): void;
+  newSession(projectId?: string | null): Promise<void>;
+  createProject(input: CreateProjectInput): Promise<Project>;
+  sendMessage(content: string, mentions: FileMention[]): Promise<void>;
+  patchSession(patch: Partial<Session>): Promise<void>;
+  deleteSession(id: string): Promise<void>;
+  refreshModels(): Promise<void>;
+  resolvePermission(id: string, decision: 'approved' | 'denied', scope: ApprovalScope): Promise<void>;
+  resolveDiff(proposalId: string, decisions: Record<string, 'approved' | 'rejected'>): Promise<void>;
+  reloadAudit(): Promise<void>;
+}
+
+const Ctx = createContext<AppState | null>(null);
+
+export function useApp(): AppState {
+  const v = useContext(Ctx);
+  if (!v) throw new Error('useApp must be used within AppProvider');
+  return v;
+}
+
+export function useActiveSession(): Session | null {
+  const { sessions, activeSessionId } = useApp();
+  return sessions.find((s) => s.session_id === activeSessionId) ?? null;
+}
+
+export function useActiveProject(): Project | null {
+  const { projects } = useApp();
+  const session = useActiveSession();
+  if (!session?.project_id) return null;
+  return projects.find((p) => p.project_id === session.project_id) ?? null;
+}
+
+const ls = {
+  get: (k: string): string | null => {
+    try {
+      return localStorage.getItem(k);
+    } catch {
+      return null;
+    }
+  },
+  set: (k: string, v: string): void => {
+    try {
+      localStorage.setItem(k, v);
+    } catch {
+      /* ignore */
+    }
+  },
+};
+
+export function AppProvider({ children }: { children: ReactNode }): JSX.Element {
+  const client = useMemo(() => getClient(), []);
+
+  const [ready, setReady] = useState(false);
+  const [onboarded, setOnboarded] = useState(ls.get('pleiades.onboarded') === '1');
+  const [theme, setThemeState] = useState<Theme>((ls.get('pleiades.theme') as Theme) || 'light');
+  const [view, setView] = useState<View>('conversa');
+
+  const [status, setStatus] = useState<SystemStatus | null>(null);
+  const [models, setModels] = useState<ModelEndpoint[]>([]);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [sessions, setSessions] = useState<Session[]>([]);
+  const [skills, setSkills] = useState<SkillPackage[]>([]);
+  const [audit, setAudit] = useState<AuditEvent[]>([]);
+
+  const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
+  const [messages, setMessages] = useState<Record<string, UiMessage[]>>({});
+  const [toolCalls, setToolCalls] = useState<Record<string, ToolCallView>>({});
+  const [perms, setPerms] = useState<Record<string, PermView>>({});
+  const [diffs, setDiffs] = useState<Record<string, DiffProposal>>({});
+
+  const currentMsg = useRef<Record<string, string>>({});
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+  }, [theme]);
+
+  const setTheme = useCallback((t: Theme) => {
+    setThemeState(t);
+    ls.set('pleiades.theme', t);
+  }, []);
+
+  const finishOnboarding = useCallback(() => {
+    setOnboarded(true);
+    ls.set('pleiades.onboarded', '1');
+  }, []);
+
+  // Initial load.
+  useEffect(() => {
+    let alive = true;
+    void (async () => {
+      const [st, md, pj, se, sk, au] = await Promise.all([
+        client.getSystemStatus(),
+        client.listModels(),
+        client.listProjects(),
+        client.listSessions(),
+        client.listSkillPackages(),
+        client.listAuditEvents(),
+      ]);
+      if (!alive) return;
+      setStatus(st);
+      setModels(md);
+      setProjects(pj);
+      setSessions(se);
+      setSkills(sk);
+      setAudit(au);
+      const first = se[0]?.session_id ?? null;
+      setActiveSessionId(first);
+      if (first) {
+        const msgs = await client.getMessages(first);
+        setMessages((m) => ({ ...m, [first]: msgs.map(toUi) }));
+      }
+      setReady(true);
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [client]);
+
+  // Live harness events (RF-008 → UI).
+  useEffect(() => {
+    const off = client.onHarnessEvent((e: HarnessEvent) => handleEvent(e));
+    return off;
+
+    function handleEvent(e: HarnessEvent): void {
+      const sid = e.session_id;
+      switch (e.type) {
+        case 'message': {
+          const p = e.payload as {
+            message_id: string;
+            content?: string;
+            role?: string;
+            streaming?: boolean;
+            model?: string;
+            inference_path?: ChatMessage['inference_path'];
+          };
+          setMessages((all) => {
+            const list = all[sid] ? [...all[sid]!] : [];
+            const idx = list.findIndex((m) => m.message_id === p.message_id);
+            if (idx === -1) {
+              currentMsg.current[sid] = p.message_id;
+              list.push({
+                message_id: p.message_id,
+                session_id: sid,
+                role: 'assistant',
+                content: p.content ?? '',
+                mentions: [],
+                model: p.model,
+                inference_path: p.inference_path,
+                streaming: p.streaming ?? false,
+                created_at: e.timestamp,
+                tool_call_ids: [],
+                diff_proposal_id: null,
+                permission_request_ids: [],
+              });
+            } else if (typeof p.content === 'string') {
+              list[idx] = { ...list[idx]!, content: p.content };
+            }
+            return { ...all, [sid]: list };
+          });
+          break;
+        }
+        case 'token': {
+          const p = e.payload as { message_id: string; text: string };
+          setMessages((all) => {
+            const list = all[sid] ? [...all[sid]!] : [];
+            const idx = list.findIndex((m) => m.message_id === p.message_id);
+            if (idx >= 0) list[idx] = { ...list[idx]!, content: list[idx]!.content + p.text };
+            return { ...all, [sid]: list };
+          });
+          break;
+        }
+        case 'tool_call_start': {
+          const tc = e.payload as ToolCallView & { arguments_payload: Record<string, unknown> };
+          setToolCalls((m) => ({
+            ...m,
+            [tc.tool_call_id]: {
+              tool_call_id: tc.tool_call_id,
+              tool_name: tc.tool_name,
+              arguments_payload: tc.arguments_payload,
+              status: 'running',
+              log_lines: [],
+            },
+          }));
+          attachToCurrent(sid, (msg) => {
+            if (!msg.tool_call_ids.includes(tc.tool_call_id))
+              msg.tool_call_ids = [...msg.tool_call_ids, tc.tool_call_id];
+          });
+          break;
+        }
+        case 'tool_call_end': {
+          const p = e.payload as {
+            tool_call_id: string;
+            status: ToolCallView['status'];
+            log_lines: string[];
+          };
+          setToolCalls((m) => {
+            const prev = m[p.tool_call_id];
+            if (!prev) return m;
+            return { ...m, [p.tool_call_id]: { ...prev, status: p.status, log_lines: p.log_lines } };
+          });
+          break;
+        }
+        case 'permission_request': {
+          const req = e.payload as PermissionRequest;
+          setPerms((m) => ({ ...m, [req.request_id]: req }));
+          attachToCurrent(sid, (msg) => {
+            msg.permission_request_ids = [...msg.permission_request_ids, req.request_id];
+          });
+          break;
+        }
+        case 'diff_proposal': {
+          const dp = e.payload as DiffProposal;
+          setDiffs((m) => ({ ...m, [dp.proposal_id]: dp }));
+          attachToCurrent(sid, (msg) => {
+            msg.diff_proposal_id = dp.proposal_id;
+          });
+          break;
+        }
+        case 'done': {
+          const p = e.payload as { message_id: string };
+          setMessages((all) => {
+            const list = all[sid] ? [...all[sid]!] : [];
+            const idx = list.findIndex((m) => m.message_id === p.message_id);
+            if (idx >= 0) list[idx] = { ...list[idx]!, streaming: false };
+            return { ...all, [sid]: list };
+          });
+          delete currentMsg.current[sid];
+          // refresh sessions order (last_activity_at) + audit
+          void client.listSessions().then(setSessions);
+          break;
+        }
+        case 'error':
+          break;
+      }
+    }
+
+    function attachToCurrent(sid: string, mutate: (m: UiMessage) => void): void {
+      const mid = currentMsg.current[sid];
+      if (!mid) return;
+      setMessages((all) => {
+        const list = all[sid] ? [...all[sid]!] : [];
+        const idx = list.findIndex((m) => m.message_id === mid);
+        if (idx >= 0) {
+          const copy = { ...list[idx]! };
+          mutate(copy);
+          list[idx] = copy;
+        }
+        return { ...all, [sid]: list };
+      });
+    }
+  }, [client]);
+
+  const selectSession = useCallback(
+    (id: string) => {
+      setActiveSessionId(id);
+      setView('conversa');
+      if (!messages[id]) {
+        void client.getMessages(id).then((m) => setMessages((all) => ({ ...all, [id]: m.map(toUi) })));
+      }
+    },
+    [client, messages],
+  );
+
+  const newSession = useCallback(
+    async (projectId?: string | null) => {
+      const s = await client.createSession({ project_id: projectId ?? null });
+      setSessions((prev) => [s, ...prev]);
+      setMessages((m) => ({ ...m, [s.session_id]: [] }));
+      setActiveSessionId(s.session_id);
+      setView('conversa');
+    },
+    [client],
+  );
+
+  const createProject = useCallback(
+    async (input: CreateProjectInput): Promise<Project> => {
+      const p = await client.createProject(input);
+      setProjects((prev) => [...prev, p]);
+      return p;
+    },
+    [client],
+  );
+
+  const sendMessage = useCallback(
+    async (content: string, mentions: FileMention[]) => {
+      const sid = activeSessionId;
+      if (!sid) return;
+      const userMsg: UiMessage = {
+        message_id: `local_${Date.now()}`,
+        session_id: sid,
+        role: 'user',
+        content,
+        mentions,
+        streaming: false,
+        created_at: new Date().toISOString(),
+        tool_call_ids: [],
+        diff_proposal_id: null,
+        permission_request_ids: [],
+      };
+      setMessages((all) => ({ ...all, [sid]: [...(all[sid] ?? []), userMsg] }));
+      await client.sendMessage({ session_id: sid, content, mentions });
+    },
+    [activeSessionId, client],
+  );
+
+  const patchSession = useCallback(
+    async (patch: Partial<Session>) => {
+      if (!activeSessionId) return;
+      const updated = await client.updateSession(activeSessionId, patch);
+      setSessions((prev) => prev.map((s) => (s.session_id === updated.session_id ? updated : s)));
+    },
+    [activeSessionId, client],
+  );
+
+  const deleteSession = useCallback(
+    async (id: string) => {
+      await client.deleteSession(id);
+      setSessions((prev) => {
+        const next = prev.filter((s) => s.session_id !== id);
+        if (activeSessionId === id) setActiveSessionId(next[0]?.session_id ?? null);
+        return next;
+      });
+    },
+    [activeSessionId, client],
+  );
+
+  const refreshModels = useCallback(async () => {
+    setModels(await client.refreshModels());
+  }, [client]);
+
+  const reloadAudit = useCallback(async () => {
+    setAudit(await client.listAuditEvents());
+  }, [client]);
+
+  const resolvePermission = useCallback(
+    async (id: string, decision: 'approved' | 'denied', scope: ApprovalScope) => {
+      setPerms((m) => (m[id] ? { ...m, [id]: { ...m[id]!, resolved: decision } } : m));
+      await client.resolvePermission(id, decision, scope);
+      void reloadAudit();
+    },
+    [client, reloadAudit],
+  );
+
+  const resolveDiff = useCallback(
+    async (proposalId: string, decisions: Record<string, 'approved' | 'rejected'>) => {
+      setDiffs((m) => {
+        const dp = m[proposalId];
+        if (!dp) return m;
+        return {
+          ...m,
+          [proposalId]: {
+            ...dp,
+            files: dp.files.map((f) => ({ ...f, decision: decisions[f.file_id] ?? f.decision })),
+          },
+        };
+      });
+      await client.resolveDiff(proposalId, decisions);
+      void reloadAudit();
+    },
+    [client, reloadAudit],
+  );
+
+  const pendingApprovals =
+    Object.values(perms).filter((p) => !p.resolved).length +
+    Object.values(diffs).filter((d) => d.files.some((f) => f.decision === 'pending')).length;
+
+  const value: AppState = {
+    ready,
+    onboarded,
+    theme,
+    view,
+    status,
+    models,
+    projects,
+    sessions,
+    skills,
+    audit,
+    activeSessionId,
+    messages,
+    toolCalls,
+    perms,
+    diffs,
+    pendingApprovals,
+    setTheme,
+    setView,
+    finishOnboarding,
+    selectSession,
+    newSession,
+    createProject,
+    sendMessage,
+    patchSession,
+    deleteSession,
+    refreshModels,
+    resolvePermission,
+    resolveDiff,
+    reloadAudit,
+  };
+
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+}
+
+function toUi(m: ChatMessage): UiMessage {
+  return { ...m, permission_request_ids: [] };
+}

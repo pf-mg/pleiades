@@ -1,0 +1,241 @@
+import { useEffect, useState } from 'react';
+import {
+  ChevronRight,
+  File as FileIcon,
+  FolderOpen,
+  GitBranch,
+  GitCommitHorizontal,
+  Puzzle,
+  ShieldCheck,
+  Wrench,
+} from 'lucide-react';
+import type { GitProjectState, Project, WorkspaceFile } from '@pleiades/contracts';
+import { getClient } from '../client';
+import { useApp } from '../store';
+import { fileSize } from '../util';
+
+type Tab = 'arquivos' | 'git' | 'skills' | 'tools';
+
+export function ContextPanel({ project }: { project: Project }): JSX.Element {
+  const [tab, setTab] = useState<Tab>('arquivos');
+  const [files, setFiles] = useState<WorkspaceFile[]>([]);
+  const [git, setGit] = useState<GitProjectState | null>(null);
+
+  useEffect(() => {
+    const c = getClient();
+    void c.listWorkspaceFiles(project.project_id).then(setFiles);
+    void c.getGitState(project.project_id).then(setGit);
+  }, [project.project_id]);
+
+  return (
+    <section className="context">
+      <div className="ctx-tabs">
+        <Tabs tab={tab} setTab={setTab} />
+      </div>
+      <div className="ctx-body">
+        {tab === 'arquivos' && <FilesTab files={files} project={project} />}
+        {tab === 'git' && <GitTab git={git} project={project} />}
+        {tab === 'skills' && <SkillsTab project={project} />}
+        {tab === 'tools' && <ToolsTab project={project} />}
+      </div>
+    </section>
+  );
+}
+
+function Tabs({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => void }): JSX.Element {
+  const items: { id: Tab; label: string; Icon: typeof FileIcon }[] = [
+    { id: 'arquivos', label: 'Arquivos', Icon: FolderOpen },
+    { id: 'git', label: 'Git', Icon: GitBranch },
+    { id: 'skills', label: 'Skills', Icon: Puzzle },
+    { id: 'tools', label: 'Tools', Icon: Wrench },
+  ];
+  return (
+    <>
+      {items.map(({ id, label, Icon }) => (
+        <button key={id} className="ctx-tab" data-active={tab === id} onClick={() => setTab(id)}>
+          <Icon size={14} /> {label}
+        </button>
+      ))}
+    </>
+  );
+}
+
+function FilesTab({ files, project }: { files: WorkspaceFile[]; project: Project }): JSX.Element {
+  return (
+    <div>
+      <div className="ctx-section-title eyebrow">{project.root_path}</div>
+      {files.map((f) => (
+        <TreeNode key={f.file_id} node={f} depth={0} />
+      ))}
+      <p style={{ color: 'var(--faint)', fontSize: 11.5, marginTop: 14, lineHeight: 1.5 }}>
+        Cite arquivos com <span className="mono">@</span> no compositor. O agente só acessa esta pasta;
+        nada fora dela sem permissão explícita.
+      </p>
+    </div>
+  );
+}
+
+function TreeNode({ node, depth }: { node: WorkspaceFile; depth: number }): JSX.Element {
+  const [open, setOpen] = useState(depth < 1);
+  if (node.kind === 'dir') {
+    return (
+      <div>
+        <button className="tree-node" onClick={() => setOpen((o) => !o)}>
+          <ChevronRight
+            size={13}
+            className="chev"
+            style={{ transform: open ? 'rotate(90deg)' : 'none', transition: 'transform .2s', color: 'var(--faint)' }}
+          />
+          <FolderOpen size={14} color="var(--amber)" />
+          <span>{node.name}</span>
+        </button>
+        {open && node.children && (
+          <div className="tree-children">
+            {node.children.map((c) => (
+              <TreeNode key={c.file_id} node={c} depth={depth + 1} />
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  }
+  return (
+    <button className="tree-node" title={node.relative_path}>
+      <span style={{ width: 13 }} />
+      <FileIcon size={14} color="var(--muted)" />
+      <span>{node.name}</span>
+      <span className="fsize">{fileSize(node.size_bytes)}</span>
+    </button>
+  );
+}
+
+function GitTab({ git, project }: { git: GitProjectState | null; project: Project }): JSX.Element {
+  if (!git || !git.is_git_repo) {
+    return (
+      <div className="card" style={{ textAlign: 'center' }}>
+        <p style={{ color: 'var(--muted)' }}>Sem repositório Git nesta pasta.</p>
+        <button className="btn ghost sm" style={{ marginTop: 10 }}>
+          Inicializar repositório
+        </button>
+      </div>
+    );
+  }
+  const dirty = git.working_tree_status.unstaged + git.working_tree_status.untracked > 0;
+  return (
+    <div>
+      <div className="git-row">
+        <span className="gk">Branch</span>
+        <span className="gv" style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
+          <GitBranch size={13} color="var(--green)" /> {git.current_branch}
+        </span>
+      </div>
+      {git.remotes.map((r) => (
+        <div className="git-row" key={r.name}>
+          <span className="gk">{r.name}</span>
+          <span className="gv">{r.url}</span>
+        </div>
+      ))}
+      <div className="git-row">
+        <span className="gk">Política</span>
+        <span className="gv">{git.commit_policy === 'manual' ? 'commit manual' : 'auto após aprovação'}</span>
+      </div>
+
+      <div className="wt-stat">
+        <div className="wt">
+          <b>{git.working_tree_status.staged}</b>
+          <span>staged</span>
+        </div>
+        <div className="wt">
+          <b>{git.working_tree_status.unstaged}</b>
+          <span>modificados</span>
+        </div>
+        <div className="wt">
+          <b>{git.working_tree_status.untracked}</b>
+          <span>novos</span>
+        </div>
+      </div>
+
+      <button className="btn subtle sm" style={{ width: '100%' }} disabled={!dirty}>
+        <GitCommitHorizontal size={14} /> {dirty ? 'Revisar e commitar' : 'Árvore limpa'}
+      </button>
+      <p style={{ color: 'var(--faint)', fontSize: 11.5, marginTop: 12, lineHeight: 1.5 }}>
+        Último commit <span className="mono">{git.last_commit_hash}</span>. <b>push</b>, rebase e reset
+        exigem confirmação explícita.
+      </p>
+    </div>
+  );
+}
+
+function SkillsTab({ project }: { project: Project }): JSX.Element {
+  const { skills } = useApp();
+  const projectIds = new Set([
+    ...project.default_skill_ids,
+    ...project.default_workflow_ids,
+    ...project.default_tool_ids,
+  ]);
+  return (
+    <div>
+      <div className="ctx-section-title eyebrow">Herança da thread (§12A.5)</div>
+      {skills.map((sk) => {
+        const inherited = projectIds.has(sk.skill_package_id);
+        return (
+          <div className="skill-row" key={sk.skill_package_id}>
+            <div className="si">
+              <b>{sk.name}</b>
+              <div className="sm">
+                <span className="mono">{sk.version}</span>
+                <span className="tag" style={{ fontSize: 10 }}>
+                  {sk.kind}
+                </span>
+                {inherited && <span style={{ color: 'var(--green-ink)' }}>herdado do projeto</span>}
+              </div>
+            </div>
+            <span className="toggle" data-on={inherited} title={inherited ? 'Ativo (herdado)' : 'Inativo'} />
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function ToolsTab({ project }: { project: Project }): JSX.Element {
+  const tools = [
+    { name: 'ler_arquivo', scope: 'workspace', danger: false, on: true },
+    { name: 'buscar', scope: 'workspace', danger: false, on: true },
+    { name: 'aplicar_patch', scope: 'workspace · aprovação', danger: false, on: project.write_policy !== 'denied' },
+    { name: 'rodar_comando', scope: 'allowlist · aprovação', danger: false, on: project.command_policy !== 'denied' },
+    { name: 'acesso_rede', scope: 'bloqueado por padrão', danger: true, on: project.network_policy !== 'blocked' },
+    { name: 'remover_arquivo', scope: 'destrutivo · bloqueado', danger: true, on: false },
+  ];
+  return (
+    <div>
+      <div className="ctx-section-title eyebrow">Perfil: {profileLabel(project.permission_profile)}</div>
+      {tools.map((t) => (
+        <div className="skill-row" key={t.name}>
+          <div className="si">
+            <b className="mono" style={{ fontSize: 12.5 }}>
+              {t.name}
+            </b>
+            <div className="sm">
+              <span style={{ color: t.danger ? 'var(--red)' : 'var(--muted)' }}>{t.scope}</span>
+            </div>
+          </div>
+          <span
+            className="toggle"
+            data-on={t.on}
+            data-locked={t.danger && !t.on}
+            title={t.danger && !t.on ? 'Bloqueado por política' : ''}
+          />
+        </div>
+      ))}
+      <p style={{ color: 'var(--faint)', fontSize: 11.5, marginTop: 12, lineHeight: 1.5, display: 'flex', gap: 6 }}>
+        <ShieldCheck size={14} style={{ flexShrink: 0, marginTop: 1 }} />
+        Ferramentas perigosas ficam bloqueadas; o subprocesso Pi e scripts Python rodam sob a mesma sandbox.
+      </p>
+    </div>
+  );
+}
+
+function profileLabel(p: Project['permission_profile']): string {
+  return p === 'conservative' ? 'Conservador' : p === 'trusted_workspace' ? 'Workspace confiável' : 'Leitura livre';
+}
