@@ -75,6 +75,10 @@ npm run verify:server
 PLEIADES_API_URL=http://10.32.0.47:8000 \
 PLEIADES_NODE_TOKEN=<seu-node-token> \
 npm run dev
+
+PLEIADES_API_URL=http://10.32.0.47:8000 \
+PLEIADES_NODE_TOKEN=1F32F9DD-4360-4E9E-B514-EF5EF7CADBD5 \
+npm run dev
 ```
 
 **Windows (PowerShell):** `$env:` sets the variables for the current session, so you only need to

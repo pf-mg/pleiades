@@ -24,6 +24,16 @@ export function NewProjectModal({ onClose }: { onClose: () => void }): JSX.Eleme
   const [perm, setPerm] = useState<PermissionProfile>('trusted_workspace');
   const [autoCommit, setAutoCommit] = useState(false);
 
+  const chooseFolder = async (): Promise<void> => {
+    const selected = await window.pleiades?.selectDirectory?.();
+    if (!selected) return;
+    setRootPath(selected);
+    if (!name.trim()) {
+      const folderName = selected.split(/[\\/]/).filter(Boolean).pop();
+      if (folderName) setName(folderName);
+    }
+  };
+
   const submit = async (): Promise<void> => {
     const project = await createProject({
       name: name.trim() || 'Novo projeto',
@@ -54,7 +64,7 @@ export function NewProjectModal({ onClose }: { onClose: () => void }): JSX.Eleme
                 style={{ flex: 1 }}
                 placeholder="~/Casos/novo-caso"
               />
-              <button className="btn ghost" type="button" title="Escolher pasta…">
+              <button className="btn ghost" type="button" title="Escolher pasta…" onClick={() => void chooseFolder()}>
                 <FolderOpen size={15} /> Procurar
               </button>
             </div>

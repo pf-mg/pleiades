@@ -19,7 +19,12 @@ Em outra workstation ou terminal com Ollama local:
 cd pleiades-node
 PLEIADES_API_URL=http://localhost:8000 \
 PLEIADES_NODE_TOKEN=demo-node-token \
-PLEIADES_ALLOWED_MODELS=qwen3.5:4b,llama3.2:3b,qwen3.5:9b.gpt-oss:20b,translategemma:12b,gemma4:e4b,gemma4:26b,granite3.3:8b,qwen3.6:35b \
+PLEIADES_ALLOWED_MODELS=qwen3.5:4b,llama3.2:3b,qwen3.5:9b,gpt-oss:20b,translategemma:12b,gemma4:e4b,gemma4:26b,granite3.3:8b,qwen3.6:35b \
+python -m app.headless
+
+PLEIADES_API_URL=http://10.32.0.47:8000 \
+PLEIADES_NODE_TOKEN=1F32F9DD-4360-4E9E-B514-EF5EF7CADBD5 \
+PLEIADES_ALLOWED_MODELS=qwen3.5:4b,llama3.2:3b,qwen3.5:9b,translategemma:4b,gemma3:latest,granite3.3:8b \
 python -m app.headless
 
 --VERSÃO 2026-06-16 workstation Dell

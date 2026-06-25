@@ -59,7 +59,7 @@ export function ModelSelector(): JSX.Element | null {
       </button>
 
       {open && (
-        <div className="popover right">
+        <div className="popover up-right">
           {GROUP_ORDER.map(({ provider, label }) => {
             const group = models.filter((m) => m.provider === provider);
             if (group.length === 0) return null;

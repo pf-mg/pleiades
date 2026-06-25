@@ -65,6 +65,7 @@ interface AppState {
   sendMessage(content: string, mentions: FileMention[]): Promise<void>;
   patchSession(patch: Partial<Session>): Promise<void>;
   deleteSession(id: string): Promise<void>;
+  refreshStatus(): Promise<void>;
   refreshModels(): Promise<void>;
   resolvePermission(id: string, decision: 'approved' | 'denied', scope: ApprovalScope): Promise<void>;
   resolveDiff(proposalId: string, decisions: Record<string, 'approved' | 'rejected'>): Promise<void>;
@@ -385,6 +386,10 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
     [activeSessionId, client],
   );
 
+  const refreshStatus = useCallback(async () => {
+    setStatus(await client.getSystemStatus());
+  }, [client]);
+
   const refreshModels = useCallback(async () => {
     setModels(await client.refreshModels());
   }, [client]);
@@ -451,6 +456,7 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
     sendMessage,
     patchSession,
     deleteSession,
+    refreshStatus,
     refreshModels,
     resolvePermission,
     resolveDiff,

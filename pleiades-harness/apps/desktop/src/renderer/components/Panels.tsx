@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Boxes,
   CircleCheck,
@@ -31,9 +31,15 @@ export function ModelsPanel(): JSX.Element {
   const [busy, setBusy] = useState(false);
   const refresh = async (): Promise<void> => {
     setBusy(true);
-    await refreshModels();
-    setBusy(false);
+    try {
+      await refreshModels();
+    } finally {
+      setBusy(false);
+    }
   };
+  useEffect(() => {
+    void refresh();
+  }, []);
   const local = models.filter((m) => m.provider === 'local');
   const governed = models.filter((m) => m.provider !== 'local');
   return (
@@ -111,7 +117,10 @@ const STATE_TEXT: Record<ServiceStatus, string> = {
 };
 
 export function NodePanel(): JSX.Element {
-  const { status } = useApp();
+  const { status, refreshStatus } = useApp();
+  useEffect(() => {
+    void refreshStatus();
+  }, [refreshStatus]);
   if (!status) return <div className="panel-view" />;
   const items: { key: keyof SystemStatus; label: string; Icon: typeof Server; detail: string; state: ServiceStatus; recovery?: string }[] = [
     { key: 'node', label: 'Nodo PLEIADES', Icon: Cpu, detail: status.node.detail, state: status.node.state },

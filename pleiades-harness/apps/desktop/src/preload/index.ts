@@ -10,6 +10,9 @@ const api = {
   invoke<T>(method: string, ...args: unknown[]): Promise<T> {
     return ipcRenderer.invoke('pleiades:invoke', method, args) as Promise<T>;
   },
+  selectDirectory(): Promise<string | null> {
+    return ipcRenderer.invoke('pleiades:select-directory') as Promise<string | null>;
+  },
   onEvent(cb: (event: HarnessEvent) => void): () => void {
     const handler = (_e: unknown, event: HarnessEvent): void => cb(event);
     ipcRenderer.on('pleiades:event', handler);

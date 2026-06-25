@@ -10,31 +10,58 @@
  * stays conservative so we never ship a half-working agentic path — honest degradation (§5).
  */
 import { execFile } from 'node:child_process';
+import { existsSync, readdirSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { delimiter, join } from 'node:path';
 import { promisify } from 'node:util';
 import type { HarnessEventType, Project, SendMessageInput, Session } from '@pleiades/contracts';
 
 const run = promisify(execFile);
+const BASE_PATHS = [
+  '/opt/homebrew/bin',
+  '/usr/local/bin',
+  '/usr/bin',
+  '/bin',
+  '/usr/sbin',
+  '/sbin',
+];
+const WINDOWS_EXEC_NAMES = ['pi.cmd', 'pi.exe', 'pi.bat', 'pi.ps1'];
 
 type Emit = (session_id: string, type: HarnessEventType, payload: unknown) => void;
 
 export class PiHarness {
   private emit: Emit;
   private cachedAvailable: boolean | null = null;
+  private piCommand: string | null = null;
   private pendingPermissions = new Map<string, (d: 'approved' | 'denied') => void>();
 
   constructor(emit: Emit) {
     this.emit = emit;
   }
 
-  async available(): Promise<boolean> {
-    if (this.cachedAvailable !== null) return this.cachedAvailable;
-    try {
-      await run('pi', ['--version'], { timeout: 4000 });
-      this.cachedAvailable = true;
-    } catch {
-      this.cachedAvailable = false;
+  async available(force = false): Promise<boolean> {
+    if (!force && this.cachedAvailable !== null) return this.cachedAvailable;
+    for (const command of piCandidates()) {
+      try {
+        await run(command, ['--version'], {
+          timeout: 4000,
+          shell: process.platform === 'win32',
+          env: { ...process.env, PATH: augmentedPath() },
+        });
+        this.piCommand = command;
+        this.cachedAvailable = true;
+        return true;
+      } catch {
+        /* try the next candidate */
+      }
     }
+    this.piCommand = null;
+    this.cachedAvailable = false;
     return this.cachedAvailable;
+  }
+
+  commandLabel(): string {
+    return this.piCommand ?? 'pi';
   }
 
   /**
@@ -63,4 +90,62 @@ export class PiHarness {
   ): Promise<void> {
     /* Pi writes approved files on disk once enabled; no-op until then. */
   }
+}
+
+function augmentedPath(): string {
+  const parts = [...nodeManagerBinDirs(), ...platformBasePaths(), process.env.PATH ?? ''];
+  return [...new Set(parts.filter(Boolean))].join(delimiter);
+}
+
+function piCandidates(): string[] {
+  const candidates = ['pi'];
+  for (const dir of nodeManagerBinDirs()) {
+    for (const name of executableNames()) {
+      const candidate = join(dir, name);
+      if (existsSync(candidate)) candidates.push(candidate);
+    }
+  }
+  return [...new Set(candidates)];
+}
+
+function executableNames(): string[] {
+  return process.platform === 'win32' ? WINDOWS_EXEC_NAMES : ['pi'];
+}
+
+function nodeManagerBinDirs(): string[] {
+  if (process.platform === 'win32') return windowsNodeBinDirs();
+  return unixNvmBinDirs();
+}
+
+function unixNvmBinDirs(): string[] {
+  const versionsDir = join(homedir(), '.nvm', 'versions', 'node');
+  try {
+    return readdirSync(versionsDir)
+      .filter((name) => name.startsWith('v'))
+      .sort()
+      .reverse()
+      .map((name) => join(versionsDir, name, 'bin'));
+  } catch {
+    return [];
+  }
+}
+
+function windowsNodeBinDirs(): string[] {
+  return [
+    process.env.NVM_SYMLINK,
+    process.env.NVM_HOME,
+    process.env.APPDATA ? join(process.env.APPDATA, 'npm') : undefined,
+    process.env.LOCALAPPDATA ? join(process.env.LOCALAPPDATA, 'Programs', 'nodejs') : undefined,
+    process.env.ProgramFiles ? join(process.env.ProgramFiles, 'nodejs') : undefined,
+    process.env['ProgramFiles(x86)'] ? join(process.env['ProgramFiles(x86)'], 'nodejs') : undefined,
+    join(homedir(), 'AppData', 'Roaming', 'npm'),
+  ].filter((p): p is string => !!p);
+}
+
+function platformBasePaths(): string[] {
+  if (process.platform !== 'win32') return BASE_PATHS;
+  return [
+    process.env.SystemRoot ? join(process.env.SystemRoot, 'System32') : undefined,
+    process.env.SystemRoot,
+  ].filter((p): p is string => !!p);
 }
