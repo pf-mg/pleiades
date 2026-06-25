@@ -1,0 +1,116 @@
+import { useState } from 'react';
+import { FolderOpen } from 'lucide-react';
+import type { PermissionProfile, SecrecyProfile } from '@pleiades/contracts';
+import { useApp } from '../store';
+
+const SECRECY: { id: SecrecyProfile; title: string; desc: string }[] = [
+  { id: 'local_strict', title: 'Local estrito', desc: 'Apenas local_only; conteúdo de arquivos nunca sai da máquina.' },
+  { id: 'institutional_internal', title: 'Institucional interno', desc: 'Permite PLEIADES Server e/ou OpenShift AI conforme a organização.' },
+  { id: 'pi_subscriptions_allowed', title: 'Pi / assinaturas', desc: 'Permite provedores autenticados no Pi (tratados como externos).' },
+  { id: 'mixed_controlled', title: 'Misto controlado', desc: 'Combina destinos com confirmação antes de enviar conteúdo não local.' },
+];
+
+const PERMISSION: { id: PermissionProfile; title: string; desc: string }[] = [
+  { id: 'conservative', title: 'Conservador', desc: 'Toda escrita, comando, rede e envio externo pede aprovação.' },
+  { id: 'trusted_workspace', title: 'Workspace confiável', desc: 'Leitura/escrita e comandos seguros automáticos no workspace.' },
+  { id: 'free_read', title: 'Leitura livre', desc: 'Leitura/busca automáticas; qualquer escrita/comando pede aprovação.' },
+];
+
+export function NewProjectModal({ onClose }: { onClose: () => void }): JSX.Element {
+  const { createProject, newSession } = useApp();
+  const [name, setName] = useState('');
+  const [rootPath, setRootPath] = useState('~/');
+  const [secrecy, setSecrecy] = useState<SecrecyProfile>('local_strict');
+  const [perm, setPerm] = useState<PermissionProfile>('trusted_workspace');
+  const [autoCommit, setAutoCommit] = useState(false);
+
+  const submit = async (): Promise<void> => {
+    const project = await createProject({
+      name: name.trim() || 'Novo projeto',
+      root_path: rootPath.trim() || '~/',
+      secrecy_profile: secrecy,
+      permission_profile: perm,
+      git_policy: autoCommit ? 'auto_on_approval' : 'manual',
+    });
+    await newSession(project.project_id);
+    onClose();
+  };
+
+  return (
+    <div className="scrim" onMouseDown={onClose}>
+      <div className="modal" onMouseDown={(e) => e.stopPropagation()}>
+        <div className="modal-head">
+          <h3>Adicionar projeto</h3>
+          <p>Escolha uma pasta como projeto e defina sigilo, inferência, permissões e Git — ao estilo Codex.</p>
+        </div>
+        <div className="modal-body">
+          <div className="form-field">
+            <label>Pasta raiz</label>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <input
+                type="text"
+                value={rootPath}
+                onChange={(e) => setRootPath(e.target.value)}
+                style={{ flex: 1 }}
+                placeholder="~/Casos/novo-caso"
+              />
+              <button className="btn ghost" type="button" title="Escolher pasta…">
+                <FolderOpen size={15} /> Procurar
+              </button>
+            </div>
+          </div>
+          <div className="form-field">
+            <label>Nome do projeto</label>
+            <input type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder="Operação…" />
+          </div>
+
+          <div className="form-field">
+            <label>Nível de sigilo / rotas de inferência</label>
+            <div className="choice-grid">
+              {SECRECY.map((s) => (
+                <button key={s.id} className="choice" data-on={secrecy === s.id} onClick={() => setSecrecy(s.id)} type="button">
+                  <span className="radio" />
+                  <span className="c-body">
+                    <b>{s.title}</b>
+                    <p>{s.desc}</p>
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="form-field">
+            <label>Perfil de permissão</label>
+            <div className="choice-grid">
+              {PERMISSION.map((p) => (
+                <button key={p.id} className="choice" data-on={perm === p.id} onClick={() => setPerm(p.id)} type="button">
+                  <span className="radio" />
+                  <span className="c-body">
+                    <b>{p.title}</b>
+                    <p>{p.desc}</p>
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="set-row" style={{ borderBottom: 0, paddingBottom: 0 }}>
+            <div className="sr-info">
+              <b>Commit automático após aprovação</b>
+              <p>push, rebase e reset sempre exigem confirmação explícita.</p>
+            </div>
+            <span className="toggle" data-on={autoCommit} onClick={() => setAutoCommit((v) => !v)} role="switch" />
+          </div>
+        </div>
+        <div className="modal-foot">
+          <button className="btn ghost" onClick={onClose}>
+            Cancelar
+          </button>
+          <button className="btn" onClick={() => void submit()}>
+            Adicionar projeto
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

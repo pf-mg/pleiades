@@ -1,0 +1,29 @@
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { defineConfig } from 'vite';
+import react from '@vitejs/plugin-react';
+
+/**
+ * Browser-preview build of the renderer (no Electron). With no `window.pleiades` bridge
+ * present, the renderer falls back to an in-process mock backend — handy for design review
+ * and screenshots. `npm run preview:web` from the repo root serves this.
+ */
+const dir = fileURLToPath(new URL('.', import.meta.url));
+const pkg = (name: string) => resolve(dir, `../../packages/${name}/src/index.ts`);
+
+export default defineConfig({
+  root: resolve(dir, 'src/renderer'),
+  plugins: [react()],
+  resolve: {
+    alias: {
+      '@pleiades/contracts': pkg('contracts'),
+      '@pleiades/core': pkg('core'),
+      '@pleiades/harness-adapter': pkg('harness-adapter'),
+      '@pleiades/project-store': pkg('project-store'),
+      '@renderer': resolve(dir, 'src/renderer'),
+      '@shared': resolve(dir, 'src/shared'),
+    },
+  },
+  server: { port: 5181, strictPort: false },
+  build: { outDir: resolve(dir, 'dist-web'), emptyOutDir: true },
+});

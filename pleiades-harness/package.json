@@ -1,0 +1,24 @@
+{
+  "name": "pleiades-harness",
+  "version": "0.1.0",
+  "private": true,
+  "description": "PLEIADES Desktop Harness — Electron/TypeScript desktop interface for the PLEIADES chatbot and agentic harness (spec: desktop-harness-requirements-v3b.md)",
+  "license": "UNLICENSED",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace @pleiades/desktop",
+    "preview:web": "npm run preview:web --workspace @pleiades/desktop",
+    "build": "npm run build --workspace @pleiades/desktop",
+    "typecheck": "tsc -b",
+    "lint": "echo \"(lint not configured in MVP scaffold)\""
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "typescript": "^5.5.4"
+  }
+}
