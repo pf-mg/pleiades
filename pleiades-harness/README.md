@@ -4,12 +4,26 @@ Desktop interface (Electron + React + TypeScript) for the PLEIADES chatbot and t
 agentic harness. Implements the product surface defined in
 [`docs/desktop-harness-requirements-v3b.md`](../docs/desktop-harness-requirements-v3b.md).
 
-> **Status — GUI-first foundation.** This pass delivers the full desktop UI and the monorepo
-> architecture from §13B, runnable end-to-end. The backend (model inventory, sessions, Git,
-> harness events) runs as **typed mocks with simulated streaming** so every screen is
-> demonstrable. Real wiring — rewriting the Python node in TS (registration, heartbeat, Ollama
-> with proxy-env disabled per §6.2), spawning Pi over RPC JSONL, SQLite persistence, OS sandbox
-> and Git — slots in behind the same contracts without UI changes.
+> **Status — real local backend (Phase 1–2 done).** The Electron app now runs on a **real
+> node backend**: dynamic Ollama inventory + security checks (§6.2), real **streaming** local
+> chat with multi-turn history, durable JSON persistence under `~/.pleiades`, real workspace
+> filesystem + `@`-mention content with boundary enforcement, and real Git state. The mock
+> backend is kept only for `preview:web` (browser design review).
+>
+> | Capability | Electron (real) | Notes |
+> |---|---|---|
+> | Local chat (`local_only`) | ✅ real, streaming | App → Ollama, proxy-env never consulted |
+> | Model inventory / governance | ✅ real | `GET /api/tags`, dynamic refresh |
+> | Sessions / projects / messages | ✅ real, persisted | `~/.pleiades/store.json` (SQLite is the later target) |
+> | Workspace files + `@`-mentions | ✅ real | fs walk + content read, boundary-checked |
+> | Git per project | ✅ real | branch/remotes/status/last-commit via `git` |
+> | System status / onboarding | ✅ real | probes Ollama, Pi binary, server reachability |
+> | `pleiades_server` (governed) | ✅ implemented | register + Application API Key + heartbeat + `/chat`; set creds to connect (see below) |
+> | Agentic (tools/diff via **Pi**) | ⏳ Phase 3 | gated off → falls back to streaming chat w/ file context |
+> | `openshift_ai` | ⏳ Phase 4b | honest placeholder until institutional contract is final |
+>
+> Remaining: spawn Pi over `--mode json/rpc` and translate its events (§14.8), routed by path
+> (local→Ollama, `pi_provider`→Pi's authenticated providers); OpenShift AI; OS sandbox.
 
 ## Layout (monorepo, npm workspaces)
 
@@ -40,6 +54,31 @@ npm run preview:web         # renderer in a browser at http://localhost:5181 (mo
 npm run build               # package the renderer + main + preload
 npm run typecheck           # tsc across the workspace
 ```
+
+### Connect to a PLEIADES Server (Phase 4) — ready to run
+
+The governed path (`pleiades_server`) is implemented and waits only on a credential. The Node
+Token only registers/heartbeats; inference uses the Application API Key obtained automatically via
+`/node/console-key` (§15.1). Point the app at a live instance with two env vars:
+
+```bash
+# 1) Verify the full server path end-to-end WITHOUT the UI
+#    (health → register → Application API Key → heartbeat → governed /chat):
+PLEIADES_API_URL=http://10.32.0.47:8000 \
+PLEIADES_NODE_TOKEN=<seu-node-token> \
+npm run verify:server
+
+# 2) Run the desktop app already connected to that server
+#    (registers on startup, then pleiades_server models become selectable):
+PLEIADES_API_URL=http://10.32.0.47:8000 \
+PLEIADES_NODE_TOKEN=<seu-node-token> \
+npm run dev
+```
+
+Alternatively, persist the credentials (no env needed next time) in
+`~/.pleiades/settings.json` — `{ "apiUrl": "http://10.32.0.47:8000", "nodeToken": "<token>" }`.
+The Application API Key is fetched and cached there automatically after the first connect.
+(Secrets in a JSON file is an MVP limitation; the OS vault is the target per §15.1.)
 
 ## What the UI demonstrates
 

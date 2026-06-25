@@ -1,0 +1,312 @@
+/**
+ * Real, node-backed implementation of PleiadesClient for the Electron main process.
+ *
+ * Phase 1–2 (this file): durable JSON persistence, dynamic Ollama inventory + security checks,
+ * real streaming local chat with multi-turn history, real workspace filesystem + @-mention
+ * content, and real Git state. The agentic (Pi) and PLEIADES Server paths are layered on top
+ * via the same HarnessEvent contract (see piHarness.ts). The mock backend remains for
+ * `preview:web` browser design review.
+ */
+import type {
+  AuditEvent,
+  ChatMessage,
+  CreateProjectInput,
+  GitProjectState,
+  HarnessEvent,
+  HarnessEventType,
+  ModelEndpoint,
+  Project,
+  SendMessageInput,
+  Session,
+  SkillPackage,
+  SystemStatus,
+  WorkspaceFile,
+} from '@pleiades/contracts';
+import { OllamaClient, type ChatTurn } from '@pleiades/core/ollama';
+import { JsonStore } from '@pleiades/project-store/json-store';
+import { listWorkspaceFiles, readMention } from '@pleiades/project-store/fs-workspace';
+import { getGitState } from '@pleiades/project-store/git';
+import type { Backend } from '@shared/backend';
+import { PiHarness } from './piHarness';
+import { ServerConnector } from './serverConnector';
+
+let n = 0;
+const uid = (p: string): string => `${p}_${Date.now().toString(36)}${(n++).toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+
+export function createRealBackend(): Backend {
+  const store = new JsonStore();
+  const ollama = new OllamaClient(process.env.OLLAMA_URL || 'http://127.0.0.1:11434');
+  const listeners = new Set<(e: HarnessEvent) => void>();
+  const pi = new PiHarness(emit);
+  const server = new ServerConnector();
+
+  let models: ModelEndpoint[] = [];
+  let piAvailable: boolean | null = null;
+  let serverKicked = false;
+
+  const localModelIds = (): string[] => models.filter((m) => m.provider === 'local').map((m) => m.model_id);
+
+  /** Lazily register + connect to the PLEIADES Server (if configured) on first status/model read. */
+  async function ensureServer(): Promise<void> {
+    if (serverKicked || !server.isConfigured()) return;
+    serverKicked = true;
+    await ensureModels();
+    const sec = await ollama.validateSecurity();
+    await server.connect('pleiades-harness', sec.safe_to_use, localModelIds);
+  }
+
+  function emit(session_id: string, type: HarnessEventType, payload: unknown): void {
+    const event: HarnessEvent = {
+      event_id: uid('evt'),
+      session_id,
+      type,
+      payload,
+      payload_storage_policy: 'clear',
+      timestamp: new Date().toISOString(),
+    };
+    for (const l of listeners) l(event);
+  }
+
+  async function ensureModels(): Promise<ModelEndpoint[]> {
+    try {
+      models = await ollama.listModels();
+      if (models[0]) store.setDefaultModel(models[0].model_id);
+    } catch {
+      models = [];
+    }
+    return models;
+  }
+
+  async function probePi(): Promise<boolean> {
+    if (piAvailable !== null) return piAvailable;
+    piAvailable = await pi.available();
+    return piAvailable;
+  }
+
+  /** Compose the prompt sent to the model: history + @-mention file contents (RF-011). */
+  function buildTurns(session: Session, history: ChatMessage[], input: SendMessageInput, project?: Project): ChatTurn[] {
+    const turns: ChatTurn[] = [
+      { role: 'system', content: 'Você é o PLEIADES, um assistente técnico local. Responda no idioma do usuário, de forma objetiva.' },
+    ];
+    for (const m of history) {
+      if (m.role === 'user' || m.role === 'assistant') turns.push({ role: m.role, content: m.content });
+    }
+    let content = input.content;
+    if (project && input.mentions.length > 0) {
+      const blocks: string[] = [];
+      for (const mention of input.mentions) {
+        const res = readMention(project.root_path, mention.relative_path);
+        if (res.ok) {
+          blocks.push(`### ${mention.relative_path}${res.truncated ? ' (truncado)' : ''}\n\`\`\`\n${res.text}\n\`\`\``);
+        } else {
+          blocks.push(`### ${mention.relative_path}\n(não foi possível ler: ${res.reason})`);
+        }
+      }
+      content = `${content}\n\n[Arquivos anexados]\n${blocks.join('\n\n')}`;
+    }
+    turns.push({ role: 'user', content });
+    return turns;
+  }
+
+  async function runInference(session: Session, input: SendMessageInput): Promise<void> {
+    const sid = session.session_id;
+    const project = session.project_id ? store.getProject(session.project_id) : undefined;
+    const history = store.getMessages(sid).filter((m) => m.message_id !== '__pending');
+    const messageId = uid('msg');
+    const path = session.inference_path;
+    const agentic = !!project && (input.mentions.length > 0 || isAgenticIntent(input.content));
+
+    // Agentic local path → real Pi subprocess (tools, diffs, permission gates) when enabled.
+    if (agentic && path === 'local_only' && project && (await pi.canRunAgentic())) {
+      await pi.run(session, input, project, messageId, (text) => persistAssistant(sid, messageId, text, session));
+      return;
+    }
+
+    if (path === 'local_only') {
+      emit(sid, 'message', { message_id: messageId, role: 'assistant', streaming: true, model: session.model, inference_path: path });
+      const turns = buildTurns(session, history, input, project);
+      try {
+        const full = await ollama.chatStream(session.model, turns, (delta) => emit(sid, 'token', { message_id: messageId, text: delta }));
+        persistAssistant(sid, messageId, full, session);
+      } catch (err) {
+        const msg = `⚠️ Falha ao chamar o Ollama: ${(err as Error).message}. Verifique se o modelo \`${session.model}\` está instalado (\`ollama pull\`).`;
+        emit(sid, 'token', { message_id: messageId, text: msg });
+        persistAssistant(sid, messageId, msg, session);
+      }
+      emit(sid, 'done', { message_id: messageId });
+      return;
+    }
+
+    // Governed path → PLEIADES Server (non-streaming in the MVP, §10A): show progress, deliver.
+    if (path === 'pleiades_server' && server.canServe()) {
+      emit(sid, 'message', { message_id: messageId, role: 'assistant', streaming: false, model: session.model, inference_path: path });
+      const turns = buildTurns(session, history, input, project);
+      try {
+        const text = await server.chat(session.model, turns, sid);
+        emit(sid, 'message', { message_id: messageId, content: text });
+        persistAssistant(sid, messageId, text, session);
+      } catch (err) {
+        const note = `⚠️ Falha no PLEIADES Server: ${(err as Error).message}.`;
+        emit(sid, 'message', { message_id: messageId, content: note });
+        persistAssistant(sid, messageId, note, session);
+      }
+      emit(sid, 'done', { message_id: messageId });
+      return;
+    }
+
+    // Other remote/external paths — not yet connected in this build (honest degradation, §5).
+    emit(sid, 'message', { message_id: messageId, role: 'assistant', streaming: false, model: session.model, inference_path: path });
+    const note = pathPlaceholder(path);
+    emit(sid, 'message', { message_id: messageId, content: note });
+    persistAssistant(sid, messageId, note, session);
+    emit(sid, 'done', { message_id: messageId });
+  }
+
+  function persistAssistant(sid: string, messageId: string, content: string, session: Session): void {
+    store.appendMessage({
+      message_id: messageId,
+      session_id: sid,
+      role: 'assistant',
+      content,
+      mentions: [],
+      model: session.model,
+      inference_path: session.inference_path,
+      streaming: false,
+      created_at: new Date().toISOString(),
+      tool_call_ids: [],
+      diff_proposal_id: null,
+    });
+  }
+
+  return {
+    async getSystemStatus(): Promise<SystemStatus> {
+      void ensureServer();
+      const sec = await ollama.validateSecurity();
+      const pingPi = await probePi();
+      const srv = server.status();
+      return {
+        node: {
+          state: !srv.configured ? 'unconfigured' : srv.connected ? 'active' : 'degraded',
+          node_id: srv.node_id,
+          detail: srv.configured ? (srv.connected ? `Registrado · ${srv.node_id}` : 'Aguardando servidor') : 'Modo somente-local (sem servidor)',
+        },
+        server: {
+          state: !srv.configured ? 'unconfigured' : srv.connected ? 'active' : 'disconnected',
+          url: srv.url,
+          detail: srv.detail,
+        },
+        openshift_ai: { state: 'unavailable', detail: 'Endpoint institucional não configurado' },
+        ollama: { state: sec.safe_to_use ? 'active' : 'degraded', secure: sec.safe_to_use, detail: sec.safe_to_use ? `${sec.ollama_url} · ${localModelIds().length} modelos · origem verificada` : `Inseguro: ${sec.warnings.join(', ') || 'verifique o runtime'}` },
+        pi: { state: pingPi ? 'active' : 'unavailable', detail: pingPi ? 'Harness Pi disponível (subprocesso)' : 'Pi não encontrado no PATH — chat básico' },
+        offline: srv.configured ? !srv.connected : true,
+      };
+    },
+    async listModels(): Promise<ModelEndpoint[]> {
+      void ensureServer();
+      const local = await ensureModels();
+      return [...local, ...server.serverModels()];
+    },
+    async refreshModels(): Promise<ModelEndpoint[]> {
+      store.pushAudit('model.inventory', 'Inventário atualizado', 'info');
+      const local = await ensureModels();
+      return [...local, ...server.serverModels()];
+    },
+
+    async listProjects(): Promise<Project[]> {
+      return store.listProjects();
+    },
+    async createProject(input: CreateProjectInput): Promise<Project> {
+      return store.createProject(input);
+    },
+    async getGitState(projectId: string): Promise<GitProjectState | null> {
+      const project = store.getProject(projectId);
+      if (!project) return null;
+      try {
+        return await getGitState(projectId, project.root_path);
+      } catch {
+        return null;
+      }
+    },
+    async listWorkspaceFiles(projectId: string): Promise<WorkspaceFile[]> {
+      const project = store.getProject(projectId);
+      if (!project) return [];
+      try {
+        return listWorkspaceFiles(project.root_path);
+      } catch {
+        return [];
+      }
+    },
+
+    async listSessions(): Promise<Session[]> {
+      return store.listSessions();
+    },
+    async getSession(sessionId: string): Promise<Session | null> {
+      return store.getSession(sessionId);
+    },
+    async createSession(input): Promise<Session> {
+      await ensureModels();
+      return store.createSession(input);
+    },
+    async updateSession(sessionId, patch): Promise<Session> {
+      return store.updateSession(sessionId, patch);
+    },
+    async deleteSession(sessionId): Promise<void> {
+      store.deleteSession(sessionId);
+    },
+
+    async getMessages(sessionId): Promise<ChatMessage[]> {
+      return store.getMessages(sessionId);
+    },
+    async sendMessage(input: SendMessageInput): Promise<void> {
+      const session = store.getSession(input.session_id);
+      if (!session) throw new Error('session not found');
+      store.appendMessage({
+        message_id: uid('msg'),
+        session_id: input.session_id,
+        role: 'user',
+        content: input.content,
+        mentions: input.mentions,
+        streaming: false,
+        created_at: new Date().toISOString(),
+        tool_call_ids: [],
+        diff_proposal_id: null,
+      });
+      void runInference(session, input);
+    },
+
+    async listSkillPackages(): Promise<SkillPackage[]> {
+      return store.listSkillPackages();
+    },
+    async listAuditEvents(): Promise<AuditEvent[]> {
+      return store.listAuditEvents();
+    },
+
+    async resolvePermission(requestId, decision): Promise<void> {
+      pi.resolvePermission(requestId, decision);
+      store.pushAudit('permission.' + (decision === 'approved' ? 'grant' : 'deny'), `Permissão ${decision === 'approved' ? 'concedida' : 'negada'} (${requestId})`, 'notice');
+    },
+    async resolveDiff(proposalId, decisions): Promise<void> {
+      const approved = Object.entries(decisions).filter(([, d]) => d === 'approved');
+      await pi.applyDiff(proposalId, decisions, (kind, summary) => store.pushAudit(kind, summary, 'notice'));
+      store.pushAudit('patch.apply', `Diff ${proposalId}: ${approved.length} arquivo(s) aplicados`, 'notice');
+    },
+
+    onHarnessEvent(cb): () => void {
+      listeners.add(cb);
+      return () => listeners.delete(cb);
+    },
+    tapEvents(cb): () => void {
+      listeners.add(cb);
+      return () => listeners.delete(cb);
+    },
+  };
+}
+
+function isAgenticIntent(content: string): boolean {
+  return /\b(csv|extrai|gere|gerar|edita|editar|patch|aplicar|crie|criar|arquivo|planilha|refator)\b/i.test(content);
+}
+
+function pathPlaceholder(path: Session['inference_path']): string {
+  const dest = path === 'pleiades_server' ? 'o PLEIADES Server' : path === 'openshift_ai' ? 'o Red Hat OpenShift AI' : 'um provedor autenticado do Pi';
+  return `Este caminho de inferência (**${dest}**) ainda não está conectado neste build. Configure o destino em **Configurações**, ou troque para um modelo **local** (Ollama) para conversar agora — o caminho local já está totalmente funcional, com streaming.`;
+}

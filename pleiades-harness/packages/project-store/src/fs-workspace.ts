@@ -1,0 +1,94 @@
+/**
+ * Real workspace filesystem access (node-only). Walks the project root for the file tree
+ * (RF-010) and reads file content for @-mentions (RF-011), always enforcing the workspace
+ * boundary: a resolved path that escapes the root is refused (§15.2 "never index files outside
+ * the workspace"). Imported only by the Electron main process.
+ */
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import type { WorkspaceFile } from '@pleiades/contracts';
+
+const IGNORE = new Set(['.git', 'node_modules', '.DS_Store', 'dist', 'out', '.vite', '.next', '__pycache__', '.venv']);
+const MAX_ENTRIES = 4000;
+const MAX_DEPTH = 6;
+
+export function resolveRoot(root: string): string {
+  const expanded = root.startsWith('~') ? path.join(os.homedir(), root.slice(1)) : root;
+  return path.resolve(expanded);
+}
+
+export function listWorkspaceFiles(root: string): WorkspaceFile[] {
+  const base = resolveRoot(root);
+  let count = 0;
+
+  const walk = (dir: string, rel: string, depth: number): WorkspaceFile[] => {
+    if (depth > MAX_DEPTH || count > MAX_ENTRIES) return [];
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return [];
+    }
+    const nodes: WorkspaceFile[] = [];
+    entries.sort((a, b) => {
+      if (a.isDirectory() !== b.isDirectory()) return a.isDirectory() ? -1 : 1;
+      return a.name.localeCompare(b.name);
+    });
+    for (const e of entries) {
+      if (IGNORE.has(e.name) || e.name.startsWith('.')) continue;
+      if (++count > MAX_ENTRIES) break;
+      const childRel = rel ? `${rel}/${e.name}` : e.name;
+      const abs = path.join(dir, e.name);
+      if (e.isDirectory()) {
+        nodes.push({
+          file_id: childRel,
+          name: e.name,
+          relative_path: childRel,
+          kind: 'dir',
+          size_bytes: null,
+          children: walk(abs, childRel, depth + 1),
+        });
+      } else if (e.isFile()) {
+        let size: number | null = null;
+        try {
+          size = fs.statSync(abs).size;
+        } catch {
+          /* ignore */
+        }
+        nodes.push({ file_id: childRel, name: e.name, relative_path: childRel, kind: 'file', size_bytes: size });
+      }
+    }
+    return nodes;
+  };
+
+  return walk(base, '', 0);
+}
+
+export interface MentionContent {
+  relative_path: string;
+  ok: boolean;
+  truncated: boolean;
+  text: string;
+  reason?: string;
+}
+
+/** Read a mentioned file's text, refusing anything outside the workspace boundary. */
+export function readMention(root: string, relativePath: string, maxBytes = 200_000): MentionContent {
+  const base = resolveRoot(root);
+  const abs = path.resolve(base, relativePath);
+  if (abs !== base && !abs.startsWith(base + path.sep)) {
+    return { relative_path: relativePath, ok: false, truncated: false, text: '', reason: 'fora do workspace' };
+  }
+  try {
+    const stat = fs.statSync(abs);
+    const truncated = stat.size > maxBytes;
+    const fd = fs.openSync(abs, 'r');
+    const buf = Buffer.alloc(Math.min(stat.size, maxBytes));
+    fs.readSync(fd, buf, 0, buf.length, 0);
+    fs.closeSync(fd);
+    return { relative_path: relativePath, ok: true, truncated, text: buf.toString('utf8') };
+  } catch (err) {
+    return { relative_path: relativePath, ok: false, truncated: false, text: '', reason: (err as Error).message };
+  }
+}
