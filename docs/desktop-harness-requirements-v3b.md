@@ -61,7 +61,7 @@ Persona líder do MVP: usuário técnico/perito (4.1). As demais são atendidas,
 
 ### 4.1 Usuário técnico ou perito — persona líder
 
-Conversa com modelos, analisa arquivos, gera scripts, revisa documentos e executa tarefas assistidas sem enviar dados sensíveis para serviços externos. Tolera densidade e controle fino, mas **não deve precisar de terminal nem de edição manual de configuração** para começar.
+Conversa com modelos, analisa e produz arquivos, revisa documentos e executa tarefas assistidas (até mesmo por meio de execução local segura de scripts) sem enviar dados sensíveis para serviços externos. Tolera densidade e controle fino, mas **não deve precisar de terminal nem de edição manual de configuração** para começar.
 
 ### 4.2 Operador de nodo
 
@@ -313,7 +313,7 @@ Critérios de aceite:
 
 Prioridade: obrigatório para harness
 
-Conectar cada projeto-pasta a um repositório Git existente ou novo, usando a configuração já presente na pasta quando houver, e permitir histórico de versões por commits manuais ou automáticos.
+Seguindo desejo do usuário, permitir conectar cada projeto-pasta a um repositório Git existente ou novo, usando a configuração já presente na pasta quando houver, e permitir histórico de versões por commits manuais ou automáticos.
 
 Critérios de aceite:
 
@@ -324,16 +324,23 @@ Critérios de aceite:
 - Operações Git destrutivas ou publicação remota (`push`) exigem confirmação explícita, salvo política futura específica.
 - Integração Git é opcional: projetos sem Git continuam funcionando.
 
-### RF-011: Explorador de arquivos contextual
+### RF-011: Escopo de arquivos por menção `@`
 
-Prioridade: desejável
+Prioridade: obrigatório para harness
 
-Área lateral para navegar arquivos do workspace, selecionar para contexto e revisar alterações propostas.
+Adicionar arquivos específicos do projeto ao contexto da conversa por meio de menções no prompt, ao estilo Claude Code: o usuário digita `@`, seleciona um arquivo do workspace e a menção aparece como texto corrido dentro da mensagem.
 
 Critérios de aceite:
 
-- Usuário anexa arquivos ao contexto.
+- Ao digitar `@`, a UI mostra autocomplete com arquivos do projeto/workspace, filtrável por nome/caminho.
+- Ao selecionar um arquivo, o prompt mantém uma menção legível, por exemplo `@exemplo.docx`, permitindo frases naturais como: "Favor processar o arquivo `@exemplo.docx` e gerar arquivo CSV com todas as empresas citadas contendo nome, CNPJ e endereço".
+- Internamente, cada menção `@arquivo` é convertida em referência estruturada ao arquivo real (`file_id`, caminho relativo, hash/mtime quando aplicável), evitando ambiguidade mesmo se houver arquivos com nomes iguais.
+- No envio, o app adiciona o conteúdo ou representação controlada do arquivo ao contexto da mensagem, respeitando permissões, tamanho, sigilo, política de armazenamento e rota de inferência.
+- Antes de enviar conteúdo de arquivo a destino não local, a UI mostra confirmação com destino, modelo/provedor e lista de arquivos referenciados (§12A.2, RF-017).
 - Arquivos grandes resumidos/indexados de forma controlada.
+- Menções a arquivos fora do workspace são bloqueadas ou exigem permissão explícita.
+- Se o arquivo for movido, removido ou alterado entre a seleção e o envio, a UI informa e pede confirmação/resseleção.
+- O painel lateral de arquivos é apoio para navegar, localizar e revisar o contexto, mas o mecanismo primário de escopo por arquivo é a menção `@`.
 - Alterações propostas em diff antes de aplicar (§13A).
 
 ### RF-012: Ferramentas locais
@@ -556,6 +563,18 @@ Nodo ativo; servidor desconectado; OpenShift AI indisponível; runtime local ins
 ### 12A.2 Indicação de caminho de inferência a cada mensagem
 
 A conversa deixa visível, antes do envio e na mensagem, qual caminho será usado, com microcopy do que implica (offline? governança vê? transmite?). Antes do 1º envio de conteúdo de arquivos a destino não local, confirmação explícita (RF-017).
+
+### 12A.2A Menção de arquivos com `@`
+
+O compositor de mensagem aceita menções `@arquivo` como mecanismo principal para incluir arquivos no contexto. Ao digitar `@`, a UI abre autocomplete com arquivos do projeto; ao selecionar, insere uma menção inline no texto do prompt. A mensagem continua sendo linguagem natural, e a menção é renderizada como parte do texto.
+
+Exemplo:
+
+```text
+Favor processar o arquivo @exemplo.docx e gerar arquivo CSV com todas as empresas citadas contendo nome, CNPJ e endereço.
+```
+
+Cada menção inline carrega uma referência estruturada ao arquivo real. A UI deve permitir revisar os arquivos mencionados antes do envio, remover menções do prompt e ver alertas de tamanho, tipo de arquivo, sigilo e destino de inferência. O painel lateral de arquivos complementa esse fluxo para navegação e inspeção, mas não substitui a menção `@` como gesto principal.
 
 ### 12A.3 Lista de sessões (MVP linear)
 
