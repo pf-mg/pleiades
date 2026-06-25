@@ -111,11 +111,27 @@ export function createRealBackend(): Backend {
     const history = store.getMessages(sid).filter((m) => m.message_id !== '__pending');
     const messageId = uid('msg');
     const path = session.inference_path;
-    const agentic = !!project && (input.mentions.length > 0 || isAgenticIntent(input.content));
 
-    // Agentic local path → real Pi subprocess (tools, diffs, permission gates) when enabled.
-    if (agentic && path === 'local_only' && project && (await pi.canRunAgentic())) {
-      await pi.run(session, input, project, messageId, (text) => persistAssistant(sid, messageId, text, session));
+    // Project sessions always go through Pi: the project/folder is the harness boundary.
+    // Standalone chats may still use the direct local/server paths below.
+    if (project) {
+      if (!(await pi.canRunAgentic())) {
+        const note = '⚠️ Esta conversa está vinculada a um projeto e deve passar pelo Pi, mas o Pi não está disponível. Verifique o PATH/instalação do Pi ou abra uma conversa avulsa para chat direto.';
+        emit(sid, 'message', { message_id: messageId, role: 'assistant', streaming: false, model: session.model, inference_path: path });
+        emit(sid, 'message', { message_id: messageId, content: note });
+        persistAssistant(sid, messageId, note, session);
+        emit(sid, 'done', { message_id: messageId });
+        return;
+      }
+      try {
+        await pi.run(session, input, project, messageId, (text) => persistAssistant(sid, messageId, text, session));
+      } catch (err) {
+        const note = `⚠️ Falha ao executar esta conversa pelo Pi: ${(err as Error).message}`;
+        emit(sid, 'message', { message_id: messageId, role: 'assistant', streaming: false, model: session.model, inference_path: path });
+        emit(sid, 'message', { message_id: messageId, content: note });
+        persistAssistant(sid, messageId, note, session);
+        emit(sid, 'done', { message_id: messageId });
+      }
       return;
     }
 
@@ -297,10 +313,6 @@ export function createRealBackend(): Backend {
       return () => listeners.delete(cb);
     },
   };
-}
-
-function isAgenticIntent(content: string): boolean {
-  return /\b(csv|extrai|gere|gerar|edita|editar|patch|aplicar|crie|criar|arquivo|planilha|refator)\b/i.test(content);
 }
 
 function pathPlaceholder(path: Session['inference_path']): string {
