@@ -13,12 +13,14 @@
     "preview:web": "npm run preview:web --workspace @pleiades/desktop",
     "build": "npm run build --workspace @pleiades/desktop",
     "typecheck": "tsc -b",
+    "verify:server": "tsx scripts/verify-server.mts",
     "lint": "echo \"(lint not configured in MVP scaffold)\""
   },
   "engines": {
     "node": ">=20"
   },
   "devDependencies": {
+    "tsx": "^4.22.4",
     "typescript": "^5.5.4"
   }
 }

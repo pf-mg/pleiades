@@ -2,7 +2,8 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { app, BrowserWindow, ipcMain, shell } from 'electron';
 import type { HarnessEvent } from '@pleiades/contracts';
-import { createBackend, type Backend } from '@shared/backend';
+import type { Backend } from '@shared/backend';
+import { createRealBackend } from './realBackend';
 
 const dir = fileURLToPath(new URL('.', import.meta.url));
 
@@ -65,7 +66,7 @@ function createWindow(backend: Backend): void {
 }
 
 app.whenReady().then(() => {
-  const backend = createBackend();
+  const backend = createRealBackend();
   registerIpc(backend);
   createWindow(backend);
 

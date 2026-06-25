@@ -9,6 +9,12 @@
     "noEmit": true,
     "baseUrl": ".",
     "paths": {
+      "@pleiades/core/ollama": ["../../packages/core/src/ollama.ts"],
+      "@pleiades/core/server": ["../../packages/core/src/server.ts"],
+      "@pleiades/project-store/json-store": ["../../packages/project-store/src/json-store.ts"],
+      "@pleiades/project-store/fs-workspace": ["../../packages/project-store/src/fs-workspace.ts"],
+      "@pleiades/project-store/git": ["../../packages/project-store/src/git.ts"],
+      "@pleiades/project-store/settings": ["../../packages/project-store/src/settings.ts"],
       "@pleiades/contracts": ["../../packages/contracts/src/index.ts"],
       "@pleiades/core": ["../../packages/core/src/index.ts"],
       "@pleiades/harness-adapter": ["../../packages/harness-adapter/src/index.ts"],
