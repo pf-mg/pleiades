@@ -1200,6 +1200,7 @@ select {
   align-items: center;
   gap: 8px;
   height: 34px;
+  max-width: 320px;
   padding: 0 11px;
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
@@ -1207,12 +1208,25 @@ select {
   cursor: pointer;
   font-size: 13px;
   color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
 }
 .selector-btn:hover {
   border-color: var(--line-strong);
 }
+.selector-btn .dot,
+.selector-btn svg {
+  flex: 0 0 auto;
+}
 .selector-btn .mname {
   font-weight: 600;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.selector-btn > span:not(.dot) {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .popover {
   position: absolute;
@@ -1364,8 +1378,21 @@ select {
 .tree-node:hover {
   background: color-mix(in srgb, var(--ink) 6%, transparent);
 }
+.tree-node > svg,
+.tree-node > .chev {
+  flex: 0 0 auto;
+}
+.tree-node .fname {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
 .tree-node .fsize {
   margin-left: auto;
+  flex: 0 0 auto;
+  padding-left: 8px;
   font-size: 10.5px;
   color: var(--faint);
   font-variant-numeric: tabular-nums;
