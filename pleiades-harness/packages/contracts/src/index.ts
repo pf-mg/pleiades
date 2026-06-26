@@ -173,6 +173,7 @@ export type SkillKind = z.infer<typeof SkillKind>;
 export const SkillPackage = z.object({
   skill_package_id: z.string(),
   name: z.string(),
+  description: z.string().optional(),
   version: z.string(),
   kind: SkillKind,
   origin: z.enum(['local', 'global', 'pleiades_server', 'repository', 'manual', 'unknown']),
