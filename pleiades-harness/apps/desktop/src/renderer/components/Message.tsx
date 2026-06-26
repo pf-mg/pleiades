@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Check, Copy, FileText } from 'lucide-react';
 import type { ApprovalScope } from '@pleiades/contracts';
 import { useApp, type UiMessage } from '../store';
-import { Md, PathPill } from './common';
+import { Md, PathPill, type FileReferenceContext } from './common';
 import { DiffCard, PermissionCard, ToolCallCard } from './artifacts';
 
 function CopyButton({ text }: { text: string }): JSX.Element {
@@ -52,7 +52,13 @@ function CopyButton({ text }: { text: string }): JSX.Element {
   );
 }
 
-export function Message({ m }: { m: UiMessage }): JSX.Element {
+export function Message({
+  m,
+  fileContext,
+}: {
+  m: UiMessage;
+  fileContext?: FileReferenceContext;
+}): JSX.Element {
   const { toolCalls, perms, diffs, resolvePermission, resolveDiff } = useApp();
   const isUser = m.role === 'user';
   const governed = m.inference_path === 'pleiades_server' || m.inference_path === 'openshift_ai';
@@ -78,7 +84,7 @@ export function Message({ m }: { m: UiMessage }): JSX.Element {
           </span>
         ) : (
           <>
-            <Md>{m.content || ' '}</Md>
+            <Md fileContext={fileContext}>{m.content || ' '}</Md>
             {m.streaming && !governed && <span className="caret" />}
           </>
         )}

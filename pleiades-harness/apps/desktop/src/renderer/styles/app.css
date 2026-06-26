@@ -724,6 +724,57 @@ select {
   background: none;
   padding: 0;
 }
+.file-ref {
+  position: relative;
+  display: inline-flex;
+  align-items: baseline;
+  vertical-align: baseline;
+}
+.file-ref code {
+  border: 1px solid color-mix(in srgb, var(--green) 20%, transparent);
+  background: color-mix(in srgb, var(--green) 11%, transparent);
+  color: var(--green-ink);
+}
+.file-ref-actions {
+  position: absolute;
+  z-index: 20;
+  left: calc(100% + 5px);
+  top: 50%;
+  display: inline-flex;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--raise);
+  box-shadow: var(--shadow-soft);
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-4px, -50%) scale(0.98);
+  transition:
+    opacity var(--dur) var(--ease),
+    transform var(--dur) var(--ease);
+}
+.file-ref:hover .file-ref-actions,
+.file-ref:focus-within .file-ref-actions {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translate(0, -50%) scale(1);
+}
+.file-ref-action {
+  width: 24px;
+  height: 24px;
+  display: inline-grid;
+  place-items: center;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.file-ref-action:hover {
+  background: color-mix(in srgb, var(--green) 13%, transparent);
+  color: var(--green-ink);
+}
 .bubble strong {
   font-weight: 700;
 }
