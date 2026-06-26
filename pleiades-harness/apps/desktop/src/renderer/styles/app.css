@@ -609,6 +609,42 @@ select {
   gap: 7px;
   animation: rise 0.26s var(--ease) both;
 }
+/* per-message action bar (copy, …), bottom-right, revealed on hover/focus — like Claude/ChatGPT */
+.msg-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: -2px;
+  min-height: 24px;
+  opacity: 0;
+  transition: opacity var(--dur) var(--ease);
+}
+.msg:hover .msg-actions,
+.msg-actions:focus-within {
+  opacity: 1;
+}
+.msg-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: transparent;
+  color: var(--faint);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: color var(--dur) var(--ease), background var(--dur) var(--ease);
+}
+.msg-action:hover {
+  color: var(--ink-soft);
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+}
+.msg-action.copied {
+  color: var(--green-ink);
+  opacity: 1;
+}
 .msg .who {
   display: flex;
   align-items: center;
