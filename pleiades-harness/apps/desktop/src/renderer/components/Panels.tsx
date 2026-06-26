@@ -173,7 +173,7 @@ export function SkillsPanel(): JSX.Element {
     <div className="panel-view">
       <div className="pv-inner">
         <div className="row-between">
-          <PanelHead title="Skills, workflows e ferramentas" desc="Pacotes instalados globalmente, selecionáveis por projeto e por thread. Skills seguem o modelo de extensões do Pi (TypeScript)." />
+          <PanelHead title="Skills, workflows e ferramentas" desc="Pacotes instalados globalmente, selecionáveis por projeto e por thread. Descobertos em ~/.agents/skills (modelo de skills em Markdown do Pi) e ~/.pleiades/skills." />
           <button className="btn ghost">Instalar pacote…</button>
         </div>
         <div className="stack">
@@ -187,6 +187,9 @@ export function SkillsPanel(): JSX.Element {
                   </span>
                   <span className="tag">{sk.kind}</span>
                 </div>
+                {sk.description && (
+                  <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 4 }}>{sk.description}</div>
+                )}
                 <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 6, flexWrap: 'wrap' }}>
                   {sk.signature_status === 'valid' ? (
                     <span className="tag" style={{ color: 'var(--green-ink)' }}>

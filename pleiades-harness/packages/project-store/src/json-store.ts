@@ -34,6 +34,11 @@ export function dataDir(): string {
   return path.join(os.homedir(), '.pleiades');
 }
 
+/** Where Pi/agents installs Markdown skills (each a dir with a SKILL.md). */
+export function agentsSkillsDir(): string {
+  return path.join(os.homedir(), '.agents', 'skills');
+}
+
 interface Persisted {
   version: 1;
   projects: Project[];
@@ -204,16 +209,25 @@ export class JsonStore {
     this.persist();
   }
 
-  /* ── skills (discovered from ~/.pleiades/skills) & audit ──────────────────── */
+  /* ── skills (discovered from ~/.agents/skills and ~/.pleiades/skills) & audit ─ */
   listSkillPackages(): SkillPackage[] {
-    try {
-      const entries = fs.readdirSync(this.skillsDir, { withFileTypes: true });
-      return entries
-        .filter((e) => e.isDirectory())
-        .map((e) => readSkillManifest(path.join(this.skillsDir, e.name), e.name));
-    } catch {
-      return [];
+    // Skills installed by Pi/agents live under ~/.agents/skills; Pleiades-local
+    // packages under ~/.pleiades/skills. Scan both and dedupe by name, letting the
+    // agents dir win so a Pleiades stub never masks a real installed skill.
+    const byName = new Map<string, SkillPackage>();
+    for (const root of [agentsSkillsDir(), this.skillsDir]) {
+      let entries: fs.Dirent[];
+      try {
+        entries = fs.readdirSync(root, { withFileTypes: true });
+      } catch {
+        continue;
+      }
+      for (const e of entries) {
+        if (!e.isDirectory() || byName.has(e.name)) continue;
+        byName.set(e.name, readSkillManifest(path.join(root, e.name), e.name));
+      }
     }
+    return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
   }
   listAuditEvents(): AuditEvent[] {
     return structuredClone(this.state.audit).sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp));
@@ -254,19 +268,35 @@ function normalizePersisted(state: Persisted): Persisted {
 function readSkillManifest(dir: string, name: string): SkillPackage {
   let version = '0.0.0';
   let declared: string[] = [];
-  try {
-    const pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')) as {
-      version?: string;
-      pleiades?: { permissions?: string[]; kind?: string };
-    };
-    version = pkg.version ?? version;
-    declared = pkg.pleiades?.permissions ?? [];
-  } catch {
-    /* no manifest */
+  let description: string | undefined;
+  let skillName = name;
+
+  // Markdown skills (Pi/agents model): a SKILL.md with YAML frontmatter.
+  const front = readSkillFrontmatter(path.join(dir, 'SKILL.md'));
+  if (front) {
+    if (front.name) skillName = front.name;
+    description = front.description;
+    version = front.version ?? version;
+  } else {
+    // Legacy: a package.json manifest.
+    try {
+      const pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')) as {
+        version?: string;
+        description?: string;
+        pleiades?: { permissions?: string[]; kind?: string };
+      };
+      version = pkg.version ?? version;
+      description = pkg.description;
+      declared = pkg.pleiades?.permissions ?? [];
+    } catch {
+      /* no manifest */
+    }
   }
+
   return {
     skill_package_id: `sk_${name}`,
-    name,
+    name: skillName,
+    description,
     version,
     kind: 'skill',
     origin: 'global',
@@ -278,4 +308,27 @@ function readSkillManifest(dir: string, name: string): SkillPackage {
     installed_at: iso(),
     updated_at: iso(),
   };
+}
+
+/** Minimal YAML frontmatter reader for SKILL.md (name/description/version only). */
+function readSkillFrontmatter(file: string): { name?: string; description?: string; version?: string } | undefined {
+  let text: string;
+  try {
+    text = fs.readFileSync(file, 'utf8');
+  } catch {
+    return undefined;
+  }
+  const match = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text);
+  if (!match?.[1]) return undefined;
+  const out: { name?: string; description?: string; version?: string } = {};
+  for (const line of match[1].split(/\r?\n/)) {
+    const kv = /^(name|description|version):\s*(.*)$/.exec(line);
+    if (!kv?.[2]) continue;
+    let value = kv[2].trim();
+    if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
+      value = value.slice(1, -1);
+    }
+    out[kv[1] as 'name' | 'description' | 'version'] = value;
+  }
+  return out;
 }
