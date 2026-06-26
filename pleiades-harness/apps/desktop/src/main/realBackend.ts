@@ -281,6 +281,38 @@ export function createRealBackend(): Backend {
     },
     async createSession(input): Promise<Session> {
       await ensureModels();
+      // For projects (or sessions) that route through Pi subscriptions, default to the first
+      // model actually available in the live subscription list — never a hardcoded id that
+      // might not exist in the user's account (e.g. an Anthropic model when they only have OpenAI).
+      if (!input.model) {
+        const project = input.project_id ? store.getProject(input.project_id) : undefined;
+        const usesPi =
+          input.provider === 'pi_authenticated_provider' ||
+          input.inference_policy === 'pi_authenticated_providers_allowed' ||
+          project?.default_provider === 'pi_authenticated_provider' ||
+          project?.secrecy_profile === 'pi_subscriptions_allowed';
+        if (usesPi) {
+          const piModels = await pi.listProviderModels();
+          const stored = project?.default_model;
+          const storedValid = stored && piModels.some((m) => m.model_id === stored && m.available);
+          const chosen = storedValid
+            ? piModels.find((m) => m.model_id === stored)!
+            : piModels.find((m) => m.available) ?? piModels[0];
+          if (chosen) {
+            input = {
+              ...input,
+              model: chosen.model_id,
+              provider: 'pi_authenticated_provider',
+              inference_policy: 'pi_authenticated_providers_allowed',
+              inference_path: 'pi_provider',
+            };
+            // Repair a stale project default that no longer matches the live subscription.
+            if (project && !storedValid && project.default_model !== chosen.model_id) {
+              store.updateProject(project.project_id, { default_model: chosen.model_id });
+            }
+          }
+        }
+      }
       return store.createSession(input);
     },
     async updateSession(sessionId, patch): Promise<Session> {
