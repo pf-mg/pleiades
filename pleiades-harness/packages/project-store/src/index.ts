@@ -10,6 +10,7 @@ import type {
   ChatMessage,
   CreateProjectInput,
   GitProjectState,
+  InferencePath,
   InferenceMode,
   ModelProvider,
   Project,
@@ -29,16 +30,30 @@ function inferenceForSecrecy(profile: SecrecyProfile): {
   provider: ModelProvider;
   model: string;
   mode: InferenceMode;
+  path: InferencePath;
 } {
   switch (profile) {
     case 'institutional_internal':
-      return { provider: 'pleiades_server', model: 'PLEIADES-Forense-70B', mode: 'pleiades_server_allowed' };
+      return { provider: 'pleiades_server', model: 'PLEIADES-Forense-70B', mode: 'pleiades_server_allowed', path: 'pleiades_server' };
     case 'pi_subscriptions_allowed':
-      return { provider: 'pi_authenticated_provider', model: 'claude-opus-4-8', mode: 'pi_authenticated_providers_allowed' };
+      return { provider: 'pi_authenticated_provider', model: 'openai-codex/gpt-5.5', mode: 'pi_authenticated_providers_allowed', path: 'pi_provider' };
     case 'local_strict':
     case 'mixed_controlled':
     default:
-      return { provider: 'local', model: 'qwen2.5:14b', mode: 'local_only' };
+      return { provider: 'local', model: 'qwen2.5:14b', mode: 'local_only', path: 'local_only' };
+  }
+}
+
+function pathForMode(mode: InferenceMode): InferencePath {
+  switch (mode) {
+    case 'pleiades_server_allowed':
+      return 'pleiades_server';
+    case 'openshift_ai_allowed':
+      return 'openshift_ai';
+    case 'pi_authenticated_providers_allowed':
+      return 'pi_provider';
+    default:
+      return 'local_only';
   }
 }
 const MIN = 60_000;
@@ -130,7 +145,7 @@ export class ProjectStore {
       workspace_id: project?.workspace_id ?? null,
       provider: input.provider ?? project?.default_provider ?? 'local',
       model: input.model ?? project?.default_model ?? 'llama3.1:8b',
-      inference_path: input.inference_path ?? 'local_only',
+      inference_path: input.inference_path ?? pathForMode(input.inference_policy ?? project?.default_inference_policy ?? 'local_only'),
       inference_policy: input.inference_policy ?? project?.default_inference_policy ?? 'local_only',
       enabled_workflow_ids: project?.default_workflow_ids ?? [],
       enabled_skill_ids: project?.default_skill_ids ?? [],

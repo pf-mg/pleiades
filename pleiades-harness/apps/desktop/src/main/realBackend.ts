@@ -135,6 +135,27 @@ export function createRealBackend(): Backend {
       return;
     }
 
+    if (path === 'pi_provider') {
+      if (!(await pi.canRunAgentic())) {
+        const note = '⚠️ Este modelo usa provedores autenticados do Pi, mas o Pi não está disponível. Verifique o PATH/instalação do Pi ou escolha um modelo local.';
+        emit(sid, 'message', { message_id: messageId, role: 'assistant', streaming: false, model: session.model, inference_path: path });
+        emit(sid, 'message', { message_id: messageId, content: note });
+        persistAssistant(sid, messageId, note, session);
+        emit(sid, 'done', { message_id: messageId });
+        return;
+      }
+      try {
+        await pi.run(session, input, null, messageId, (text) => persistAssistant(sid, messageId, text, session));
+      } catch (err) {
+        const note = `⚠️ Falha ao executar provedor autenticado do Pi: ${(err as Error).message}`;
+        emit(sid, 'message', { message_id: messageId, role: 'assistant', streaming: false, model: session.model, inference_path: path });
+        emit(sid, 'message', { message_id: messageId, content: note });
+        persistAssistant(sid, messageId, note, session);
+        emit(sid, 'done', { message_id: messageId });
+      }
+      return;
+    }
+
     if (path === 'local_only') {
       emit(sid, 'message', { message_id: messageId, role: 'assistant', streaming: true, model: session.model, inference_path: path });
       const turns = buildTurns(session, history, input, project);
@@ -217,12 +238,14 @@ export function createRealBackend(): Backend {
     async listModels(): Promise<ModelEndpoint[]> {
       void ensureServer();
       const local = await ensureModels();
-      return [...local, ...server.serverModels()];
+      const piModels = await pi.listProviderModels();
+      return [...local, ...server.serverModels(), ...piModels];
     },
     async refreshModels(): Promise<ModelEndpoint[]> {
       store.pushAudit('model.inventory', 'Inventário atualizado', 'info');
       const local = await ensureModels();
-      return [...local, ...server.serverModels()];
+      const piModels = await pi.listProviderModels(true);
+      return [...local, ...server.serverModels(), ...piModels];
     },
 
     async listProjects(): Promise<Project[]> {

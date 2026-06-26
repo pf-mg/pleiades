@@ -10,11 +10,11 @@
  * stays conservative so we never ship a half-working agentic path — honest degradation (§5).
  */
 import { execFile, spawn } from 'node:child_process';
-import { existsSync, readdirSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { promisify } from 'node:util';
-import type { HarnessEventType, Project, SendMessageInput, Session } from '@pleiades/contracts';
+import type { HarnessEventType, ModelEndpoint, Project, SendMessageInput, Session } from '@pleiades/contracts';
 import { resolveRoot } from '@pleiades/project-store/fs-workspace';
 
 const run = promisify(execFile);
@@ -28,13 +28,17 @@ const BASE_PATHS = [
 ];
 const WINDOWS_EXEC_NAMES = ['pi.cmd', 'pi.exe', 'pi.bat', 'pi.ps1'];
 const DEFAULT_PI_TIMEOUT_MS = 5 * 60 * 1000;
+const PI_MODEL_LIST_TIMEOUT_MS = 8000;
+const FALLBACK_PI_MODELS = ['openai-codex/gpt-5.5', 'openai-codex/gpt-5.4', 'openai-codex/gpt-5.4-mini'];
 
 type Emit = (session_id: string, type: HarnessEventType, payload: unknown) => void;
+type JsonRecord = Record<string, unknown>;
 
 export class PiHarness {
   private emit: Emit;
   private cachedAvailable: boolean | null = null;
   private piCommand: string | null = null;
+  private cachedModels: ModelEndpoint[] | null = null;
   private pendingPermissions = new Map<string, (d: 'approved' | 'denied') => void>();
 
   constructor(emit: Emit) {
@@ -70,21 +74,48 @@ export class PiHarness {
     return this.available();
   }
 
+  async listProviderModels(force = false): Promise<ModelEndpoint[]> {
+    if (!force && this.cachedModels) return this.cachedModels;
+    if (!(await this.available(force))) {
+      this.cachedModels = fallbackPiModels(false, 'Pi não encontrado no PATH');
+      return this.cachedModels;
+    }
+
+    const command = this.piCommand ?? 'pi';
+    try {
+      const { stdout } = await run(command, ['--list-models'], {
+        timeout: PI_MODEL_LIST_TIMEOUT_MS,
+        shell: process.platform === 'win32',
+        env: { ...process.env, PATH: augmentedPath() },
+      });
+      const parsed = parsePiModelTable(stdout);
+      this.cachedModels = parsed.length > 0 ? parsed : fallbackPiModels(true, null);
+    } catch (err) {
+      const reason = `Não foi possível listar modelos do Pi: ${(err as Error).message}`;
+      this.cachedModels = fallbackPiModels(false, reason);
+    }
+    return this.cachedModels;
+  }
+
   resolvePermission(requestId: string, decision: 'approved' | 'denied'): void {
     this.pendingPermissions.get(requestId)?.(decision);
     this.pendingPermissions.delete(requestId);
   }
 
-  async run(session: Session, input: SendMessageInput, project: Project, messageId: string, persist: (text: string) => void): Promise<void> {
+  async run(session: Session, input: SendMessageInput, project: Project | null, messageId: string, persist: (text: string) => void): Promise<void> {
     if (!(await this.available())) throw new Error('Pi não encontrado');
 
     const command = this.piCommand ?? 'pi';
-    const args = piArgs(session, input);
-    const cwd = resolveRoot(project.root_path);
+    const args = piArgs(session, input, !!project);
+    const cwd = project ? resolveRoot(project.root_path) : standaloneCwd();
     const toolCallId = `pi_${Date.now().toString(36)}`;
     let full = '';
     let stderr = '';
+    let stdoutBuffer = '';
+    let jsonLineCount = 0;
+    let lastActivityAt = Date.now();
     const logLines = [`cwd: ${cwd}`, `comando: ${command} ${redactArgs(args).join(' ')}`];
+    writePiDebug(`run start sid=${session.session_id} cwd=${cwd} command=${command} args=${JSON.stringify(redactArgs(args))}`);
 
     this.emit(session.session_id, 'message', {
       message_id: messageId,
@@ -114,11 +145,23 @@ export class PiHarness {
         cwd,
         shell: process.platform === 'win32',
         env: { ...process.env, PATH: augmentedPath() },
+        stdio: ['ignore', 'pipe', 'pipe'],
       });
+      writePiDebug(`spawned pid=${child.pid ?? 'unknown'}`);
       const startedAt = Date.now();
       let timedOut = false;
+      const emitProcessLog = (line: string): void => {
+        lastActivityAt = Date.now();
+        logLines.push(line);
+        this.emit(session.session_id, 'tool_call_end', {
+          tool_call_id: toolCallId,
+          status: 'running',
+          log_lines: logLines.slice(-12),
+        });
+      };
       const timeout = setTimeout(() => {
         timedOut = true;
+        writePiDebug(`timeout sid=${session.session_id} after=${piTimeoutMs()}ms stderr=${stderr.slice(-1000)}`);
         this.emit(session.session_id, 'tool_call_end', {
           tool_call_id: toolCallId,
           status: 'failed',
@@ -127,16 +170,49 @@ export class PiHarness {
         child.kill();
         reject(new Error(`Pi sem resposta após ${Math.round(piTimeoutMs() / 1000)}s`));
       }, piTimeoutMs());
+      const heartbeat = setInterval(() => {
+        const elapsed = ((Date.now() - startedAt) / 1000).toFixed(0);
+        const idle = ((Date.now() - lastActivityAt) / 1000).toFixed(0);
+        this.emit(session.session_id, 'tool_call_end', {
+          tool_call_id: toolCallId,
+          status: 'running',
+          log_lines: [...logLines, `aguardando eventos do Pi... ${elapsed}s (linhas JSON: ${jsonLineCount}, ocioso: ${idle}s)`].slice(-12),
+        });
+      }, 3000);
+      if (heartbeat.unref) heartbeat.unref();
 
       child.stdout.setEncoding('utf8');
       child.stderr.setEncoding('utf8');
 
       child.stdout.on('data', (chunk: string) => {
-        full += chunk;
-        this.emit(session.session_id, 'token', { message_id: messageId, text: chunk });
+        stdoutBuffer += chunk;
+        let nl: number;
+        while ((nl = stdoutBuffer.indexOf('\n')) >= 0) {
+          const line = stdoutBuffer.slice(0, nl).trim();
+          stdoutBuffer = stdoutBuffer.slice(nl + 1);
+          if (!line) continue;
+          jsonLineCount += 1;
+          lastActivityAt = Date.now();
+          writePiDebug(`stdout line ${jsonLineCount}: ${line.slice(0, 1200)}`);
+          const handled = handlePiJsonLine(line, {
+            sessionId: session.session_id,
+            messageId,
+            emit: this.emit,
+            appendText: (delta) => {
+              full += delta;
+              this.emit(session.session_id, 'token', { message_id: messageId, text: delta });
+            },
+            updateProcessLog: emitProcessLog,
+          });
+          if (!handled) {
+            full += `${line}\n`;
+            this.emit(session.session_id, 'token', { message_id: messageId, text: `${line}\n` });
+          }
+        }
       });
       child.stderr.on('data', (chunk: string) => {
         stderr += chunk;
+        writePiDebug(`stderr: ${chunk.slice(0, 1200)}`);
         logLines.push(...chunk.split(/\r?\n/).filter(Boolean).slice(-6));
         this.emit(session.session_id, 'tool_call_end', {
           tool_call_id: toolCallId,
@@ -146,6 +222,8 @@ export class PiHarness {
       });
       child.on('error', (err) => {
         clearTimeout(timeout);
+        clearInterval(heartbeat);
+        writePiDebug(`child error: ${err.message}`);
         this.emit(session.session_id, 'tool_call_end', {
           tool_call_id: toolCallId,
           status: 'failed',
@@ -156,9 +234,28 @@ export class PiHarness {
       child.on('close', (code) => {
         if (timedOut) return;
         clearTimeout(timeout);
+        clearInterval(heartbeat);
+        const tail = stdoutBuffer.trim();
+        if (tail) {
+          jsonLineCount += 1;
+          writePiDebug(`stdout tail ${jsonLineCount}: ${tail.slice(0, 1200)}`);
+          const handled = handlePiJsonLine(tail, {
+            sessionId: session.session_id,
+            messageId,
+            emit: this.emit,
+            appendText: (delta) => {
+              full += delta;
+              this.emit(session.session_id, 'token', { message_id: messageId, text: delta });
+            },
+            updateProcessLog: (line) => logLines.push(line),
+          });
+          if (!handled) full += `${tail}\n`;
+        }
         const elapsed = ((Date.now() - startedAt) / 1000).toFixed(1);
+        writePiDebug(`close code=${code} elapsed=${elapsed}s jsonLines=${jsonLineCount} textLength=${full.length} stderrLength=${stderr.length}`);
         const lines = [
           `finalizado em ${elapsed}s`,
+          `linhas JSON recebidas: ${jsonLineCount}`,
           ...(stderr.trim() ? [`stderr: ${stderr.trim().slice(-2000)}`] : []),
         ];
         if (code === 0) {
@@ -179,7 +276,7 @@ export class PiHarness {
       });
     });
 
-    const content = full.trimEnd();
+    const content = full.trimEnd() || 'Pi terminou a execução sem emitir uma mensagem final em texto. Verifique os logs de ferramenta acima para detalhes.';
     persist(content);
     this.emit(session.session_id, 'done', { message_id: messageId });
   }
@@ -202,15 +299,21 @@ function redactArgs(args: string[]): string[] {
   return args.map((arg) => (arg.length > 180 ? `${arg.slice(0, 180)}...` : arg));
 }
 
-function piArgs(session: Session, input: SendMessageInput): string[] {
+function piArgs(session: Session, input: SendMessageInput, projectScoped: boolean): string[] {
   const args = [
     '--print',
-    '--approve',
+    '--mode',
+    'json',
     '--session-id',
     session.session_id,
     '--name',
     session.title,
   ];
+  if (projectScoped) {
+    args.push('--approve');
+  } else {
+    args.push('--no-tools', '--no-context-files');
+  }
 
   const model = modelForPi(session);
   if (model) args.push('--model', model);
@@ -227,6 +330,216 @@ function modelForPi(session: Session): string | null {
   if (session.provider === 'pleiades_server' || session.provider === 'openshift_ai') return `ollama/${session.model}`;
   if (session.provider === 'pi_authenticated_provider') return session.model;
   return null;
+}
+
+function standaloneCwd(): string {
+  const dir = join(homedir(), '.pleiades', 'pi-standalone');
+  mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+function parsePiModelTable(stdout: string): ModelEndpoint[] {
+  return stdout
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line && !line.startsWith('provider '))
+    .map(parsePiModelLine)
+    .filter((m): m is ModelEndpoint => !!m);
+}
+
+function parsePiModelLine(line: string): ModelEndpoint | null {
+  const parts = line.split(/\s+/);
+  if (parts.length < 2) return null;
+  const [provider, model, context, , thinking, images] = parts;
+  if (!provider || !model) return null;
+  const model_id = `${provider}/${model}`;
+  const caps = ['chat'];
+  if (thinking === 'yes') caps.push('reasoning');
+  if (images === 'yes') caps.push('vision');
+  return {
+    model_id,
+    display_name: `${provider} · ${model}`,
+    provider: 'pi_authenticated_provider',
+    runtime: 'pleiades',
+    inference_path: 'pi_provider',
+    supports_streaming: true,
+    available: true,
+    shared_locally: true,
+    approved_centrally: false,
+    blocked_reason: null,
+    context_window: parseCompactCount(context),
+    capabilities: caps,
+  };
+}
+
+function fallbackPiModels(available: boolean, blockedReason: string | null): ModelEndpoint[] {
+  return FALLBACK_PI_MODELS.map((model_id) => {
+    const [provider, model] = model_id.split('/', 2);
+    return {
+      model_id,
+      display_name: provider && model ? `${provider} · ${model}` : model_id,
+      provider: 'pi_authenticated_provider',
+      runtime: 'pleiades',
+      inference_path: 'pi_provider',
+      supports_streaming: true,
+      available,
+      shared_locally: true,
+      approved_centrally: false,
+      blocked_reason: available ? null : blockedReason,
+      context_window: null,
+      capabilities: ['chat'],
+    };
+  });
+}
+
+function parseCompactCount(value: string | undefined): number | null {
+  if (!value) return null;
+  const match = /^(\d+(?:\.\d+)?)([KMB])?$/i.exec(value);
+  if (!match) return null;
+  const n = Number(match[1]);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  const suffix = match[2]?.toUpperCase();
+  const multiplier = suffix === 'M' ? 1_000_000 : suffix === 'B' ? 1_000_000_000 : suffix === 'K' ? 1_000 : 1;
+  return Math.round(n * multiplier);
+}
+
+function handlePiJsonLine(
+  line: string,
+  ctx: {
+    sessionId: string;
+    messageId: string;
+    emit: Emit;
+    appendText: (delta: string) => void;
+    updateProcessLog: (line: string) => void;
+  },
+): boolean {
+  let event: JsonRecord;
+  try {
+    event = JSON.parse(line) as JsonRecord;
+  } catch {
+    return false;
+  }
+
+  const type = String(event.type ?? '');
+  switch (type) {
+    case 'session':
+      ctx.updateProcessLog(`sessão Pi: ${String(event.id ?? 'sem id')}`);
+      return true;
+    case 'agent_start':
+      ctx.updateProcessLog('agente iniciado');
+      return true;
+    case 'turn_start':
+      ctx.updateProcessLog('turno iniciado');
+      return true;
+    case 'auto_retry_start':
+      ctx.updateProcessLog(`retry automático: ${String(event.errorMessage ?? '')}`);
+      return true;
+    case 'message_update':
+      return handlePiMessageUpdate(event, ctx);
+    case 'tool_execution_start':
+      emitPiToolStart(event, ctx);
+      return true;
+    case 'tool_execution_update':
+      emitPiToolUpdate(event, ctx, 'running');
+      return true;
+    case 'tool_execution_end':
+      emitPiToolUpdate(event, ctx, event.isError === true ? 'failed' : 'succeeded');
+      return true;
+    case 'agent_end':
+      ctx.updateProcessLog('agente finalizado');
+      return true;
+    default:
+      return true;
+  }
+}
+
+function handlePiMessageUpdate(
+  event: JsonRecord,
+  ctx: {
+    sessionId: string;
+    messageId: string;
+    emit: Emit;
+    appendText: (delta: string) => void;
+    updateProcessLog: (line: string) => void;
+  },
+): boolean {
+  const assistantEvent = asRecord(event.assistantMessageEvent);
+  const eventType = String(assistantEvent?.type ?? '');
+  if (eventType === 'text_delta') {
+    const delta = typeof assistantEvent?.delta === 'string' ? assistantEvent.delta : '';
+    if (delta) ctx.appendText(delta);
+    return true;
+  }
+  if (eventType === 'toolcall_start') {
+    const toolCall = asRecord(assistantEvent?.toolCall);
+    if (toolCall) {
+      ctx.updateProcessLog(`preparando ferramenta: ${String(toolCall.name ?? 'tool')}`);
+    }
+    return true;
+  }
+  if (eventType === 'thinking_start') {
+    ctx.updateProcessLog('modelo raciocinando...');
+    return true;
+  }
+  if (eventType === 'text_end') {
+    return true;
+  }
+  return true;
+}
+
+function emitPiToolStart(
+  event: JsonRecord,
+  ctx: { sessionId: string; emit: Emit },
+): void {
+  const id = String(event.toolCallId ?? `pi_tool_${Date.now().toString(36)}`);
+  const name = String(event.toolName ?? 'pi_tool');
+  ctx.emit(ctx.sessionId, 'tool_call_start', {
+    tool_call_id: id,
+    tool_name: name,
+    arguments_payload: asRecord(event.args) ?? {},
+    status: 'running',
+    requires_approval: false,
+  });
+}
+
+function emitPiToolUpdate(
+  event: JsonRecord,
+  ctx: { sessionId: string; emit: Emit },
+  status: 'running' | 'succeeded' | 'failed',
+): void {
+  const id = String(event.toolCallId ?? `pi_tool_${Date.now().toString(36)}`);
+  const result = event.partialResult ?? event.result;
+  ctx.emit(ctx.sessionId, 'tool_call_end', {
+    tool_call_id: id,
+    status,
+    log_lines: summarizePiResult(result),
+  });
+}
+
+function summarizePiResult(value: unknown): string[] {
+  const text = textFromPiContent(value);
+  if (!text) return [];
+  return text.split(/\r?\n/).filter(Boolean).slice(-12);
+}
+
+function textFromPiContent(value: unknown): string {
+  if (typeof value === 'string') return value;
+  const record = asRecord(value);
+  const content = record?.content;
+  if (Array.isArray(content)) {
+    return content
+      .map((item) => {
+        const r = asRecord(item);
+        return typeof r?.text === 'string' ? r.text : '';
+      })
+      .filter(Boolean)
+      .join('\n');
+  }
+  return '';
+}
+
+function asRecord(value: unknown): JsonRecord | null {
+  return value && typeof value === 'object' && !Array.isArray(value) ? (value as JsonRecord) : null;
 }
 
 function augmentedPath(): string {
@@ -277,6 +590,16 @@ function windowsNodeBinDirs(): string[] {
     process.env['ProgramFiles(x86)'] ? join(process.env['ProgramFiles(x86)'], 'nodejs') : undefined,
     join(homedir(), 'AppData', 'Roaming', 'npm'),
   ].filter((p): p is string => !!p);
+}
+
+function writePiDebug(line: string): void {
+  try {
+    const dir = join(homedir(), '.pleiades');
+    mkdirSync(dir, { recursive: true });
+    appendFileSync(join(dir, 'pi-harness.log'), `[${new Date().toISOString()}] ${line}\n`, 'utf8');
+  } catch {
+    /* diagnostics must never break inference */
+  }
 }
 
 function platformBasePaths(): string[] {
