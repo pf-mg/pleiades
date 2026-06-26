@@ -224,15 +224,22 @@ export function Conversation(): JSX.Element {
 
       {showRenameDialog && (
         <div className="scrim" onMouseDown={() => setShowRenameDialog(false)}>
-          <div className="modal compact" onMouseDown={(event) => event.stopPropagation()}>
+          <div
+            className="modal compact"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="rename-dialog-title"
+            onMouseDown={(event) => event.stopPropagation()}
+          >
             <div className="modal-head">
-              <h3>Renomear conversa</h3>
+              <h3 id="rename-dialog-title">Renomear conversa</h3>
               <p>Dê um nome curto para encontrar esta conversa mais rápido na barra lateral.</p>
             </div>
             <div className="modal-body">
               <div className="form-field">
-                <label>Nome da conversa</label>
+                <label htmlFor="conversation-title-dialog">Nome da conversa</label>
                 <input
+                  id="conversation-title-dialog"
                   ref={renameInputRef}
                   type="text"
                   value={renameTitle}
@@ -256,9 +263,15 @@ export function Conversation(): JSX.Element {
 
       {confirmDiscard && (
         <div className="scrim" onMouseDown={() => setConfirmDiscard(false)}>
-          <div className="modal compact" onMouseDown={(event) => event.stopPropagation()}>
+          <div
+            className="modal compact"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="discard-title-change-title"
+            onMouseDown={(event) => event.stopPropagation()}
+          >
             <div className="modal-head">
-              <h3>Descartar alteração?</h3>
+              <h3 id="discard-title-change-title">Descartar alteração?</h3>
               <p>O novo título ainda não foi salvo.</p>
             </div>
             <div className="modal-foot">
@@ -281,9 +294,15 @@ export function Conversation(): JSX.Element {
 
       {confirmDelete && (
         <div className="scrim" onMouseDown={() => setConfirmDelete(false)}>
-          <div className="modal compact" onMouseDown={(event) => event.stopPropagation()}>
+          <div
+            className="modal compact"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-conversation-title"
+            onMouseDown={(event) => event.stopPropagation()}
+          >
             <div className="modal-head">
-              <h3>Excluir conversa?</h3>
+              <h3 id="delete-conversation-title">Excluir conversa?</h3>
               <p>Esta ação remove "{session.title}" e o histórico desta conversa.</p>
             </div>
             <div className="modal-foot">
