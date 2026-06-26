@@ -102,6 +102,9 @@ select {
 .sidebar {
   display: grid;
   grid-template-rows: auto auto 1fr auto;
+  /* Constrain the single column to the track width so long titles / 100%-width
+     children (Nova conversa, Buscar) can't grow the column and overflow-clip on the right. */
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
   background: color-mix(in srgb, var(--panel) 70%, var(--paper));
   border-right: 1px solid var(--line);
@@ -179,42 +182,61 @@ select {
   font-weight: 700;
   color: var(--faint);
 }
-.project-add-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  width: calc(100% - 16px);
-  min-height: 30px;
-  margin: 0 8px 8px;
-  padding: 0 9px;
-  border: 1px solid var(--line);
-  border-radius: var(--r-sm);
-  background: var(--raise);
+/* icon-only, borderless action pinned to the right of a group label.
+   margin-right:0 → its right edge sits at the group-label content edge, matching .project-new. */
+.group-action {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin: -2px 0 -2px auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
   color: var(--muted);
-  font-size: 12px;
-  font-weight: 700;
+  border-radius: var(--r-xs);
   cursor: pointer;
-  box-sizing: border-box;
+  transition: color var(--dur) var(--ease), background var(--dur) var(--ease);
 }
-.project-add-btn:hover {
+.group-action:hover {
   color: var(--green-ink);
-  border-color: color-mix(in srgb, var(--green) 45%, var(--line));
-  background: color-mix(in srgb, var(--green) 10%, var(--raise));
-}
-.project-add-btn svg {
-  flex: 0 0 auto;
+  background: color-mix(in srgb, var(--green) 12%, transparent);
 }
 
 /* project group (collapsible, folder-style) */
 .project {
   margin-bottom: 4px;
 }
+/* title row: collapse toggle (flex:1) + a hover-revealed "new conversation" action */
+.project-row {
+  display: flex;
+  align-items: center;
+}
+.project-new {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  /* matches the group-label 8px right inset so all three "+" share one right edge */
+  margin-right: 8px;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition: color var(--dur) var(--ease), background var(--dur) var(--ease);
+}
+.project-new:hover {
+  color: var(--green-ink);
+  background: color-mix(in srgb, var(--green) 14%, transparent);
+}
 .project-head {
   display: flex;
   align-items: center;
   gap: 8px;
-  width: 100%;
+  flex: 1 1 auto;
+  min-width: 0;
   padding: 7px 9px;
   border: 0;
   border-radius: var(--r-sm);

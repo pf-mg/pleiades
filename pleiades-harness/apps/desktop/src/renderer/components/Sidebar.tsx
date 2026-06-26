@@ -34,9 +34,6 @@ export function Sidebar(): JSX.Element {
       </div>
 
       <div className="sidebar-actions">
-        <button className="btn" onClick={() => void newSession(null)}>
-          <Plus size={16} /> Nova conversa
-        </button>
         <div className="search">
           <Search size={15} />
           <input
@@ -49,34 +46,38 @@ export function Sidebar(): JSX.Element {
       </div>
 
       <div className="sidebar-scroll">
-        {standalone.length > 0 && (
-          <>
-            <div className="group-label">
-              <span className="eyebrow">Conversas avulsas</span>
-              <span className="count">{standalone.length}</span>
-            </div>
-            {standalone.map((s) => (
-              <SessionRow
-                key={s.session_id}
-                s={s}
-                active={s.session_id === activeSessionId}
-                onClick={() => selectSession(s.session_id)}
-              />
-            ))}
-          </>
-        )}
+        <div className="group-label">
+          <span className="eyebrow">Conversas avulsas</span>
+          {standalone.length > 0 && <span className="count">{standalone.length}</span>}
+          <button
+            className="group-action"
+            title="Nova conversa avulsa"
+            aria-label="Nova conversa avulsa"
+            onClick={() => void newSession(null)}
+          >
+            <Plus size={15} />
+          </button>
+        </div>
+        {standalone.map((s) => (
+          <SessionRow
+            key={s.session_id}
+            s={s}
+            active={s.session_id === activeSessionId}
+            onClick={() => selectSession(s.session_id)}
+          />
+        ))}
 
         <div className="group-label">
           <span className="eyebrow">Projetos</span>
+          <button
+            className="group-action"
+            title="Adicionar projeto (pasta)"
+            aria-label="Adicionar projeto"
+            onClick={() => setShowNew(true)}
+          >
+            <FolderPlus size={15} />
+          </button>
         </div>
-        <button
-          className="project-add-btn"
-          title="Adicionar projeto (pasta)"
-          onClick={() => setShowNew(true)}
-        >
-          <FolderPlus size={14} />
-          Adicionar projeto
-        </button>
 
         {projects.map((p) => {
           const isOpen = open[p.project_id] ?? true;
@@ -84,29 +85,30 @@ export function Sidebar(): JSX.Element {
           if (q && items.length === 0 && !p.name.toLowerCase().includes(q)) return null;
           return (
             <div className="project" key={p.project_id}>
-              <button
-                className="project-head"
-                data-open={isOpen}
-                onClick={() => setOpen((o) => ({ ...o, [p.project_id]: !isOpen }))}
-              >
-                <ChevronRight size={14} className="chev" />
-                <SecrecyDot profile={p.secrecy_profile} />
-                <span className="pname" title={p.root_path}>
-                  {p.name}
-                </span>
-                <span className="count">{items.length}</span>
-              </button>
+              <div className="project-row">
+                <button
+                  className="project-head"
+                  data-open={isOpen}
+                  onClick={() => setOpen((o) => ({ ...o, [p.project_id]: !isOpen }))}
+                >
+                  <ChevronRight size={14} className="chev" />
+                  <SecrecyDot profile={p.secrecy_profile} />
+                  <span className="pname" title={p.root_path}>
+                    {p.name}
+                  </span>
+                  <span className="count">{items.length}</span>
+                </button>
+                <button
+                  className="project-new"
+                  title="Nova conversa neste projeto"
+                  aria-label={`Nova conversa em ${p.name}`}
+                  onClick={() => void newSession(p.project_id)}
+                >
+                  <Plus size={15} />
+                </button>
+              </div>
               <div className="project-children" data-open={isOpen}>
                 <div>
-                  <button
-                    className="session-row"
-                    style={{ color: 'var(--muted)' }}
-                    onClick={() => void newSession(p.project_id)}
-                  >
-                    <span className="stitle" style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                      <Plus size={13} /> Nova conversa no projeto
-                    </span>
-                  </button>
                   {items.map((s) => (
                     <SessionRow
                       key={s.session_id}
