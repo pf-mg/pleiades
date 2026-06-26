@@ -1,8 +1,56 @@
-import { FileText } from 'lucide-react';
+import { useState } from 'react';
+import { Check, Copy, FileText } from 'lucide-react';
 import type { ApprovalScope } from '@pleiades/contracts';
 import { useApp, type UiMessage } from '../store';
 import { Md, PathPill } from './common';
 import { DiffCard, PermissionCard, ToolCallCard } from './artifacts';
+
+function CopyButton({ text }: { text: string }): JSX.Element {
+  const [copied, setCopied] = useState(false);
+  const copy = async (): Promise<void> => {
+    let ok = false;
+    try {
+      await navigator.clipboard.writeText(text);
+      ok = true;
+    } catch {
+      // Fallback for contexts where the async Clipboard API is blocked
+      // (e.g. unfocused document): copy via a temporary selection.
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.top = '-9999px';
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        ok = document.execCommand('copy');
+        document.body.removeChild(ta);
+      } catch {
+        ok = false;
+      }
+    }
+    if (ok) {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1500);
+    }
+  };
+  return (
+    <button
+      className={`msg-action${copied ? ' copied' : ''}`}
+      onClick={(e) => {
+        // Drop focus so :focus-within no longer pins the action bar open after the click —
+        // it then hides when the pointer leaves, like Claude/ChatGPT.
+        e.currentTarget.blur();
+        void copy();
+      }}
+      title={copied ? 'Copiado' : 'Copiar mensagem'}
+      aria-label={copied ? 'Copiado' : 'Copiar mensagem'}
+    >
+      {copied ? <Check size={14} /> : <Copy size={14} />}
+      <span>{copied ? 'Copiado' : 'Copiar'}</span>
+    </button>
+  );
+}
 
 export function Message({ m }: { m: UiMessage }): JSX.Element {
   const { toolCalls, perms, diffs, resolvePermission, resolveDiff } = useApp();
@@ -35,6 +83,12 @@ export function Message({ m }: { m: UiMessage }): JSX.Element {
           </>
         )}
       </div>
+
+      {!m.streaming && !waitingGoverned && m.content.trim().length > 0 && (
+        <div className="msg-actions">
+          <CopyButton text={m.content} />
+        </div>
+      )}
 
       {/* file mentions referenced by a user turn (§12A.2A) */}
       {isUser && m.mentions.length > 0 && (
