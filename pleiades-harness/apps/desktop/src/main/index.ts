@@ -1,4 +1,5 @@
-import { resolve } from 'node:path';
+import { existsSync } from 'node:fs';
+import { isAbsolute, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import type { HarnessEvent } from '@pleiades/contracts';
@@ -39,6 +40,50 @@ function registerIpc(backend: Backend): void {
       : await dialog.showOpenDialog(options);
     return result.canceled ? null : result.filePaths[0] ?? null;
   });
+
+  ipcMain.handle(
+    'pleiades:workspace-file-action',
+    async (_event, rootPath: unknown, relativePath: unknown, action: unknown) => {
+      try {
+        if (typeof rootPath !== 'string' || typeof relativePath !== 'string') {
+          throw new Error('caminho inválido');
+        }
+        if (action !== 'open' && action !== 'reveal') {
+          throw new Error('ação inválida');
+        }
+
+        const target = resolveWorkspaceTarget(rootPath, relativePath);
+        if (!existsSync(target)) {
+          throw new Error('arquivo não encontrado');
+        }
+
+        if (action === 'reveal') {
+          shell.showItemInFolder(target);
+          return { ok: true, error: null };
+        }
+
+        const error = await shell.openPath(target);
+        return { ok: error.length === 0, error: error || null };
+      } catch (err) {
+        return { ok: false, error: (err as Error).message };
+      }
+    },
+  );
+}
+
+function resolveWorkspaceTarget(rootPath: string, relativePath: string): string {
+  if (!rootPath.trim() || !relativePath.trim() || relativePath.includes('\0')) {
+    throw new Error('caminho inválido');
+  }
+
+  const base = resolve(rootPath);
+  const target = resolve(base, relativePath);
+  const rel = relative(base, target);
+  if (rel === '' || rel.startsWith('..') || isAbsolute(rel)) {
+    throw new Error('arquivo fora do projeto');
+  }
+
+  return target;
 }
 
 function createWindow(backend: Backend): void {

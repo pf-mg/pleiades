@@ -1,6 +1,9 @@
+import { useMemo } from 'react';
+import { ExternalLink, FolderSearch } from 'lucide-react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import type { InferencePath, SecrecyProfile, ServiceStatus } from '@pleiades/contracts';
+import type { InferencePath, SecrecyProfile, ServiceStatus, WorkspaceFile } from '@pleiades/contracts';
+import type { WorkspaceFileAction } from '../../preload';
 import { PATH_IMPLICATION, PATH_LABEL, pathClass } from '../util';
 
 export function PathPill({ path, xs }: { path: InferencePath; xs?: boolean }): JSX.Element {
@@ -41,15 +44,168 @@ export function Spinner(): JSX.Element {
   return <span className="spinner" aria-hidden />;
 }
 
-export function Md({ children }: { children: string }): JSX.Element {
+export interface FileReferenceContext {
+  rootPath: string;
+  files: WorkspaceFile[];
+}
+
+interface FileReferenceLookup {
+  rootPath: string;
+  byReference: Map<string, string>;
+}
+
+interface FileReferenceTarget {
+  rootPath: string;
+  relativePath: string;
+}
+
+export function Md({
+  children,
+  fileContext,
+}: {
+  children: string;
+  fileContext?: FileReferenceContext;
+}): JSX.Element {
+  const fileLookup = useMemo(
+    () => (fileContext ? buildFileReferenceLookup(fileContext) : null),
+    [fileContext],
+  );
+
   return (
     <Markdown
       remarkPlugins={[remarkGfm]}
       components={{
         a: ({ children: c }) => <span>{c}</span>,
+        code: ({ children: c, className }) => {
+          const text = String(c);
+          const isBlock = !!className || text.includes('\n');
+          if (isBlock) return <code className={className}>{c}</code>;
+
+          const target = resolveFileReference(fileLookup, text);
+          if (!target) return <code>{c}</code>;
+
+          return <FileReferenceCode label={text} target={target} />;
+        },
       }}
     >
       {children}
     </Markdown>
   );
+}
+
+function FileReferenceCode({
+  label,
+  target,
+}: {
+  label: string;
+  target: FileReferenceTarget;
+}): JSX.Element {
+  const runAction = async (action: WorkspaceFileAction): Promise<void> => {
+    const result = await window.pleiades?.openWorkspacePath(
+      target.rootPath,
+      target.relativePath,
+      action,
+    );
+    if (result && !result.ok) {
+      console.warn(`Falha ao abrir arquivo do projeto: ${result.error ?? 'erro desconhecido'}`);
+    }
+  };
+
+  return (
+    <span className="file-ref">
+      <code>{label}</code>
+      <span className="file-ref-actions" aria-hidden={false}>
+        <button
+          type="button"
+          className="file-ref-action"
+          title="Abrir arquivo"
+          aria-label={`Abrir ${target.relativePath}`}
+          onClick={() => void runAction('open')}
+        >
+          <ExternalLink size={13} />
+        </button>
+        <button
+          type="button"
+          className="file-ref-action"
+          title="Mostrar na pasta"
+          aria-label={`Mostrar ${target.relativePath} na pasta`}
+          onClick={() => void runAction('reveal')}
+        >
+          <FolderSearch size={13} />
+        </button>
+      </span>
+    </span>
+  );
+}
+
+function resolveFileReference(
+  lookup: FileReferenceLookup | null,
+  value: string,
+): FileReferenceTarget | null {
+  if (!lookup) return null;
+  const key = normalizeFileReference(value);
+  const relativePath = lookup.byReference.get(key);
+  if (!relativePath) return null;
+  return { rootPath: lookup.rootPath, relativePath };
+}
+
+function buildFileReferenceLookup(context: FileReferenceContext): FileReferenceLookup {
+  const files = flattenFiles(context.files);
+  const candidates = new Map<string, string | null>();
+  const rootPath = trimTrailingSlash(normalizeFileReference(context.rootPath));
+
+  const addCandidate = (candidate: string, relativePath: string): void => {
+    const key = normalizeFileReference(candidate);
+    if (!key) return;
+    const previous = candidates.get(key);
+    candidates.set(key, previous === undefined || previous === relativePath ? relativePath : null);
+  };
+
+  for (const file of files) {
+    const relativePath = normalizeFileReference(file.relative_path);
+    if (!relativePath) continue;
+
+    addCandidate(relativePath, relativePath);
+    addCandidate(`./${relativePath}`, relativePath);
+    addCandidate(file.name, relativePath);
+    if (rootPath) addCandidate(`${rootPath}/${relativePath}`, relativePath);
+
+    const parts = relativePath.split('/');
+    for (let i = 1; i < parts.length - 1; i += 1) {
+      addCandidate(parts.slice(i).join('/'), relativePath);
+    }
+  }
+
+  const byReference = new Map<string, string>();
+  for (const [key, relativePath] of candidates) {
+    if (relativePath) byReference.set(key, relativePath);
+  }
+
+  return { rootPath: context.rootPath, byReference };
+}
+
+function flattenFiles(files: WorkspaceFile[]): WorkspaceFile[] {
+  const result: WorkspaceFile[] = [];
+  const walk = (nodes: WorkspaceFile[]): void => {
+    for (const node of nodes) {
+      if (node.kind === 'file') result.push(node);
+      if (node.children) walk(node.children);
+    }
+  };
+  walk(files);
+  return result;
+}
+
+function normalizeFileReference(value: string): string {
+  return value
+    .trim()
+    .replace(/^["']|["']$/g, '')
+    .replace(/\\/g, '/')
+    .replace(/\/+/g, '/')
+    .replace(/:(\d+)(?::\d+)?$/, '')
+    .replace(/^\.\//, '');
+}
+
+function trimTrailingSlash(value: string): string {
+  return value.endsWith('/') ? value.slice(0, -1) : value;
 }

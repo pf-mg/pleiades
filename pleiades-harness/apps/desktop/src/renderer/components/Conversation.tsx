@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Folder, Pencil, Trash2 } from 'lucide-react';
+import type { WorkspaceFile } from '@pleiades/contracts';
 import { useActiveProject, useActiveSession, useApp } from '../store';
+import { getClient } from '../client';
 import { PathPill } from './common';
 import { Message } from './Message';
 import { Composer } from './Composer';
@@ -26,8 +28,13 @@ export function Conversation(): JSX.Element {
   const [renameTitle, setRenameTitle] = useState('');
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [workspaceFiles, setWorkspaceFiles] = useState<WorkspaceFile[]>([]);
 
   const list = activeSessionId ? messages[activeSessionId] ?? [] : [];
+  const fileContext = useMemo(
+    () => (project ? { rootPath: project.root_path, files: workspaceFiles } : undefined),
+    [project?.root_path, workspaceFiles],
+  );
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -52,6 +59,27 @@ export function Conversation(): JSX.Element {
     renameInputRef.current?.focus();
     renameInputRef.current?.select();
   }, [showRenameDialog]);
+
+  useEffect(() => {
+    let alive = true;
+    setWorkspaceFiles([]);
+    if (!project) return () => {
+      alive = false;
+    };
+
+    void getClient()
+      .listWorkspaceFiles(project.project_id)
+      .then((files) => {
+        if (alive) setWorkspaceFiles(files);
+      })
+      .catch(() => {
+        if (alive) setWorkspaceFiles([]);
+      });
+
+    return () => {
+      alive = false;
+    };
+  }, [project?.project_id]);
 
   if (!session) {
     return (
@@ -210,7 +238,7 @@ export function Conversation(): JSX.Element {
                   </div>
                 )}
                 {list.map((m) => (
-                  <Message key={m.message_id} m={m} />
+                  <Message key={m.message_id} m={m} fileContext={fileContext} />
                 ))}
               </div>
             )}
