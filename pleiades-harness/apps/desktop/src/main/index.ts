@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
-import { isAbsolute, relative, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { homedir } from 'node:os';
+import { extname, isAbsolute, join, relative, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import type { HarnessEvent } from '@pleiades/contracts';
 import type { OpenDialogOptions } from 'electron';
@@ -62,8 +63,16 @@ function registerIpc(backend: Backend): void {
           return { ok: true, error: null };
         }
 
+        if (isBrowserHandledFile(target)) {
+          await shell.openExternal(pathToFileURL(target).href);
+          return { ok: true, error: null };
+        }
+
         const error = await shell.openPath(target);
-        return { ok: error.length === 0, error: error || null };
+        if (!error) return { ok: true, error: null };
+
+        await shell.openExternal(pathToFileURL(target).href);
+        return { ok: true, error: null };
       } catch (err) {
         return { ok: false, error: (err as Error).message };
       }
@@ -76,7 +85,8 @@ function resolveWorkspaceTarget(rootPath: string, relativePath: string): string 
     throw new Error('caminho inválido');
   }
 
-  const base = resolve(rootPath);
+  const expandedRoot = rootPath.startsWith('~') ? join(homedir(), rootPath.slice(1)) : rootPath;
+  const base = resolve(expandedRoot);
   const target = resolve(base, relativePath);
   const rel = relative(base, target);
   if (rel === '' || rel.startsWith('..') || isAbsolute(rel)) {
@@ -84,6 +94,10 @@ function resolveWorkspaceTarget(rootPath: string, relativePath: string): string 
   }
 
   return target;
+}
+
+function isBrowserHandledFile(target: string): boolean {
+  return new Set(['.html', '.htm', '.xhtml', '.svg']).has(extname(target).toLowerCase());
 }
 
 function createWindow(backend: Backend): void {

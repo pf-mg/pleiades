@@ -730,6 +730,16 @@ select {
   align-items: baseline;
   vertical-align: baseline;
 }
+.file-ref::after {
+  content: '';
+  position: absolute;
+  z-index: 19;
+  left: 100%;
+  top: 50%;
+  width: 12px;
+  height: 34px;
+  transform: translateY(-50%);
+}
 .file-ref code {
   border: 1px solid color-mix(in srgb, var(--green) 20%, transparent);
   background: color-mix(in srgb, var(--green) 11%, transparent);
@@ -774,6 +784,14 @@ select {
 .file-ref-action:hover {
   background: color-mix(in srgb, var(--green) 13%, transparent);
   color: var(--green-ink);
+}
+.file-ref-action:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+.file-ref-action:disabled:hover {
+  background: transparent;
+  color: var(--muted);
 }
 .bubble strong {
   font-weight: 700;

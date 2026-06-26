@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, type MouseEvent } from 'react';
 import { ExternalLink, FolderSearch } from 'lucide-react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -100,15 +100,34 @@ function FileReferenceCode({
   label: string;
   target: FileReferenceTarget;
 }): JSX.Element {
+  const canOpenNative = typeof window !== 'undefined' && !!window.pleiades?.openWorkspacePath;
   const runAction = async (action: WorkspaceFileAction): Promise<void> => {
-    const result = await window.pleiades?.openWorkspacePath(
-      target.rootPath,
-      target.relativePath,
-      action,
-    );
-    if (result && !result.ok) {
-      console.warn(`Falha ao abrir arquivo do projeto: ${result.error ?? 'erro desconhecido'}`);
+    if (!canOpenNative) {
+      console.warn('Abertura de arquivos está disponível apenas no app desktop.');
+      return;
     }
+
+    try {
+      const result = await window.pleiades?.openWorkspacePath(
+        target.rootPath,
+        target.relativePath,
+        action,
+      );
+      if (result && !result.ok) {
+        console.warn(`Falha ao abrir arquivo do projeto: ${result.error ?? 'erro desconhecido'}`);
+      }
+    } catch (err) {
+      console.warn(`Falha ao abrir arquivo do projeto: ${(err as Error).message}`);
+    }
+  };
+
+  const onActionClick = (
+    event: MouseEvent<HTMLButtonElement>,
+    action: WorkspaceFileAction,
+  ): void => {
+    event.preventDefault();
+    event.stopPropagation();
+    void runAction(action);
   };
 
   return (
@@ -118,18 +137,20 @@ function FileReferenceCode({
         <button
           type="button"
           className="file-ref-action"
-          title="Abrir arquivo"
+          title={canOpenNative ? 'Abrir arquivo' : 'Disponível no app desktop'}
           aria-label={`Abrir ${target.relativePath}`}
-          onClick={() => void runAction('open')}
+          disabled={!canOpenNative}
+          onClick={(event) => onActionClick(event, 'open')}
         >
           <ExternalLink size={13} />
         </button>
         <button
           type="button"
           className="file-ref-action"
-          title="Mostrar na pasta"
+          title={canOpenNative ? 'Mostrar na pasta' : 'Disponível no app desktop'}
           aria-label={`Mostrar ${target.relativePath} na pasta`}
-          onClick={() => void runAction('reveal')}
+          disabled={!canOpenNative}
+          onClick={(event) => onActionClick(event, 'reveal')}
         >
           <FolderSearch size={13} />
         </button>
