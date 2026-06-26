@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Folder, Pencil, Trash2 } from 'lucide-react';
 import type { WorkspaceFile } from '@pleiades/contracts';
 import { useActiveProject, useActiveSession, useApp } from '../store';
@@ -22,6 +22,7 @@ export function Conversation(): JSX.Element {
   const scrollRef = useRef<HTMLDivElement>(null);
   const titleInputRef = useRef<HTMLInputElement>(null);
   const renameInputRef = useRef<HTMLInputElement>(null);
+  const lastFileRefreshMessageId = useRef<string | null>(null);
   const [editingTitle, setEditingTitle] = useState(false);
   const [draftTitle, setDraftTitle] = useState('');
   const [showRenameDialog, setShowRenameDialog] = useState(false);
@@ -31,10 +32,23 @@ export function Conversation(): JSX.Element {
   const [workspaceFiles, setWorkspaceFiles] = useState<WorkspaceFile[]>([]);
 
   const list = activeSessionId ? messages[activeSessionId] ?? [] : [];
+  const latestCompletedAssistantId = latestCompletedAssistantMessageId(list);
   const fileContext = useMemo(
     () => (project ? { rootPath: project.root_path, files: workspaceFiles } : undefined),
     [project?.root_path, workspaceFiles],
   );
+
+  const refreshWorkspaceFiles = useCallback(async (): Promise<void> => {
+    if (!project) {
+      setWorkspaceFiles([]);
+      return;
+    }
+    try {
+      setWorkspaceFiles(await getClient().listWorkspaceFiles(project.project_id));
+    } catch {
+      setWorkspaceFiles([]);
+    }
+  }, [project?.project_id]);
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -80,6 +94,17 @@ export function Conversation(): JSX.Element {
       alive = false;
     };
   }, [project?.project_id]);
+
+  useEffect(() => {
+    lastFileRefreshMessageId.current = null;
+  }, [activeSessionId, project?.project_id]);
+
+  useEffect(() => {
+    if (!project || !latestCompletedAssistantId) return;
+    if (lastFileRefreshMessageId.current === latestCompletedAssistantId) return;
+    lastFileRefreshMessageId.current = latestCompletedAssistantId;
+    void refreshWorkspaceFiles();
+  }, [latestCompletedAssistantId, project?.project_id, refreshWorkspaceFiles]);
 
   if (!session) {
     return (
@@ -247,7 +272,7 @@ export function Conversation(): JSX.Element {
           <Composer />
         </div>
 
-        {project && <ContextPanel project={project} />}
+        {project && <ContextPanel project={project} files={workspaceFiles} />}
       </div>
 
       {showRenameDialog && (
@@ -346,4 +371,12 @@ export function Conversation(): JSX.Element {
       )}
     </div>
   );
+}
+
+function latestCompletedAssistantMessageId(list: { message_id: string; role: string; streaming: boolean }[]): string | null {
+  for (let i = list.length - 1; i >= 0; i -= 1) {
+    const message = list[i];
+    if (message?.role === 'assistant' && !message.streaming) return message.message_id;
+  }
+  return null;
 }

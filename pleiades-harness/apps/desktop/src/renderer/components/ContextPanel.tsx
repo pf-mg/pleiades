@@ -16,14 +16,12 @@ import { fileSize } from '../util';
 
 type Tab = 'arquivos' | 'git' | 'skills' | 'tools';
 
-export function ContextPanel({ project }: { project: Project }): JSX.Element {
+export function ContextPanel({ project, files }: { project: Project; files: WorkspaceFile[] }): JSX.Element {
   const [tab, setTab] = useState<Tab>('arquivos');
-  const [files, setFiles] = useState<WorkspaceFile[]>([]);
   const [git, setGit] = useState<GitProjectState | null>(null);
 
   useEffect(() => {
     const c = getClient();
-    void c.listWorkspaceFiles(project.project_id).then(setFiles);
     void c.getGitState(project.project_id).then(setGit);
   }, [project.project_id]);
 
