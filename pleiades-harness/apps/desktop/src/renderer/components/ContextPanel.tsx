@@ -85,7 +85,7 @@ function TreeNode({ node, depth }: { node: WorkspaceFile; depth: number }): JSX.
             style={{ transform: open ? 'rotate(90deg)' : 'none', transition: 'transform .2s', color: 'var(--faint)' }}
           />
           <FolderOpen size={14} color="var(--amber)" />
-          <span>{node.name}</span>
+          <span className="fname">{node.name}</span>
         </button>
         {open && node.children && (
           <div className="tree-children">
@@ -101,7 +101,7 @@ function TreeNode({ node, depth }: { node: WorkspaceFile; depth: number }): JSX.
     <button className="tree-node" title={node.relative_path}>
       <span style={{ width: 13 }} />
       <FileIcon size={14} color="var(--muted)" />
-      <span>{node.name}</span>
+      <span className="fname">{node.name}</span>
       <span className="fsize">{fileSize(node.size_bytes)}</span>
     </button>
   );
