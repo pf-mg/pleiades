@@ -137,6 +137,13 @@ export class JsonStore {
     this.persist();
     return structuredClone(project);
   }
+  updateProject(id: string, patch: Partial<Project>): Project {
+    const p = this.state.projects.find((x) => x.project_id === id);
+    if (!p) throw new Error(`project ${id} not found`);
+    Object.assign(p, patch);
+    this.persist();
+    return structuredClone(p);
+  }
 
   /* ── sessions ───────────────────────────────────────────────────────────── */
   listSessions(): Session[] {

@@ -74,8 +74,9 @@ function seedModels(): ModelEndpoint[] {
     m('PLEIADES-Forense-70B', 'PLEIADES Forense 70B', 'pleiades_server', 'pleiades', { stream: false, shared: true, approved: true, ctx: 32768, caps: ['chat', 'tools', 'long-context'] }),
     m('PLEIADES-Geral-32B', 'PLEIADES Geral 32B', 'pleiades_server', 'pleiades', { stream: false, shared: true, approved: true, ctx: 16384, caps: ['chat'] }),
     m('rhoai/llama-3.3-70b', 'RHOAI · Llama 3.3 70B', 'openshift_ai', 'openshift_ai', { stream: false, shared: true, approved: true, ctx: 65536, caps: ['chat', 'tools'] }),
-    m('claude-opus-4-8', 'Claude Opus 4.8 (assinatura)', 'pi_authenticated_provider', 'pleiades', { stream: true, shared: true, approved: true, ctx: 200000, caps: ['chat', 'tools', 'vision'], external: true }),
-    m('gpt-4o', 'GPT-4o (assinatura)', 'pi_authenticated_provider', 'pleiades', { stream: true, shared: true, approved: true, ctx: 128000, caps: ['chat', 'tools'], external: true }),
+    m('openai-codex/gpt-5.5', 'openai-codex · gpt-5.5', 'pi_authenticated_provider', 'pleiades', { stream: true, shared: true, approved: true, ctx: 200000, caps: ['chat', 'tools', 'vision'], external: true }),
+    m('openai-codex/gpt-5.4', 'openai-codex · gpt-5.4', 'pi_authenticated_provider', 'pleiades', { stream: true, shared: true, approved: true, ctx: 200000, caps: ['chat', 'tools', 'vision'], external: true }),
+    m('openai-codex/gpt-5.4-mini', 'openai-codex · gpt-5.4-mini', 'pi_authenticated_provider', 'pleiades', { stream: true, shared: true, approved: true, ctx: 128000, caps: ['chat', 'tools'], external: true }),
   ];
 }
 
