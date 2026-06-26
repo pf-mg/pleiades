@@ -19,11 +19,12 @@ agentic harness. Implements the product surface defined in
 > | Git per project | ✅ real | branch/remotes/status/last-commit via `git` |
 > | System status / onboarding | ✅ real | probes Ollama, Pi binary, server reachability |
 > | `pleiades_server` (governed) | ✅ implemented | register + Application API Key + heartbeat + `/chat`; set creds to connect (see below) |
-> | Agentic (tools/diff via **Pi**) | ⏳ Phase 3 | gated off → falls back to streaming chat w/ file context |
+> | Pi subscriptions (`pi_provider`) | ✅ implemented | discovers `pi --list-models`, runs `pi --print` with authenticated providers |
+> | Agentic tools/diff via **Pi RPC** | ⏳ Phase 3 | text streaming via CLI works; structured RPC/tool-call translation remains |
 > | `openshift_ai` | ⏳ Phase 4b | honest placeholder until institutional contract is final |
 >
-> Remaining: spawn Pi over `--mode json/rpc` and translate its events (§14.8), routed by path
-> (local→Ollama, `pi_provider`→Pi's authenticated providers); OpenShift AI; OS sandbox.
+> Remaining: spawn Pi over `--mode json/rpc` and translate structured tool events (§14.8);
+> OpenShift AI; OS sandbox.
 
 ## Layout (monorepo, npm workspaces)
 

@@ -14,6 +14,7 @@ import type {
   AuditEvent,
   ChatMessage,
   CreateProjectInput,
+  InferencePath,
   InferenceMode,
   ModelProvider,
   Project,
@@ -41,14 +42,29 @@ interface Persisted {
   audit: AuditEvent[];
 }
 
-function inferenceForSecrecy(profile: SecrecyProfile): { provider: ModelProvider; model: string; mode: InferenceMode } {
+const DEFAULT_PI_MODEL = 'openai-codex/gpt-5.5';
+
+function inferenceForSecrecy(profile: SecrecyProfile): { provider: ModelProvider; model: string; mode: InferenceMode; path: InferencePath } {
   switch (profile) {
     case 'institutional_internal':
-      return { provider: 'pleiades_server', model: 'PLEIADES-Forense-70B', mode: 'pleiades_server_allowed' };
+      return { provider: 'pleiades_server', model: 'PLEIADES-Forense-70B', mode: 'pleiades_server_allowed', path: 'pleiades_server' };
     case 'pi_subscriptions_allowed':
-      return { provider: 'pi_authenticated_provider', model: 'anthropic/claude-opus-4-8', mode: 'pi_authenticated_providers_allowed' };
+      return { provider: 'pi_authenticated_provider', model: DEFAULT_PI_MODEL, mode: 'pi_authenticated_providers_allowed', path: 'pi_provider' };
     default:
-      return { provider: 'local', model: '', mode: 'local_only' };
+      return { provider: 'local', model: '', mode: 'local_only', path: 'local_only' };
+  }
+}
+
+function pathForMode(mode: InferenceMode): InferencePath {
+  switch (mode) {
+    case 'pleiades_server_allowed':
+      return 'pleiades_server';
+    case 'openshift_ai_allowed':
+      return 'openshift_ai';
+    case 'pi_authenticated_providers_allowed':
+      return 'pi_provider';
+    default:
+      return 'local_only';
   }
 }
 
@@ -76,7 +92,7 @@ export class JsonStore {
     try {
       const raw = fs.readFileSync(this.file, 'utf8');
       const parsed = JSON.parse(raw) as Persisted;
-      if (parsed && parsed.version === 1) return parsed;
+      if (parsed && parsed.version === 1) return normalizePersisted(parsed);
     } catch {
       /* first run / corrupt → fresh */
     }
@@ -141,7 +157,7 @@ export class JsonStore {
       workspace_id: project?.workspace_id ?? null,
       provider: input.provider ?? project?.default_provider ?? 'local',
       model: input.model ?? project?.default_model ?? this.defaultModel,
-      inference_path: input.inference_path ?? 'local_only',
+      inference_path: input.inference_path ?? pathForMode(input.inference_policy ?? project?.default_inference_policy ?? 'local_only'),
       inference_policy: input.inference_policy ?? project?.default_inference_policy ?? 'local_only',
       enabled_workflow_ids: project?.default_workflow_ids ?? [],
       enabled_skill_ids: project?.default_skill_ids ?? [],
@@ -200,6 +216,32 @@ export class JsonStore {
     if (this.state.audit.length > 500) this.state.audit.length = 500;
     this.persist();
   }
+}
+
+function normalizePersisted(state: Persisted): Persisted {
+  for (const project of state.projects) {
+    if (project.secrecy_profile === 'pi_subscriptions_allowed') {
+      project.default_provider = 'pi_authenticated_provider';
+      project.default_inference_policy = 'pi_authenticated_providers_allowed';
+      if (!project.default_model) project.default_model = DEFAULT_PI_MODEL;
+    }
+  }
+
+  const projects = new Map(state.projects.map((p) => [p.project_id, p]));
+  for (const session of state.sessions) {
+    const project = session.project_id ? projects.get(session.project_id) : undefined;
+    if (
+      session.provider === 'pi_authenticated_provider' ||
+      session.inference_policy === 'pi_authenticated_providers_allowed' ||
+      project?.secrecy_profile === 'pi_subscriptions_allowed'
+    ) {
+      session.provider = 'pi_authenticated_provider';
+      session.inference_policy = 'pi_authenticated_providers_allowed';
+      session.inference_path = 'pi_provider';
+      if (!session.model) session.model = project?.default_model || DEFAULT_PI_MODEL;
+    }
+  }
+  return state;
 }
 
 function readSkillManifest(dir: string, name: string): SkillPackage {

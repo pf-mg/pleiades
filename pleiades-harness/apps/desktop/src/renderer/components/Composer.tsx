@@ -107,6 +107,12 @@ export function Composer(): JSX.Element {
   const submit = (): void => {
     const t = text.trim();
     if (!t) return;
+    if (nonLocal && mentions.length > 0) {
+      const ok = window.confirm(
+        `Enviar conteúdo de ${mentions.length} arquivo(s) para ${labelFor(path)} usando ${session?.model ?? 'modelo atual'}?`,
+      );
+      if (!ok) return;
+    }
     void sendMessage(t, mentions);
     setText('');
     setMentions([]);
