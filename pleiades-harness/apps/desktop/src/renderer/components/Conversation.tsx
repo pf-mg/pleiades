@@ -1,5 +1,5 @@
-import { useEffect, useRef } from 'react';
-import { Folder, Trash2 } from 'lucide-react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { Folder, Pencil, Trash2 } from 'lucide-react';
 import { useActiveProject, useActiveSession, useApp } from '../store';
 import { PathPill } from './common';
 import { Message } from './Message';
@@ -14,10 +14,18 @@ const SUGGESTIONS = [
 ];
 
 export function Conversation(): JSX.Element {
-  const { messages, activeSessionId, status, deleteSession, sendMessage } = useApp();
+  const { messages, activeSessionId, status, deleteSession, sendMessage, patchSession } = useApp();
   const session = useActiveSession();
   const project = useActiveProject();
   const scrollRef = useRef<HTMLDivElement>(null);
+  const titleInputRef = useRef<HTMLInputElement>(null);
+  const renameInputRef = useRef<HTMLInputElement>(null);
+  const [editingTitle, setEditingTitle] = useState(false);
+  const [draftTitle, setDraftTitle] = useState('');
+  const [showRenameDialog, setShowRenameDialog] = useState(false);
+  const [renameTitle, setRenameTitle] = useState('');
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   const list = activeSessionId ? messages[activeSessionId] ?? [] : [];
 
@@ -25,6 +33,25 @@ export function Conversation(): JSX.Element {
     const el = scrollRef.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, [list, activeSessionId]);
+
+  useEffect(() => {
+    setEditingTitle(false);
+    setConfirmDiscard(false);
+    setShowRenameDialog(false);
+    setConfirmDelete(false);
+  }, [activeSessionId]);
+
+  useEffect(() => {
+    if (!editingTitle) return;
+    titleInputRef.current?.focus();
+    titleInputRef.current?.select();
+  }, [editingTitle]);
+
+  useEffect(() => {
+    if (!showRenameDialog) return;
+    renameInputRef.current?.focus();
+    renameInputRef.current?.select();
+  }, [showRenameDialog]);
 
   if (!session) {
     return (
@@ -43,6 +70,71 @@ export function Conversation(): JSX.Element {
   }
 
   const piDown = status?.pi.state !== 'active';
+  const trimmedDraftTitle = draftTitle.trim();
+  const trimmedRenameTitle = renameTitle.trim();
+
+  const startInlineRename = (): void => {
+    setDraftTitle(session.title);
+    setEditingTitle(true);
+  };
+
+  const commitInlineRename = async (): Promise<void> => {
+    if (!trimmedDraftTitle || trimmedDraftTitle === session.title) {
+      setEditingTitle(false);
+      return;
+    }
+    await patchSession({ title: trimmedDraftTitle });
+    setEditingTitle(false);
+  };
+
+  const cancelInlineRename = (): void => {
+    if (draftTitle !== session.title) {
+      setConfirmDiscard(true);
+      return;
+    }
+    setEditingTitle(false);
+  };
+
+  const onInlineTitleKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      void commitInlineRename();
+    }
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      cancelInlineRename();
+    }
+  };
+
+  const openRenameDialog = (): void => {
+    setRenameTitle(session.title);
+    setShowRenameDialog(true);
+  };
+
+  const submitRenameDialog = async (): Promise<void> => {
+    if (!trimmedRenameTitle || trimmedRenameTitle === session.title) {
+      setShowRenameDialog(false);
+      return;
+    }
+    await patchSession({ title: trimmedRenameTitle });
+    setShowRenameDialog(false);
+  };
+
+  const onRenameDialogKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      void submitRenameDialog();
+    }
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      setShowRenameDialog(false);
+    }
+  };
+
+  const confirmDeleteSession = async (): Promise<void> => {
+    setConfirmDelete(false);
+    await deleteSession(session.session_id);
+  };
 
   return (
     <div className="main">
@@ -50,7 +142,25 @@ export function Conversation(): JSX.Element {
         <div className="thread">
           <header className="convo-head drag">
             <div className="ct no-drag">
-              <strong>{session.title}</strong>
+              {editingTitle ? (
+                <input
+                  ref={titleInputRef}
+                  className="title-editor"
+                  value={draftTitle}
+                  onChange={(event) => setDraftTitle(event.target.value)}
+                  onKeyDown={onInlineTitleKeyDown}
+                  aria-label="Renomear conversa"
+                />
+              ) : (
+                <button
+                  className="convo-title"
+                  type="button"
+                  title="Clique para renomear"
+                  onClick={startInlineRename}
+                >
+                  {session.title}
+                </button>
+              )}
               <div className="meta">
                 {project && (
                   <span style={{ display: 'inline-flex', gap: 5, alignItems: 'center' }}>
@@ -63,13 +173,14 @@ export function Conversation(): JSX.Element {
                 </span>
               </div>
             </div>
-            <button
-              className="icon-btn no-drag"
-              title="Excluir conversa"
-              onClick={() => void deleteSession(session.session_id)}
-            >
-              <Trash2 size={16} />
-            </button>
+            <div className="convo-actions no-drag">
+              <button className="icon-btn" title="Renomear conversa" onClick={openRenameDialog}>
+                <Pencil size={16} />
+              </button>
+              <button className="icon-btn danger" title="Excluir conversa" onClick={() => setConfirmDelete(true)}>
+                <Trash2 size={16} />
+              </button>
+            </div>
           </header>
 
           <div className="messages" ref={scrollRef}>
@@ -110,6 +221,82 @@ export function Conversation(): JSX.Element {
 
         {project && <ContextPanel project={project} />}
       </div>
+
+      {showRenameDialog && (
+        <div className="scrim" onMouseDown={() => setShowRenameDialog(false)}>
+          <div className="modal compact" onMouseDown={(event) => event.stopPropagation()}>
+            <div className="modal-head">
+              <h3>Renomear conversa</h3>
+              <p>Dê um nome curto para encontrar esta conversa mais rápido na barra lateral.</p>
+            </div>
+            <div className="modal-body">
+              <div className="form-field">
+                <label>Nome da conversa</label>
+                <input
+                  ref={renameInputRef}
+                  type="text"
+                  value={renameTitle}
+                  onChange={(event) => setRenameTitle(event.target.value)}
+                  onKeyDown={onRenameDialogKeyDown}
+                  placeholder="Nova conversa"
+                />
+              </div>
+            </div>
+            <div className="modal-foot">
+              <button className="btn ghost" onClick={() => setShowRenameDialog(false)}>
+                Cancelar
+              </button>
+              <button className="btn" disabled={!trimmedRenameTitle} onClick={() => void submitRenameDialog()}>
+                Renomear
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {confirmDiscard && (
+        <div className="scrim" onMouseDown={() => setConfirmDiscard(false)}>
+          <div className="modal compact" onMouseDown={(event) => event.stopPropagation()}>
+            <div className="modal-head">
+              <h3>Descartar alteração?</h3>
+              <p>O novo título ainda não foi salvo.</p>
+            </div>
+            <div className="modal-foot">
+              <button className="btn ghost" onClick={() => setConfirmDiscard(false)}>
+                Continuar editando
+              </button>
+              <button
+                className="btn danger"
+                onClick={() => {
+                  setConfirmDiscard(false);
+                  setEditingTitle(false);
+                }}
+              >
+                Descartar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {confirmDelete && (
+        <div className="scrim" onMouseDown={() => setConfirmDelete(false)}>
+          <div className="modal compact" onMouseDown={(event) => event.stopPropagation()}>
+            <div className="modal-head">
+              <h3>Excluir conversa?</h3>
+              <p>Esta ação remove "{session.title}" e o histórico desta conversa.</p>
+            </div>
+            <div className="modal-foot">
+              <button className="btn ghost" onClick={() => setConfirmDelete(false)}>
+                Cancelar
+              </button>
+              <button className="btn danger" onClick={() => void confirmDeleteSession()}>
+                Excluir conversa
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
