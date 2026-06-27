@@ -10,12 +10,18 @@
  * stays conservative so we never ship a half-working agentic path — honest degradation (§5).
  */
 import { execFile, spawn } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readdirSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { promisify } from 'node:util';
 import type { HarnessEventType, ModelEndpoint, Project, SendMessageInput, Session } from '@pleiades/contracts';
 import { resolveRoot } from '@pleiades/project-store/fs-workspace';
+import {
+  DEFAULT_PI_TIMEOUT_SECONDS,
+  MAX_PI_TIMEOUT_SECONDS,
+  MIN_PI_TIMEOUT_SECONDS,
+  loadSettings,
+} from '@pleiades/project-store/settings';
 
 const run = promisify(execFile);
 const BASE_PATHS = [
@@ -27,7 +33,6 @@ const BASE_PATHS = [
   '/sbin',
 ];
 const WINDOWS_EXEC_NAMES = ['pi.cmd', 'pi.exe', 'pi.bat', 'pi.ps1'];
-const DEFAULT_PI_TIMEOUT_MS = 5 * 60 * 1000;
 const PI_MODEL_LIST_TIMEOUT_MS = 8000;
 const FALLBACK_PI_MODELS = ['openai-codex/gpt-5.5', 'openai-codex/gpt-5.4', 'openai-codex/gpt-5.4-mini'];
 
@@ -80,6 +85,10 @@ export class PiHarness {
       this.cachedModels = fallbackPiModels(false, 'Pi não encontrado no PATH');
       return this.cachedModels;
     }
+
+    // Make sure Pi knows about whatever models the user has pulled into Ollama,
+    // by (re)generating ~/.pi/agent/models.json before we ask Pi to list models.
+    await ensureOllamaProvider();
 
     const command = this.piCommand ?? 'pi';
     try {
@@ -291,8 +300,13 @@ export class PiHarness {
 }
 
 function piTimeoutMs(): number {
-  const raw = Number(process.env.PLEIADES_PI_TIMEOUT_MS);
-  return Number.isFinite(raw) && raw > 0 ? raw : DEFAULT_PI_TIMEOUT_MS;
+  // Precedence: env override (ms) → persisted UI setting (s) → default. The setting is
+  // clamped to a sane range so a typo can't disable or absurdly inflate the timeout.
+  const envRaw = Number(process.env.PLEIADES_PI_TIMEOUT_MS);
+  if (Number.isFinite(envRaw) && envRaw > 0) return envRaw;
+  const seconds = loadSettings().piTimeoutSeconds ?? DEFAULT_PI_TIMEOUT_SECONDS;
+  const clamped = Math.min(MAX_PI_TIMEOUT_SECONDS, Math.max(MIN_PI_TIMEOUT_SECONDS, seconds));
+  return clamped * 1000;
 }
 
 function redactArgs(args: string[]): string[] {
@@ -300,18 +314,16 @@ function redactArgs(args: string[]): string[] {
 }
 
 function piArgs(session: Session, input: SendMessageInput, projectScoped: boolean): string[] {
-  const args = [
-    '--print',
-    '--mode',
-    'json',
-    '--session-id',
-    session.session_id,
-    '--name',
-    session.title,
-  ];
-  if (projectScoped) {
-    args.push('--approve');
-  } else {
+  // Pi 0.74.x has no --session-id/--name/--approve flags. We give each PLEIADES
+  // session its own session-dir so Pi stores its .jsonl there, and resume it with
+  // --continue on later turns. In --print mode Pi runs tools without any approval
+  // flag, so project-scoped turns just keep the default (tools on).
+  const sessionDir = piSessionDir(session);
+  const args = ['--print', '--mode', 'json', '--session-dir', sessionDir];
+  if (hasExistingPiSession(sessionDir)) {
+    args.push('--continue');
+  }
+  if (!projectScoped) {
     args.push('--no-tools', '--no-context-files');
   }
 
@@ -336,6 +348,89 @@ function standaloneCwd(): string {
   const dir = join(homedir(), '.pleiades', 'pi-standalone');
   mkdirSync(dir, { recursive: true });
   return dir;
+}
+
+function piSessionDir(session: Session): string {
+  const dir = join(homedir(), '.pleiades', 'pi-sessions', session.session_id);
+  mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+function hasExistingPiSession(dir: string): boolean {
+  try {
+    return readdirSync(dir).some((file) => file.endsWith('.jsonl'));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Keep Pi's ~/.pi/agent/models.json in sync with the user's local Ollama models.
+ * Pi does not auto-discover Ollama; it only sees models declared in models.json.
+ * We read `ollama list`, drop embedding/OCR-only models (not usable as chat), and
+ * rewrite the `ollama` provider block while preserving any other providers the
+ * user configured by hand. Best-effort: if Ollama is absent, we leave Pi alone.
+ */
+async function ensureOllamaProvider(): Promise<void> {
+  let models: string[];
+  try {
+    models = await listOllamaChatModels();
+  } catch {
+    return; /* Ollama not installed or not running — nothing to sync */
+  }
+  if (models.length === 0) return;
+
+  const path = join(homedir(), '.pi', 'agent', 'models.json');
+  const config = readModelsJson(path);
+  const providers = (config.providers ??= {} as Record<string, JsonRecord>) as Record<string, JsonRecord>;
+  const existing = (providers.ollama ?? {}) as JsonRecord;
+  providers.ollama = {
+    ...existing,
+    baseUrl: existing.baseUrl ?? 'http://localhost:11434/v1',
+    api: existing.api ?? 'openai-completions',
+    apiKey: existing.apiKey ?? 'ollama',
+    compat: existing.compat ?? { supportsDeveloperRole: false, supportsReasoningEffort: false },
+    models: models.map((id) => ({ id })),
+  };
+
+  const next = JSON.stringify(config, null, 2);
+  let current: string | null = null;
+  try {
+    current = readFileSync(path, 'utf8');
+  } catch {
+    /* file may not exist yet */
+  }
+  if (current === next) return; /* nothing changed — avoid needless writes */
+  mkdirSync(join(homedir(), '.pi', 'agent'), { recursive: true });
+  writeFileSync(path, `${next}\n`, 'utf8');
+}
+
+function readModelsJson(path: string): JsonRecord {
+  try {
+    const parsed = JSON.parse(readFileSync(path, 'utf8')) as unknown;
+    if (parsed && typeof parsed === 'object') return parsed as JsonRecord;
+  } catch {
+    /* missing or malformed — start fresh */
+  }
+  return {};
+}
+
+async function listOllamaChatModels(): Promise<string[]> {
+  const { stdout } = await run('ollama', ['list'], {
+    timeout: PI_MODEL_LIST_TIMEOUT_MS,
+    shell: process.platform === 'win32',
+    env: { ...process.env, PATH: augmentedPath() },
+  });
+  return stdout
+    .split(/\r?\n/)
+    .slice(1) /* drop the NAME/ID/SIZE/MODIFIED header */
+    .map((line) => line.trim().split(/\s+/)[0])
+    .filter((name): name is string => !!name && !isNonChatOllamaModel(name));
+}
+
+function isNonChatOllamaModel(name: string): boolean {
+  const lower = name.toLowerCase();
+  return lower.includes('embed') || lower.includes('-ocr') || lower.includes('ocr:');
 }
 
 function parsePiModelTable(stdout: string): ModelEndpoint[] {

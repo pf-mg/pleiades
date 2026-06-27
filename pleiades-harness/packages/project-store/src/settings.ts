@@ -15,7 +15,14 @@ export interface HarnessSettings {
   applicationId?: string;
   nodeId?: string;
   ollamaUrl?: string;
+  /** Max seconds to wait for a Pi turn before aborting (UI-editable). */
+  piTimeoutSeconds?: number;
 }
+
+/** Default Pi turn timeout in seconds, and the allowed range exposed to the UI. */
+export const DEFAULT_PI_TIMEOUT_SECONDS = 300;
+export const MIN_PI_TIMEOUT_SECONDS = 30;
+export const MAX_PI_TIMEOUT_SECONDS = 3600;
 
 function file(): string {
   return path.join(dataDir(), 'settings.json');

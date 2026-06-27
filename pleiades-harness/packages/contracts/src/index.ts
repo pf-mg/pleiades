@@ -399,10 +399,21 @@ export interface CreateProjectInput {
   git_policy: 'manual' | 'auto_on_approval' | 'off';
 }
 
+/** UI-editable runtime settings (a safe subset of the harness settings — no secrets). */
+export interface AppSettings {
+  /** Max seconds to wait for a Pi turn before aborting. Higher for slow CPUs/GPUs. */
+  piTimeoutSeconds: number;
+}
+
 export interface PleiadesClient {
   getSystemStatus(): Promise<SystemStatus>;
   listModels(): Promise<ModelEndpoint[]>;
   refreshModels(): Promise<ModelEndpoint[]>;
+
+  /** Read the UI-editable runtime settings. */
+  getSettings(): Promise<AppSettings>;
+  /** Persist a partial settings patch; returns the merged result. */
+  saveSettings(patch: Partial<AppSettings>): Promise<AppSettings>;
 
   listProjects(): Promise<Project[]>;
   createProject(input: CreateProjectInput): Promise<Project>;

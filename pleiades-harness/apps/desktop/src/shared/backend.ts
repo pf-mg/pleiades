@@ -6,6 +6,7 @@
  * both paths share this code, the UI behaves identically whether or not Electron is present.
  */
 import {
+  type AppSettings,
   type AuditEvent,
   type ChatMessage,
   type GitProjectState,
@@ -33,6 +34,7 @@ export function createBackend(): Backend {
   const inventory = new ModelInventory();
   const adapter = new HarnessAdapter();
   const status: SystemStatus = seedSystemStatus();
+  const mockSettings: AppSettings = { piTimeoutSeconds: 300 };
 
   // Accumulate assistant text from the event stream so it can be persisted on `done`.
   const drafts = new Map<string, { content: string }>();
@@ -83,6 +85,16 @@ export function createBackend(): Backend {
     async refreshModels(): Promise<ModelEndpoint[]> {
       store.pushAudit('model.inventory', 'Inventário Ollama atualizado manualmente', 'info');
       return inventory.refresh();
+    },
+
+    // Browser-preview fallback keeps settings in memory only — the real Electron
+    // backend persists them to ~/.pleiades/settings.json.
+    async getSettings(): Promise<AppSettings> {
+      return { ...mockSettings };
+    },
+    async saveSettings(patch: Partial<AppSettings>): Promise<AppSettings> {
+      Object.assign(mockSettings, patch);
+      return { ...mockSettings };
     },
 
     async listProjects(): Promise<Project[]> {

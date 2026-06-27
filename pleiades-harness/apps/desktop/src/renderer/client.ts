@@ -21,6 +21,8 @@ function ipcClient(bridge: PleiadesBridge): PleiadesClient {
     getSystemStatus: () => inv('getSystemStatus'),
     listModels: () => inv('listModels'),
     refreshModels: () => inv('refreshModels'),
+    getSettings: () => inv('getSettings'),
+    saveSettings: (patch) => inv('saveSettings', patch),
     listProjects: () => inv('listProjects'),
     createProject: (input) => inv('createProject', input),
     getGitState: (id) => inv('getGitState', id),
