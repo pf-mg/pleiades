@@ -15,7 +15,7 @@ const dir = fileURLToPath(new URL('.', import.meta.url));
  * separately via `pleiades:event` (see backend.tapEvents → webContents.send).
  */
 const INVOKABLE = [
-  'getSystemStatus', 'listModels', 'refreshModels', 'listProjects', 'createProject', 'getGitState',
+  'getSystemStatus', 'listModels', 'refreshModels', 'getSettings', 'saveSettings', 'listProjects', 'createProject', 'getGitState',
   'listWorkspaceFiles', 'listSessions', 'getSession', 'createSession', 'updateSession',
   'deleteSession', 'getMessages', 'sendMessage', 'listSkillPackages', 'listAuditEvents',
   'resolvePermission', 'resolveDiff',

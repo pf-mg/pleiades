@@ -11,6 +11,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import type { ModelEndpoint, ServiceStatus, SystemStatus } from '@pleiades/contracts';
+import { getClient } from '../client';
 import { useApp } from '../store';
 import { relativeTime } from '../util';
 import { PathPill, StatusDot } from './common';
@@ -305,10 +306,68 @@ export function SettingsPanel(): JSX.Element {
             <SetRow title="Runtime do harness" desc="Pi como subprocesso Node isolado via RPC JSONL. Sem Pi, o app degrada para chat básico.">
               <span className="tag mono">pi · rpc-jsonl</span>
             </SetRow>
+            <PiTimeoutRow />
           </div>
         </div>
       </div>
     </div>
+  );
+}
+
+/** Editable Pi turn timeout. Persists to ~/.pleiades/settings.json via the backend. */
+const PI_TIMEOUT_MIN = 30;
+const PI_TIMEOUT_MAX = 3600;
+function PiTimeoutRow(): JSX.Element {
+  const [seconds, setSeconds] = useState<number | null>(null);
+  const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    void getClient()
+      .getSettings()
+      .then((s) => {
+        if (alive) setSeconds(s.piTimeoutSeconds);
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const commit = (value: number): void => {
+    const clamped = Math.min(PI_TIMEOUT_MAX, Math.max(PI_TIMEOUT_MIN, Math.round(value)));
+    setSeconds(clamped);
+    void getClient()
+      .saveSettings({ piTimeoutSeconds: clamped })
+      .then((s) => {
+        setSeconds(s.piTimeoutSeconds);
+        setSaved(true);
+        setTimeout(() => setSaved(false), 1500);
+      });
+  };
+
+  return (
+    <SetRow
+      title="Timeout do Pi (por turno)"
+      desc={`Tempo máximo de espera por resposta do Pi antes de abortar. Aumente em CPUs/GPUs lentas. ${PI_TIMEOUT_MIN}–${PI_TIMEOUT_MAX}s. (Variável PLEIADES_PI_TIMEOUT_MS sobrepõe.)`}
+    >
+      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+        <input
+          type="number"
+          min={PI_TIMEOUT_MIN}
+          max={PI_TIMEOUT_MAX}
+          step={30}
+          value={seconds ?? ''}
+          disabled={seconds === null}
+          onChange={(e) => setSeconds(Number(e.target.value))}
+          onBlur={(e) => commit(Number(e.target.value))}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+          }}
+          style={{ width: 88, textAlign: 'right' }}
+        />
+        <span style={{ color: 'var(--faint)', fontSize: 12 }}>{saved ? 'salvo ✓' : 'segundos'}</span>
+      </span>
+    </SetRow>
   );
 }
 

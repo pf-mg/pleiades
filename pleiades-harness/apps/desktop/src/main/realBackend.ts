@@ -8,6 +8,7 @@
  * `preview:web` browser design review.
  */
 import type {
+  AppSettings,
   AuditEvent,
   ChatMessage,
   CreateProjectInput,
@@ -26,6 +27,14 @@ import { OllamaClient, type ChatTurn } from '@pleiades/core/ollama';
 import { JsonStore } from '@pleiades/project-store/json-store';
 import { listWorkspaceFiles, readMention } from '@pleiades/project-store/fs-workspace';
 import { getGitState } from '@pleiades/project-store/git';
+import {
+  DEFAULT_PI_TIMEOUT_SECONDS,
+  type HarnessSettings,
+  MAX_PI_TIMEOUT_SECONDS,
+  MIN_PI_TIMEOUT_SECONDS,
+  loadSettings,
+  saveSettings,
+} from '@pleiades/project-store/settings';
 import type { Backend } from '@shared/backend';
 import { PiHarness } from './piHarness';
 import { ServerConnector } from './serverConnector';
@@ -246,6 +255,22 @@ export function createRealBackend(): Backend {
       const local = await ensureModels();
       const piModels = await pi.listProviderModels(true);
       return [...local, ...server.serverModels(), ...piModels];
+    },
+
+    async getSettings(): Promise<AppSettings> {
+      return { piTimeoutSeconds: loadSettings().piTimeoutSeconds ?? DEFAULT_PI_TIMEOUT_SECONDS };
+    },
+    async saveSettings(patch: Partial<AppSettings>): Promise<AppSettings> {
+      const next: Partial<HarnessSettings> = {};
+      if (patch.piTimeoutSeconds !== undefined) {
+        next.piTimeoutSeconds = Math.min(
+          MAX_PI_TIMEOUT_SECONDS,
+          Math.max(MIN_PI_TIMEOUT_SECONDS, Math.round(patch.piTimeoutSeconds)),
+        );
+      }
+      const merged = saveSettings(next);
+      store.pushAudit('settings.update', `Timeout do Pi: ${merged.piTimeoutSeconds ?? DEFAULT_PI_TIMEOUT_SECONDS}s`, 'info');
+      return { piTimeoutSeconds: merged.piTimeoutSeconds ?? DEFAULT_PI_TIMEOUT_SECONDS };
     },
 
     async listProjects(): Promise<Project[]> {
