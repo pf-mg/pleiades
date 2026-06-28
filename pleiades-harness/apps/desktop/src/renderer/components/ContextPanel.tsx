@@ -9,9 +9,9 @@ import {
   ShieldCheck,
   Wrench,
 } from 'lucide-react';
-import type { GitProjectState, Project, WorkspaceFile } from '@pleiades/contracts';
+import type { GitProjectState, Project, Session, SkillPackage, WorkspaceFile } from '@pleiades/contracts';
 import { getClient } from '../client';
-import { useApp } from '../store';
+import { useApp, useActiveSession } from '../store';
 import { fileSize } from '../util';
 import { WorkspaceFileActions } from './common';
 
@@ -178,18 +178,57 @@ function GitTab({ git, project }: { git: GitProjectState | null; project: Projec
   );
 }
 
+/** Which Session array holds the thread override for a given skill kind (§12A.5). */
+const SESSION_FIELD_BY_KIND: Record<SkillPackage['kind'], keyof Pick<Session, 'enabled_skill_ids' | 'enabled_workflow_ids' | 'enabled_tool_ids'>> = {
+  skill: 'enabled_skill_ids',
+  workflow: 'enabled_workflow_ids',
+  tool_bundle: 'enabled_tool_ids',
+};
+
+const PROJECT_FIELD_BY_KIND: Record<SkillPackage['kind'], keyof Pick<Project, 'default_skill_ids' | 'default_workflow_ids' | 'default_tool_ids'>> = {
+  skill: 'default_skill_ids',
+  workflow: 'default_workflow_ids',
+  tool_bundle: 'default_tool_ids',
+};
+
 function SkillsTab({ project }: { project: Project }): JSX.Element {
-  const { skills } = useApp();
-  const projectIds = new Set([
-    ...project.default_skill_ids,
-    ...project.default_workflow_ids,
-    ...project.default_tool_ids,
-  ]);
+  const { skills, patchSession } = useApp();
+  const session = useActiveSession();
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  const toggle = async (sk: SkillPackage, enabled: boolean): Promise<void> => {
+    if (!session) return;
+    const field = SESSION_FIELD_BY_KIND[sk.kind];
+    const current = session[field];
+    const next = enabled
+      ? [...new Set([...current, sk.skill_package_id])]
+      : current.filter((id) => id !== sk.skill_package_id);
+    setBusyId(sk.skill_package_id);
+    try {
+      await patchSession({ [field]: next } as Partial<Session>);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   return (
     <div>
       <div className="ctx-section-title eyebrow">Herança da thread (§12A.5)</div>
+      {!session && (
+        <p style={{ color: 'var(--faint)', fontSize: 11.5, lineHeight: 1.5 }}>
+          Abra ou crie uma conversa para selecionar skills nesta thread.
+        </p>
+      )}
+      {skills.length === 0 && (
+        <p style={{ color: 'var(--faint)', fontSize: 11.5, lineHeight: 1.5 }}>
+          Nenhum pacote instalado. Instale em <b>Skills</b> (painel lateral) para usá-los aqui.
+        </p>
+      )}
       {skills.map((sk) => {
-        const inherited = projectIds.has(sk.skill_package_id);
+        const inherited = (project[PROJECT_FIELD_BY_KIND[sk.kind]] as string[]).includes(sk.skill_package_id);
+        const enabled = !!session && session[SESSION_FIELD_BY_KIND[sk.kind]].includes(sk.skill_package_id);
+        const overridden = !!session && enabled !== inherited;
+        const disabled = !session || busyId === sk.skill_package_id || !sk.enabled;
         return (
           <div className="skill-row" key={sk.skill_package_id}>
             <div className="si">
@@ -199,10 +238,30 @@ function SkillsTab({ project }: { project: Project }): JSX.Element {
                 <span className="tag" style={{ fontSize: 10 }}>
                   {sk.kind}
                 </span>
-                {inherited && <span style={{ color: 'var(--green-ink)' }}>herdado do projeto</span>}
+                {!sk.enabled ? (
+                  <span style={{ color: 'var(--amber-ink)' }}>desabilitado globalmente</span>
+                ) : overridden ? (
+                  <span style={{ color: 'var(--amber-ink)' }}>{enabled ? 'ativado na thread' : 'desativado na thread'}</span>
+                ) : inherited ? (
+                  <span style={{ color: 'var(--green-ink)' }}>herdado do projeto</span>
+                ) : null}
               </div>
             </div>
-            <span className="toggle" data-on={inherited} title={inherited ? 'Ativo (herdado)' : 'Inativo'} />
+            <button
+              type="button"
+              className="toggle"
+              data-on={enabled}
+              disabled={disabled}
+              title={
+                !sk.enabled
+                  ? 'Pacote desabilitado globalmente em Skills'
+                  : enabled
+                    ? 'Ativo nesta thread — clique para desativar'
+                    : 'Inativo — clique para ativar nesta thread'
+              }
+              aria-label={`${enabled ? 'Desativar' : 'Ativar'} ${sk.name} nesta thread`}
+              onClick={() => void toggle(sk, !enabled)}
+            />
           </div>
         );
       })}

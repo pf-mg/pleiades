@@ -370,6 +370,25 @@ export function createRealBackend(): Backend {
     async listSkillPackages(): Promise<SkillPackage[]> {
       return store.listSkillPackages();
     },
+    async installSkillPackage(source) {
+      try {
+        const pkg = store.installSkillPackage(source);
+        store.pushAudit('skill.install', `Pacote "${pkg.name}" instalado (${source.kind})`, 'notice');
+        return { ok: true, pkg, packages: store.listSkillPackages() };
+      } catch (err) {
+        return { ok: false, error: (err as Error).message, packages: store.listSkillPackages() };
+      }
+    },
+    async setSkillPackageEnabled(packageId, enabled) {
+      const list = store.setSkillPackageEnabled(packageId, enabled);
+      store.pushAudit('skill.toggle', `Pacote ${packageId} ${enabled ? 'habilitado' : 'desabilitado'}`, 'info');
+      return list;
+    },
+    async removeSkillPackage(packageId) {
+      const list = store.removeSkillPackage(packageId);
+      store.pushAudit('skill.remove', `Pacote ${packageId} removido`, 'notice');
+      return list;
+    },
     async listAuditEvents(): Promise<AuditEvent[]> {
       return store.listAuditEvents();
     },

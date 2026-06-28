@@ -4,13 +4,26 @@ import {
   CircleCheck,
   CircleSlash,
   Cpu,
+  Download,
+  FolderInput,
+  GitBranch,
   KeyRound,
+  Package,
+  Plus,
   RefreshCw,
   Server,
   ShieldAlert,
   ShieldCheck,
+  Trash2,
+  X,
 } from 'lucide-react';
-import type { ModelEndpoint, ServiceStatus, SystemStatus } from '@pleiades/contracts';
+import type {
+  ModelEndpoint,
+  ServiceStatus,
+  SkillInstallSource,
+  SkillPackage,
+  SystemStatus,
+} from '@pleiades/contracts';
 import { getClient } from '../client';
 import { useApp } from '../store';
 import { relativeTime } from '../util';
@@ -170,55 +183,243 @@ export function NodePanel(): JSX.Element {
 /* ── Skills ──────────────────────────────────────────────────────────────── */
 export function SkillsPanel(): JSX.Element {
   const { skills } = useApp();
+  const [installing, setInstalling] = useState(false);
   return (
     <div className="panel-view">
       <div className="pv-inner">
         <div className="row-between">
           <PanelHead title="Skills, workflows e ferramentas" desc="Pacotes instalados globalmente, selecionáveis por projeto e por thread. Descobertos em ~/.agents/skills (modelo de skills em Markdown do Pi) e ~/.pleiades/skills." />
-          <button className="btn ghost">Instalar pacote…</button>
+          {!installing && (
+            <button className="btn ghost" onClick={() => setInstalling(true)}>
+              <Plus size={15} /> Instalar pacote…
+            </button>
+          )}
         </div>
         <div className="stack">
+          {installing && <InstallPackageForm onClose={() => setInstalling(false)} />}
           {skills.map((sk) => (
-            <div className="card raise row-between" key={sk.skill_package_id}>
-              <div style={{ minWidth: 0 }}>
-                <div style={{ display: 'flex', gap: 8, alignItems: 'baseline' }}>
-                  <b style={{ fontSize: 14 }}>{sk.name}</b>
-                  <span className="mono" style={{ fontSize: 11.5, color: 'var(--muted)' }}>
-                    {sk.version}
-                  </span>
-                  <span className="tag">{sk.kind}</span>
-                </div>
-                {sk.description && (
-                  <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 4 }}>{sk.description}</div>
-                )}
-                <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 6, flexWrap: 'wrap' }}>
-                  {sk.signature_status === 'valid' ? (
-                    <span className="tag" style={{ color: 'var(--green-ink)' }}>
-                      <ShieldCheck size={12} /> assinado
-                    </span>
-                  ) : (
-                    <span className="tag" style={{ color: 'var(--amber-ink)' }}>
-                      <ShieldAlert size={12} /> {sk.signature_status === 'unsigned' ? 'sem assinatura' : 'origem desconhecida'}
-                    </span>
-                  )}
-                  <span className="mono" style={{ fontSize: 11, color: 'var(--faint)' }}>
-                    {sk.install_path}
-                  </span>
-                  {sk.declared_permissions.map((p) => (
-                    <span className="tag" key={p} style={{ fontSize: 10 }}>
-                      {p}
-                    </span>
-                  ))}
-                </div>
-              </div>
-              <span className="toggle" data-on={sk.enabled} />
-            </div>
+            <SkillCard key={sk.skill_package_id} sk={sk} />
           ))}
+          {skills.length === 0 && !installing && (
+            <div className="card" style={{ textAlign: 'center', color: 'var(--muted)', fontSize: 13 }}>
+              Nenhum pacote instalado. Use <b>Instalar pacote…</b> para adicionar uma skill de uma pasta
+              local, repositório Git ou pacote npm.
+            </div>
+          )}
           <p style={{ color: 'var(--faint)', fontSize: 12, display: 'flex', gap: 6 }}>
             <ShieldCheck size={14} style={{ flexShrink: 0 }} /> No piloto a origem não é restrita além de avisos,
             metadados e permission gates. Distribuição central pelo PLEIADES Server é pós-MVP.
           </p>
         </div>
+      </div>
+    </div>
+  );
+}
+
+function SkillCard({ sk }: { sk: SkillPackage }): JSX.Element {
+  const { setSkillEnabled, removeSkill } = useApp();
+  const [busy, setBusy] = useState(false);
+
+  const toggle = async (): Promise<void> => {
+    setBusy(true);
+    try {
+      await setSkillEnabled(sk.skill_package_id, !sk.enabled);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async (): Promise<void> => {
+    if (!window.confirm(`Remover o pacote "${sk.name}"? A pasta instalada será apagada.`)) return;
+    setBusy(true);
+    try {
+      await removeSkill(sk.skill_package_id);
+    } catch (err) {
+      window.alert(`Falha ao remover: ${(err as Error).message}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="card raise row-between" data-disabled={!sk.enabled}>
+      <div style={{ minWidth: 0 }}>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'baseline' }}>
+          <b style={{ fontSize: 14 }}>{sk.name}</b>
+          <span className="mono" style={{ fontSize: 11.5, color: 'var(--muted)' }}>
+            {sk.version}
+          </span>
+          <span className="tag">{sk.kind}</span>
+          <span className="tag" style={{ fontSize: 10 }}>
+            {sk.origin}
+          </span>
+        </div>
+        {sk.description && (
+          <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 4 }}>{sk.description}</div>
+        )}
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 6, flexWrap: 'wrap' }}>
+          {sk.signature_status === 'valid' ? (
+            <span className="tag" style={{ color: 'var(--green-ink)' }}>
+              <ShieldCheck size={12} /> assinado
+            </span>
+          ) : (
+            <span className="tag" style={{ color: 'var(--amber-ink)' }}>
+              <ShieldAlert size={12} /> {sk.signature_status === 'unsigned' ? 'sem assinatura' : 'origem desconhecida'}
+            </span>
+          )}
+          <span className="mono" style={{ fontSize: 11, color: 'var(--faint)' }}>
+            {sk.install_path}
+          </span>
+          {sk.declared_permissions.map((p) => (
+            <span className="tag" key={p} style={{ fontSize: 10 }}>
+              {p}
+            </span>
+          ))}
+        </div>
+      </div>
+      <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexShrink: 0 }}>
+        <button
+          className="icon-btn danger"
+          title="Remover pacote"
+          aria-label={`Remover ${sk.name}`}
+          onClick={() => void remove()}
+          disabled={busy}
+        >
+          <Trash2 size={15} />
+        </button>
+        <button
+          className="toggle"
+          data-on={sk.enabled}
+          title={sk.enabled ? 'Habilitado' : 'Desabilitado'}
+          aria-label={sk.enabled ? 'Desabilitar' : 'Habilitar'}
+          onClick={() => void toggle()}
+          disabled={busy}
+        />
+      </div>
+    </div>
+  );
+}
+
+const INSTALL_KINDS: { kind: SkillInstallSource['kind']; label: string; Icon: typeof Package; hint: string }[] = [
+  { kind: 'folder', label: 'Pasta local', Icon: FolderInput, hint: 'Copia a pasta da skill (com SKILL.md) para o diretório gerenciado.' },
+  { kind: 'git', label: 'Repositório Git', Icon: GitBranch, hint: 'git clone --depth 1 da URL para o diretório gerenciado.' },
+  { kind: 'npm', label: 'Pacote npm', Icon: Package, hint: 'npm pack do pacote; conteúdo extraído no diretório gerenciado.' },
+];
+
+function InstallPackageForm({ onClose }: { onClose: () => void }): JSX.Element {
+  const { installSkill } = useApp();
+  const [kind, setKind] = useState<SkillInstallSource['kind']>('folder');
+  const [location, setLocation] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const active = INSTALL_KINDS.find((k) => k.kind === kind)!;
+
+  const pickFolder = async (): Promise<void> => {
+    const selected = await window.pleiades?.selectDirectory?.();
+    if (selected) {
+      setLocation(selected);
+      setError(null);
+    }
+  };
+
+  const install = async (): Promise<void> => {
+    if (!location.trim()) {
+      setError('Informe a origem do pacote.');
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await installSkill({ kind, location: location.trim() });
+      if (result.ok) {
+        onClose();
+      } else {
+        setError(result.error ?? 'Falha ao instalar o pacote.');
+      }
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="card raise install-form">
+      <div className="row-between" style={{ alignItems: 'center' }}>
+        <h3 className="eyebrow" style={{ margin: 0 }}>
+          Instalar pacote no Pi
+        </h3>
+        <button className="icon-btn" title="Cancelar" aria-label="Cancelar" onClick={onClose} disabled={busy}>
+          <X size={15} />
+        </button>
+      </div>
+
+      <div className="seg" style={{ marginTop: 10 }}>
+        {INSTALL_KINDS.map(({ kind: k, label, Icon }) => (
+          <button
+            key={k}
+            data-on={kind === k}
+            onClick={() => {
+              setKind(k);
+              setLocation('');
+              setError(null);
+            }}
+            disabled={busy}
+          >
+            <Icon size={13} /> {label}
+          </button>
+        ))}
+      </div>
+
+      <div className="form-field" style={{ marginTop: 12 }}>
+        <label>
+          {kind === 'folder' ? 'Pasta da skill' : kind === 'git' ? 'URL do repositório' : 'Pacote npm (nome[@versão])'}
+        </label>
+        {kind === 'folder' ? (
+          <div style={{ display: 'flex', gap: 8 }}>
+            <input
+              type="text"
+              value={location}
+              placeholder="~/skills/minha-skill"
+              onChange={(e) => setLocation(e.target.value)}
+              disabled={busy}
+              style={{ flex: 1 }}
+            />
+            <button className="btn subtle" onClick={() => void pickFolder()} disabled={busy}>
+              <FolderInput size={14} /> Escolher…
+            </button>
+          </div>
+        ) : (
+          <input
+            type="text"
+            value={location}
+            placeholder={kind === 'git' ? 'https://github.com/org/skill.git' : '@scope/skill ou skill@1.2.3'}
+            onChange={(e) => setLocation(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') void install();
+            }}
+            disabled={busy}
+          />
+        )}
+      </div>
+
+      <p style={{ color: 'var(--faint)', fontSize: 12, marginTop: 8 }}>{active.hint}</p>
+
+      {error && (
+        <div className="install-error">
+          <ShieldAlert size={14} style={{ flexShrink: 0, marginTop: 1 }} /> {error}
+        </div>
+      )}
+
+      <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 12 }}>
+        <button className="btn ghost" onClick={onClose} disabled={busy}>
+          Cancelar
+        </button>
+        <button className="btn" onClick={() => void install()} disabled={busy || !location.trim()}>
+          {busy ? <RefreshCw size={15} className="spin" /> : <Download size={15} />}
+          {busy ? 'Instalando…' : 'Instalar'}
+        </button>
       </div>
     </div>
   );

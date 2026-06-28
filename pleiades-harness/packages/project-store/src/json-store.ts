@@ -7,6 +7,7 @@
  *
  * Imported only by the Electron main process.
  */
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -20,6 +21,7 @@ import type {
   Project,
   SecrecyProfile,
   Session,
+  SkillInstallSource,
   SkillPackage,
 } from '@pleiades/contracts';
 
@@ -39,12 +41,20 @@ export function agentsSkillsDir(): string {
   return path.join(os.homedir(), '.agents', 'skills');
 }
 
+/** Per-package metadata the disk scan can't recover (enable state, install origin). */
+interface SkillOverride {
+  enabled?: boolean;
+  origin?: SkillPackage['origin'];
+  installed_at?: string;
+}
+
 interface Persisted {
   version: 1;
   projects: Project[];
   sessions: Session[];
   messages: Record<string, ChatMessage[]>;
   audit: AuditEvent[];
+  skillOverrides?: Record<string, SkillOverride>;
 }
 
 const DEFAULT_PI_MODEL = 'openai-codex/gpt-5.5';
@@ -101,7 +111,7 @@ export class JsonStore {
     } catch {
       /* first run / corrupt → fresh */
     }
-    return { version: 1, projects: [], sessions: [], messages: {}, audit: [] };
+    return { version: 1, projects: [], sessions: [], messages: {}, audit: [], skillOverrides: {} };
   }
 
   private persist(): void {
@@ -227,7 +237,101 @@ export class JsonStore {
         byName.set(e.name, readSkillManifest(path.join(root, e.name), e.name));
       }
     }
-    return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
+    const overrides = this.state.skillOverrides ?? {};
+    return [...byName.values()]
+      .map((pkg) => {
+        const ov = overrides[pkg.skill_package_id];
+        if (!ov) return pkg;
+        return {
+          ...pkg,
+          enabled: ov.enabled ?? pkg.enabled,
+          origin: ov.origin ?? pkg.origin,
+          installed_at: ov.installed_at ?? pkg.installed_at,
+        };
+      })
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  /** Install a package into the managed dir (~/.pleiades/skills) from a folder, Git repo or npm. */
+  installSkillPackage(source: SkillInstallSource): SkillPackage {
+    const location = source.location.trim();
+    if (!location) throw new Error('Informe a origem do pacote.');
+
+    const destName = sanitizeSkillDirName(skillDirNameFor(source));
+    const dest = path.join(this.skillsDir, destName);
+    if (fs.existsSync(dest)) {
+      throw new Error(`Já existe um pacote instalado em "${destName}". Remova-o antes de reinstalar.`);
+    }
+
+    const origin: SkillPackage['origin'] =
+      source.kind === 'folder' ? 'local' : source.kind === 'git' ? 'repository' : 'manual';
+
+    try {
+      if (source.kind === 'folder') {
+        const src = location.startsWith('~') ? path.join(os.homedir(), location.slice(1)) : location;
+        const stat = fs.statSync(src);
+        if (!stat.isDirectory()) throw new Error('A origem precisa ser uma pasta.');
+        fs.cpSync(src, dest, { recursive: true });
+      } else if (source.kind === 'git') {
+        execFileSync('git', ['clone', '--depth', '1', location, dest], {
+          stdio: 'pipe',
+          timeout: 120_000,
+        });
+        fs.rmSync(path.join(dest, '.git'), { recursive: true, force: true });
+      } else {
+        // npm: pack the package into a tarball, then extract its contents into dest.
+        fs.mkdirSync(dest, { recursive: true });
+        const out = execFileSync('npm', ['pack', location, '--pack-destination', dest], {
+          cwd: dest,
+          stdio: 'pipe',
+          timeout: 180_000,
+        })
+          .toString()
+          .trim();
+        const tarball = out.split(/\r?\n/).pop()?.trim();
+        if (!tarball) throw new Error('npm pack não produziu um pacote.');
+        const tarPath = path.join(dest, tarball);
+        execFileSync('tar', ['-xzf', tarPath, '-C', dest, '--strip-components', '1'], {
+          stdio: 'pipe',
+          timeout: 60_000,
+        });
+        fs.rmSync(tarPath, { force: true });
+      }
+    } catch (err) {
+      fs.rmSync(dest, { recursive: true, force: true });
+      throw new Error(installErrorMessage(source.kind, err));
+    }
+
+    const pkg = readSkillManifest(dest, destName);
+    const overrides = (this.state.skillOverrides ??= {});
+    overrides[pkg.skill_package_id] = { enabled: true, origin, installed_at: iso() };
+    this.persist();
+    return { ...pkg, origin, enabled: true };
+  }
+
+  setSkillPackageEnabled(packageId: string, enabled: boolean): SkillPackage[] {
+    const overrides = (this.state.skillOverrides ??= {});
+    overrides[packageId] = { ...overrides[packageId], enabled };
+    this.persist();
+    return this.listSkillPackages();
+  }
+
+  removeSkillPackage(packageId: string): SkillPackage[] {
+    const pkg = this.listSkillPackages().find((p) => p.skill_package_id === packageId);
+    if (!pkg) throw new Error('Pacote não encontrado.');
+
+    const target = path.resolve(pkg.install_path);
+    const roots = [this.skillsDir, agentsSkillsDir()].map((r) => path.resolve(r));
+    const managed = roots.some((root) => {
+      const rel = path.relative(root, target);
+      return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
+    });
+    if (!managed) throw new Error('Pacote fora do diretório gerenciado; remova manualmente.');
+
+    fs.rmSync(target, { recursive: true, force: true });
+    if (this.state.skillOverrides) delete this.state.skillOverrides[packageId];
+    this.persist();
+    return this.listSkillPackages();
   }
   listAuditEvents(): AuditEvent[] {
     return structuredClone(this.state.audit).sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp));
@@ -331,4 +435,36 @@ function readSkillFrontmatter(file: string): { name?: string; description?: stri
     out[kv[1] as 'name' | 'description' | 'version'] = value;
   }
   return out;
+}
+
+/** Derive the install directory name from the source location. */
+function skillDirNameFor(source: SkillInstallSource): string {
+  const loc = source.location.trim();
+  if (source.kind === 'folder') return path.basename(loc.replace(/[/\\]+$/, ''));
+  if (source.kind === 'git') {
+    const last = loc.replace(/[/\\]+$/, '').split(/[/\\]/).pop() ?? 'skill';
+    return last.replace(/\.git$/i, '');
+  }
+  // npm spec: drop a trailing @version (but keep a leading scope's @).
+  const noVersion = loc.replace(/(?!^)@[^/@]+$/, '');
+  return noVersion.replace(/^@/, '').replace(/\//g, '-');
+}
+
+function sanitizeSkillDirName(name: string): string {
+  const cleaned = name.replace(/[^a-zA-Z0-9._-]/g, '-').replace(/^[-.]+|[-.]+$/g, '');
+  if (!cleaned) throw new Error('Não foi possível derivar um nome de pasta para o pacote.');
+  return cleaned;
+}
+
+function installErrorMessage(kind: SkillInstallSource['kind'], err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err);
+  const stderr = (err as { stderr?: Buffer | string })?.stderr;
+  const detail = stderr ? String(stderr).trim() : '';
+  const base =
+    kind === 'git'
+      ? 'Falha ao clonar o repositório'
+      : kind === 'npm'
+        ? 'Falha ao instalar o pacote npm'
+        : 'Falha ao copiar a pasta';
+  return `${base}: ${detail || raw}`;
 }
