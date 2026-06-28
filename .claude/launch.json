@@ -3,8 +3,12 @@
   "configurations": [
     {
       "name": "harness",
-      "runtimeExecutable": "npm",
-      "runtimeArgs": ["--prefix", "pleiades-harness", "run", "preview:web"],
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "pleiades-harness/node_modules/vite/bin/vite.js",
+        "--config",
+        "pleiades-harness/apps/desktop/vite.web.config.ts"
+      ],
       "port": 5181
     }
   ]

@@ -187,6 +187,23 @@ export const SkillPackage = z.object({
 });
 export type SkillPackage = z.infer<typeof SkillPackage>;
 
+/** Where a package is being installed from (RF-015; piloto não restringe origem). */
+export const SkillInstallSource = z.object({
+  kind: z.enum(['folder', 'git', 'npm']),
+  /** Folder path, Git clone URL, or npm package spec (name[@version]). */
+  location: z.string(),
+});
+export type SkillInstallSource = z.infer<typeof SkillInstallSource>;
+
+export interface SkillInstallResult {
+  ok: boolean;
+  error?: string;
+  /** The package that was just installed (when ok). */
+  pkg?: SkillPackage;
+  /** Refreshed global package list after the install. */
+  packages: SkillPackage[];
+}
+
 export const ThreadPackageSelection = z.object({
   session_id: z.string(),
   package_id: z.string(),
@@ -430,6 +447,12 @@ export interface PleiadesClient {
   sendMessage(input: SendMessageInput): Promise<void>;
 
   listSkillPackages(): Promise<SkillPackage[]>;
+  /** Install a global skill/workflow/tool package from a folder, Git repo or npm (RF-015). */
+  installSkillPackage(source: SkillInstallSource): Promise<SkillInstallResult>;
+  /** Enable/disable an installed package; returns the refreshed list. */
+  setSkillPackageEnabled(packageId: string, enabled: boolean): Promise<SkillPackage[]>;
+  /** Remove an installed package from the managed directory; returns the refreshed list. */
+  removeSkillPackage(packageId: string): Promise<SkillPackage[]>;
   listAuditEvents(): Promise<AuditEvent[]>;
 
   /** Approve/deny a pending permission gate (RF-013). */

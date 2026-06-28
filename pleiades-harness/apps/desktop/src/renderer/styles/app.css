@@ -971,6 +971,32 @@ select {
   color: var(--green-ink);
 }
 
+/* ── Skill install form ──────────────────────────────────────────────────── */
+.install-form {
+  border-left: 3px solid var(--green);
+}
+.install-form .seg button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.install-error {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  margin-top: 10px;
+  padding: 9px 11px;
+  border-radius: var(--r-sm);
+  border: 1px solid color-mix(in srgb, var(--red) 35%, transparent);
+  background: color-mix(in srgb, var(--red) 10%, transparent);
+  color: var(--red);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.card[data-disabled='true'] {
+  opacity: 0.62;
+}
+
 /* ── Diff card ───────────────────────────────────────────────────────────── */
 .diff-card {
   border-left: 3px solid var(--violet);
@@ -1537,12 +1563,18 @@ select {
   position: relative;
   width: 36px;
   height: 20px;
+  padding: 0;
+  box-sizing: border-box;
   border-radius: var(--r-pill);
   border: 1px solid var(--line);
   background: color-mix(in srgb, var(--ink) 8%, transparent);
   cursor: pointer;
   transition: background var(--dur) var(--ease);
   flex: 0 0 auto;
+}
+.toggle:disabled {
+  opacity: 0.6;
+  cursor: progress;
 }
 .toggle::after {
   content: '';

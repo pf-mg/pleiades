@@ -20,6 +20,8 @@ import type {
   PermissionRequest,
   Project,
   Session,
+  SkillInstallResult,
+  SkillInstallSource,
   SkillPackage,
   SystemStatus,
 } from '@pleiades/contracts';
@@ -67,6 +69,9 @@ interface AppState {
   deleteSession(id: string): Promise<void>;
   refreshStatus(): Promise<void>;
   refreshModels(): Promise<void>;
+  installSkill(source: SkillInstallSource): Promise<SkillInstallResult>;
+  setSkillEnabled(packageId: string, enabled: boolean): Promise<void>;
+  removeSkill(packageId: string): Promise<void>;
   resolvePermission(id: string, decision: 'approved' | 'denied', scope: ApprovalScope): Promise<void>;
   resolveDiff(proposalId: string, decisions: Record<string, 'approved' | 'rejected'>): Promise<void>;
   reloadAudit(): Promise<void>;
@@ -398,6 +403,37 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
     setAudit(await client.listAuditEvents());
   }, [client]);
 
+  const installSkill = useCallback(
+    async (source: SkillInstallSource): Promise<SkillInstallResult> => {
+      const result = await client.installSkillPackage(source);
+      setSkills(result.packages);
+      void reloadAudit();
+      return result;
+    },
+    [client, reloadAudit],
+  );
+
+  const setSkillEnabled = useCallback(
+    async (packageId: string, enabled: boolean) => {
+      setSkills((list) =>
+        list.map((s) => (s.skill_package_id === packageId ? { ...s, enabled } : s)),
+      );
+      const updated = await client.setSkillPackageEnabled(packageId, enabled);
+      setSkills(updated);
+      void reloadAudit();
+    },
+    [client, reloadAudit],
+  );
+
+  const removeSkill = useCallback(
+    async (packageId: string) => {
+      const updated = await client.removeSkillPackage(packageId);
+      setSkills(updated);
+      void reloadAudit();
+    },
+    [client, reloadAudit],
+  );
+
   const resolvePermission = useCallback(
     async (id: string, decision: 'approved' | 'denied', scope: ApprovalScope) => {
       setPerms((m) => (m[id] ? { ...m, [id]: { ...m[id]!, resolved: decision } } : m));
@@ -458,6 +494,9 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
     deleteSession,
     refreshStatus,
     refreshModels,
+    installSkill,
+    setSkillEnabled,
+    removeSkill,
     resolvePermission,
     resolveDiff,
     reloadAudit,
