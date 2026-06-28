@@ -1257,10 +1257,40 @@ select {
   max-height: min(58vh, 520px);
   transform-origin: bottom left;
 }
+.pop-search {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 13px;
+  background: var(--raise);
+  border-bottom: 1px solid var(--line);
+}
+.pop-search input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--ink);
+  font-size: 13px;
+}
+.pop-search input::placeholder {
+  color: var(--faint);
+}
+.pop-empty {
+  padding: 16px 13px;
+  text-align: center;
+  color: var(--faint);
+  font-size: 12.5px;
+}
 .pop-section {
   padding: 9px 13px 4px;
   position: sticky;
-  top: 0;
+  top: 39px;
+  z-index: 1;
   background: var(--raise);
 }
 .model-opt {
@@ -1396,6 +1426,34 @@ select {
   font-size: 10.5px;
   color: var(--faint);
   font-variant-numeric: tabular-nums;
+}
+.tree-file {
+  position: relative;
+}
+.tree-node-actions {
+  position: absolute;
+  z-index: 20;
+  right: 41px;
+  top: calc(50% + 14px);
+  display: inline-flex;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--raise);
+  box-shadow: var(--shadow-soft);
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(4px, -50%) scale(0.98);
+  transition:
+    opacity var(--dur) var(--ease),
+    transform var(--dur) var(--ease);
+}
+.tree-file:hover .tree-node-actions,
+.tree-file:focus-within .tree-node-actions {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translate(0, -50%) scale(1);
 }
 .tree-children {
   padding-left: 14px;
