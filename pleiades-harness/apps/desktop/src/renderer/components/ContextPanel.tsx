@@ -13,6 +13,7 @@ import type { GitProjectState, Project, WorkspaceFile } from '@pleiades/contract
 import { getClient } from '../client';
 import { useApp } from '../store';
 import { fileSize } from '../util';
+import { WorkspaceFileActions } from './common';
 
 type Tab = 'arquivos' | 'git' | 'skills' | 'tools';
 
@@ -63,7 +64,7 @@ function FilesTab({ files, project }: { files: WorkspaceFile[]; project: Project
     <div>
       <div className="ctx-section-title eyebrow">{project.root_path}</div>
       {files.map((f) => (
-        <TreeNode key={f.file_id} node={f} depth={0} />
+        <TreeNode key={f.file_id} node={f} depth={0} project={project} />
       ))}
       <p style={{ color: 'var(--faint)', fontSize: 11.5, marginTop: 14, lineHeight: 1.5 }}>
         Cite arquivos com <span className="mono">@</span> no compositor. O agente só acessa esta pasta;
@@ -73,7 +74,15 @@ function FilesTab({ files, project }: { files: WorkspaceFile[]; project: Project
   );
 }
 
-function TreeNode({ node, depth }: { node: WorkspaceFile; depth: number }): JSX.Element {
+function TreeNode({
+  node,
+  depth,
+  project,
+}: {
+  node: WorkspaceFile;
+  depth: number;
+  project: Project;
+}): JSX.Element {
   const [open, setOpen] = useState(depth < 1);
   if (node.kind === 'dir') {
     return (
@@ -90,7 +99,7 @@ function TreeNode({ node, depth }: { node: WorkspaceFile; depth: number }): JSX.
         {open && node.children && (
           <div className="tree-children">
             {node.children.map((c) => (
-              <TreeNode key={c.file_id} node={c} depth={depth + 1} />
+              <TreeNode key={c.file_id} node={c} depth={depth + 1} project={project} />
             ))}
           </div>
         )}
@@ -98,12 +107,17 @@ function TreeNode({ node, depth }: { node: WorkspaceFile; depth: number }): JSX.
     );
   }
   return (
-    <button className="tree-node" title={node.relative_path}>
+    <div className="tree-node tree-file" title={node.relative_path}>
       <span style={{ width: 13 }} />
       <FileIcon size={14} color="var(--muted)" />
       <span className="fname">{node.name}</span>
       <span className="fsize">{fileSize(node.size_bytes)}</span>
-    </button>
+      <WorkspaceFileActions
+        className="tree-node-actions"
+        rootPath={project.root_path}
+        relativePath={node.relative_path}
+      />
+    </div>
   );
 }
 
