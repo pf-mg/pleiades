@@ -16,6 +16,7 @@ import type {
   Project,
   SecrecyProfile,
   Session,
+  ImportableSkill,
   SkillInstallSource,
   SkillPackage,
   WorkspaceFile,
@@ -225,6 +226,13 @@ export class ProjectStore {
   }
   removeSkillPackage(packageId: string): SkillPackage[] {
     this.skills = this.skills.filter((s) => s.skill_package_id !== packageId);
+    return structuredClone(this.skills);
+  }
+  /** Mock store has no machine-global skills to import. */
+  listImportableSkills(): ImportableSkill[] {
+    return [];
+  }
+  importSkill(_name: string): SkillPackage[] {
     return structuredClone(this.skills);
   }
   listAuditEvents(): AuditEvent[] {

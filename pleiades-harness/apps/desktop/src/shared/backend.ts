@@ -34,7 +34,7 @@ export function createBackend(): Backend {
   const inventory = new ModelInventory();
   const adapter = new HarnessAdapter();
   const status: SystemStatus = seedSystemStatus();
-  const mockSettings: AppSettings = { piTimeoutSeconds: 300 };
+  const mockSettings: AppSettings = { piTimeoutSeconds: 300, openRouterKeyConfigured: false, providerKeysConfigured: {} };
 
   // Accumulate assistant text from the event stream so it can be persisted on `done`.
   const drafts = new Map<string, { content: string }>();
@@ -94,6 +94,15 @@ export function createBackend(): Backend {
     },
     async saveSettings(patch: Partial<AppSettings>): Promise<AppSettings> {
       Object.assign(mockSettings, patch);
+      return { ...mockSettings };
+    },
+    async setOpenRouterKey(key: string | null): Promise<AppSettings> {
+      return this.setProviderKey('openrouter', key);
+    },
+    async setProviderKey(providerId: string, key: string | null): Promise<AppSettings> {
+      const configured = !!key?.trim();
+      mockSettings.providerKeysConfigured = { ...mockSettings.providerKeysConfigured, [providerId]: configured };
+      if (providerId === 'openrouter') mockSettings.openRouterKeyConfigured = configured;
       return { ...mockSettings };
     },
 
@@ -168,6 +177,14 @@ export function createBackend(): Backend {
     async removeSkillPackage(packageId) {
       const list = store.removeSkillPackage(packageId);
       store.pushAudit('skill.remove', `Pacote ${packageId} removido`, 'notice');
+      return list;
+    },
+    async listImportableSkills() {
+      return store.listImportableSkills();
+    },
+    async importSkill(name) {
+      const list = store.importSkill(name);
+      store.pushAudit('skill.import', `Skill "${name}" importada de ~/.agents/skills`, 'notice');
       return list;
     },
     async listAuditEvents(): Promise<AuditEvent[]> {

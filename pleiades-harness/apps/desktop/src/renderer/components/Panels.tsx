@@ -14,18 +14,23 @@ import {
   Server,
   ShieldAlert,
   ShieldCheck,
+  Terminal,
   Trash2,
   X,
 } from 'lucide-react';
-import type {
-  ModelEndpoint,
-  ServiceStatus,
-  SkillInstallSource,
-  SkillPackage,
-  SystemStatus,
+import {
+  type AppSettings,
+  type ImportableSkill,
+  type ModelEndpoint,
+  PROVIDER_KEY_OPTIONS,
+  type ServiceStatus,
+  type SkillInstallSource,
+  type SkillPackage,
+  type SystemStatus,
 } from '@pleiades/contracts';
-import { getClient } from '../client';
+import { getClient, isElectron } from '../client';
 import { useApp } from '../store';
+import { LoginTerminal } from './LoginTerminal';
 import { relativeTime } from '../util';
 import { PathPill, StatusDot } from './common';
 
@@ -184,19 +189,26 @@ export function NodePanel(): JSX.Element {
 export function SkillsPanel(): JSX.Element {
   const { skills } = useApp();
   const [installing, setInstalling] = useState(false);
+  const [importing, setImporting] = useState(false);
   return (
     <div className="panel-view">
       <div className="pv-inner">
         <div className="row-between">
-          <PanelHead title="Skills, workflows e ferramentas" desc="Pacotes instalados globalmente, selecionáveis por projeto e por thread. Descobertos em ~/.agents/skills (modelo de skills em Markdown do Pi) e ~/.pleiades/skills." />
-          {!installing && (
-            <button className="btn ghost" onClick={() => setInstalling(true)}>
-              <Plus size={15} /> Instalar pacote…
-            </button>
+          <PanelHead title="Skills, workflows e ferramentas" desc="Pacotes do Pi embarcado, isolados em ~/.pleiades/pi-home/agent/skills — independentes das skills globais da máquina. Selecionáveis por projeto e por thread." />
+          {!installing && !importing && (
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button className="btn ghost" onClick={() => setImporting(true)}>
+                <FolderInput size={15} /> Importar da máquina…
+              </button>
+              <button className="btn ghost" onClick={() => setInstalling(true)}>
+                <Plus size={15} /> Instalar pacote…
+              </button>
+            </div>
           )}
         </div>
         <div className="stack">
           {installing && <InstallPackageForm onClose={() => setInstalling(false)} />}
+          {importing && <ImportSkillsForm onClose={() => setImporting(false)} />}
           {skills.map((sk) => (
             <SkillCard key={sk.skill_package_id} sk={sk} />
           ))}
@@ -296,6 +308,72 @@ function SkillCard({ sk }: { sk: SkillPackage }): JSX.Element {
           disabled={busy}
         />
       </div>
+    </div>
+  );
+}
+
+/** Import skills found in the machine's global ~/.agents/skills into the isolated Pi dir. */
+function ImportSkillsForm({ onClose }: { onClose: () => void }): JSX.Element {
+  const { listImportableSkills, importSkill } = useApp();
+  const [items, setItems] = useState<ImportableSkill[] | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    listImportableSkills()
+      .then((list) => alive && setItems(list))
+      .catch((err) => alive && setError((err as Error).message));
+    return () => {
+      alive = false;
+    };
+  }, [listImportableSkills]);
+
+  const doImport = async (name: string): Promise<void> => {
+    setBusy(name);
+    setError(null);
+    try {
+      await importSkill(name);
+      setItems((list) => (list ?? []).filter((s) => s.name !== name));
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <div className="card stack">
+      <div className="row-between">
+        <strong style={{ fontSize: 14 }}>Importar de ~/.agents/skills</strong>
+        <button className="btn ghost" onClick={onClose}>Fechar</button>
+      </div>
+      <p style={{ color: 'var(--muted)', fontSize: 12 }}>
+        Skills globais da máquina (não usadas pelo Pi embarcado até serem importadas). Importar copia a
+        pasta para o diretório isolado do Pi.
+      </p>
+      {error && <div className="card" style={{ color: 'var(--danger, #c00)', fontSize: 12 }}>{error}</div>}
+      {items === null && <div style={{ color: 'var(--faint)', fontSize: 12 }}>Procurando…</div>}
+      {items !== null && items.length === 0 && (
+        <div style={{ color: 'var(--faint)', fontSize: 12 }}>
+          Nenhuma skill nova encontrada em ~/.agents/skills.
+        </div>
+      )}
+      {items?.map((s) => (
+        <div key={s.name} className="row-between" style={{ gap: 8 }}>
+          <div style={{ minWidth: 0 }}>
+            <div className="mono" style={{ fontSize: 13 }}>{s.name}</div>
+            {s.description && (
+              <div style={{ color: 'var(--muted)', fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                {s.description}
+              </div>
+            )}
+          </div>
+          <button className="btn ghost" disabled={busy !== null} onClick={() => doImport(s.name)}>
+            {busy === s.name ? 'Importando…' : 'Importar'}
+          </button>
+        </div>
+      ))}
     </div>
   );
 }
@@ -479,6 +557,19 @@ export function SettingsPanel(): JSX.Element {
           </div>
 
           <div className="card">
+            <h3 className="eyebrow" style={{ marginBottom: 8 }}>
+              Provedores de IA — chaves de API
+            </h3>
+            <p style={{ color: 'var(--faint)', fontSize: 12, marginBottom: 8 }}>
+              Habilita modelos por assinatura/chave de API no Pi embarcado. Guardadas apenas no auth.json
+              isolado do Pi (~/.pleiades/pi-home/agent), com permissão 600 — nunca exibidas de volta nem
+              versionadas.
+            </p>
+            <LoginOAuthRow />
+            <ProviderKeysSection />
+          </div>
+
+          <div className="card">
             <SetRow title="Tema" desc="Claro ou escuro nativo.">
               <span className="seg">
                 <button data-on={theme === 'light'} onClick={() => setTheme('light')}>
@@ -567,6 +658,120 @@ function PiTimeoutRow(): JSX.Element {
           style={{ width: 88, textAlign: 'right' }}
         />
         <span style={{ color: 'var(--faint)', fontSize: 12 }}>{saved ? 'salvo ✓' : 'segundos'}</span>
+      </span>
+    </SetRow>
+  );
+}
+
+/**
+ * Launches the embedded terminal that runs Pi's interactive OAuth `/login` (subscriptions like
+ * GitHub Copilot / Anthropic). Only meaningful in the Electron shell (needs the PTY bridge).
+ */
+function LoginOAuthRow(): JSX.Element | null {
+  const [open, setOpen] = useState(false);
+  if (!isElectron) return null;
+  return (
+    <SetRow
+      title="Login por assinatura (OAuth)"
+      desc="Abre um terminal embarcado com o Pi para o fluxo /login (ex.: GitHub Copilot, assinatura Anthropic). O token fica isolado no Pi embarcado."
+    >
+      <button onClick={() => setOpen(true)}>
+        <Terminal size={15} /> Abrir terminal de login
+      </button>
+      {open && <LoginTerminal onClose={() => setOpen(false)} />}
+    </SetRow>
+  );
+}
+
+/**
+ * Multi-provider API-key editor. Keys are write-only: the backend stores them in the isolated
+ * Pi auth.json (~/.pleiades/pi-home/agent/auth.json) and only ever reports whether each provider
+ * is configured — we never read secrets back into the renderer.
+ */
+function ProviderKeysSection(): JSX.Element {
+  const [configured, setConfigured] = useState<Record<string, boolean> | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    void getClient()
+      .getSettings()
+      .then((s) => {
+        if (alive) setConfigured(s.providerKeysConfigured ?? {});
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  return (
+    <>
+      {PROVIDER_KEY_OPTIONS.map((p) => (
+        <ProviderKeyRow
+          key={p.id}
+          providerId={p.id}
+          label={p.label}
+          configured={configured === null ? null : !!configured[p.id]}
+          onChange={(next) => setConfigured((c) => ({ ...(c ?? {}), ...next.providerKeysConfigured }))}
+        />
+      ))}
+    </>
+  );
+}
+
+function ProviderKeyRow({
+  providerId,
+  label,
+  configured,
+  onChange,
+}: {
+  providerId: string;
+  label: string;
+  configured: boolean | null;
+  onChange: (settings: AppSettings) => void;
+}): JSX.Element {
+  const [draft, setDraft] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [saved, setSaved] = useState(false);
+
+  const apply = (key: string | null): void => {
+    setBusy(true);
+    void getClient()
+      .setProviderKey(providerId, key)
+      .then((s) => {
+        onChange(s);
+        setDraft('');
+        setSaved(true);
+        setTimeout(() => setSaved(false), 1500);
+      })
+      .finally(() => setBusy(false));
+  };
+
+  const status = configured === null ? 'carregando…' : configured ? 'configurada ✓' : 'não configurada';
+
+  return (
+    <SetRow title={label} desc={`Provider id do Pi: ${providerId}`}>
+      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+        <input
+          type="password"
+          placeholder={configured ? '•••• (substituir)' : 'chave de API…'}
+          value={draft}
+          autoComplete="off"
+          disabled={configured === null || busy}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && draft.trim()) apply(draft);
+          }}
+          style={{ width: 220 }}
+        />
+        <button disabled={!draft.trim() || busy} onClick={() => apply(draft)}>
+          Salvar
+        </button>
+        {configured ? (
+          <button disabled={busy} onClick={() => apply(null)}>
+            Remover
+          </button>
+        ) : null}
+        <span style={{ color: 'var(--faint)', fontSize: 12 }}>{saved ? 'salvo ✓' : status}</span>
       </span>
     </SetRow>
   );
