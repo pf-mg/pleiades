@@ -1,0 +1,162 @@
+- generic [ref=e69]:
+  - navigation "Navegação principal" [ref=e70]:
+    - generic "PLEIADES Harness" [ref=e71]: P
+    - button "Conversas" [ref=e72] [cursor=pointer]:
+      - img [ref=e73]
+    - button "Modelos" [ref=e76] [cursor=pointer]:
+      - img [ref=e77]
+    - button "Nodo" [ref=e87] [cursor=pointer]:
+      - img [ref=e88]
+    - button "Skills" [ref=e91] [cursor=pointer]:
+      - img [ref=e92]
+    - button "Atividade" [ref=e94] [cursor=pointer]:
+      - img [ref=e95]
+    - button "Alternar tema" [ref=e97] [cursor=pointer]:
+      - img [ref=e98]
+    - button "Configurações" [ref=e100] [cursor=pointer]:
+      - img [ref=e101]
+  - generic [ref=e343]:
+    - generic [ref=e344]:
+      - text: PLEIADES Harness
+      - heading "Configurações" [level=2] [ref=e345]
+      - paragraph [ref=e346]: Servidor, credenciais, privacidade, sandbox, atualizações e runtime Pi/Node.
+    - generic [ref=e347]:
+      - generic [ref=e348]:
+        - heading "Servidor PLEIADES" [level=3] [ref=e349]
+        - generic [ref=e350]:
+          - generic [ref=e351]: PLEIADES_API_URL
+          - textbox [ref=e352]: https://pleiades.interno:8443
+        - generic [ref=e353]:
+          - generic [ref=e354]: Node Token
+          - textbox [ref=e355]: ••••••••••••••••
+        - paragraph [ref=e356]: Configurado pela UI (sem terminal). Segredos vão para o cofre do SO; Node Token só registra e envia heartbeat.
+      - generic [ref=e357]:
+        - heading "Provedores de IA — chaves de API" [level=3] [ref=e358]
+        - paragraph [ref=e359]: "Habilita modelos por assinatura/chave de API no Pi embarcado. Guardadas apenas no auth.json isolado do Pi (~/.pleiades/pi-home/agent), com permissão 600 — nunca exibidas de volta nem versionadas. Login OAuth (ex.: Copilot) chega numa próxima entrega."
+        - generic [ref=e360]:
+          - generic [ref=e361]:
+            - text: Anthropic (Claude)
+            - paragraph [ref=e362]: "Provider id do Pi: anthropic"
+          - generic [ref=e364]:
+            - textbox "•••• (substituir)" [ref=e489]
+            - button "Salvar" [disabled] [ref=e366]
+            - button "Remover" [ref=e490]
+            - generic [ref=e367]: salvo ✓
+        - generic [ref=e368]:
+          - generic [ref=e369]:
+            - text: OpenAI
+            - paragraph [ref=e370]: "Provider id do Pi: openai"
+          - generic [ref=e372]:
+            - textbox "chave de API…" [ref=e373]
+            - button "Salvar" [disabled] [ref=e374]
+            - generic [ref=e375]: não configurada
+        - generic [ref=e376]:
+          - generic [ref=e377]:
+            - text: Google (Gemini)
+            - paragraph [ref=e378]: "Provider id do Pi: google"
+          - generic [ref=e380]:
+            - textbox "chave de API…" [ref=e381]
+            - button "Salvar" [disabled] [ref=e382]
+            - generic [ref=e383]: não configurada
+        - generic [ref=e384]:
+          - generic [ref=e385]:
+            - text: OpenRouter
+            - paragraph [ref=e386]: "Provider id do Pi: openrouter"
+          - generic [ref=e388]:
+            - textbox "chave de API…" [ref=e389]
+            - button "Salvar" [disabled] [ref=e390]
+            - generic [ref=e391]: não configurada
+        - generic [ref=e392]:
+          - generic [ref=e393]:
+            - text: xAI (Grok)
+            - paragraph [ref=e394]: "Provider id do Pi: xai"
+          - generic [ref=e396]:
+            - textbox "chave de API…" [ref=e397]
+            - button "Salvar" [disabled] [ref=e398]
+            - generic [ref=e399]: não configurada
+        - generic [ref=e400]:
+          - generic [ref=e401]:
+            - text: Groq
+            - paragraph [ref=e402]: "Provider id do Pi: groq"
+          - generic [ref=e404]:
+            - textbox "chave de API…" [ref=e405]
+            - button "Salvar" [disabled] [ref=e406]
+            - generic [ref=e407]: não configurada
+        - generic [ref=e408]:
+          - generic [ref=e409]:
+            - text: Mistral
+            - paragraph [ref=e410]: "Provider id do Pi: mistral"
+          - generic [ref=e412]:
+            - textbox "chave de API…" [ref=e413]
+            - button "Salvar" [disabled] [ref=e414]
+            - generic [ref=e415]: não configurada
+        - generic [ref=e416]:
+          - generic [ref=e417]:
+            - text: DeepSeek
+            - paragraph [ref=e418]: "Provider id do Pi: deepseek"
+          - generic [ref=e420]:
+            - textbox "chave de API…" [ref=e421]
+            - button "Salvar" [disabled] [ref=e422]
+            - generic [ref=e423]: não configurada
+        - generic [ref=e424]:
+          - generic [ref=e425]:
+            - text: Together AI
+            - paragraph [ref=e426]: "Provider id do Pi: together"
+          - generic [ref=e428]:
+            - textbox "chave de API…" [ref=e429]
+            - button "Salvar" [disabled] [ref=e430]
+            - generic [ref=e431]: não configurada
+        - generic [ref=e432]:
+          - generic [ref=e433]:
+            - text: Fireworks
+            - paragraph [ref=e434]: "Provider id do Pi: fireworks"
+          - generic [ref=e436]:
+            - textbox "chave de API…" [ref=e437]
+            - button "Salvar" [disabled] [ref=e438]
+            - generic [ref=e439]: não configurada
+        - generic [ref=e440]:
+          - generic [ref=e441]:
+            - text: Cerebras
+            - paragraph [ref=e442]: "Provider id do Pi: cerebras"
+          - generic [ref=e444]:
+            - textbox "chave de API…" [ref=e445]
+            - button "Salvar" [disabled] [ref=e446]
+            - generic [ref=e447]: não configurada
+      - generic [ref=e448]:
+        - generic [ref=e449]:
+          - generic [ref=e450]:
+            - text: Tema
+            - paragraph [ref=e451]: Claro ou escuro nativo.
+          - generic [ref=e453]:
+            - button "Claro" [ref=e454] [cursor=pointer]
+            - button "Escuro" [ref=e455] [cursor=pointer]
+        - generic [ref=e456]:
+          - generic [ref=e457]:
+            - text: Armazenamento de sessões
+            - paragraph [ref=e458]: "MVP: conteúdo em claro por padrão para depuração. Redação/REDACTED e criptografia são opcionais por projeto/thread."
+          - generic [ref=e460]:
+            - button "Claro" [ref=e461] [cursor=pointer]
+            - button "Redigido" [ref=e462] [cursor=pointer]
+            - button "Criptografado" [ref=e463] [cursor=pointer]
+        - generic [ref=e464]:
+          - generic [ref=e465]:
+            - text: Perfil de sandbox
+            - paragraph [ref=e466]: Por padrão o agente só acessa o workspace; comandos não herdam segredos do ambiente.
+          - generic [ref=e468]:
+            - img [ref=e469]
+            - text: Workspace isolado
+        - generic [ref=e473]:
+          - text: Atualizações automáticas
+          - paragraph [ref=e474]: Controláveis pela TI; configurações e sessões sobrevivem a atualizações.
+        - generic [ref=e477]:
+          - generic [ref=e478]:
+            - text: Runtime do harness
+            - paragraph [ref=e479]: Pi como subprocesso Node isolado via RPC JSONL. Sem Pi, o app degrada para chat básico.
+          - generic [ref=e481]: pi · rpc-jsonl
+        - generic [ref=e482]:
+          - generic [ref=e483]:
+            - text: Timeout do Pi (por turno)
+            - paragraph [ref=e484]: Tempo máximo de espera por resposta do Pi antes de abortar. Aumente em CPUs/GPUs lentas. 30–3600s. (Variável PLEIADES_PI_TIMEOUT_MS sobrepõe.)
+          - generic [ref=e486]:
+            - spinbutton [ref=e487]: "300"
+            - generic [ref=e488]: segundos

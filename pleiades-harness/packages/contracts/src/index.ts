@@ -204,6 +204,14 @@ export interface SkillInstallResult {
   packages: SkillPackage[];
 }
 
+/** A skill found in the machine's global ~/.agents/skills, available to import into the isolated Pi. */
+export const ImportableSkill = z.object({
+  name: z.string(),
+  source_path: z.string(),
+  description: z.string(),
+});
+export type ImportableSkill = z.infer<typeof ImportableSkill>;
+
 export const ThreadPackageSelection = z.object({
   session_id: z.string(),
   package_id: z.string(),
@@ -416,10 +424,35 @@ export interface CreateProjectInput {
   git_policy: 'manual' | 'auto_on_approval' | 'off';
 }
 
+/**
+ * Curated set of Pi providers the harness lets the user authenticate with an API key.
+ * `id` must match the provider id Pi uses in its auth.json (verified against pi-ai's
+ * env-api-keys table). OAuth-only subscriptions are out of scope here (handled separately).
+ */
+export const PROVIDER_KEY_OPTIONS = [
+  { id: 'anthropic', label: 'Anthropic (Claude)' },
+  { id: 'openai', label: 'OpenAI' },
+  { id: 'google', label: 'Google (Gemini)' },
+  { id: 'openrouter', label: 'OpenRouter' },
+  { id: 'xai', label: 'xAI (Grok)' },
+  { id: 'groq', label: 'Groq' },
+  { id: 'mistral', label: 'Mistral' },
+  { id: 'deepseek', label: 'DeepSeek' },
+  { id: 'together', label: 'Together AI' },
+  { id: 'fireworks', label: 'Fireworks' },
+  { id: 'cerebras', label: 'Cerebras' },
+] as const;
+export type ProviderKeyId = (typeof PROVIDER_KEY_OPTIONS)[number]['id'];
+export const PROVIDER_KEY_IDS = PROVIDER_KEY_OPTIONS.map((p) => p.id) as readonly ProviderKeyId[];
+
 /** UI-editable runtime settings (a safe subset of the harness settings — no secrets). */
 export interface AppSettings {
   /** Max seconds to wait for a Pi turn before aborting. Higher for slow CPUs/GPUs. */
   piTimeoutSeconds: number;
+  /** Whether an OpenRouter API key is configured for Pi (status only — kept for back-compat). */
+  openRouterKeyConfigured: boolean;
+  /** Per-provider flag: whether an API key is configured (status only — keys never exposed). */
+  providerKeysConfigured: Record<string, boolean>;
 }
 
 export interface PleiadesClient {
@@ -429,8 +462,12 @@ export interface PleiadesClient {
 
   /** Read the UI-editable runtime settings. */
   getSettings(): Promise<AppSettings>;
-  /** Persist a partial settings patch; returns the merged result. */
+  /** Persist a partial settings patch; returns the merged result. Status-only fields are ignored. */
   saveSettings(patch: Partial<AppSettings>): Promise<AppSettings>;
+  /** Write-only: set (non-empty) or clear (null/empty) the OpenRouter API key for Pi. Returns the merged settings. */
+  setOpenRouterKey(key: string | null): Promise<AppSettings>;
+  /** Write-only: set or clear the API key for any supported provider. Returns the merged settings. */
+  setProviderKey(providerId: string, key: string | null): Promise<AppSettings>;
 
   listProjects(): Promise<Project[]>;
   createProject(input: CreateProjectInput): Promise<Project>;
@@ -453,6 +490,10 @@ export interface PleiadesClient {
   setSkillPackageEnabled(packageId: string, enabled: boolean): Promise<SkillPackage[]>;
   /** Remove an installed package from the managed directory; returns the refreshed list. */
   removeSkillPackage(packageId: string): Promise<SkillPackage[]>;
+  /** Skills in the machine's global ~/.agents/skills not yet imported into the isolated Pi. */
+  listImportableSkills(): Promise<ImportableSkill[]>;
+  /** Copy a global skill into the isolated Pi dir; returns the refreshed installed list. */
+  importSkill(name: string): Promise<SkillPackage[]>;
   listAuditEvents(): Promise<AuditEvent[]>;
 
   /** Approve/deny a pending permission gate (RF-013). */

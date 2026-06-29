@@ -7,21 +7,23 @@
  * via the same HarnessEvent contract (see piHarness.ts). The mock backend remains for
  * `preview:web` browser design review.
  */
-import type {
-  AppSettings,
-  AuditEvent,
-  ChatMessage,
-  CreateProjectInput,
-  GitProjectState,
-  HarnessEvent,
-  HarnessEventType,
-  ModelEndpoint,
-  Project,
-  SendMessageInput,
-  Session,
-  SkillPackage,
-  SystemStatus,
-  WorkspaceFile,
+import {
+  type AppSettings,
+  type AuditEvent,
+  type ChatMessage,
+  type CreateProjectInput,
+  type GitProjectState,
+  type HarnessEvent,
+  type HarnessEventType,
+  type ModelEndpoint,
+  type Project,
+  PROVIDER_KEY_IDS,
+  PROVIDER_KEY_OPTIONS,
+  type SendMessageInput,
+  type Session,
+  type SkillPackage,
+  type SystemStatus,
+  type WorkspaceFile,
 } from '@pleiades/contracts';
 import { OllamaClient, type ChatTurn } from '@pleiades/core/ollama';
 import { JsonStore } from '@pleiades/project-store/json-store';
@@ -37,6 +39,7 @@ import {
 } from '@pleiades/project-store/settings';
 import type { Backend } from '@shared/backend';
 import { PiHarness } from './piHarness';
+import { configuredProviderKeys, isOpenRouterKeyConfigured, isProviderKeyConfigured, setProviderKey } from './piRuntime';
 import { ServerConnector } from './serverConnector';
 
 let n = 0;
@@ -48,6 +51,13 @@ export function createRealBackend(): Backend {
   const listeners = new Set<(e: HarnessEvent) => void>();
   const pi = new PiHarness(emit);
   const server = new ServerConnector();
+
+  /** Build the UI-facing settings snapshot (status-only fields, never secrets). */
+  const appSettings = (): AppSettings => ({
+    piTimeoutSeconds: loadSettings().piTimeoutSeconds ?? DEFAULT_PI_TIMEOUT_SECONDS,
+    openRouterKeyConfigured: isOpenRouterKeyConfigured(),
+    providerKeysConfigured: configuredProviderKeys(PROVIDER_KEY_IDS),
+  });
 
   let models: ModelEndpoint[] = [];
   let serverKicked = false;
@@ -240,7 +250,7 @@ export function createRealBackend(): Backend {
         },
         openshift_ai: { state: 'unavailable', detail: 'Endpoint institucional não configurado' },
         ollama: { state: sec.safe_to_use ? 'active' : 'degraded', secure: sec.safe_to_use, detail: sec.safe_to_use ? `${sec.ollama_url} · ${localModelIds().length} modelos · origem verificada` : `Inseguro: ${sec.warnings.join(', ') || 'verifique o runtime'}` },
-        pi: { state: pingPi ? 'active' : 'unavailable', detail: pingPi ? `Harness Pi disponível (${pi.commandLabel()})` : 'Pi não encontrado no PATH — chat básico' },
+        pi: { state: pingPi ? 'active' : 'unavailable', detail: pingPi ? `Harness Pi disponível (${pi.commandLabel()})` : 'Runtime do Pi embutido indisponível — chat básico' },
         offline: srv.configured ? !srv.connected : true,
       };
     },
@@ -258,7 +268,7 @@ export function createRealBackend(): Backend {
     },
 
     async getSettings(): Promise<AppSettings> {
-      return { piTimeoutSeconds: loadSettings().piTimeoutSeconds ?? DEFAULT_PI_TIMEOUT_SECONDS };
+      return appSettings();
     },
     async saveSettings(patch: Partial<AppSettings>): Promise<AppSettings> {
       const next: Partial<HarnessSettings> = {};
@@ -270,7 +280,22 @@ export function createRealBackend(): Backend {
       }
       const merged = saveSettings(next);
       store.pushAudit('settings.update', `Timeout do Pi: ${merged.piTimeoutSeconds ?? DEFAULT_PI_TIMEOUT_SECONDS}s`, 'info');
-      return { piTimeoutSeconds: merged.piTimeoutSeconds ?? DEFAULT_PI_TIMEOUT_SECONDS };
+      return appSettings();
+    },
+    async setOpenRouterKey(key: string | null): Promise<AppSettings> {
+      return this.setProviderKey('openrouter', key);
+    },
+    async setProviderKey(providerId: string, key: string | null): Promise<AppSettings> {
+      if (!PROVIDER_KEY_IDS.includes(providerId as never)) {
+        throw new Error(`Provedor não suportado: ${providerId}`);
+      }
+      setProviderKey(providerId, key);
+      const configured = isProviderKeyConfigured(providerId);
+      const label = PROVIDER_KEY_OPTIONS.find((p) => p.id === providerId)?.label ?? providerId;
+      // Models are cached; drop the cache so the provider catalog (dis)appears on next list.
+      void pi.listProviderModels(true).catch(() => undefined);
+      store.pushAudit('settings.update', `Chave ${label} ${configured ? 'configurada' : 'removida'}.`, 'info');
+      return appSettings();
     },
 
     async listProjects(): Promise<Project[]> {
@@ -387,6 +412,14 @@ export function createRealBackend(): Backend {
     async removeSkillPackage(packageId) {
       const list = store.removeSkillPackage(packageId);
       store.pushAudit('skill.remove', `Pacote ${packageId} removido`, 'notice');
+      return list;
+    },
+    async listImportableSkills() {
+      return store.listImportableSkills();
+    },
+    async importSkill(name) {
+      const list = store.importSkill(name);
+      store.pushAudit('skill.import', `Skill "${name}" importada de ~/.agents/skills`, 'notice');
       return list;
     },
     async listAuditEvents(): Promise<AuditEvent[]> {

@@ -21,6 +21,7 @@ import type {
   Project,
   SecrecyProfile,
   Session,
+  ImportableSkill,
   SkillInstallSource,
   SkillPackage,
 } from '@pleiades/contracts';
@@ -36,9 +37,24 @@ export function dataDir(): string {
   return path.join(os.homedir(), '.pleiades');
 }
 
-/** Where Pi/agents installs Markdown skills (each a dir with a SKILL.md). */
+/**
+ * Global, machine-wide skills dir shared across agent tools (each a dir with a SKILL.md).
+ * The embedded Pi does NOT read this — it is only offered as an explicit *import source*
+ * so the harness stays independent of the host machine's pre-existing skills.
+ */
 export function agentsSkillsDir(): string {
   return path.join(os.homedir(), '.agents', 'skills');
+}
+
+/**
+ * Isolated skills dir of the embedded Pi: `<PI_CODING_AGENT_DIR>/skills`.
+ * Must stay in sync with `piConfigDir()` in apps/desktop/src/main/piRuntime.ts
+ * (~/.pleiades/pi-home/agent). The embedded Pi loads user skills from exactly here, so
+ * skills the harness installs land where Pi actually reads them — and nothing leaks in
+ * from the machine's global skills.
+ */
+export function embeddedPiSkillsDir(): string {
+  return path.join(dataDir(), 'pi-home', 'agent', 'skills');
 }
 
 /** Per-package metadata the disk scan can't recover (enable state, install origin). */
@@ -92,7 +108,7 @@ export class JsonStore {
   constructor(defaultModel = '') {
     const dir = dataDir();
     fs.mkdirSync(dir, { recursive: true });
-    this.skillsDir = path.join(dir, 'skills');
+    this.skillsDir = embeddedPiSkillsDir();
     fs.mkdirSync(this.skillsDir, { recursive: true });
     this.file = path.join(dir, 'store.json');
     this.defaultModel = defaultModel;
@@ -219,23 +235,21 @@ export class JsonStore {
     this.persist();
   }
 
-  /* ── skills (discovered from ~/.agents/skills and ~/.pleiades/skills) & audit ─ */
+  /* ── skills (isolated in the embedded Pi's agentDir/skills) & audit ─────────── */
   listSkillPackages(): SkillPackage[] {
-    // Skills installed by Pi/agents live under ~/.agents/skills; Pleiades-local
-    // packages under ~/.pleiades/skills. Scan both and dedupe by name, letting the
-    // agents dir win so a Pleiades stub never masks a real installed skill.
+    // Only the embedded Pi's isolated skills dir is scanned, so the harness never
+    // surfaces (or runs) skills from the machine's global ~/.agents/skills. To bring a
+    // global skill in, the user imports it explicitly (listImportableSkills/importSkill).
     const byName = new Map<string, SkillPackage>();
-    for (const root of [agentsSkillsDir(), this.skillsDir]) {
-      let entries: fs.Dirent[];
-      try {
-        entries = fs.readdirSync(root, { withFileTypes: true });
-      } catch {
-        continue;
-      }
-      for (const e of entries) {
-        if (!e.isDirectory() || byName.has(e.name)) continue;
-        byName.set(e.name, readSkillManifest(path.join(root, e.name), e.name));
-      }
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(this.skillsDir, { withFileTypes: true });
+    } catch {
+      entries = [];
+    }
+    for (const e of entries) {
+      if (!e.isDirectory() || byName.has(e.name)) continue;
+      byName.set(e.name, readSkillManifest(path.join(this.skillsDir, e.name), e.name));
     }
     const overrides = this.state.skillOverrides ?? {};
     return [...byName.values()]
@@ -321,15 +335,61 @@ export class JsonStore {
     if (!pkg) throw new Error('Pacote não encontrado.');
 
     const target = path.resolve(pkg.install_path);
-    const roots = [this.skillsDir, agentsSkillsDir()].map((r) => path.resolve(r));
-    const managed = roots.some((root) => {
-      const rel = path.relative(root, target);
-      return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
-    });
+    const root = path.resolve(this.skillsDir);
+    const rel = path.relative(root, target);
+    const managed = rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
     if (!managed) throw new Error('Pacote fora do diretório gerenciado; remova manualmente.');
 
     fs.rmSync(target, { recursive: true, force: true });
     if (this.state.skillOverrides) delete this.state.skillOverrides[packageId];
+    this.persist();
+    return this.listSkillPackages();
+  }
+
+  /**
+   * Skills present in the machine's global ~/.agents/skills that are NOT yet in the
+   * embedded Pi's isolated dir — i.e. candidates the user may choose to import.
+   */
+  listImportableSkills(): ImportableSkill[] {
+    const installed = new Set(
+      (() => {
+        try {
+          return fs.readdirSync(this.skillsDir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name);
+        } catch {
+          return [];
+        }
+      })(),
+    );
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(agentsSkillsDir(), { withFileTypes: true });
+    } catch {
+      return [];
+    }
+    return entries
+      .filter((e) => e.isDirectory() && !installed.has(e.name))
+      .map((e) => {
+        const dir = path.join(agentsSkillsDir(), e.name);
+        const manifest = readSkillManifest(dir, e.name);
+        return { name: e.name, source_path: dir, description: manifest.description ?? '' };
+      })
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  /** Copy a skill from the global ~/.agents/skills into the embedded Pi's isolated dir. */
+  importSkill(name: string): SkillPackage[] {
+    const safe = sanitizeSkillDirName(name);
+    const src = path.join(agentsSkillsDir(), safe);
+    if (!safe || !fs.existsSync(src) || !fs.statSync(src).isDirectory()) {
+      throw new Error('Skill não encontrada em ~/.agents/skills.');
+    }
+    const dest = path.join(this.skillsDir, safe);
+    if (fs.existsSync(dest)) throw new Error(`Já existe uma skill "${safe}" instalada.`);
+
+    fs.cpSync(src, dest, { recursive: true });
+    const pkg = readSkillManifest(dest, safe);
+    const overrides = (this.state.skillOverrides ??= {});
+    overrides[pkg.skill_package_id] = { enabled: true, origin: 'local', installed_at: iso() };
     this.persist();
     return this.listSkillPackages();
   }

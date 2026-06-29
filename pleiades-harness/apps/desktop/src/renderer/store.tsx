@@ -20,6 +20,7 @@ import type {
   PermissionRequest,
   Project,
   Session,
+  ImportableSkill,
   SkillInstallResult,
   SkillInstallSource,
   SkillPackage,
@@ -72,6 +73,8 @@ interface AppState {
   installSkill(source: SkillInstallSource): Promise<SkillInstallResult>;
   setSkillEnabled(packageId: string, enabled: boolean): Promise<void>;
   removeSkill(packageId: string): Promise<void>;
+  listImportableSkills(): Promise<ImportableSkill[]>;
+  importSkill(name: string): Promise<void>;
   resolvePermission(id: string, decision: 'approved' | 'denied', scope: ApprovalScope): Promise<void>;
   resolveDiff(proposalId: string, decisions: Record<string, 'approved' | 'rejected'>): Promise<void>;
   reloadAudit(): Promise<void>;
@@ -434,6 +437,17 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
     [client, reloadAudit],
   );
 
+  const listImportableSkills = useCallback(() => client.listImportableSkills(), [client]);
+
+  const importSkill = useCallback(
+    async (name: string) => {
+      const updated = await client.importSkill(name);
+      setSkills(updated);
+      void reloadAudit();
+    },
+    [client, reloadAudit],
+  );
+
   const resolvePermission = useCallback(
     async (id: string, decision: 'approved' | 'denied', scope: ApprovalScope) => {
       setPerms((m) => (m[id] ? { ...m, [id]: { ...m[id]!, resolved: decision } } : m));
@@ -497,6 +511,8 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
     installSkill,
     setSkillEnabled,
     removeSkill,
+    listImportableSkills,
+    importSkill,
     resolvePermission,
     resolveDiff,
     reloadAudit,

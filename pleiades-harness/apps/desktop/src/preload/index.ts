@@ -36,6 +36,32 @@ const api = {
     ipcRenderer.on('pleiades:event', handler);
     return () => ipcRenderer.removeListener('pleiades:event', handler);
   },
+
+  /** Interactive PTY for Pi's OAuth `/login` flow (embedded terminal). */
+  pty: {
+    start(opts: { cols?: number; rows?: number }): Promise<{ id: string }> {
+      return ipcRenderer.invoke('pleiades:pty-start', opts) as Promise<{ id: string }>;
+    },
+    input(id: string, data: string): void {
+      ipcRenderer.send('pleiades:pty-input', { id, data });
+    },
+    resize(id: string, cols: number, rows: number): void {
+      ipcRenderer.send('pleiades:pty-resize', { id, cols, rows });
+    },
+    kill(id: string): Promise<void> {
+      return ipcRenderer.invoke('pleiades:pty-kill', { id }) as Promise<void>;
+    },
+    onData(cb: (id: string, data: string) => void): () => void {
+      const handler = (_e: unknown, payload: { id: string; data: string }): void => cb(payload.id, payload.data);
+      ipcRenderer.on('pleiades:pty-data', handler);
+      return () => ipcRenderer.removeListener('pleiades:pty-data', handler);
+    },
+    onExit(cb: (id: string, exitCode: number) => void): () => void {
+      const handler = (_e: unknown, payload: { id: string; exitCode: number }): void => cb(payload.id, payload.exitCode);
+      ipcRenderer.on('pleiades:pty-exit', handler);
+      return () => ipcRenderer.removeListener('pleiades:pty-exit', handler);
+    },
+  },
 };
 
 contextBridge.exposeInMainWorld('pleiades', api);
