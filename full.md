@@ -1,0 +1,237 @@
+- generic [ref=e3]:
+  - navigation "Navegação principal" [ref=e4]:
+    - generic "PLEIADES Harness" [ref=e5]: P
+    - button "Conversas" [ref=e6] [cursor=pointer]:
+      - img [ref=e7]
+    - button "Modelos" [ref=e10] [cursor=pointer]:
+      - img [ref=e11]
+    - button "Nodo" [ref=e21] [cursor=pointer]:
+      - img [ref=e22]
+    - button "Skills" [ref=e25] [cursor=pointer]:
+      - img [ref=e26]
+    - button "Atividade" [ref=e28] [cursor=pointer]:
+      - img [ref=e29]
+    - button "Alternar tema" [ref=e31] [cursor=pointer]:
+      - img [ref=e32]
+    - button "Configurações" [ref=e34] [cursor=pointer]:
+      - img [ref=e35]
+  - complementary [ref=e38]:
+    - generic [ref=e39]:
+      - generic [ref=e40]: Harness · Pi
+      - heading "PLEIADES" [level=1] [ref=e41]
+      - paragraph [ref=e42]: Conversa, projetos e harness agentico
+    - generic [ref=e44]:
+      - img [ref=e45]
+      - textbox "Buscar conversas" [ref=e48]:
+        - /placeholder: Buscar conversas…
+    - generic [ref=e49]:
+      - generic [ref=e50]:
+        - generic [ref=e51]: Conversas avulsas
+        - generic [ref=e52]: "2"
+        - button "Nova conversa avulsa" [ref=e53] [cursor=pointer]:
+          - img [ref=e54]
+      - button "Rascunho de e-mail ao cartório 1 d Local direto llama3.1:8b" [ref=e55] [cursor=pointer]:
+        - generic [ref=e56]: Rascunho de e-mail ao cartório
+        - generic [ref=e57]: 1 d
+        - generic [ref=e58]:
+          - generic "Offline · transmite tokens · fora da governança central" [ref=e59]: Local direto
+          - generic [ref=e61]: llama3.1:8b
+      - button "Glossário de termos técnicos 4 d Provedor Pi Claude Opus 4.8" [ref=e62] [cursor=pointer]:
+        - generic [ref=e63]: Glossário de termos técnicos
+        - generic [ref=e64]: 4 d
+        - generic [ref=e65]:
+          - generic "Externo (assinatura) · transmite tokens · fora da governança" [ref=e66]: Provedor Pi
+          - generic [ref=e68]: Claude Opus 4.8
+      - generic [ref=e69]:
+        - generic [ref=e70]: Projetos
+        - button "Adicionar projeto" [ref=e71] [cursor=pointer]:
+          - img [ref=e72]
+      - generic [ref=e74]:
+        - generic [ref=e75]:
+          - button "Operação Marola — Análise Documental 2" [ref=e76] [cursor=pointer]:
+            - img [ref=e77]
+            - generic "~/Casos/operacao-marola" [ref=e80]: Operação Marola — Análise Documental
+            - generic [ref=e81]: "2"
+          - button "Nova conversa em Operação Marola — Análise Documental" [ref=e82] [cursor=pointer]:
+            - img [ref=e83]
+        - generic [ref=e85]:
+          - button "Extrair empresas de exemplo.docx agora Local direto qwen2.5:14b" [active] [ref=e86] [cursor=pointer]:
+            - generic [ref=e87]: Extrair empresas de exemplo.docx
+            - generic [ref=e88]: agora
+            - generic [ref=e89]:
+              - generic "Offline · transmite tokens · fora da governança central" [ref=e90]: Local direto
+              - generic [ref=e92]: qwen2.5:14b
+          - button "Comparar cláusulas do contrato agora Local direto qwen2.5:14b" [ref=e93] [cursor=pointer]:
+            - generic [ref=e94]: Comparar cláusulas do contrato
+            - generic [ref=e95]: agora
+            - generic [ref=e96]:
+              - generic "Offline · transmite tokens · fora da governança central" [ref=e97]: Local direto
+              - generic [ref=e99]: qwen2.5:14b
+      - generic [ref=e100]:
+        - generic [ref=e101]:
+          - button "Acervo Regulatório — Pareceres 1" [ref=e102] [cursor=pointer]:
+            - img [ref=e103]
+            - generic "~/Trabalho/acervo-regulatorio" [ref=e106]: Acervo Regulatório — Pareceres
+            - generic [ref=e107]: "1"
+          - button "Nova conversa em Acervo Regulatório — Pareceres" [ref=e108] [cursor=pointer]:
+            - img [ref=e109]
+        - button "Resumo do parecer 077 1 d PLEIADES Server PLEIADES-Forense-70B" [ref=e112] [cursor=pointer]:
+          - generic [ref=e113]: Resumo do parecer 077
+          - generic [ref=e114]: 1 d
+          - generic [ref=e115]:
+            - generic "Interno governado · sem streaming no MVP · requer servidor" [ref=e116]: PLEIADES Server
+            - generic [ref=e118]: PLEIADES-Forense-70B
+    - generic [ref=e119]:
+      - generic "Nodo · Registrado e enviando heartbeat" [ref=e120]:
+        - generic [ref=e122]: Nodo · Registrado e enviando heartbeat
+      - generic "Servidor · Conectado · whitelist sincronizada" [ref=e123]:
+        - generic [ref=e125]: Servidor · Conectado · whitelist sincronizada
+      - generic "Ollama · localhost:11434 · 6 modelos · origem verificada" [ref=e126]:
+        - generic [ref=e128]: Ollama · localhost:11434 · 6 modelos · origem verificada
+      - generic "Harness Pi · Harness Pi ativo (RPC JSONL)" [ref=e129]:
+        - generic [ref=e131]: Harness Pi · Harness Pi ativo (RPC JSONL)
+  - generic [ref=e133]:
+    - generic [ref=e134]:
+      - banner [ref=e135]:
+        - generic [ref=e136]:
+          - button "Extrair empresas de exemplo.docx" [ref=e243]
+          - generic [ref=e138]:
+            - generic [ref=e244]:
+              - img [ref=e245]
+              - text: Operação Marola — Análise Documental
+            - generic "Offline · transmite tokens · fora da governança central" [ref=e247]: Local direto
+            - generic [ref=e144]: "armazenamento: claro"
+        - generic [ref=e145]:
+          - button "Renomear conversa" [ref=e146] [cursor=pointer]:
+            - img [ref=e147]
+          - button "Excluir conversa" [ref=e150] [cursor=pointer]:
+            - img [ref=e151]
+      - generic [ref=e155]:
+        - generic [ref=e248]:
+          - generic [ref=e249]:
+            - generic [ref=e250]: V
+            - text: Você
+          - paragraph [ref=e252]: Quais empresas aparecem no documento exemplo.docx? Pode listar com CNPJ?
+          - button "Copiar mensagem" [ref=e254] [cursor=pointer]:
+            - img [ref=e255]
+            - generic [ref=e258]: Copiar
+        - generic [ref=e259]:
+          - generic [ref=e260]:
+            - generic [ref=e261]: P
+            - text: PLEIADES
+          - generic [ref=e262]:
+            - paragraph [ref=e263]:
+              - text: Localizei
+              - strong [ref=e264]: 7 empresas
+              - text: citadas em
+              - generic [ref=e265]:
+                - code [ref=e266]: documentos/exemplo.docx
+                - generic:
+                  - button "Abrir documentos/exemplo.docx" [disabled]:
+                    - img
+                  - button "Mostrar documentos/exemplo.docx na pasta" [disabled]:
+                    - img
+              - text: . Antes de gerar o CSV, confirme se quer incluir também o endereço completo de cada uma — isso exige ler as páginas 4 a 9, onde estão os qualificativos.
+            - paragraph [ref=e267]: Posso seguir só com nome + CNPJ, ou com nome + CNPJ + endereço.
+          - button "Copiar mensagem" [ref=e269] [cursor=pointer]:
+            - img [ref=e270]
+            - generic [ref=e273]: Copiar
+      - generic [ref=e183]:
+        - textbox "Converse ou peça uma tarefa. Use @ para citar arquivos de Operação Marola — Análise Documental…" [ref=e274]
+        - generic [ref=e185]:
+          - generic [ref=e186]:
+            - button "qwen2.5:14b · Local direto" [ref=e275] [cursor=pointer]:
+              - generic [ref=e190]: qwen2.5:14b
+              - generic [ref=e191]: · Local direto
+              - img [ref=e192]
+            - button "Mencionar arquivo (@)" [ref=e276] [cursor=pointer]:
+              - img [ref=e277]
+          - generic "Offline · transmite tokens · fora da governança central" [ref=e280]
+          - button "Enviar" [disabled] [ref=e199]:
+            - text: Enviar
+            - img [ref=e200]
+    - generic [ref=e281]:
+      - generic [ref=e282]:
+        - button "Arquivos" [ref=e283] [cursor=pointer]:
+          - img [ref=e284]
+          - text: Arquivos
+        - button "Git" [ref=e286] [cursor=pointer]:
+          - img [ref=e287]
+          - text: Git
+        - button "Skills" [ref=e291] [cursor=pointer]:
+          - img [ref=e292]
+          - text: Skills
+        - button "Tools" [ref=e294] [cursor=pointer]:
+          - img [ref=e295]
+          - text: Tools
+      - generic [ref=e298]:
+        - generic [ref=e299]:
+          - generic [ref=e300]: ~/Casos/operacao-marola
+          - button "Recarregar lista de arquivos" [ref=e301] [cursor=pointer]:
+            - img [ref=e302]
+        - generic [ref=e307]:
+          - button "documentos" [ref=e308] [cursor=pointer]:
+            - img [ref=e309]
+            - img [ref=e311]
+            - generic [ref=e313]: documentos
+          - generic [ref=e314]:
+            - generic "documentos/exemplo.docx" [ref=e315] [cursor=pointer]:
+              - img [ref=e316]
+              - generic [ref=e319]: exemplo.docx
+              - generic [ref=e320]: 180 KB
+              - generic:
+                - button "Abrir documentos/exemplo.docx" [disabled]:
+                  - img
+                - button "Mostrar documentos/exemplo.docx na pasta" [disabled]:
+                  - img
+            - generic "documentos/contrato-2024.pdf" [ref=e321] [cursor=pointer]:
+              - img [ref=e322]
+              - generic [ref=e325]: contrato-2024.pdf
+              - generic [ref=e326]: 910 KB
+              - generic:
+                - button "Abrir documentos/contrato-2024.pdf" [disabled]:
+                  - img
+                - button "Mostrar documentos/contrato-2024.pdf na pasta" [disabled]:
+                  - img
+            - generic "documentos/oficio-1187.pdf" [ref=e327] [cursor=pointer]:
+              - img [ref=e328]
+              - generic [ref=e331]: oficio-1187.pdf
+              - generic [ref=e332]: 215 KB
+              - generic:
+                - button "Abrir documentos/oficio-1187.pdf" [disabled]:
+                  - img
+                - button "Mostrar documentos/oficio-1187.pdf na pasta" [disabled]:
+                  - img
+        - generic [ref=e333]:
+          - button "dados" [ref=e334] [cursor=pointer]:
+            - img [ref=e335]
+            - img [ref=e337]
+            - generic [ref=e339]: dados
+          - generic "dados/empresas.csv" [ref=e341] [cursor=pointer]:
+            - img [ref=e342]
+            - generic [ref=e345]: empresas.csv
+            - generic [ref=e346]: 4 KB
+            - generic:
+              - button "Abrir dados/empresas.csv" [disabled]:
+                - img
+              - button "Mostrar dados/empresas.csv na pasta" [disabled]:
+                - img
+        - generic "relatorio.md" [ref=e347] [cursor=pointer]:
+          - img [ref=e348]
+          - generic [ref=e351]: relatorio.md
+          - generic [ref=e352]: 13 KB
+          - generic:
+            - button "Abrir relatorio.md" [disabled]:
+              - img
+            - button "Mostrar relatorio.md na pasta" [disabled]:
+              - img
+        - generic "AGENTS.md" [ref=e353] [cursor=pointer]:
+          - img [ref=e354]
+          - generic [ref=e357]: AGENTS.md
+          - generic [ref=e358]: 2 KB
+          - generic:
+            - button "Abrir AGENTS.md" [disabled]:
+              - img
+            - button "Mostrar AGENTS.md na pasta" [disabled]:
+              - img
+        - paragraph [ref=e359]: Cite arquivos com @ no compositor. O agente só acessa esta pasta; nada fora dela sem permissão explícita.

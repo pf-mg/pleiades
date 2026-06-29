@@ -6,6 +6,7 @@ import {
   GitBranch,
   GitCommitHorizontal,
   Puzzle,
+  RefreshCw,
   ShieldCheck,
   Wrench,
 } from 'lucide-react';
@@ -17,7 +18,15 @@ import { WorkspaceFileActions } from './common';
 
 type Tab = 'arquivos' | 'git' | 'skills' | 'tools';
 
-export function ContextPanel({ project, files }: { project: Project; files: WorkspaceFile[] }): JSX.Element {
+export function ContextPanel({
+  project,
+  files,
+  onRefreshFiles,
+}: {
+  project: Project;
+  files: WorkspaceFile[];
+  onRefreshFiles?: () => void | Promise<void>;
+}): JSX.Element {
   const [tab, setTab] = useState<Tab>('arquivos');
   const [git, setGit] = useState<GitProjectState | null>(null);
 
@@ -32,7 +41,7 @@ export function ContextPanel({ project, files }: { project: Project; files: Work
         <Tabs tab={tab} setTab={setTab} />
       </div>
       <div className="ctx-body">
-        {tab === 'arquivos' && <FilesTab files={files} project={project} />}
+        {tab === 'arquivos' && <FilesTab files={files} project={project} onRefresh={onRefreshFiles} />}
         {tab === 'git' && <GitTab git={git} project={project} />}
         {tab === 'skills' && <SkillsTab project={project} />}
         {tab === 'tools' && <ToolsTab project={project} />}
@@ -59,10 +68,44 @@ function Tabs({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => void }): JSX.Elem
   );
 }
 
-function FilesTab({ files, project }: { files: WorkspaceFile[]; project: Project }): JSX.Element {
+function FilesTab({
+  files,
+  project,
+  onRefresh,
+}: {
+  files: WorkspaceFile[];
+  project: Project;
+  onRefresh?: () => void | Promise<void>;
+}): JSX.Element {
+  const [refreshing, setRefreshing] = useState(false);
+
+  const refresh = async (): Promise<void> => {
+    if (!onRefresh || refreshing) return;
+    setRefreshing(true);
+    try {
+      await onRefresh();
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
   return (
     <div>
-      <div className="ctx-section-title eyebrow">{project.root_path}</div>
+      <div className="ctx-section-title eyebrow ctx-files-head">
+        <span className="ctx-files-path">{project.root_path}</span>
+        {onRefresh && (
+          <button
+            type="button"
+            className="ctx-files-refresh"
+            onClick={refresh}
+            disabled={refreshing}
+            title="Recarregar lista de arquivos"
+            aria-label="Recarregar lista de arquivos"
+          >
+            <RefreshCw size={13} className={refreshing ? 'spin' : undefined} />
+          </button>
+        )}
+      </div>
       {files.map((f) => (
         <TreeNode key={f.file_id} node={f} depth={0} project={project} />
       ))}
