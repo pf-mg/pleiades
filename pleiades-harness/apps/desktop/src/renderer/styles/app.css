@@ -1416,6 +1416,46 @@ select {
   margin: 4px 2px 8px;
 }
 
+/* folder title row with a floating refresh button that only appears on hover */
+.ctx-files-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  position: relative;
+}
+.ctx-files-path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.ctx-files-refresh {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  padding: 2px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.12s ease, background 0.12s ease, color 0.12s ease;
+}
+.ctx-files-head:hover .ctx-files-refresh,
+.ctx-files-refresh:focus-visible {
+  opacity: 1;
+}
+.ctx-files-refresh:hover {
+  background: var(--hover, rgba(0, 0, 0, 0.06));
+  color: var(--text);
+}
+.ctx-files-refresh:disabled {
+  cursor: default;
+  opacity: 1;
+}
+
 /* file tree */
 .tree-node {
   display: flex;
