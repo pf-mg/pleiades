@@ -31,6 +31,13 @@ const api = {
       action,
     ) as Promise<WorkspaceFileActionResult>;
   },
+  workspacePathExists(rootPath: string, relativePath: string): Promise<boolean> {
+    return ipcRenderer.invoke(
+      'pleiades:workspace-file-exists',
+      rootPath,
+      relativePath,
+    ) as Promise<boolean>;
+  },
   openSkillFolder(installPath: string): Promise<WorkspaceFileActionResult> {
     return ipcRenderer.invoke('pleiades:open-skill-folder', installPath) as Promise<WorkspaceFileActionResult>;
   },

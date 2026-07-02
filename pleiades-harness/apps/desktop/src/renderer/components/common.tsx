@@ -1,4 +1,4 @@
-import { useMemo, type MouseEvent } from 'react';
+import { useEffect, useMemo, useState, type MouseEvent } from 'react';
 import { ExternalLink, FolderSearch } from 'lucide-react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -82,9 +82,14 @@ export function Md({
           if (isBlock) return <code className={className}>{c}</code>;
 
           const target = resolveFileReference(fileLookup, text);
-          if (!target) return <code>{c}</code>;
+          if (target) return <FileReferenceCode label={text} target={target} />;
 
-          return <FileReferenceCode label={text} target={target} />;
+          // Fallback: a lista de arquivos pode estar incompleta (projetos grandes),
+          // então verifica direto no disco se a referência parece um caminho de arquivo.
+          const probe = fileContext ? probeFileReference(fileContext.rootPath, text) : null;
+          if (probe) return <ProbedFileReferenceCode label={text} target={probe} />;
+
+          return <code>{c}</code>;
         },
       }}
     >
@@ -171,6 +176,72 @@ export function WorkspaceFileActions({
       </button>
     </span>
   );
+}
+
+// Cache de checagens no disco, para não repetir IPC a cada re-render da conversa.
+const fileExistenceCache = new Map<string, boolean | Promise<boolean>>();
+
+function probeFileReference(rootPath: string, value: string): FileReferenceTarget | null {
+  if (typeof window === 'undefined' || !window.pleiades?.workspacePathExists) return null;
+
+  let relativePath = normalizeFileReference(value);
+  const root = trimTrailingSlash(normalizeFileReference(rootPath));
+  if (root && relativePath.startsWith(`${root}/`)) {
+    relativePath = relativePath.slice(root.length + 1);
+  }
+
+  // Só sonda o disco para o que parece um caminho de arquivo: sem espaços,
+  // relativo ao projeto e com extensão (evita IPC para código inline comum).
+  if (
+    !relativePath ||
+    relativePath.startsWith('/') ||
+    relativePath.startsWith('~') ||
+    /\s/.test(relativePath) ||
+    !/\.[A-Za-z0-9]+$/.test(relativePath)
+  ) {
+    return null;
+  }
+
+  return { rootPath, relativePath };
+}
+
+function ProbedFileReferenceCode({
+  label,
+  target,
+}: {
+  label: string;
+  target: FileReferenceTarget;
+}): JSX.Element {
+  const cacheKey = `${target.rootPath}\0${target.relativePath}`;
+  const cached = fileExistenceCache.get(cacheKey);
+  const [exists, setExists] = useState<boolean>(cached === true);
+
+  useEffect(() => {
+    let cancelled = false;
+    let pending = fileExistenceCache.get(cacheKey);
+    if (pending === undefined) {
+      pending = window.pleiades!.workspacePathExists(target.rootPath, target.relativePath)
+        .catch(() => false)
+        .then((result) => {
+          fileExistenceCache.set(cacheKey, result);
+          return result;
+        });
+      fileExistenceCache.set(cacheKey, pending);
+    }
+    if (typeof pending === 'boolean') {
+      setExists(pending);
+    } else {
+      void pending.then((result) => {
+        if (!cancelled) setExists(result);
+      });
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [cacheKey, target.rootPath, target.relativePath]);
+
+  if (!exists) return <code>{label}</code>;
+  return <FileReferenceCode label={label} target={target} />;
 }
 
 function resolveFileReference(

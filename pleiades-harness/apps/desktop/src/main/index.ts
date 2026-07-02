@@ -82,6 +82,20 @@ function registerIpc(backend: Backend): void {
     },
   );
 
+  // Verifica se um arquivo existe dentro do projeto, para decidir se uma referência
+  // citada no chat vira link mesmo quando não consta na lista de arquivos carregada.
+  ipcMain.handle(
+    'pleiades:workspace-file-exists',
+    async (_event, rootPath: unknown, relativePath: unknown) => {
+      try {
+        if (typeof rootPath !== 'string' || typeof relativePath !== 'string') return false;
+        return existsSync(resolveWorkspaceTarget(rootPath, relativePath));
+      } catch {
+        return false;
+      }
+    },
+  );
+
   // Abre a pasta de uma skill instalada no gerenciador de arquivos do SO, para edição
   // externa. Só aceita caminhos dentro da pasta de skills do Pi embutido.
   ipcMain.handle('pleiades:open-skill-folder', async (_e, installPath: unknown) => {
