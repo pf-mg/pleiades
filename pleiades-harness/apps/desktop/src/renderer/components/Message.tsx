@@ -59,7 +59,7 @@ export function Message({
   m: UiMessage;
   fileContext?: FileReferenceContext;
 }): JSX.Element {
-  const { toolCalls, perms, diffs, resolvePermission, resolveDiff } = useApp();
+  const { toolCalls, perms, diffs, showAgentSteps, resolvePermission, resolveDiff } = useApp();
   const isUser = m.role === 'user';
   const governed = m.inference_path === 'pleiades_server' || m.inference_path === 'openshift_ai';
   const waitingGoverned = m.streaming && governed && m.content.length === 0;
@@ -108,12 +108,13 @@ export function Message({
       )}
 
       {/* agentic artifacts attached to an assistant turn */}
-      {!isUser && (m.tool_call_ids.length > 0 || m.permission_request_ids.length > 0 || m.diff_proposal_id) && (
+      {!isUser && ((showAgentSteps && m.tool_call_ids.length > 0) || m.permission_request_ids.length > 0 || m.diff_proposal_id) && (
         <div style={{ display: 'grid', gap: 10, marginTop: 2 }}>
-          {m.tool_call_ids.map((id) => {
-            const tc = toolCalls[id];
-            return tc ? <ToolCallCard key={id} tc={tc} /> : null;
-          })}
+          {showAgentSteps &&
+            m.tool_call_ids.map((id) => {
+              const tc = toolCalls[id];
+              return tc ? <ToolCallCard key={id} tc={tc} /> : null;
+            })}
           {m.permission_request_ids.map((id) => {
             const perm = perms[id];
             return perm ? (

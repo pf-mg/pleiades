@@ -42,6 +42,7 @@ interface AppState {
   ready: boolean;
   onboarded: boolean;
   theme: Theme;
+  showAgentSteps: boolean;
   view: View;
   status: SystemStatus | null;
   models: ModelEndpoint[];
@@ -57,6 +58,7 @@ interface AppState {
   pendingApprovals: number;
 
   setTheme(t: Theme): void;
+  setShowAgentSteps(v: boolean): void;
   setView(v: View): void;
   finishOnboarding(): void;
   selectSession(id: string): void;
@@ -115,6 +117,7 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
   const [ready, setReady] = useState(false);
   const [onboarded, setOnboarded] = useState(ls.get('pleiades.onboarded') === '1');
   const [theme, setThemeState] = useState<Theme>((ls.get('pleiades.theme') as Theme) || 'light');
+  const [showAgentSteps, setShowAgentStepsState] = useState<boolean>(ls.get('pleiades.show_agent_steps') !== '0');
   const [view, setView] = useState<View>('conversa');
 
   const [status, setStatus] = useState<SystemStatus | null>(null);
@@ -139,6 +142,11 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
   const setTheme = useCallback((t: Theme) => {
     setThemeState(t);
     ls.set('pleiades.theme', t);
+  }, []);
+
+  const setShowAgentSteps = useCallback((v: boolean) => {
+    setShowAgentStepsState(v);
+    ls.set('pleiades.show_agent_steps', v ? '1' : '0');
   }, []);
 
   const finishOnboarding = useCallback(() => {
@@ -434,6 +442,7 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
     ready,
     onboarded,
     theme,
+    showAgentSteps,
     view,
     status,
     models,
@@ -448,6 +457,7 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
     diffs,
     pendingApprovals,
     setTheme,
+    setShowAgentSteps,
     setView,
     finishOnboarding,
     selectSession,
