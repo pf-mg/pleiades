@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import {
   Boxes,
+  ChevronDown,
+  ChevronRight,
   CircleCheck,
   CircleSlash,
   Cpu,
@@ -59,8 +61,30 @@ export function ModelsPanel(): JSX.Element {
   useEffect(() => {
     void refresh();
   }, []);
-  const local = models.filter((m) => m.provider === 'local');
-  const governed = models.filter((m) => m.provider !== 'local');
+  // Categorias de provedores. Futuramente: outros runtimes locais (LM Studio,
+  // vLLM, llama.cpp) e outras APIs remotas ganham grupos próprios aqui.
+  const groups: { title: string; items: ModelEndpoint[] }[] = [
+    { title: 'Local · Ollama', items: models.filter((m) => m.provider === 'local') },
+    {
+      title: 'Remoto · Pleiades',
+      items: models.filter((m) => m.provider === 'pleiades_server' || m.provider === 'openshift_ai'),
+    },
+    {
+      title: 'Remoto · OpenRouter',
+      items: models.filter(
+        (m) => m.provider === 'pi_authenticated_provider' && m.model_id.startsWith('openrouter/'),
+      ),
+    },
+    {
+      title: 'Remoto · Assinaturas Pi',
+      items: models.filter(
+        (m) => m.provider === 'pi_authenticated_provider' && !m.model_id.startsWith('openrouter/'),
+      ),
+    },
+  ];
+  const grouped = new Set(groups.flatMap((g) => g.items.map((m) => m.model_id)));
+  const others = models.filter((m) => !grouped.has(m.model_id));
+  if (others.length > 0) groups.push({ title: 'Outros', items: others });
   return (
     <div className="panel-view">
       <div className="pv-inner">
@@ -75,25 +99,74 @@ export function ModelsPanel(): JSX.Element {
         </div>
 
         <div className="stack">
-          <h3 className="eyebrow" style={{ marginTop: 8 }}>
-            Locais · Ollama
-          </h3>
-          <div className="gov-list">
-            {local.map((m) => (
-              <GovItem key={m.model_id} m={m} />
-            ))}
-          </div>
-
-          <h3 className="eyebrow" style={{ marginTop: 18 }}>
-            Distribuídos e remotos
-          </h3>
-          <div className="gov-list">
-            {governed.map((m) => (
-              <GovItem key={m.model_id} m={m} />
-            ))}
-          </div>
+          {groups.map((g, i) => (
+            <ModelGroup key={g.title} title={g.title} items={g.items} first={i === 0} />
+          ))}
         </div>
       </div>
+    </div>
+  );
+}
+
+function ModelGroup({ title, items, first }: { title: string; items: ModelEndpoint[]; first: boolean }): JSX.Element {
+  const key = `pleiades.models_group.${title}`;
+  const [open, setOpen] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(key) !== '0';
+    } catch {
+      return true;
+    }
+  });
+  const toggle = (): void => {
+    const next = !open;
+    setOpen(next);
+    try {
+      localStorage.setItem(key, next ? '1' : '0');
+    } catch {
+      /* ignore */
+    }
+  };
+  return (
+    <div>
+      <button
+        onClick={toggle}
+        aria-expanded={open}
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 6,
+          background: 'none',
+          border: 'none',
+          padding: 0,
+          cursor: 'pointer',
+          marginTop: first ? 8 : 18,
+          marginBottom: open ? 10 : 0,
+          width: '100%',
+          textAlign: 'left',
+        }}
+      >
+        {open ? (
+          <ChevronDown size={14} color="var(--muted)" />
+        ) : (
+          <ChevronRight size={14} color="var(--muted)" />
+        )}
+        <h3 className="eyebrow" style={{ margin: 0 }}>
+          {title}
+        </h3>
+        <span style={{ color: 'var(--faint)', fontSize: 11.5 }}>
+          {items.length === 1 ? '1 modelo' : `${items.length} modelos`}
+        </span>
+      </button>
+      {open &&
+        (items.length > 0 ? (
+          <div className="gov-list">
+            {items.map((m) => (
+              <GovItem key={m.model_id} m={m} />
+            ))}
+          </div>
+        ) : (
+          <p style={{ color: 'var(--faint)', fontSize: 12.5, margin: 0 }}>Nenhum modelo disponível.</p>
+        ))}
     </div>
   );
 }
