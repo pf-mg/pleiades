@@ -7,6 +7,7 @@
  *
  * Imported only by the Electron main process.
  */
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -20,6 +21,8 @@ import type {
   Project,
   SecrecyProfile,
   Session,
+  ImportableSkill,
+  SkillInstallSource,
   SkillPackage,
 } from '@pleiades/contracts';
 
@@ -34,9 +37,31 @@ export function dataDir(): string {
   return path.join(os.homedir(), '.pleiades');
 }
 
-/** Where Pi/agents installs Markdown skills (each a dir with a SKILL.md). */
+/**
+ * Global, machine-wide skills dir shared across agent tools (each a dir with a SKILL.md).
+ * The embedded Pi does NOT read this — it is only offered as an explicit *import source*
+ * so the harness stays independent of the host machine's pre-existing skills.
+ */
 export function agentsSkillsDir(): string {
   return path.join(os.homedir(), '.agents', 'skills');
+}
+
+/**
+ * Isolated skills dir of the embedded Pi: `<PI_CODING_AGENT_DIR>/skills`.
+ * Must stay in sync with `piConfigDir()` in apps/desktop/src/main/piRuntime.ts
+ * (~/.pleiades/pi-home/agent). The embedded Pi loads user skills from exactly here, so
+ * skills the harness installs land where Pi actually reads them — and nothing leaks in
+ * from the machine's global skills.
+ */
+export function embeddedPiSkillsDir(): string {
+  return path.join(dataDir(), 'pi-home', 'agent', 'skills');
+}
+
+/** Per-package metadata the disk scan can't recover (enable state, install origin). */
+interface SkillOverride {
+  enabled?: boolean;
+  origin?: SkillPackage['origin'];
+  installed_at?: string;
 }
 
 interface Persisted {
@@ -45,6 +70,7 @@ interface Persisted {
   sessions: Session[];
   messages: Record<string, ChatMessage[]>;
   audit: AuditEvent[];
+  skillOverrides?: Record<string, SkillOverride>;
 }
 
 const DEFAULT_PI_MODEL = 'openai-codex/gpt-5.5';
@@ -82,7 +108,7 @@ export class JsonStore {
   constructor(defaultModel = '') {
     const dir = dataDir();
     fs.mkdirSync(dir, { recursive: true });
-    this.skillsDir = path.join(dir, 'skills');
+    this.skillsDir = embeddedPiSkillsDir();
     fs.mkdirSync(this.skillsDir, { recursive: true });
     this.file = path.join(dir, 'store.json');
     this.defaultModel = defaultModel;
@@ -101,7 +127,7 @@ export class JsonStore {
     } catch {
       /* first run / corrupt → fresh */
     }
-    return { version: 1, projects: [], sessions: [], messages: {}, audit: [] };
+    return { version: 1, projects: [], sessions: [], messages: {}, audit: [], skillOverrides: {} };
   }
 
   private persist(): void {
@@ -209,25 +235,163 @@ export class JsonStore {
     this.persist();
   }
 
-  /* ── skills (discovered from ~/.agents/skills and ~/.pleiades/skills) & audit ─ */
+  /* ── skills (isolated in the embedded Pi's agentDir/skills) & audit ─────────── */
   listSkillPackages(): SkillPackage[] {
-    // Skills installed by Pi/agents live under ~/.agents/skills; Pleiades-local
-    // packages under ~/.pleiades/skills. Scan both and dedupe by name, letting the
-    // agents dir win so a Pleiades stub never masks a real installed skill.
+    // Only the embedded Pi's isolated skills dir is scanned, so the harness never
+    // surfaces (or runs) skills from the machine's global ~/.agents/skills. To bring a
+    // global skill in, the user imports it explicitly (listImportableSkills/importSkill).
     const byName = new Map<string, SkillPackage>();
-    for (const root of [agentsSkillsDir(), this.skillsDir]) {
-      let entries: fs.Dirent[];
-      try {
-        entries = fs.readdirSync(root, { withFileTypes: true });
-      } catch {
-        continue;
-      }
-      for (const e of entries) {
-        if (!e.isDirectory() || byName.has(e.name)) continue;
-        byName.set(e.name, readSkillManifest(path.join(root, e.name), e.name));
-      }
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(this.skillsDir, { withFileTypes: true });
+    } catch {
+      entries = [];
     }
-    return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
+    for (const e of entries) {
+      if (!e.isDirectory() || byName.has(e.name)) continue;
+      byName.set(e.name, readSkillManifest(path.join(this.skillsDir, e.name), e.name));
+    }
+    const overrides = this.state.skillOverrides ?? {};
+    return [...byName.values()]
+      .map((pkg) => {
+        const ov = overrides[pkg.skill_package_id];
+        if (!ov) return pkg;
+        return {
+          ...pkg,
+          enabled: ov.enabled ?? pkg.enabled,
+          origin: ov.origin ?? pkg.origin,
+          installed_at: ov.installed_at ?? pkg.installed_at,
+        };
+      })
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  /** Install a package into the managed dir (~/.pleiades/skills) from a folder, Git repo or npm. */
+  installSkillPackage(source: SkillInstallSource): SkillPackage {
+    const location = source.location.trim();
+    if (!location) throw new Error('Informe a origem do pacote.');
+
+    const destName = sanitizeSkillDirName(skillDirNameFor(source));
+    const dest = path.join(this.skillsDir, destName);
+    if (fs.existsSync(dest)) {
+      throw new Error(`Já existe um pacote instalado em "${destName}". Remova-o antes de reinstalar.`);
+    }
+
+    const origin: SkillPackage['origin'] =
+      source.kind === 'folder' ? 'local' : source.kind === 'git' ? 'repository' : 'manual';
+
+    try {
+      if (source.kind === 'folder') {
+        const src = location.startsWith('~') ? path.join(os.homedir(), location.slice(1)) : location;
+        const stat = fs.statSync(src);
+        if (!stat.isDirectory()) throw new Error('A origem precisa ser uma pasta.');
+        fs.cpSync(src, dest, { recursive: true });
+      } else if (source.kind === 'git') {
+        execFileSync('git', ['clone', '--depth', '1', location, dest], {
+          stdio: 'pipe',
+          timeout: 120_000,
+        });
+        fs.rmSync(path.join(dest, '.git'), { recursive: true, force: true });
+      } else {
+        // npm: pack the package into a tarball, then extract its contents into dest.
+        fs.mkdirSync(dest, { recursive: true });
+        const out = execFileSync('npm', ['pack', location, '--pack-destination', dest], {
+          cwd: dest,
+          stdio: 'pipe',
+          timeout: 180_000,
+        })
+          .toString()
+          .trim();
+        const tarball = out.split(/\r?\n/).pop()?.trim();
+        if (!tarball) throw new Error('npm pack não produziu um pacote.');
+        const tarPath = path.join(dest, tarball);
+        execFileSync('tar', ['-xzf', tarPath, '-C', dest, '--strip-components', '1'], {
+          stdio: 'pipe',
+          timeout: 60_000,
+        });
+        fs.rmSync(tarPath, { force: true });
+      }
+    } catch (err) {
+      fs.rmSync(dest, { recursive: true, force: true });
+      throw new Error(installErrorMessage(source.kind, err));
+    }
+
+    const pkg = readSkillManifest(dest, destName);
+    const overrides = (this.state.skillOverrides ??= {});
+    overrides[pkg.skill_package_id] = { enabled: true, origin, installed_at: iso() };
+    this.persist();
+    return { ...pkg, origin, enabled: true };
+  }
+
+  setSkillPackageEnabled(packageId: string, enabled: boolean): SkillPackage[] {
+    const overrides = (this.state.skillOverrides ??= {});
+    overrides[packageId] = { ...overrides[packageId], enabled };
+    this.persist();
+    return this.listSkillPackages();
+  }
+
+  removeSkillPackage(packageId: string): SkillPackage[] {
+    const pkg = this.listSkillPackages().find((p) => p.skill_package_id === packageId);
+    if (!pkg) throw new Error('Pacote não encontrado.');
+
+    const target = path.resolve(pkg.install_path);
+    const root = path.resolve(this.skillsDir);
+    const rel = path.relative(root, target);
+    const managed = rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
+    if (!managed) throw new Error('Pacote fora do diretório gerenciado; remova manualmente.');
+
+    fs.rmSync(target, { recursive: true, force: true });
+    if (this.state.skillOverrides) delete this.state.skillOverrides[packageId];
+    this.persist();
+    return this.listSkillPackages();
+  }
+
+  /**
+   * Skills present in the machine's global ~/.agents/skills that are NOT yet in the
+   * embedded Pi's isolated dir — i.e. candidates the user may choose to import.
+   */
+  listImportableSkills(): ImportableSkill[] {
+    const installed = new Set(
+      (() => {
+        try {
+          return fs.readdirSync(this.skillsDir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name);
+        } catch {
+          return [];
+        }
+      })(),
+    );
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(agentsSkillsDir(), { withFileTypes: true });
+    } catch {
+      return [];
+    }
+    return entries
+      .filter((e) => e.isDirectory() && !installed.has(e.name))
+      .map((e) => {
+        const dir = path.join(agentsSkillsDir(), e.name);
+        const manifest = readSkillManifest(dir, e.name);
+        return { name: e.name, source_path: dir, description: manifest.description ?? '' };
+      })
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  /** Copy a skill from the global ~/.agents/skills into the embedded Pi's isolated dir. */
+  importSkill(name: string): SkillPackage[] {
+    const safe = sanitizeSkillDirName(name);
+    const src = path.join(agentsSkillsDir(), safe);
+    if (!safe || !fs.existsSync(src) || !fs.statSync(src).isDirectory()) {
+      throw new Error('Skill não encontrada em ~/.agents/skills.');
+    }
+    const dest = path.join(this.skillsDir, safe);
+    if (fs.existsSync(dest)) throw new Error(`Já existe uma skill "${safe}" instalada.`);
+
+    fs.cpSync(src, dest, { recursive: true });
+    const pkg = readSkillManifest(dest, safe);
+    const overrides = (this.state.skillOverrides ??= {});
+    overrides[pkg.skill_package_id] = { enabled: true, origin: 'local', installed_at: iso() };
+    this.persist();
+    return this.listSkillPackages();
   }
   listAuditEvents(): AuditEvent[] {
     return structuredClone(this.state.audit).sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp));
@@ -331,4 +495,36 @@ function readSkillFrontmatter(file: string): { name?: string; description?: stri
     out[kv[1] as 'name' | 'description' | 'version'] = value;
   }
   return out;
+}
+
+/** Derive the install directory name from the source location. */
+function skillDirNameFor(source: SkillInstallSource): string {
+  const loc = source.location.trim();
+  if (source.kind === 'folder') return path.basename(loc.replace(/[/\\]+$/, ''));
+  if (source.kind === 'git') {
+    const last = loc.replace(/[/\\]+$/, '').split(/[/\\]/).pop() ?? 'skill';
+    return last.replace(/\.git$/i, '');
+  }
+  // npm spec: drop a trailing @version (but keep a leading scope's @).
+  const noVersion = loc.replace(/(?!^)@[^/@]+$/, '');
+  return noVersion.replace(/^@/, '').replace(/\//g, '-');
+}
+
+function sanitizeSkillDirName(name: string): string {
+  const cleaned = name.replace(/[^a-zA-Z0-9._-]/g, '-').replace(/^[-.]+|[-.]+$/g, '');
+  if (!cleaned) throw new Error('Não foi possível derivar um nome de pasta para o pacote.');
+  return cleaned;
+}
+
+function installErrorMessage(kind: SkillInstallSource['kind'], err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err);
+  const stderr = (err as { stderr?: Buffer | string })?.stderr;
+  const detail = stderr ? String(stderr).trim() : '';
+  const base =
+    kind === 'git'
+      ? 'Falha ao clonar o repositório'
+      : kind === 'npm'
+        ? 'Falha ao instalar o pacote npm'
+        : 'Falha ao copiar a pasta';
+  return `${base}: ${detail || raw}`;
 }

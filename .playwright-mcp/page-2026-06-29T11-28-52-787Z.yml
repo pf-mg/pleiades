@@ -1,0 +1,48 @@
+- generic [ref=e4]:
+  - generic [ref=e5]:
+    - generic [ref=e6]: P
+    - generic [ref=e7]: PLEIADES Desktop Harness · v0.1
+  - heading "Conversa, projetos e harness — com transparência de sigilo." [level=1] [ref=e8]
+  - paragraph [ref=e9]: "Você escolhe, a cada projeto e mensagem, onde a inferência acontece: localmente, no PLEIADES Server, no OpenShift AI ou em provedores autenticados do Pi. Sem terminal, sem editar configuração à mão."
+  - generic [ref=e10]:
+    - generic [ref=e11]:
+      - img [ref=e12]
+      - generic [ref=e15]:
+        - generic [ref=e16]: Ollama local
+        - text: localhost:11434 · 6 modelos · origem verificada
+    - generic [ref=e17]:
+      - img [ref=e18]
+      - generic [ref=e21]:
+        - generic [ref=e22]: Harness Pi/Node
+        - text: RPC JSONL pronto
+    - generic [ref=e23]:
+      - img [ref=e24]
+      - generic [ref=e27]:
+        - generic [ref=e28]: PLEIADES Server
+        - text: Conectado · whitelist sincronizada
+  - generic [ref=e29]:
+    - button "Usar só localmente Vai direto à conversa em local_only (Pi → Ollama). Offline, fora da governança central." [ref=e30] [cursor=pointer]:
+      - img [ref=e32]
+      - generic [ref=e35]:
+        - text: Usar só localmente
+        - paragraph [ref=e36]: Vai direto à conversa em local_only (Pi → Ollama). Offline, fora da governança central.
+      - img [ref=e37]
+    - button "Conectar a um PLEIADES Server Informe URL + Node Token pela UI; registra o nodo e obtém a Application API Key automaticamente." [ref=e39] [cursor=pointer]:
+      - img [ref=e41]
+      - generic [ref=e44]:
+        - text: Conectar a um PLEIADES Server
+        - paragraph [ref=e45]: Informe URL + Node Token pela UI; registra o nodo e obtém a Application API Key automaticamente.
+      - img [ref=e46]
+    - button "Conectar OpenShift AI Quando a organização disponibilizar endpoint e credencial institucional." [ref=e48] [cursor=pointer]:
+      - img [ref=e50]
+      - generic [ref=e54]:
+        - text: Conectar OpenShift AI
+        - paragraph [ref=e55]: Quando a organização disponibilizar endpoint e credencial institucional.
+      - img [ref=e56]
+    - button "Usar provedores do Pi Provedores autenticados via /login, conforme política — tratados como destino externo." [ref=e58] [cursor=pointer]:
+      - img [ref=e60]
+      - generic [ref=e63]:
+        - text: Usar provedores do Pi
+        - paragraph [ref=e64]: Provedores autenticados via /login, conforme política — tratados como destino externo.
+      - img [ref=e65]
+  - button "Configurar depois — entrar em modo local" [ref=e68] [cursor=pointer]

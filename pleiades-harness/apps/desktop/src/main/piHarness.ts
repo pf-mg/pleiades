@@ -10,12 +10,19 @@
  * stays conservative so we never ship a half-working agentic path — honest degradation (§5).
  */
 import { execFile, spawn } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readdirSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { promisify } from 'node:util';
 import type { HarnessEventType, ModelEndpoint, Project, SendMessageInput, Session } from '@pleiades/contracts';
 import { resolveRoot } from '@pleiades/project-store/fs-workspace';
+import {
+  DEFAULT_PI_TIMEOUT_SECONDS,
+  MAX_PI_TIMEOUT_SECONDS,
+  MIN_PI_TIMEOUT_SECONDS,
+  loadSettings,
+} from '@pleiades/project-store/settings';
+import { piConfigDir, resolvePiRuntime, type PiRuntime } from './piRuntime';
 
 const run = promisify(execFile);
 const BASE_PATHS = [
@@ -26,8 +33,6 @@ const BASE_PATHS = [
   '/usr/sbin',
   '/sbin',
 ];
-const WINDOWS_EXEC_NAMES = ['pi.cmd', 'pi.exe', 'pi.bat', 'pi.ps1'];
-const DEFAULT_PI_TIMEOUT_MS = 5 * 60 * 1000;
 const PI_MODEL_LIST_TIMEOUT_MS = 8000;
 const FALLBACK_PI_MODELS = ['openai-codex/gpt-5.5', 'openai-codex/gpt-5.4', 'openai-codex/gpt-5.4-mini'];
 
@@ -37,7 +42,7 @@ type JsonRecord = Record<string, unknown>;
 export class PiHarness {
   private emit: Emit;
   private cachedAvailable: boolean | null = null;
-  private piCommand: string | null = null;
+  private runtime: PiRuntime = resolvePiRuntime();
   private cachedModels: ModelEndpoint[] | null = null;
   private pendingPermissions = new Map<string, (d: 'approved' | 'denied') => void>();
 
@@ -45,29 +50,49 @@ export class PiHarness {
     this.emit = emit;
   }
 
+  /**
+   * Sanity-check do runtime do Pi. No modo embutido o `cli.js` está dentro do bundle,
+   * então isto valida que o runtime Node do Electron consegue executá-lo (detecta um
+   * bundle quebrado), em vez de checar instalação no PATH como na v0.
+   */
   async available(force = false): Promise<boolean> {
     if (!force && this.cachedAvailable !== null) return this.cachedAvailable;
-    for (const command of piCandidates()) {
-      try {
-        await run(command, ['--version'], {
-          timeout: 4000,
-          shell: process.platform === 'win32',
-          env: { ...process.env, PATH: augmentedPath() },
-        });
-        this.piCommand = command;
-        this.cachedAvailable = true;
-        return true;
-      } catch {
-        /* try the next candidate */
-      }
+    try {
+      await this.runPi(['--version'], 4000);
+      this.cachedAvailable = true;
+    } catch (err) {
+      writePiDebug(`available() falhou (source=${this.runtime.source}): ${(err as Error).message}`);
+      this.cachedAvailable = false;
     }
-    this.piCommand = null;
-    this.cachedAvailable = false;
     return this.cachedAvailable;
   }
 
   commandLabel(): string {
-    return this.piCommand ?? 'pi';
+    if (this.runtime.source === 'embedded') {
+      return this.runtime.version ? `Pi embutido v${this.runtime.version}` : 'Pi embutido';
+    }
+    return 'pi (sistema)';
+  }
+
+  /** Executa o Pi capturando stdout (para --version / --list-models). */
+  private async runPi(args: string[], timeout: number): Promise<{ stdout: string; stderr: string }> {
+    const rt = this.runtime;
+    return run(rt.command, [...rt.prefixArgs, ...args], {
+      timeout,
+      shell: rt.source === 'system' && process.platform === 'win32',
+      env: { ...process.env, ...rt.env, PATH: augmentedPath() },
+    });
+  }
+
+  /** Spawna o Pi em modo streaming (turnos agênticos). */
+  private spawnPi(args: string[], cwd: string) {
+    const rt = this.runtime;
+    return spawn(rt.command, [...rt.prefixArgs, ...args], {
+      cwd,
+      shell: rt.source === 'system' && process.platform === 'win32',
+      env: { ...process.env, ...rt.env, PATH: augmentedPath() },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
   }
 
   async canRunAgentic(): Promise<boolean> {
@@ -77,17 +102,16 @@ export class PiHarness {
   async listProviderModels(force = false): Promise<ModelEndpoint[]> {
     if (!force && this.cachedModels) return this.cachedModels;
     if (!(await this.available(force))) {
-      this.cachedModels = fallbackPiModels(false, 'Pi não encontrado no PATH');
+      this.cachedModels = fallbackPiModels(false, 'Runtime do Pi embutido indisponível');
       return this.cachedModels;
     }
 
-    const command = this.piCommand ?? 'pi';
+    // Make sure Pi knows about whatever models the user has pulled into Ollama,
+    // by (re)generating <PI_CODING_AGENT_DIR>/models.json before we ask Pi to list models.
+    await ensureOllamaProvider();
+
     try {
-      const { stdout } = await run(command, ['--list-models'], {
-        timeout: PI_MODEL_LIST_TIMEOUT_MS,
-        shell: process.platform === 'win32',
-        env: { ...process.env, PATH: augmentedPath() },
-      });
+      const { stdout } = await this.runPi(['--list-models'], PI_MODEL_LIST_TIMEOUT_MS);
       const parsed = parsePiModelTable(stdout);
       this.cachedModels = parsed.length > 0 ? parsed : fallbackPiModels(true, null);
     } catch (err) {
@@ -103,9 +127,9 @@ export class PiHarness {
   }
 
   async run(session: Session, input: SendMessageInput, project: Project | null, messageId: string, persist: (text: string) => void): Promise<void> {
-    if (!(await this.available())) throw new Error('Pi não encontrado');
+    if (!(await this.available())) throw new Error('Runtime do Pi indisponível');
 
-    const command = this.piCommand ?? 'pi';
+    const command = this.commandLabel();
     const args = piArgs(session, input, !!project);
     const cwd = project ? resolveRoot(project.root_path) : standaloneCwd();
     const toolCallId = `pi_${Date.now().toString(36)}`;
@@ -141,12 +165,7 @@ export class PiHarness {
     });
 
     await new Promise<void>((resolve, reject) => {
-      const child = spawn(command, args, {
-        cwd,
-        shell: process.platform === 'win32',
-        env: { ...process.env, PATH: augmentedPath() },
-        stdio: ['ignore', 'pipe', 'pipe'],
-      });
+      const child = this.spawnPi(args, cwd);
       writePiDebug(`spawned pid=${child.pid ?? 'unknown'}`);
       const startedAt = Date.now();
       let timedOut = false;
@@ -291,8 +310,13 @@ export class PiHarness {
 }
 
 function piTimeoutMs(): number {
-  const raw = Number(process.env.PLEIADES_PI_TIMEOUT_MS);
-  return Number.isFinite(raw) && raw > 0 ? raw : DEFAULT_PI_TIMEOUT_MS;
+  // Precedence: env override (ms) → persisted UI setting (s) → default. The setting is
+  // clamped to a sane range so a typo can't disable or absurdly inflate the timeout.
+  const envRaw = Number(process.env.PLEIADES_PI_TIMEOUT_MS);
+  if (Number.isFinite(envRaw) && envRaw > 0) return envRaw;
+  const seconds = loadSettings().piTimeoutSeconds ?? DEFAULT_PI_TIMEOUT_SECONDS;
+  const clamped = Math.min(MAX_PI_TIMEOUT_SECONDS, Math.max(MIN_PI_TIMEOUT_SECONDS, seconds));
+  return clamped * 1000;
 }
 
 function redactArgs(args: string[]): string[] {
@@ -300,18 +324,16 @@ function redactArgs(args: string[]): string[] {
 }
 
 function piArgs(session: Session, input: SendMessageInput, projectScoped: boolean): string[] {
-  const args = [
-    '--print',
-    '--mode',
-    'json',
-    '--session-id',
-    session.session_id,
-    '--name',
-    session.title,
-  ];
-  if (projectScoped) {
-    args.push('--approve');
-  } else {
+  // Pi 0.74.x has no --session-id/--name/--approve flags. We give each PLEIADES
+  // session its own session-dir so Pi stores its .jsonl there, and resume it with
+  // --continue on later turns. In --print mode Pi runs tools without any approval
+  // flag, so project-scoped turns just keep the default (tools on).
+  const sessionDir = piSessionDir(session);
+  const args = ['--print', '--mode', 'json', '--session-dir', sessionDir];
+  if (hasExistingPiSession(sessionDir)) {
+    args.push('--continue');
+  }
+  if (!projectScoped) {
     args.push('--no-tools', '--no-context-files');
   }
 
@@ -336,6 +358,93 @@ function standaloneCwd(): string {
   const dir = join(homedir(), '.pleiades', 'pi-standalone');
   mkdirSync(dir, { recursive: true });
   return dir;
+}
+
+function piSessionDir(session: Session): string {
+  const dir = join(homedir(), '.pleiades', 'pi-sessions', session.session_id);
+  mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+function hasExistingPiSession(dir: string): boolean {
+  try {
+    return readdirSync(dir).some((file) => file.endsWith('.jsonl'));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Keep Pi's <PI_CODING_AGENT_DIR>/models.json in sync with the user's local Ollama models.
+ * Pi does not auto-discover Ollama; it only sees models declared in models.json.
+ * We read `ollama list`, drop embedding/OCR-only models (not usable as chat), and
+ * rewrite the `ollama` provider block while preserving any other providers the
+ * user configured by hand. Best-effort: if Ollama is absent, we leave Pi alone.
+ *
+ * The config dir is the isolated one we pass to the embedded Pi via PI_CODING_AGENT_DIR
+ * (see piRuntime.ts), so we never clobber a user's personal ~/.pi/agent.
+ */
+async function ensureOllamaProvider(): Promise<void> {
+  let models: string[];
+  try {
+    models = await listOllamaChatModels();
+  } catch {
+    return; /* Ollama not installed or not running — nothing to sync */
+  }
+  if (models.length === 0) return;
+
+  const dir = piConfigDir();
+  const path = join(dir, 'models.json');
+  const config = readModelsJson(path);
+  const providers = (config.providers ??= {} as Record<string, JsonRecord>) as Record<string, JsonRecord>;
+  const existing = (providers.ollama ?? {}) as JsonRecord;
+  providers.ollama = {
+    ...existing,
+    baseUrl: existing.baseUrl ?? 'http://localhost:11434/v1',
+    api: existing.api ?? 'openai-completions',
+    apiKey: existing.apiKey ?? 'ollama',
+    compat: existing.compat ?? { supportsDeveloperRole: false, supportsReasoningEffort: false },
+    models: models.map((id) => ({ id })),
+  };
+
+  const next = JSON.stringify(config, null, 2);
+  let current: string | null = null;
+  try {
+    current = readFileSync(path, 'utf8');
+  } catch {
+    /* file may not exist yet */
+  }
+  if (current === next) return; /* nothing changed — avoid needless writes */
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(path, `${next}\n`, 'utf8');
+}
+
+function readModelsJson(path: string): JsonRecord {
+  try {
+    const parsed = JSON.parse(readFileSync(path, 'utf8')) as unknown;
+    if (parsed && typeof parsed === 'object') return parsed as JsonRecord;
+  } catch {
+    /* missing or malformed — start fresh */
+  }
+  return {};
+}
+
+async function listOllamaChatModels(): Promise<string[]> {
+  const { stdout } = await run('ollama', ['list'], {
+    timeout: PI_MODEL_LIST_TIMEOUT_MS,
+    shell: process.platform === 'win32',
+    env: { ...process.env, PATH: augmentedPath() },
+  });
+  return stdout
+    .split(/\r?\n/)
+    .slice(1) /* drop the NAME/ID/SIZE/MODIFIED header */
+    .map((line) => line.trim().split(/\s+/)[0])
+    .filter((name): name is string => !!name && !isNonChatOllamaModel(name));
+}
+
+function isNonChatOllamaModel(name: string): boolean {
+  const lower = name.toLowerCase();
+  return lower.includes('embed') || lower.includes('-ocr') || lower.includes('ocr:');
 }
 
 function parsePiModelTable(stdout: string): ModelEndpoint[] {
@@ -545,21 +654,6 @@ function asRecord(value: unknown): JsonRecord | null {
 function augmentedPath(): string {
   const parts = [...nodeManagerBinDirs(), ...platformBasePaths(), process.env.PATH ?? ''];
   return [...new Set(parts.filter(Boolean))].join(delimiter);
-}
-
-function piCandidates(): string[] {
-  const candidates = ['pi'];
-  for (const dir of nodeManagerBinDirs()) {
-    for (const name of executableNames()) {
-      const candidate = join(dir, name);
-      if (existsSync(candidate)) candidates.push(candidate);
-    }
-  }
-  return [...new Set(candidates)];
-}
-
-function executableNames(): string[] {
-  return process.platform === 'win32' ? WINDOWS_EXEC_NAMES : ['pi'];
 }
 
 function nodeManagerBinDirs(): string[] {

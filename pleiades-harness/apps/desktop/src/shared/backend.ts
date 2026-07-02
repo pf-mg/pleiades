@@ -6,6 +6,7 @@
  * both paths share this code, the UI behaves identically whether or not Electron is present.
  */
 import {
+  type AppSettings,
   type AuditEvent,
   type ChatMessage,
   type GitProjectState,
@@ -33,6 +34,7 @@ export function createBackend(): Backend {
   const inventory = new ModelInventory();
   const adapter = new HarnessAdapter();
   const status: SystemStatus = seedSystemStatus();
+  const mockSettings: AppSettings = { piTimeoutSeconds: 300, openRouterKeyConfigured: false, providerKeysConfigured: {} };
 
   // Accumulate assistant text from the event stream so it can be persisted on `done`.
   const drafts = new Map<string, { content: string }>();
@@ -83,6 +85,25 @@ export function createBackend(): Backend {
     async refreshModels(): Promise<ModelEndpoint[]> {
       store.pushAudit('model.inventory', 'Inventário Ollama atualizado manualmente', 'info');
       return inventory.refresh();
+    },
+
+    // Browser-preview fallback keeps settings in memory only — the real Electron
+    // backend persists them to ~/.pleiades/settings.json.
+    async getSettings(): Promise<AppSettings> {
+      return { ...mockSettings };
+    },
+    async saveSettings(patch: Partial<AppSettings>): Promise<AppSettings> {
+      Object.assign(mockSettings, patch);
+      return { ...mockSettings };
+    },
+    async setOpenRouterKey(key: string | null): Promise<AppSettings> {
+      return this.setProviderKey('openrouter', key);
+    },
+    async setProviderKey(providerId: string, key: string | null): Promise<AppSettings> {
+      const configured = !!key?.trim();
+      mockSettings.providerKeysConfigured = { ...mockSettings.providerKeysConfigured, [providerId]: configured };
+      if (providerId === 'openrouter') mockSettings.openRouterKeyConfigured = configured;
+      return { ...mockSettings };
     },
 
     async listProjects(): Promise<Project[]> {
@@ -138,6 +159,33 @@ export function createBackend(): Backend {
 
     async listSkillPackages(): Promise<SkillPackage[]> {
       return store.listSkillPackages();
+    },
+    async installSkillPackage(source) {
+      try {
+        const pkg = store.installSkillPackage(source);
+        store.pushAudit('skill.install', `Pacote "${pkg.name}" instalado (${source.kind})`, 'notice');
+        return { ok: true, pkg, packages: store.listSkillPackages() };
+      } catch (err) {
+        return { ok: false, error: (err as Error).message, packages: store.listSkillPackages() };
+      }
+    },
+    async setSkillPackageEnabled(packageId, enabled) {
+      const list = store.setSkillPackageEnabled(packageId, enabled);
+      store.pushAudit('skill.toggle', `Pacote ${packageId} ${enabled ? 'habilitado' : 'desabilitado'}`, 'info');
+      return list;
+    },
+    async removeSkillPackage(packageId) {
+      const list = store.removeSkillPackage(packageId);
+      store.pushAudit('skill.remove', `Pacote ${packageId} removido`, 'notice');
+      return list;
+    },
+    async listImportableSkills() {
+      return store.listImportableSkills();
+    },
+    async importSkill(name) {
+      const list = store.importSkill(name);
+      store.pushAudit('skill.import', `Skill "${name}" importada de ~/.agents/skills`, 'notice');
+      return list;
     },
     async listAuditEvents(): Promise<AuditEvent[]> {
       return store.listAuditEvents();

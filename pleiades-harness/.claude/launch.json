@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "harness-web",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "preview:web", "--workspace", "@pleiades/desktop"],
+      "port": 5181
+    }
+  ]
+}

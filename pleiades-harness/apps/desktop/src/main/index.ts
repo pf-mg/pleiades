@@ -7,6 +7,7 @@ import type { HarnessEvent } from '@pleiades/contracts';
 import type { OpenDialogOptions } from 'electron';
 import type { Backend } from '@shared/backend';
 import { createRealBackend } from './realBackend';
+import { registerPiLoginTerminalIpc } from './piLoginTerminal';
 
 const dir = fileURLToPath(new URL('.', import.meta.url));
 
@@ -15,9 +16,10 @@ const dir = fileURLToPath(new URL('.', import.meta.url));
  * separately via `pleiades:event` (see backend.tapEvents → webContents.send).
  */
 const INVOKABLE = [
-  'getSystemStatus', 'listModels', 'refreshModels', 'listProjects', 'createProject', 'getGitState',
+  'getSystemStatus', 'listModels', 'refreshModels', 'getSettings', 'saveSettings', 'setOpenRouterKey', 'setProviderKey', 'listProjects', 'createProject', 'getGitState',
   'listWorkspaceFiles', 'listSessions', 'getSession', 'createSession', 'updateSession',
-  'deleteSession', 'getMessages', 'sendMessage', 'listSkillPackages', 'listAuditEvents',
+  'deleteSession', 'getMessages', 'sendMessage', 'listSkillPackages', 'installSkillPackage',
+  'setSkillPackageEnabled', 'removeSkillPackage', 'listImportableSkills', 'importSkill', 'listAuditEvents',
   'resolvePermission', 'resolveDiff',
 ] as const;
 
@@ -78,6 +80,8 @@ function registerIpc(backend: Backend): void {
       }
     },
   );
+
+  registerPiLoginTerminalIpc(ipcMain);
 }
 
 function resolveWorkspaceTarget(rootPath: string, relativePath: string): string {
