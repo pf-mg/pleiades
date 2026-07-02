@@ -13,6 +13,7 @@
 import { tmpdir } from 'node:os';
 import type { IpcMain, WebContents } from 'electron';
 import * as pty from 'node-pty';
+import { augmentedPath } from './piHarness';
 import { resolvePiRuntime } from './piRuntime';
 
 interface PtySession {
@@ -33,7 +34,7 @@ export function registerPiLoginTerminalIpc(ipcMain: IpcMain): void {
       cols: clampDim(opts.cols, 100),
       rows: clampDim(opts.rows, 30),
       cwd: tmpdir(),
-      env: { ...process.env, ...rt.env, TERM: 'xterm-256color' } as Record<string, string>,
+      env: { ...process.env, ...rt.env, PATH: augmentedPath(), TERM: 'xterm-256color' } as Record<string, string>,
     });
     const wc = event.sender;
     sessions.set(id, { term, webContents: wc });

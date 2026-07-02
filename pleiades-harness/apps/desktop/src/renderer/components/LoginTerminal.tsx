@@ -40,15 +40,21 @@ export function LoginTerminal({ onClose }: { onClose: () => void }): JSX.Element
       if (id === sessionId) term.write('\r\n\x1b[2m[sessão encerrada — feche para voltar]\x1b[0m\r\n');
     });
 
-    void bridge.pty.start({ cols: term.cols, rows: term.rows }).then(({ id }) => {
-      if (disposed) {
-        void bridge.pty?.kill(id);
-        return;
-      }
-      sessionId = id;
-      term.onData((data) => bridge.pty?.input(id, data));
-      term.focus();
-    });
+    void bridge.pty
+      .start({ cols: term.cols, rows: term.rows })
+      .then(({ id }) => {
+        if (disposed) {
+          void bridge.pty?.kill(id);
+          return;
+        }
+        sessionId = id;
+        term.onData((data) => bridge.pty?.input(id, data));
+        term.focus();
+      })
+      .catch((err: unknown) => {
+        const msg = err instanceof Error ? err.message : String(err);
+        term.write(`\x1b[31mNão foi possível iniciar o Pi no terminal:\x1b[0m\r\n${msg}\r\n`);
+      });
 
     const onResize = (): void => {
       try {
