@@ -9,6 +9,7 @@
     "apps/*"
   ],
   "scripts": {
+    "postinstall": "node scripts/fix-node-pty-perms.mjs",
     "dev": "npm run dev --workspace @pleiades/desktop",
     "preview:web": "npm run preview:web --workspace @pleiades/desktop",
     "build": "npm run build --workspace @pleiades/desktop",

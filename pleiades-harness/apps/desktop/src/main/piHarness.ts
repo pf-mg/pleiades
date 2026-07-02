@@ -461,6 +461,10 @@ function parsePiModelLine(line: string): ModelEndpoint | null {
   if (parts.length < 2) return null;
   const [provider, model, context, , thinking, images] = parts;
   if (!provider || !model) return null;
+  // O bloco `ollama` em models.json é gerado por nós (ensureOllamaProvider) para o Pi
+  // conseguir usar os modelos locais — mas eles já entram no inventário pela via local,
+  // então não devem reaparecer aqui como provedor autenticado do Pi.
+  if (provider === 'ollama') return null;
   const model_id = `${provider}/${model}`;
   const caps = ['chat'];
   if (thinking === 'yes') caps.push('reasoning');
@@ -651,7 +655,7 @@ function asRecord(value: unknown): JsonRecord | null {
   return value && typeof value === 'object' && !Array.isArray(value) ? (value as JsonRecord) : null;
 }
 
-function augmentedPath(): string {
+export function augmentedPath(): string {
   const parts = [...nodeManagerBinDirs(), ...platformBasePaths(), process.env.PATH ?? ''];
   return [...new Set(parts.filter(Boolean))].join(delimiter);
 }
