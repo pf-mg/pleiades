@@ -6,6 +6,7 @@ import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import type { HarnessEvent } from '@pleiades/contracts';
 import type { OpenDialogOptions } from 'electron';
 import type { Backend } from '@shared/backend';
+import { embeddedPiSkillsDir } from '@pleiades/project-store/json-store';
 import { createRealBackend } from './realBackend';
 import { registerPiLoginTerminalIpc } from './piLoginTerminal';
 
@@ -80,6 +81,30 @@ function registerIpc(backend: Backend): void {
       }
     },
   );
+
+  // Abre a pasta de uma skill instalada no gerenciador de arquivos do SO, para edição
+  // externa. Só aceita caminhos dentro da pasta de skills do Pi embutido.
+  ipcMain.handle('pleiades:open-skill-folder', async (_e, installPath: unknown) => {
+    try {
+      if (typeof installPath !== 'string' || !installPath.trim() || installPath.includes('\0')) {
+        throw new Error('caminho inválido');
+      }
+      const root = resolve(embeddedPiSkillsDir());
+      const target = resolve(installPath);
+      const rel = relative(root, target);
+      if (!rel || rel.startsWith('..') || isAbsolute(rel)) {
+        throw new Error('caminho fora da pasta de skills');
+      }
+      if (!existsSync(target)) {
+        throw new Error('pasta não encontrada');
+      }
+      const error = await shell.openPath(target);
+      if (error) throw new Error(error);
+      return { ok: true, error: null };
+    } catch (err) {
+      return { ok: false, error: (err as Error).message };
+    }
+  });
 
   registerPiLoginTerminalIpc(ipcMain);
 }
