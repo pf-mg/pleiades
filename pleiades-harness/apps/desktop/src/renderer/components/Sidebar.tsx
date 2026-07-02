@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ChevronRight, FolderPlus, Plus, Search } from 'lucide-react';
+import { ChevronRight, ChevronsDownUp, ChevronsUpDown, FolderPlus, Plus, Search } from 'lucide-react';
 import type { ServiceStatus, Session } from '@pleiades/contracts';
 import { useApp } from '../store';
 import { relativeTime, pathClass } from '../util';
@@ -69,6 +69,22 @@ export function Sidebar(): JSX.Element {
 
         <div className="group-label">
           <span className="eyebrow">Projetos</span>
+          <button
+            className="group-action"
+            title="Colapsar todos"
+            aria-label="Colapsar todos os projetos"
+            onClick={() => setOpen(Object.fromEntries(projects.map((p) => [p.project_id, false])))}
+          >
+            <ChevronsDownUp size={15} />
+          </button>
+          <button
+            className="group-action"
+            title="Expandir todos"
+            aria-label="Expandir todos os projetos"
+            onClick={() => setOpen(Object.fromEntries(projects.map((p) => [p.project_id, true])))}
+          >
+            <ChevronsUpDown size={15} />
+          </button>
           <button
             className="group-action"
             title="Adicionar projeto (pasta)"
