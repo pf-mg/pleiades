@@ -28,7 +28,7 @@ PLEIADES_ALLOWED_MODELS=qwen3.5:4b,llama3.2:3b,qwen3.5:9b,translategemma:4b,gemm
 python -m app.headless
 
 --VERSÃO 2026-06-16 workstation Dell
-$env:PLEIADES_API_URL="http://192.0.2.10:8000"; $env:PLEIADES_NODE_TOKEN="1F32F9DD-4360-4E9E-B514-EF5EF7CADBD5"; $env:PLEIADES_LOCAL_API_BIND="0.0.0.0"; $env:PLEIADES_LOCAL_API_PORT="7842"; $env:PLEIADES_ALLOWED_MODELS="gemma4:26b,gpt-oss:120b,nemotron-3-super:120b,qwen3.6:35b,gpt-oss:20b,qwen3.5:9b,gemma4:12b,lfm2.5:8b"; $env:PLEIADES_LOCAL_API_URL="http://192.0.2.10:7842"; python -m app.headless
+$env:PLEIADES_API_URL="http://192.0.2.10:8000"; $env:PLEIADES_NODE_TOKEN="1F32F9DD-4360-4E9E-B514-EF5EF7CADBD5"; $env:PLEIADES_LOCAL_API_BIND="0.0.0.0"; $env:PLEIADES_LOCAL_API_PORT="7842"; $env:PLEIADES_ALLOWED_MODELS="gemma4:26b,gpt-oss:120b,nemotron-3-super:120b,qwen3.6:35b,gpt-oss:20b,qwen3.5:9b,gemma4:12b,lfm2.5:8b;ornith:9b;ornith:35b"; $env:PLEIADES_LOCAL_API_URL="http://192.0.2.10:7842"; python -m app.headless
 ```
 
 ## API Key de aplicação
