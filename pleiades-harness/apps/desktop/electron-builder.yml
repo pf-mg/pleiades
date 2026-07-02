@@ -1,0 +1,59 @@
+# electron-builder — empacotamento do PLEIADES Harness com o Pi embutido.
+# Ver embedded-pi-spec.md §5. O Pi é um CLI Node/ESM auto-contido (dist + node_modules
+# próprios) e é copiado para fora do asar via extraResources, em `Resources/pi/…`.
+# Em runtime, piRuntime.ts resolve `process.resourcesPath/pi/dist/cli.js`.
+appId: dev.pleiades.harness
+productName: PLEIADES Harness
+copyright: PLEIADES
+
+# Electron está hoisted na raiz do workspace, então o electron-builder não consegue
+# inferir a versão sozinho — fixamos aqui (manter em sincronia com devDependencies).
+electronVersion: 38.8.6
+
+directories:
+  output: release
+  buildResources: build
+
+# O bundle do main/preload/renderer (electron-vite) externaliza apenas `electron`,
+# então só precisamos do out/ e do package.json dentro do asar.
+files:
+  - out/**/*
+  - package.json
+
+asar: true
+# node-pty é nativo (precisa do .node em disco) e traz o binário `spawn-helper` (darwin/linux)
+# que precisa ficar fora do asar e executável — ver afterPack.cjs.
+asarUnpack:
+  - "**/node_modules/node-pty/**"
+afterPack: ./afterPack.cjs
+
+# Pi embutido: copiado intacto (auto-contido por causa do npm-shrinkwrap do pacote),
+# sem source maps/exemplos/docs para reduzir tamanho. O caminho de origem é o
+# node_modules hoisted na raiz do workspace do harness.
+extraResources:
+  - from: ../../node_modules/@earendil-works/pi-coding-agent
+    to: pi
+    filter:
+      - "**/*"
+      - "!**/*.map"
+      - "!examples/**"
+      - "!docs/**"
+      - "!CHANGELOG.md"
+      - "!README.md"
+
+mac:
+  category: public.app-category.developer-tools
+  target:
+    - dmg
+    - zip
+  # Assinatura/notarização ficam a cargo do pipeline de release (CSC_* / notarize).
+  # Para builds locais sem identidade, use `npm run package -- --config.mac.identity=null`.
+
+win:
+  target:
+    - nsis
+
+linux:
+  target:
+    - AppImage
+  category: Development

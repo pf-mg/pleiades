@@ -6,17 +6,27 @@ import {
   GitBranch,
   GitCommitHorizontal,
   Puzzle,
+  RefreshCw,
   ShieldCheck,
   Wrench,
 } from 'lucide-react';
-import type { GitProjectState, Project, WorkspaceFile } from '@pleiades/contracts';
+import type { GitProjectState, Project, Session, SkillPackage, WorkspaceFile } from '@pleiades/contracts';
 import { getClient } from '../client';
-import { useApp } from '../store';
+import { useApp, useActiveSession } from '../store';
 import { fileSize } from '../util';
+import { WorkspaceFileActions } from './common';
 
 type Tab = 'arquivos' | 'git' | 'skills' | 'tools';
 
-export function ContextPanel({ project, files }: { project: Project; files: WorkspaceFile[] }): JSX.Element {
+export function ContextPanel({
+  project,
+  files,
+  onRefreshFiles,
+}: {
+  project: Project;
+  files: WorkspaceFile[];
+  onRefreshFiles?: () => void | Promise<void>;
+}): JSX.Element {
   const [tab, setTab] = useState<Tab>('arquivos');
   const [git, setGit] = useState<GitProjectState | null>(null);
 
@@ -31,7 +41,7 @@ export function ContextPanel({ project, files }: { project: Project; files: Work
         <Tabs tab={tab} setTab={setTab} />
       </div>
       <div className="ctx-body">
-        {tab === 'arquivos' && <FilesTab files={files} project={project} />}
+        {tab === 'arquivos' && <FilesTab files={files} project={project} onRefresh={onRefreshFiles} />}
         {tab === 'git' && <GitTab git={git} project={project} />}
         {tab === 'skills' && <SkillsTab project={project} />}
         {tab === 'tools' && <ToolsTab project={project} />}
@@ -58,12 +68,46 @@ function Tabs({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => void }): JSX.Elem
   );
 }
 
-function FilesTab({ files, project }: { files: WorkspaceFile[]; project: Project }): JSX.Element {
+function FilesTab({
+  files,
+  project,
+  onRefresh,
+}: {
+  files: WorkspaceFile[];
+  project: Project;
+  onRefresh?: () => void | Promise<void>;
+}): JSX.Element {
+  const [refreshing, setRefreshing] = useState(false);
+
+  const refresh = async (): Promise<void> => {
+    if (!onRefresh || refreshing) return;
+    setRefreshing(true);
+    try {
+      await onRefresh();
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
   return (
     <div>
-      <div className="ctx-section-title eyebrow">{project.root_path}</div>
+      <div className="ctx-section-title eyebrow ctx-files-head">
+        <span className="ctx-files-path">{project.root_path}</span>
+        {onRefresh && (
+          <button
+            type="button"
+            className="ctx-files-refresh"
+            onClick={refresh}
+            disabled={refreshing}
+            title="Recarregar lista de arquivos"
+            aria-label="Recarregar lista de arquivos"
+          >
+            <RefreshCw size={13} className={refreshing ? 'spin' : undefined} />
+          </button>
+        )}
+      </div>
       {files.map((f) => (
-        <TreeNode key={f.file_id} node={f} depth={0} />
+        <TreeNode key={f.file_id} node={f} depth={0} project={project} />
       ))}
       <p style={{ color: 'var(--faint)', fontSize: 11.5, marginTop: 14, lineHeight: 1.5 }}>
         Cite arquivos com <span className="mono">@</span> no compositor. O agente só acessa esta pasta;
@@ -73,7 +117,15 @@ function FilesTab({ files, project }: { files: WorkspaceFile[]; project: Project
   );
 }
 
-function TreeNode({ node, depth }: { node: WorkspaceFile; depth: number }): JSX.Element {
+function TreeNode({
+  node,
+  depth,
+  project,
+}: {
+  node: WorkspaceFile;
+  depth: number;
+  project: Project;
+}): JSX.Element {
   const [open, setOpen] = useState(depth < 1);
   if (node.kind === 'dir') {
     return (
@@ -90,7 +142,7 @@ function TreeNode({ node, depth }: { node: WorkspaceFile; depth: number }): JSX.
         {open && node.children && (
           <div className="tree-children">
             {node.children.map((c) => (
-              <TreeNode key={c.file_id} node={c} depth={depth + 1} />
+              <TreeNode key={c.file_id} node={c} depth={depth + 1} project={project} />
             ))}
           </div>
         )}
@@ -98,12 +150,17 @@ function TreeNode({ node, depth }: { node: WorkspaceFile; depth: number }): JSX.
     );
   }
   return (
-    <button className="tree-node" title={node.relative_path}>
+    <div className="tree-node tree-file" title={node.relative_path}>
       <span style={{ width: 13 }} />
       <FileIcon size={14} color="var(--muted)" />
       <span className="fname">{node.name}</span>
       <span className="fsize">{fileSize(node.size_bytes)}</span>
-    </button>
+      <WorkspaceFileActions
+        className="tree-node-actions"
+        rootPath={project.root_path}
+        relativePath={node.relative_path}
+      />
+    </div>
   );
 }
 
@@ -164,18 +221,57 @@ function GitTab({ git, project }: { git: GitProjectState | null; project: Projec
   );
 }
 
+/** Which Session array holds the thread override for a given skill kind (§12A.5). */
+const SESSION_FIELD_BY_KIND: Record<SkillPackage['kind'], keyof Pick<Session, 'enabled_skill_ids' | 'enabled_workflow_ids' | 'enabled_tool_ids'>> = {
+  skill: 'enabled_skill_ids',
+  workflow: 'enabled_workflow_ids',
+  tool_bundle: 'enabled_tool_ids',
+};
+
+const PROJECT_FIELD_BY_KIND: Record<SkillPackage['kind'], keyof Pick<Project, 'default_skill_ids' | 'default_workflow_ids' | 'default_tool_ids'>> = {
+  skill: 'default_skill_ids',
+  workflow: 'default_workflow_ids',
+  tool_bundle: 'default_tool_ids',
+};
+
 function SkillsTab({ project }: { project: Project }): JSX.Element {
-  const { skills } = useApp();
-  const projectIds = new Set([
-    ...project.default_skill_ids,
-    ...project.default_workflow_ids,
-    ...project.default_tool_ids,
-  ]);
+  const { skills, patchSession } = useApp();
+  const session = useActiveSession();
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  const toggle = async (sk: SkillPackage, enabled: boolean): Promise<void> => {
+    if (!session) return;
+    const field = SESSION_FIELD_BY_KIND[sk.kind];
+    const current = session[field];
+    const next = enabled
+      ? [...new Set([...current, sk.skill_package_id])]
+      : current.filter((id) => id !== sk.skill_package_id);
+    setBusyId(sk.skill_package_id);
+    try {
+      await patchSession({ [field]: next } as Partial<Session>);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   return (
     <div>
       <div className="ctx-section-title eyebrow">Herança da thread (§12A.5)</div>
+      {!session && (
+        <p style={{ color: 'var(--faint)', fontSize: 11.5, lineHeight: 1.5 }}>
+          Abra ou crie uma conversa para selecionar skills nesta thread.
+        </p>
+      )}
+      {skills.length === 0 && (
+        <p style={{ color: 'var(--faint)', fontSize: 11.5, lineHeight: 1.5 }}>
+          Nenhum pacote instalado. Instale em <b>Skills</b> (painel lateral) para usá-los aqui.
+        </p>
+      )}
       {skills.map((sk) => {
-        const inherited = projectIds.has(sk.skill_package_id);
+        const inherited = (project[PROJECT_FIELD_BY_KIND[sk.kind]] as string[]).includes(sk.skill_package_id);
+        const enabled = !!session && session[SESSION_FIELD_BY_KIND[sk.kind]].includes(sk.skill_package_id);
+        const overridden = !!session && enabled !== inherited;
+        const disabled = !session || busyId === sk.skill_package_id || !sk.enabled;
         return (
           <div className="skill-row" key={sk.skill_package_id}>
             <div className="si">
@@ -185,10 +281,30 @@ function SkillsTab({ project }: { project: Project }): JSX.Element {
                 <span className="tag" style={{ fontSize: 10 }}>
                   {sk.kind}
                 </span>
-                {inherited && <span style={{ color: 'var(--green-ink)' }}>herdado do projeto</span>}
+                {!sk.enabled ? (
+                  <span style={{ color: 'var(--amber-ink)' }}>desabilitado globalmente</span>
+                ) : overridden ? (
+                  <span style={{ color: 'var(--amber-ink)' }}>{enabled ? 'ativado na thread' : 'desativado na thread'}</span>
+                ) : inherited ? (
+                  <span style={{ color: 'var(--green-ink)' }}>herdado do projeto</span>
+                ) : null}
               </div>
             </div>
-            <span className="toggle" data-on={inherited} title={inherited ? 'Ativo (herdado)' : 'Inativo'} />
+            <button
+              type="button"
+              className="toggle"
+              data-on={enabled}
+              disabled={disabled}
+              title={
+                !sk.enabled
+                  ? 'Pacote desabilitado globalmente em Skills'
+                  : enabled
+                    ? 'Ativo nesta thread — clique para desativar'
+                    : 'Inativo — clique para ativar nesta thread'
+              }
+              aria-label={`${enabled ? 'Desativar' : 'Ativar'} ${sk.name} nesta thread`}
+              onClick={() => void toggle(sk, !enabled)}
+            />
           </div>
         );
       })}

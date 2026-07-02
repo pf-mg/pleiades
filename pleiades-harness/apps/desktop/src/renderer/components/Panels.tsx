@@ -4,14 +4,33 @@ import {
   CircleCheck,
   CircleSlash,
   Cpu,
+  Download,
+  FolderInput,
+  GitBranch,
   KeyRound,
+  Package,
+  Plus,
   RefreshCw,
   Server,
   ShieldAlert,
   ShieldCheck,
+  Terminal,
+  Trash2,
+  X,
 } from 'lucide-react';
-import type { ModelEndpoint, ServiceStatus, SystemStatus } from '@pleiades/contracts';
+import {
+  type AppSettings,
+  type ImportableSkill,
+  type ModelEndpoint,
+  PROVIDER_KEY_OPTIONS,
+  type ServiceStatus,
+  type SkillInstallSource,
+  type SkillPackage,
+  type SystemStatus,
+} from '@pleiades/contracts';
+import { getClient, isElectron } from '../client';
 import { useApp } from '../store';
+import { LoginTerminal } from './LoginTerminal';
 import { relativeTime } from '../util';
 import { PathPill, StatusDot } from './common';
 
@@ -169,55 +188,316 @@ export function NodePanel(): JSX.Element {
 /* ── Skills ──────────────────────────────────────────────────────────────── */
 export function SkillsPanel(): JSX.Element {
   const { skills } = useApp();
+  const [installing, setInstalling] = useState(false);
+  const [importing, setImporting] = useState(false);
   return (
     <div className="panel-view">
       <div className="pv-inner">
         <div className="row-between">
-          <PanelHead title="Skills, workflows e ferramentas" desc="Pacotes instalados globalmente, selecionáveis por projeto e por thread. Descobertos em ~/.agents/skills (modelo de skills em Markdown do Pi) e ~/.pleiades/skills." />
-          <button className="btn ghost">Instalar pacote…</button>
+          <PanelHead title="Skills, workflows e ferramentas" desc="Pacotes do Pi embarcado, isolados em ~/.pleiades/pi-home/agent/skills — independentes das skills globais da máquina. Selecionáveis por projeto e por thread." />
+          {!installing && !importing && (
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button className="btn ghost" onClick={() => setImporting(true)}>
+                <FolderInput size={15} /> Importar da máquina…
+              </button>
+              <button className="btn ghost" onClick={() => setInstalling(true)}>
+                <Plus size={15} /> Instalar pacote…
+              </button>
+            </div>
+          )}
         </div>
         <div className="stack">
+          {installing && <InstallPackageForm onClose={() => setInstalling(false)} />}
+          {importing && <ImportSkillsForm onClose={() => setImporting(false)} />}
           {skills.map((sk) => (
-            <div className="card raise row-between" key={sk.skill_package_id}>
-              <div style={{ minWidth: 0 }}>
-                <div style={{ display: 'flex', gap: 8, alignItems: 'baseline' }}>
-                  <b style={{ fontSize: 14 }}>{sk.name}</b>
-                  <span className="mono" style={{ fontSize: 11.5, color: 'var(--muted)' }}>
-                    {sk.version}
-                  </span>
-                  <span className="tag">{sk.kind}</span>
-                </div>
-                {sk.description && (
-                  <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 4 }}>{sk.description}</div>
-                )}
-                <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 6, flexWrap: 'wrap' }}>
-                  {sk.signature_status === 'valid' ? (
-                    <span className="tag" style={{ color: 'var(--green-ink)' }}>
-                      <ShieldCheck size={12} /> assinado
-                    </span>
-                  ) : (
-                    <span className="tag" style={{ color: 'var(--amber-ink)' }}>
-                      <ShieldAlert size={12} /> {sk.signature_status === 'unsigned' ? 'sem assinatura' : 'origem desconhecida'}
-                    </span>
-                  )}
-                  <span className="mono" style={{ fontSize: 11, color: 'var(--faint)' }}>
-                    {sk.install_path}
-                  </span>
-                  {sk.declared_permissions.map((p) => (
-                    <span className="tag" key={p} style={{ fontSize: 10 }}>
-                      {p}
-                    </span>
-                  ))}
-                </div>
-              </div>
-              <span className="toggle" data-on={sk.enabled} />
-            </div>
+            <SkillCard key={sk.skill_package_id} sk={sk} />
           ))}
+          {skills.length === 0 && !installing && (
+            <div className="card" style={{ textAlign: 'center', color: 'var(--muted)', fontSize: 13 }}>
+              Nenhum pacote instalado. Use <b>Instalar pacote…</b> para adicionar uma skill de uma pasta
+              local, repositório Git ou pacote npm.
+            </div>
+          )}
           <p style={{ color: 'var(--faint)', fontSize: 12, display: 'flex', gap: 6 }}>
             <ShieldCheck size={14} style={{ flexShrink: 0 }} /> No piloto a origem não é restrita além de avisos,
             metadados e permission gates. Distribuição central pelo PLEIADES Server é pós-MVP.
           </p>
         </div>
+      </div>
+    </div>
+  );
+}
+
+function SkillCard({ sk }: { sk: SkillPackage }): JSX.Element {
+  const { setSkillEnabled, removeSkill } = useApp();
+  const [busy, setBusy] = useState(false);
+
+  const toggle = async (): Promise<void> => {
+    setBusy(true);
+    try {
+      await setSkillEnabled(sk.skill_package_id, !sk.enabled);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async (): Promise<void> => {
+    if (!window.confirm(`Remover o pacote "${sk.name}"? A pasta instalada será apagada.`)) return;
+    setBusy(true);
+    try {
+      await removeSkill(sk.skill_package_id);
+    } catch (err) {
+      window.alert(`Falha ao remover: ${(err as Error).message}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="card raise row-between" data-disabled={!sk.enabled}>
+      <div style={{ minWidth: 0 }}>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'baseline' }}>
+          <b style={{ fontSize: 14 }}>{sk.name}</b>
+          <span className="mono" style={{ fontSize: 11.5, color: 'var(--muted)' }}>
+            {sk.version}
+          </span>
+          <span className="tag">{sk.kind}</span>
+          <span className="tag" style={{ fontSize: 10 }}>
+            {sk.origin}
+          </span>
+        </div>
+        {sk.description && (
+          <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 4 }}>{sk.description}</div>
+        )}
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 6, flexWrap: 'wrap' }}>
+          {sk.signature_status === 'valid' ? (
+            <span className="tag" style={{ color: 'var(--green-ink)' }}>
+              <ShieldCheck size={12} /> assinado
+            </span>
+          ) : (
+            <span className="tag" style={{ color: 'var(--amber-ink)' }}>
+              <ShieldAlert size={12} /> {sk.signature_status === 'unsigned' ? 'sem assinatura' : 'origem desconhecida'}
+            </span>
+          )}
+          <span className="mono" style={{ fontSize: 11, color: 'var(--faint)' }}>
+            {sk.install_path}
+          </span>
+          {sk.declared_permissions.map((p) => (
+            <span className="tag" key={p} style={{ fontSize: 10 }}>
+              {p}
+            </span>
+          ))}
+        </div>
+      </div>
+      <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexShrink: 0 }}>
+        <button
+          className="icon-btn danger"
+          title="Remover pacote"
+          aria-label={`Remover ${sk.name}`}
+          onClick={() => void remove()}
+          disabled={busy}
+        >
+          <Trash2 size={15} />
+        </button>
+        <button
+          className="toggle"
+          data-on={sk.enabled}
+          title={sk.enabled ? 'Habilitado' : 'Desabilitado'}
+          aria-label={sk.enabled ? 'Desabilitar' : 'Habilitar'}
+          onClick={() => void toggle()}
+          disabled={busy}
+        />
+      </div>
+    </div>
+  );
+}
+
+/** Import skills found in the machine's global ~/.agents/skills into the isolated Pi dir. */
+function ImportSkillsForm({ onClose }: { onClose: () => void }): JSX.Element {
+  const { listImportableSkills, importSkill } = useApp();
+  const [items, setItems] = useState<ImportableSkill[] | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    listImportableSkills()
+      .then((list) => alive && setItems(list))
+      .catch((err) => alive && setError((err as Error).message));
+    return () => {
+      alive = false;
+    };
+  }, [listImportableSkills]);
+
+  const doImport = async (name: string): Promise<void> => {
+    setBusy(name);
+    setError(null);
+    try {
+      await importSkill(name);
+      setItems((list) => (list ?? []).filter((s) => s.name !== name));
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <div className="card stack">
+      <div className="row-between">
+        <strong style={{ fontSize: 14 }}>Importar de ~/.agents/skills</strong>
+        <button className="btn ghost" onClick={onClose}>Fechar</button>
+      </div>
+      <p style={{ color: 'var(--muted)', fontSize: 12 }}>
+        Skills globais da máquina (não usadas pelo Pi embarcado até serem importadas). Importar copia a
+        pasta para o diretório isolado do Pi.
+      </p>
+      {error && <div className="card" style={{ color: 'var(--danger, #c00)', fontSize: 12 }}>{error}</div>}
+      {items === null && <div style={{ color: 'var(--faint)', fontSize: 12 }}>Procurando…</div>}
+      {items !== null && items.length === 0 && (
+        <div style={{ color: 'var(--faint)', fontSize: 12 }}>
+          Nenhuma skill nova encontrada em ~/.agents/skills.
+        </div>
+      )}
+      {items?.map((s) => (
+        <div key={s.name} className="row-between" style={{ gap: 8 }}>
+          <div style={{ minWidth: 0 }}>
+            <div className="mono" style={{ fontSize: 13 }}>{s.name}</div>
+            {s.description && (
+              <div style={{ color: 'var(--muted)', fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                {s.description}
+              </div>
+            )}
+          </div>
+          <button className="btn ghost" disabled={busy !== null} onClick={() => doImport(s.name)}>
+            {busy === s.name ? 'Importando…' : 'Importar'}
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+const INSTALL_KINDS: { kind: SkillInstallSource['kind']; label: string; Icon: typeof Package; hint: string }[] = [
+  { kind: 'folder', label: 'Pasta local', Icon: FolderInput, hint: 'Copia a pasta da skill (com SKILL.md) para o diretório gerenciado.' },
+  { kind: 'git', label: 'Repositório Git', Icon: GitBranch, hint: 'git clone --depth 1 da URL para o diretório gerenciado.' },
+  { kind: 'npm', label: 'Pacote npm', Icon: Package, hint: 'npm pack do pacote; conteúdo extraído no diretório gerenciado.' },
+];
+
+function InstallPackageForm({ onClose }: { onClose: () => void }): JSX.Element {
+  const { installSkill } = useApp();
+  const [kind, setKind] = useState<SkillInstallSource['kind']>('folder');
+  const [location, setLocation] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const active = INSTALL_KINDS.find((k) => k.kind === kind)!;
+
+  const pickFolder = async (): Promise<void> => {
+    const selected = await window.pleiades?.selectDirectory?.();
+    if (selected) {
+      setLocation(selected);
+      setError(null);
+    }
+  };
+
+  const install = async (): Promise<void> => {
+    if (!location.trim()) {
+      setError('Informe a origem do pacote.');
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await installSkill({ kind, location: location.trim() });
+      if (result.ok) {
+        onClose();
+      } else {
+        setError(result.error ?? 'Falha ao instalar o pacote.');
+      }
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="card raise install-form">
+      <div className="row-between" style={{ alignItems: 'center' }}>
+        <h3 className="eyebrow" style={{ margin: 0 }}>
+          Instalar pacote no Pi
+        </h3>
+        <button className="icon-btn" title="Cancelar" aria-label="Cancelar" onClick={onClose} disabled={busy}>
+          <X size={15} />
+        </button>
+      </div>
+
+      <div className="seg" style={{ marginTop: 10 }}>
+        {INSTALL_KINDS.map(({ kind: k, label, Icon }) => (
+          <button
+            key={k}
+            data-on={kind === k}
+            onClick={() => {
+              setKind(k);
+              setLocation('');
+              setError(null);
+            }}
+            disabled={busy}
+          >
+            <Icon size={13} /> {label}
+          </button>
+        ))}
+      </div>
+
+      <div className="form-field" style={{ marginTop: 12 }}>
+        <label>
+          {kind === 'folder' ? 'Pasta da skill' : kind === 'git' ? 'URL do repositório' : 'Pacote npm (nome[@versão])'}
+        </label>
+        {kind === 'folder' ? (
+          <div style={{ display: 'flex', gap: 8 }}>
+            <input
+              type="text"
+              value={location}
+              placeholder="~/skills/minha-skill"
+              onChange={(e) => setLocation(e.target.value)}
+              disabled={busy}
+              style={{ flex: 1 }}
+            />
+            <button className="btn subtle" onClick={() => void pickFolder()} disabled={busy}>
+              <FolderInput size={14} /> Escolher…
+            </button>
+          </div>
+        ) : (
+          <input
+            type="text"
+            value={location}
+            placeholder={kind === 'git' ? 'https://github.com/org/skill.git' : '@scope/skill ou skill@1.2.3'}
+            onChange={(e) => setLocation(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') void install();
+            }}
+            disabled={busy}
+          />
+        )}
+      </div>
+
+      <p style={{ color: 'var(--faint)', fontSize: 12, marginTop: 8 }}>{active.hint}</p>
+
+      {error && (
+        <div className="install-error">
+          <ShieldAlert size={14} style={{ flexShrink: 0, marginTop: 1 }} /> {error}
+        </div>
+      )}
+
+      <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 12 }}>
+        <button className="btn ghost" onClick={onClose} disabled={busy}>
+          Cancelar
+        </button>
+        <button className="btn" onClick={() => void install()} disabled={busy || !location.trim()}>
+          {busy ? <RefreshCw size={15} className="spin" /> : <Download size={15} />}
+          {busy ? 'Instalando…' : 'Instalar'}
+        </button>
       </div>
     </div>
   );
@@ -277,6 +557,19 @@ export function SettingsPanel(): JSX.Element {
           </div>
 
           <div className="card">
+            <h3 className="eyebrow" style={{ marginBottom: 8 }}>
+              Provedores de IA — chaves de API
+            </h3>
+            <p style={{ color: 'var(--faint)', fontSize: 12, marginBottom: 8 }}>
+              Habilita modelos por assinatura/chave de API no Pi embarcado. Guardadas apenas no auth.json
+              isolado do Pi (~/.pleiades/pi-home/agent), com permissão 600 — nunca exibidas de volta nem
+              versionadas.
+            </p>
+            <LoginOAuthRow />
+            <ProviderKeysSection />
+          </div>
+
+          <div className="card">
             <SetRow title="Tema" desc="Claro ou escuro nativo.">
               <span className="seg">
                 <button data-on={theme === 'light'} onClick={() => setTheme('light')}>
@@ -315,10 +608,182 @@ export function SettingsPanel(): JSX.Element {
             <SetRow title="Runtime do harness" desc="Pi como subprocesso Node isolado via RPC JSONL. Sem Pi, o app degrada para chat básico.">
               <span className="tag mono">pi · rpc-jsonl</span>
             </SetRow>
+            <PiTimeoutRow />
           </div>
         </div>
       </div>
     </div>
+  );
+}
+
+/** Editable Pi turn timeout. Persists to ~/.pleiades/settings.json via the backend. */
+const PI_TIMEOUT_MIN = 30;
+const PI_TIMEOUT_MAX = 3600;
+function PiTimeoutRow(): JSX.Element {
+  const [seconds, setSeconds] = useState<number | null>(null);
+  const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    void getClient()
+      .getSettings()
+      .then((s) => {
+        if (alive) setSeconds(s.piTimeoutSeconds);
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const commit = (value: number): void => {
+    const clamped = Math.min(PI_TIMEOUT_MAX, Math.max(PI_TIMEOUT_MIN, Math.round(value)));
+    setSeconds(clamped);
+    void getClient()
+      .saveSettings({ piTimeoutSeconds: clamped })
+      .then((s) => {
+        setSeconds(s.piTimeoutSeconds);
+        setSaved(true);
+        setTimeout(() => setSaved(false), 1500);
+      });
+  };
+
+  return (
+    <SetRow
+      title="Timeout do Pi (por turno)"
+      desc={`Tempo máximo de espera por resposta do Pi antes de abortar. Aumente em CPUs/GPUs lentas. ${PI_TIMEOUT_MIN}–${PI_TIMEOUT_MAX}s. (Variável PLEIADES_PI_TIMEOUT_MS sobrepõe.)`}
+    >
+      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+        <input
+          type="number"
+          min={PI_TIMEOUT_MIN}
+          max={PI_TIMEOUT_MAX}
+          step={30}
+          value={seconds ?? ''}
+          disabled={seconds === null}
+          onChange={(e) => setSeconds(Number(e.target.value))}
+          onBlur={(e) => commit(Number(e.target.value))}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+          }}
+          style={{ width: 88, textAlign: 'right' }}
+        />
+        <span style={{ color: 'var(--faint)', fontSize: 12 }}>{saved ? 'salvo ✓' : 'segundos'}</span>
+      </span>
+    </SetRow>
+  );
+}
+
+/**
+ * Launches the embedded terminal that runs Pi's interactive OAuth `/login` (subscriptions like
+ * GitHub Copilot / Anthropic). Only meaningful in the Electron shell (needs the PTY bridge).
+ */
+function LoginOAuthRow(): JSX.Element | null {
+  const [open, setOpen] = useState(false);
+  if (!isElectron) return null;
+  return (
+    <SetRow
+      title="Login por assinatura (OAuth)"
+      desc="Abre um terminal embarcado com o Pi para o fluxo /login (ex.: GitHub Copilot, assinatura Anthropic). O token fica isolado no Pi embarcado."
+    >
+      <button onClick={() => setOpen(true)}>
+        <Terminal size={15} /> Abrir terminal de login
+      </button>
+      {open && <LoginTerminal onClose={() => setOpen(false)} />}
+    </SetRow>
+  );
+}
+
+/**
+ * Multi-provider API-key editor. Keys are write-only: the backend stores them in the isolated
+ * Pi auth.json (~/.pleiades/pi-home/agent/auth.json) and only ever reports whether each provider
+ * is configured — we never read secrets back into the renderer.
+ */
+function ProviderKeysSection(): JSX.Element {
+  const [configured, setConfigured] = useState<Record<string, boolean> | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    void getClient()
+      .getSettings()
+      .then((s) => {
+        if (alive) setConfigured(s.providerKeysConfigured ?? {});
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  return (
+    <>
+      {PROVIDER_KEY_OPTIONS.map((p) => (
+        <ProviderKeyRow
+          key={p.id}
+          providerId={p.id}
+          label={p.label}
+          configured={configured === null ? null : !!configured[p.id]}
+          onChange={(next) => setConfigured((c) => ({ ...(c ?? {}), ...next.providerKeysConfigured }))}
+        />
+      ))}
+    </>
+  );
+}
+
+function ProviderKeyRow({
+  providerId,
+  label,
+  configured,
+  onChange,
+}: {
+  providerId: string;
+  label: string;
+  configured: boolean | null;
+  onChange: (settings: AppSettings) => void;
+}): JSX.Element {
+  const [draft, setDraft] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [saved, setSaved] = useState(false);
+
+  const apply = (key: string | null): void => {
+    setBusy(true);
+    void getClient()
+      .setProviderKey(providerId, key)
+      .then((s) => {
+        onChange(s);
+        setDraft('');
+        setSaved(true);
+        setTimeout(() => setSaved(false), 1500);
+      })
+      .finally(() => setBusy(false));
+  };
+
+  const status = configured === null ? 'carregando…' : configured ? 'configurada ✓' : 'não configurada';
+
+  return (
+    <SetRow title={label} desc={`Provider id do Pi: ${providerId}`}>
+      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+        <input
+          type="password"
+          placeholder={configured ? '•••• (substituir)' : 'chave de API…'}
+          value={draft}
+          autoComplete="off"
+          disabled={configured === null || busy}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && draft.trim()) apply(draft);
+          }}
+          style={{ width: 220 }}
+        />
+        <button disabled={!draft.trim() || busy} onClick={() => apply(draft)}>
+          Salvar
+        </button>
+        {configured ? (
+          <button disabled={busy} onClick={() => apply(null)}>
+            Remover
+          </button>
+        ) : null}
+        <span style={{ color: 'var(--faint)', fontSize: 12 }}>{saved ? 'salvo ✓' : status}</span>
+      </span>
+    </SetRow>
   );
 }
 

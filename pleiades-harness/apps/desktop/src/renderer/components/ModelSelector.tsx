@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { Check, ChevronDown, Lock } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Check, ChevronDown, Lock, Search } from 'lucide-react';
 import type { InferenceMode, ModelEndpoint, ModelProvider } from '@pleiades/contracts';
 import { inferencePathForProvider } from '@pleiades/core';
 import { useApp, useActiveSession } from '../store';
@@ -24,7 +24,9 @@ export function ModelSelector(): JSX.Element | null {
   const { models, patchSession } = useApp();
   const session = useActiveSession();
   const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
   const ref = useRef<HTMLDivElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -34,6 +36,25 @@ export function ModelSelector(): JSX.Element | null {
     document.addEventListener('mousedown', onDown);
     return () => document.removeEventListener('mousedown', onDown);
   }, [open]);
+
+  useEffect(() => {
+    if (open) {
+      setQuery('');
+      const id = requestAnimationFrame(() => searchRef.current?.focus());
+      return () => cancelAnimationFrame(id);
+    }
+    return undefined;
+  }, [open]);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return models;
+    return models.filter((m) =>
+      [m.display_name, m.model_id, m.runtime, m.size_label, m.provider]
+        .filter(Boolean)
+        .some((v) => String(v).toLowerCase().includes(q)),
+    );
+  }, [models, query]);
 
   if (!session) return null;
   const current = models.find((m) => m.model_id === session.model);
@@ -60,8 +81,25 @@ export function ModelSelector(): JSX.Element | null {
 
       {open && (
         <div className="popover up-right">
+          <div className="pop-search">
+            <Search size={14} color="var(--muted)" />
+            <input
+              ref={searchRef}
+              type="text"
+              placeholder="Buscar modelo…"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  e.stopPropagation();
+                  if (query) setQuery('');
+                  else setOpen(false);
+                }
+              }}
+            />
+          </div>
           {GROUP_ORDER.map(({ provider, label }) => {
-            const group = models.filter((m) => m.provider === provider);
+            const group = filtered.filter((m) => m.provider === provider);
             if (group.length === 0) return null;
             return (
               <div key={provider}>
@@ -72,6 +110,9 @@ export function ModelSelector(): JSX.Element | null {
               </div>
             );
           })}
+          {filtered.length === 0 && (
+            <div className="pop-empty">Nenhum modelo encontrado para “{query}”.</div>
+          )}
         </div>
       )}
     </div>

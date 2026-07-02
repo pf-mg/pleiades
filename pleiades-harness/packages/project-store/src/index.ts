@@ -16,6 +16,8 @@ import type {
   Project,
   SecrecyProfile,
   Session,
+  ImportableSkill,
+  SkillInstallSource,
   SkillPackage,
   WorkspaceFile,
 } from '@pleiades/contracts';
@@ -188,6 +190,49 @@ export class ProjectStore {
 
   /* ── skills & audit ───────────────────────────────────────────────────────── */
   listSkillPackages(): SkillPackage[] {
+    return structuredClone(this.skills);
+  }
+  installSkillPackage(source: SkillInstallSource): SkillPackage {
+    const loc = source.location.trim();
+    if (!loc) throw new Error('Informe a origem do pacote.');
+    const base = (loc.replace(/[/\\]+$/, '').split(/[/\\]/).pop() ?? 'pacote').replace(/\.git$/i, '');
+    const name = base.replace(/^@/, '').replace(/\//g, '-') || 'pacote';
+    if (this.skills.some((s) => s.name === name)) {
+      throw new Error(`Já existe um pacote "${name}".`);
+    }
+    const pkg: SkillPackage = {
+      skill_package_id: `sk_${name}`,
+      name,
+      description: `Instalado via ${source.kind} (${loc}).`,
+      version: '0.0.0',
+      kind: 'skill',
+      origin: source.kind === 'folder' ? 'local' : source.kind === 'git' ? 'repository' : 'manual',
+      install_path: `~/.pleiades/skills/${name}`,
+      enabled: true,
+      hash: '',
+      signature_status: 'unsigned',
+      declared_permissions: [],
+      installed_at: iso(),
+      updated_at: iso(),
+    };
+    this.skills = [...this.skills, pkg].sort((a, b) => a.name.localeCompare(b.name));
+    return structuredClone(pkg);
+  }
+  setSkillPackageEnabled(packageId: string, enabled: boolean): SkillPackage[] {
+    this.skills = this.skills.map((s) =>
+      s.skill_package_id === packageId ? { ...s, enabled, updated_at: iso() } : s,
+    );
+    return structuredClone(this.skills);
+  }
+  removeSkillPackage(packageId: string): SkillPackage[] {
+    this.skills = this.skills.filter((s) => s.skill_package_id !== packageId);
+    return structuredClone(this.skills);
+  }
+  /** Mock store has no machine-global skills to import. */
+  listImportableSkills(): ImportableSkill[] {
+    return [];
+  }
+  importSkill(_name: string): SkillPackage[] {
     return structuredClone(this.skills);
   }
   listAuditEvents(): AuditEvent[] {

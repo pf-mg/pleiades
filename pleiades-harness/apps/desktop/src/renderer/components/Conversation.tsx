@@ -272,7 +272,7 @@ export function Conversation(): JSX.Element {
           <Composer />
         </div>
 
-        {project && <ContextPanel project={project} files={workspaceFiles} />}
+        {project && <ContextPanel project={project} files={workspaceFiles} onRefreshFiles={refreshWorkspaceFiles} />}
       </div>
 
       {showRenameDialog && (
