@@ -8,6 +8,7 @@ import {
   Cpu,
   Download,
   FolderInput,
+  FolderOpen,
   GitBranch,
   KeyRound,
   Package,
@@ -314,6 +315,13 @@ function SkillCard({ sk }: { sk: SkillPackage }): JSX.Element {
     }
   };
 
+  const openFolder = async (): Promise<void> => {
+    const bridge = window.pleiades;
+    if (!bridge?.openSkillFolder) return;
+    const res = await bridge.openSkillFolder(sk.install_path);
+    if (!res.ok) window.alert(`Não foi possível abrir a pasta: ${res.error}`);
+  };
+
   const remove = async (): Promise<void> => {
     if (!window.confirm(`Remover o pacote "${sk.name}"? A pasta instalada será apagada.`)) return;
     setBusy(true);
@@ -363,6 +371,16 @@ function SkillCard({ sk }: { sk: SkillPackage }): JSX.Element {
         </div>
       </div>
       <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexShrink: 0 }}>
+        {isElectron && (
+          <button
+            className="icon-btn"
+            title="Abrir pasta da skill (editar externamente)"
+            aria-label={`Abrir pasta de ${sk.name}`}
+            onClick={() => void openFolder()}
+          >
+            <FolderOpen size={15} />
+          </button>
+        )}
         <button
           className="icon-btn danger"
           title="Remover pacote"

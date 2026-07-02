@@ -31,6 +31,9 @@ const api = {
       action,
     ) as Promise<WorkspaceFileActionResult>;
   },
+  openSkillFolder(installPath: string): Promise<WorkspaceFileActionResult> {
+    return ipcRenderer.invoke('pleiades:open-skill-folder', installPath) as Promise<WorkspaceFileActionResult>;
+  },
   onEvent(cb: (event: HarnessEvent) => void): () => void {
     const handler = (_e: unknown, event: HarnessEvent): void => cb(event);
     ipcRenderer.on('pleiades:event', handler);
