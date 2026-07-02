@@ -251,7 +251,7 @@ export function ActivityPanel(): JSX.Element {
 
 /* ── Configurações ───────────────────────────────────────────────────────── */
 export function SettingsPanel(): JSX.Element {
-  const { status, theme, setTheme } = useApp();
+  const { status, theme, setTheme, showAgentSteps, setShowAgentSteps } = useApp();
   return (
     <div className="panel-view">
       <div className="pv-inner">
@@ -284,6 +284,16 @@ export function SettingsPanel(): JSX.Element {
                 </button>
                 <button data-on={theme === 'dark'} onClick={() => setTheme('dark')}>
                   Escuro
+                </button>
+              </span>
+            </SetRow>
+            <SetRow title="Passos de execução do agente" desc="Mostra os callouts de cada comando executado pelo agente. Útil para depuração; pedidos de permissão e diffs continuam visíveis mesmo quando oculto.">
+              <span className="seg">
+                <button data-on={showAgentSteps} onClick={() => setShowAgentSteps(true)}>
+                  Mostrar
+                </button>
+                <button data-on={!showAgentSteps} onClick={() => setShowAgentSteps(false)}>
+                  Ocultar
                 </button>
               </span>
             </SetRow>
