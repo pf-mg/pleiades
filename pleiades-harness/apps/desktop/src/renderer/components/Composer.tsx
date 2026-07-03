@@ -200,7 +200,7 @@ export function Composer(): JSX.Element {
             rows={1}
             placeholder={
               project
-                ? `Converse ou peça uma tarefa. Use @ para citar arquivos de ${project.name}…`
+                ? `Converse ou peça uma tarefa. Use @ para upload de arquivos de ${project.name}…`
                 : 'Pergunte qualquer coisa. Anexe um projeto para ativar o modo agentico…'
             }
           />

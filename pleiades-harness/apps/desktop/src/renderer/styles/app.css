@@ -793,6 +793,39 @@ select {
   background: transparent;
   color: var(--muted);
 }
+.file-ref-copy {
+  position: relative;
+  display: inline-flex;
+}
+.file-ref-copy-menu {
+  position: absolute;
+  z-index: 21;
+  top: calc(100% + 5px);
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  min-width: 172px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--raise);
+  box-shadow: var(--shadow-soft);
+}
+.file-ref-copy-item {
+  border: 0;
+  border-radius: var(--r-xs);
+  background: transparent;
+  color: var(--ink);
+  font-size: 12px;
+  text-align: left;
+  padding: 5px 8px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.file-ref-copy-item:hover {
+  background: color-mix(in srgb, var(--green) 13%, transparent);
+  color: var(--green-ink);
+}
 .bubble strong {
   font-weight: 700;
 }
