@@ -395,7 +395,7 @@ export const WorkspaceFile = z.object({
   file_id: z.string(),
   name: z.string(),
   relative_path: z.string(),
-  kind: z.enum(['file', 'dir']),
+  kind: z.enum(['file', 'dir', 'more']),
   size_bytes: z.number().int().nonnegative().nullable().default(null),
   children: z.lazy((): z.ZodTypeAny => z.array(WorkspaceFile)).optional(),
 });
@@ -403,7 +403,8 @@ export type WorkspaceFile = {
   file_id: string;
   name: string;
   relative_path: string;
-  kind: 'file' | 'dir';
+  /** 'more' é um nó sintético indicando itens omitidos pelo limite por pasta. */
+  kind: 'file' | 'dir' | 'more';
   size_bytes: number | null;
   children?: WorkspaceFile[];
 };

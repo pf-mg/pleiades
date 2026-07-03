@@ -16,7 +16,7 @@ const SUGGESTIONS = [
 ];
 
 export function Conversation(): JSX.Element {
-  const { messages, activeSessionId, status, deleteSession, sendMessage, patchSession } = useApp();
+  const { messages, activeSessionId, status, deleteSession, sendMessage, patchSession, toolCalls } = useApp();
   const session = useActiveSession();
   const project = useActiveProject();
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -37,6 +37,16 @@ export function Conversation(): JSX.Element {
     () => (project ? { rootPath: project.root_path, files: workspaceFiles } : undefined),
     [project?.root_path, workspaceFiles],
   );
+
+  const completedToolCallCount = useMemo(() => {
+    let n = 0;
+    for (const m of list)
+      for (const id of m.tool_call_ids) {
+        const tc = toolCalls[id];
+        if (tc && tc.status !== 'running') n += 1;
+      }
+    return n;
+  }, [list, toolCalls]);
 
   const refreshWorkspaceFiles = useCallback(async (): Promise<void> => {
     if (!project) {
@@ -98,6 +108,16 @@ export function Conversation(): JSX.Element {
   useEffect(() => {
     lastFileRefreshMessageId.current = null;
   }, [activeSessionId, project?.project_id]);
+
+  // Atualiza a lista de arquivos a cada passo concluído pelo harness (debounce
+  // curto para agrupar passos em sequência), não só ao final da resposta.
+  useEffect(() => {
+    if (!project || completedToolCallCount === 0) return;
+    const t = setTimeout(() => {
+      void refreshWorkspaceFiles();
+    }, 300);
+    return () => clearTimeout(t);
+  }, [completedToolCallCount, project?.project_id, refreshWorkspaceFiles]);
 
   useEffect(() => {
     if (!project || !latestCompletedAssistantId) return;

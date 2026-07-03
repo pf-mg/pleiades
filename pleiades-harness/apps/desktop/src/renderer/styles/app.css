@@ -1545,8 +1545,15 @@ select {
   color: var(--faint);
   font-variant-numeric: tabular-nums;
 }
-.tree-file {
+.tree-file,
+.tree-dir {
   position: relative;
+}
+.tree-more {
+  cursor: default;
+}
+.tree-more:hover {
+  background: transparent;
 }
 .tree-node-actions {
   position: absolute;
@@ -1568,7 +1575,9 @@ select {
     transform var(--dur) var(--ease);
 }
 .tree-file:hover .tree-node-actions,
-.tree-file:focus-within .tree-node-actions {
+.tree-file:focus-within .tree-node-actions,
+.tree-dir:hover > .tree-node-actions,
+.tree-dir:focus-within > .tree-node-actions {
   opacity: 1;
   pointer-events: auto;
   transform: translate(0, -50%) scale(1);
