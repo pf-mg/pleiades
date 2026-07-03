@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Check, Copy, FileText } from 'lucide-react';
 import type { ApprovalScope } from '@pleiades/contracts';
 import { useApp, type UiMessage } from '../store';
+import { fullTimestamp, messageTimestamp } from '../util';
 import { Md, PathPill, type FileReferenceContext } from './common';
 import { DiffCard, PermissionCard, ToolCallCard } from './artifacts';
 
@@ -73,6 +74,12 @@ export function Message({
         {!isUser && m.model && (
           <span className="mono" style={{ fontSize: 10.5, color: 'var(--faint)' }}>
             {m.model}
+          </span>
+        )}
+        {m.created_at && (
+          <span className="msg-time" title={fullTimestamp(m.created_at)}>
+            <span className="msg-time-compact">{messageTimestamp(m.created_at)}</span>
+            <span className="msg-time-full">{fullTimestamp(m.created_at)}</span>
           </span>
         )}
       </div>

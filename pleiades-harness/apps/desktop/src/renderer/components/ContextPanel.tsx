@@ -151,7 +151,7 @@ function TreeNode({
   }
   return (
     <div className="tree-node tree-file" title={node.relative_path}>
-      <span style={{ width: 13 }} />
+      <span style={{ width: 13, flex: '0 0 auto' }} />
       <FileIcon size={14} color="var(--muted)" />
       <span className="fname">{node.name}</span>
       <span className="fsize">{fileSize(node.size_bytes)}</span>

@@ -655,6 +655,25 @@ select {
   text-transform: uppercase;
   color: var(--muted);
 }
+.msg .who .msg-time {
+  margin-left: auto;
+  font-weight: 500;
+  font-size: 10.5px;
+  letter-spacing: 0.02em;
+  text-transform: none;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.msg .who .msg-time .msg-time-full {
+  display: none;
+}
+.msg .who .msg-time:hover .msg-time-compact {
+  display: none;
+}
+.msg .who .msg-time:hover .msg-time-full {
+  display: inline;
+}
 .msg .who .av {
   width: 20px;
   height: 20px;
