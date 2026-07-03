@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type MouseEvent } from 'react';
-import { ExternalLink, FolderSearch } from 'lucide-react';
+import { Check, Copy, ExternalLink, FolderSearch } from 'lucide-react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import type { InferencePath, SecrecyProfile, ServiceStatus, WorkspaceFile } from '@pleiades/contracts';
@@ -127,6 +127,29 @@ export function WorkspaceFileActions({
   className?: string;
 }): JSX.Element {
   const canOpenNative = typeof window !== 'undefined' && !!window.pleiades?.openWorkspacePath;
+  const [copyMenuOpen, setCopyMenuOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  const fileName = relativePath.split('/').filter(Boolean).pop() ?? relativePath;
+  const fullPath = `${trimTrailingSlash(rootPath)}/${relativePath}`;
+
+  const copyValue = async (value: string): Promise<void> => {
+    setCopyMenuOpen(false);
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1400);
+    } catch (err) {
+      console.warn(`Falha ao copiar: ${(err as Error).message}`);
+    }
+  };
+
+  const onCopyClick = (event: MouseEvent<HTMLButtonElement>, value: string): void => {
+    event.preventDefault();
+    event.stopPropagation();
+    void copyValue(value);
+  };
+
   const runAction = async (action: WorkspaceFileAction): Promise<void> => {
     if (!canOpenNative) {
       console.warn('Abertura de arquivos está disponível apenas no app desktop.');
@@ -153,7 +176,47 @@ export function WorkspaceFileActions({
   };
 
   return (
-    <span className={className} aria-hidden={false}>
+    <span
+      className={className}
+      aria-hidden={false}
+      onMouseLeave={() => setCopyMenuOpen(false)}
+    >
+      <span className="file-ref-copy">
+        <button
+          type="button"
+          className="file-ref-action"
+          title="Copiar nome ou caminho"
+          aria-label={`Copiar referência de ${relativePath}`}
+          aria-expanded={copyMenuOpen}
+          onClick={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            setCopyMenuOpen((o) => !o);
+          }}
+        >
+          {copied ? <Check size={13} color="var(--green)" /> : <Copy size={13} />}
+        </button>
+        {copyMenuOpen && (
+          <span className="file-ref-copy-menu" role="menu">
+            <button
+              type="button"
+              role="menuitem"
+              className="file-ref-copy-item"
+              onClick={(event) => onCopyClick(event, fileName)}
+            >
+              Copiar nome
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className="file-ref-copy-item"
+              onClick={(event) => onCopyClick(event, fullPath)}
+            >
+              Copiar caminho completo
+            </button>
+          </span>
+        )}
+      </span>
       <button
         type="button"
         className="file-ref-action"
