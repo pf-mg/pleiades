@@ -40,6 +40,23 @@ export function fullTimestamp(iso: string): string {
   return `${day} ${time}`;
 }
 
+/** Compact duration between two ISO timestamps: "0,8 s", "12 s", "1 min 5 s", "1 h 2 min". */
+export function durationBetween(startIso: string, endIso: string): string {
+  const ms = Date.parse(endIso) - Date.parse(startIso);
+  if (Number.isNaN(ms) || ms < 0) return '';
+  const s = ms / 1000;
+  if (s < 10) return `${s.toFixed(1).replace('.', ',')} s`;
+  if (s < 60) return `${Math.round(s)} s`;
+  const min = Math.floor(s / 60);
+  if (min < 60) {
+    const rest = Math.round(s % 60);
+    return rest > 0 ? `${min} min ${rest} s` : `${min} min`;
+  }
+  const h = Math.floor(min / 60);
+  const restMin = min % 60;
+  return restMin > 0 ? `${h} h ${restMin} min` : `${h} h`;
+}
+
 export function fileSize(bytes: number | null | undefined): string {
   if (bytes == null) return '';
   if (bytes < 1024) return `${bytes} B`;

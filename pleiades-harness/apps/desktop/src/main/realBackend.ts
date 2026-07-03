@@ -129,6 +129,8 @@ export function createRealBackend(): Backend {
     const project = session.project_id ? store.getProject(session.project_id) : undefined;
     const history = store.getMessages(sid).filter((m) => m.message_id !== '__pending');
     const messageId = uid('msg');
+    const startedAt = new Date().toISOString();
+    startedAtByMessage.set(messageId, startedAt);
     const path = session.inference_path;
 
     // Project sessions always go through Pi: the project/folder is the harness boundary.
@@ -215,7 +217,12 @@ export function createRealBackend(): Backend {
     emit(sid, 'done', { message_id: messageId });
   }
 
+  // Início da inferência por mensagem, para persistir created_at real e completed_at no fim.
+  const startedAtByMessage = new Map<string, string>();
+
   function persistAssistant(sid: string, messageId: string, content: string, session: Session): void {
+    const startedAt = startedAtByMessage.get(messageId);
+    startedAtByMessage.delete(messageId);
     store.appendMessage({
       message_id: messageId,
       session_id: sid,
@@ -225,7 +232,8 @@ export function createRealBackend(): Backend {
       model: session.model,
       inference_path: session.inference_path,
       streaming: false,
-      created_at: new Date().toISOString(),
+      created_at: startedAt ?? new Date().toISOString(),
+      completed_at: new Date().toISOString(),
       tool_call_ids: [],
       diff_proposal_id: null,
     });

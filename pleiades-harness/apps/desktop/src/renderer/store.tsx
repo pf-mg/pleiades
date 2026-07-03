@@ -299,7 +299,8 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
           setMessages((all) => {
             const list = all[sid] ? [...all[sid]!] : [];
             const idx = list.findIndex((m) => m.message_id === p.message_id);
-            if (idx >= 0) list[idx] = { ...list[idx]!, streaming: false };
+            if (idx >= 0)
+              list[idx] = { ...list[idx]!, streaming: false, completed_at: e.timestamp };
             return { ...all, [sid]: list };
           });
           delete currentMsg.current[sid];

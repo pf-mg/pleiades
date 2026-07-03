@@ -319,6 +319,8 @@ export const ChatMessage = z.object({
   model: z.string().optional(),
   streaming: z.boolean().default(false),
   created_at: z.string(),
+  /** When the assistant finished producing this turn; created_at → completed_at = duração. */
+  completed_at: z.string().nullable().optional(),
   /** Embedded structured artifacts attached to an assistant turn. */
   tool_call_ids: z.array(z.string()).default([]),
   diff_proposal_id: z.string().nullable().default(null),
