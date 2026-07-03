@@ -12,6 +12,7 @@ import type { WorkspaceFile } from '@pleiades/contracts';
 const IGNORE = new Set(['.git', 'node_modules', '.DS_Store', 'dist', 'out', '.vite', '.next', '__pycache__', '.venv']);
 const MAX_ENTRIES = 4000;
 const MAX_DEPTH = 6;
+const MAX_PER_DIR = 50;
 
 export function resolveRoot(root: string): string {
   const expanded = root.startsWith('~') ? path.join(os.homedir(), root.slice(1)) : root;
@@ -31,12 +32,14 @@ export function listWorkspaceFiles(root: string): WorkspaceFile[] {
       return [];
     }
     const nodes: WorkspaceFile[] = [];
-    entries.sort((a, b) => {
+    const visible = entries.filter(
+      (e) => !IGNORE.has(e.name) && !e.name.startsWith('.') && (e.isDirectory() || e.isFile()),
+    );
+    visible.sort((a, b) => {
       if (a.isDirectory() !== b.isDirectory()) return a.isDirectory() ? -1 : 1;
       return a.name.localeCompare(b.name);
     });
-    for (const e of entries) {
-      if (IGNORE.has(e.name) || e.name.startsWith('.')) continue;
+    for (const e of visible.slice(0, MAX_PER_DIR)) {
       if (++count > MAX_ENTRIES) break;
       const childRel = rel ? `${rel}/${e.name}` : e.name;
       const abs = path.join(dir, e.name);
@@ -58,6 +61,16 @@ export function listWorkspaceFiles(root: string): WorkspaceFile[] {
         }
         nodes.push({ file_id: childRel, name: e.name, relative_path: childRel, kind: 'file', size_bytes: size });
       }
+    }
+    if (visible.length > MAX_PER_DIR) {
+      const omitted = visible.length - MAX_PER_DIR;
+      nodes.push({
+        file_id: `${rel}::more`,
+        name: `… mais ${omitted} ${omitted === 1 ? 'arquivo' : 'arquivos'}`,
+        relative_path: rel,
+        kind: 'more',
+        size_bytes: null,
+      });
     }
     return nodes;
   };

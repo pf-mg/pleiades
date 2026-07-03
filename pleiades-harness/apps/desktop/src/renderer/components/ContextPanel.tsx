@@ -127,10 +127,31 @@ function TreeNode({
   project: Project;
 }): JSX.Element {
   const [open, setOpen] = useState(depth < 1);
+  if (node.kind === 'more') {
+    return (
+      <div className="tree-node tree-more" aria-hidden="true">
+        <span style={{ width: 13, flex: '0 0 auto' }} />
+        <span className="fname" style={{ color: 'var(--faint)', fontStyle: 'italic' }}>
+          {node.name}
+        </span>
+      </div>
+    );
+  }
   if (node.kind === 'dir') {
     return (
       <div>
-        <button className="tree-node" onClick={() => setOpen((o) => !o)}>
+        <div
+          className="tree-node tree-dir"
+          role="button"
+          tabIndex={0}
+          onClick={() => setOpen((o) => !o)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              setOpen((o) => !o);
+            }
+          }}
+        >
           <ChevronRight
             size={13}
             className="chev"
@@ -138,7 +159,13 @@ function TreeNode({
           />
           <FolderOpen size={14} color="var(--amber)" />
           <span className="fname">{node.name}</span>
-        </button>
+          <WorkspaceFileActions
+            className="tree-node-actions"
+            rootPath={project.root_path}
+            relativePath={node.relative_path}
+            kind="dir"
+          />
+        </div>
         {open && node.children && (
           <div className="tree-children">
             {node.children.map((c) => (

@@ -51,12 +51,13 @@ export interface FileReferenceContext {
 
 interface FileReferenceLookup {
   rootPath: string;
-  byReference: Map<string, string>;
+  byReference: Map<string, { relativePath: string; kind: 'file' | 'dir' }>;
 }
 
 interface FileReferenceTarget {
   rootPath: string;
   relativePath: string;
+  kind: 'file' | 'dir';
 }
 
 export function Md({
@@ -112,6 +113,7 @@ function FileReferenceCode({
         className="file-ref-actions"
         rootPath={target.rootPath}
         relativePath={target.relativePath}
+        kind={target.kind}
       />
     </span>
   );
@@ -121,10 +123,12 @@ export function WorkspaceFileActions({
   rootPath,
   relativePath,
   className = 'file-ref-actions',
+  kind = 'file',
 }: {
   rootPath: string;
   relativePath: string;
   className?: string;
+  kind?: 'file' | 'dir';
 }): JSX.Element {
   const canOpenNative = typeof window !== 'undefined' && !!window.pleiades?.openWorkspacePath;
   const [copyMenuOpen, setCopyMenuOpen] = useState(false);
@@ -217,21 +221,31 @@ export function WorkspaceFileActions({
           </span>
         )}
       </span>
+      {kind === 'file' && (
+        <button
+          type="button"
+          className="file-ref-action"
+          title={canOpenNative ? 'Abrir arquivo' : 'Disponível no app desktop'}
+          aria-label={`Abrir ${relativePath}`}
+          disabled={!canOpenNative}
+          onClick={(event) => onActionClick(event, 'open')}
+        >
+          <ExternalLink size={13} />
+        </button>
+      )}
       <button
         type="button"
         className="file-ref-action"
-        title={canOpenNative ? 'Abrir arquivo' : 'Disponível no app desktop'}
-        aria-label={`Abrir ${relativePath}`}
-        disabled={!canOpenNative}
-        onClick={(event) => onActionClick(event, 'open')}
-      >
-        <ExternalLink size={13} />
-      </button>
-      <button
-        type="button"
-        className="file-ref-action"
-        title={canOpenNative ? 'Mostrar na pasta' : 'Disponível no app desktop'}
-        aria-label={`Mostrar ${relativePath} na pasta`}
+        title={
+          canOpenNative
+            ? kind === 'dir'
+              ? 'Abrir no navegador de arquivos'
+              : 'Mostrar na pasta'
+            : 'Disponível no app desktop'
+        }
+        aria-label={
+          kind === 'dir' ? `Abrir ${relativePath} no navegador de arquivos` : `Mostrar ${relativePath} na pasta`
+        }
         disabled={!canOpenNative}
         onClick={(event) => onActionClick(event, 'reveal')}
       >
@@ -265,7 +279,7 @@ function probeFileReference(rootPath: string, value: string): FileReferenceTarge
     return null;
   }
 
-  return { rootPath, relativePath };
+  return { rootPath, relativePath, kind: 'file' };
 }
 
 function ProbedFileReferenceCode({
@@ -313,41 +327,46 @@ function resolveFileReference(
 ): FileReferenceTarget | null {
   if (!lookup) return null;
   const key = normalizeFileReference(value);
-  const relativePath = lookup.byReference.get(key);
-  if (!relativePath) return null;
-  return { rootPath: lookup.rootPath, relativePath };
+  const entry = lookup.byReference.get(key);
+  if (!entry) return null;
+  return { rootPath: lookup.rootPath, relativePath: entry.relativePath, kind: entry.kind };
 }
 
 function buildFileReferenceLookup(context: FileReferenceContext): FileReferenceLookup {
   const files = flattenFiles(context.files);
-  const candidates = new Map<string, string | null>();
+  type Entry = { relativePath: string; kind: 'file' | 'dir' };
+  const candidates = new Map<string, Entry | null>();
   const rootPath = trimTrailingSlash(normalizeFileReference(context.rootPath));
 
-  const addCandidate = (candidate: string, relativePath: string): void => {
+  const addCandidate = (candidate: string, entry: Entry): void => {
     const key = normalizeFileReference(candidate);
     if (!key) return;
     const previous = candidates.get(key);
-    candidates.set(key, previous === undefined || previous === relativePath ? relativePath : null);
+    const same =
+      previous === undefined ||
+      (previous !== null && previous.relativePath === entry.relativePath && previous.kind === entry.kind);
+    candidates.set(key, same ? entry : null);
   };
 
   for (const file of files) {
     const relativePath = normalizeFileReference(file.relative_path);
     if (!relativePath) continue;
+    const entry: Entry = { relativePath, kind: file.kind === 'dir' ? 'dir' : 'file' };
 
-    addCandidate(relativePath, relativePath);
-    addCandidate(`./${relativePath}`, relativePath);
-    addCandidate(file.name, relativePath);
-    if (rootPath) addCandidate(`${rootPath}/${relativePath}`, relativePath);
+    addCandidate(relativePath, entry);
+    addCandidate(`./${relativePath}`, entry);
+    addCandidate(file.name, entry);
+    if (rootPath) addCandidate(`${rootPath}/${relativePath}`, entry);
 
     const parts = relativePath.split('/');
     for (let i = 1; i < parts.length - 1; i += 1) {
-      addCandidate(parts.slice(i).join('/'), relativePath);
+      addCandidate(parts.slice(i).join('/'), entry);
     }
   }
 
-  const byReference = new Map<string, string>();
-  for (const [key, relativePath] of candidates) {
-    if (relativePath) byReference.set(key, relativePath);
+  const byReference = new Map<string, Entry>();
+  for (const [key, entry] of candidates) {
+    if (entry) byReference.set(key, entry);
   }
 
   return { rootPath: context.rootPath, byReference };
@@ -357,7 +376,7 @@ function flattenFiles(files: WorkspaceFile[]): WorkspaceFile[] {
   const result: WorkspaceFile[] = [];
   const walk = (nodes: WorkspaceFile[]): void => {
     for (const node of nodes) {
-      if (node.kind === 'file') result.push(node);
+      if (node.kind === 'file' || node.kind === 'dir') result.push(node);
       if (node.children) walk(node.children);
     }
   };
@@ -372,7 +391,8 @@ function normalizeFileReference(value: string): string {
     .replace(/\\/g, '/')
     .replace(/\/+/g, '/')
     .replace(/:(\d+)(?::\d+)?$/, '')
-    .replace(/^\.\//, '');
+    .replace(/^\.\//, '')
+    .replace(/(.)\/$/, '$1');
 }
 
 function trimTrailingSlash(value: string): string {
