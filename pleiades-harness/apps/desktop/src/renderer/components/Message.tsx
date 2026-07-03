@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Check, Copy, FileText } from 'lucide-react';
 import type { ApprovalScope } from '@pleiades/contracts';
 import { useApp, type UiMessage } from '../store';
-import { fullTimestamp, messageTimestamp } from '../util';
+import { durationBetween, fullTimestamp, messageTimestamp } from '../util';
 import { Md, PathPill, type FileReferenceContext } from './common';
 import { DiffCard, PermissionCard, ToolCallCard } from './artifacts';
 
@@ -53,6 +53,35 @@ function CopyButton({ text }: { text: string }): JSX.Element {
   );
 }
 
+// Usuário: hora de envio. Assistente: hora de término (quando disponível) + duração
+// do processamento; durante o streaming não mostra nada para não sugerir término.
+function MessageTime({ m, isUser }: { m: UiMessage; isUser: boolean }): JSX.Element | null {
+  if (isUser) {
+    if (!m.created_at) return null;
+    return (
+      <span className="msg-time" title={fullTimestamp(m.created_at)}>
+        <span className="msg-time-compact">{messageTimestamp(m.created_at)}</span>
+        <span className="msg-time-full">{fullTimestamp(m.created_at)}</span>
+      </span>
+    );
+  }
+
+  if (m.streaming) return null;
+  const endedAt = m.completed_at ?? m.created_at;
+  if (!endedAt) return null;
+  const duration = m.completed_at ? durationBetween(m.created_at, m.completed_at) : '';
+  const suffix = duration ? ` · ${duration}` : '';
+  return (
+    <span
+      className="msg-time"
+      title={`Concluída em ${fullTimestamp(endedAt)}${duration ? ` · processamento: ${duration}` : ''}`}
+    >
+      <span className="msg-time-compact">{`${messageTimestamp(endedAt)}${suffix}`}</span>
+      <span className="msg-time-full">{`${fullTimestamp(endedAt)}${suffix}`}</span>
+    </span>
+  );
+}
+
 export function Message({
   m,
   fileContext,
@@ -76,12 +105,7 @@ export function Message({
             {m.model}
           </span>
         )}
-        {m.created_at && (
-          <span className="msg-time" title={fullTimestamp(m.created_at)}>
-            <span className="msg-time-compact">{messageTimestamp(m.created_at)}</span>
-            <span className="msg-time-full">{fullTimestamp(m.created_at)}</span>
-          </span>
-        )}
+        <MessageTime m={m} isUser={isUser} />
       </div>
 
       <div className="bubble">

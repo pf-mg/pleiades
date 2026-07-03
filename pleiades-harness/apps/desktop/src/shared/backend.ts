@@ -37,16 +37,16 @@ export function createBackend(): Backend {
   const mockSettings: AppSettings = { piTimeoutSeconds: 300, openRouterKeyConfigured: false, providerKeysConfigured: {} };
 
   // Accumulate assistant text from the event stream so it can be persisted on `done`.
-  const drafts = new Map<string, { content: string }>();
+  const drafts = new Map<string, { content: string; started_at: string }>();
   adapter.on((e: HarnessEvent) => {
     if (e.type === 'message') {
       const p = e.payload as { message_id: string; content?: string };
-      const d = drafts.get(p.message_id) ?? { content: '' };
+      const d = drafts.get(p.message_id) ?? { content: '', started_at: e.timestamp };
       if (typeof p.content === 'string') d.content = p.content;
       drafts.set(p.message_id, d);
     } else if (e.type === 'token') {
       const p = e.payload as { message_id: string; text: string };
-      const d = drafts.get(p.message_id) ?? { content: '' };
+      const d = drafts.get(p.message_id) ?? { content: '', started_at: e.timestamp };
       d.content += p.text;
       drafts.set(p.message_id, d);
     } else if (e.type === 'done') {
@@ -63,7 +63,8 @@ export function createBackend(): Backend {
           model: session.model,
           inference_path: session.inference_path,
           streaming: false,
-          created_at: new Date().toISOString(),
+          created_at: d.started_at,
+          completed_at: e.timestamp,
           tool_call_ids: [],
           diff_proposal_id: null,
         };
