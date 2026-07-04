@@ -10,7 +10,25 @@ export function Sidebar(): JSX.Element {
   const { projects, sessions, activeSessionId, selectSession, newSession, status } = useApp();
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState<Record<string, boolean>>({ proj_marola: true, proj_acervo: true });
+  const [standaloneOpen, setStandaloneOpen] = useState(() => {
+    try {
+      return localStorage.getItem('pleiades.standalone_open') !== '0';
+    } catch {
+      return true;
+    }
+  });
   const [showNew, setShowNew] = useState(false);
+
+  const toggleStandalone = (): void => {
+    setStandaloneOpen((v) => {
+      try {
+        localStorage.setItem('pleiades.standalone_open', v ? '0' : '1');
+      } catch {
+        /* preferência não crítica */
+      }
+      return !v;
+    });
+  };
 
   const q = query.trim().toLowerCase();
   const match = (s: Session): boolean => !q || s.title.toLowerCase().includes(q);
@@ -47,25 +65,43 @@ export function Sidebar(): JSX.Element {
 
       <div className="sidebar-scroll">
         <div className="group-label">
-          <span className="eyebrow">Conversas avulsas</span>
+          <button
+            className="group-toggle"
+            data-open={standaloneOpen || !!q}
+            title={standaloneOpen ? 'Colapsar conversas avulsas' : 'Expandir conversas avulsas'}
+            aria-label={standaloneOpen ? 'Colapsar conversas avulsas' : 'Expandir conversas avulsas'}
+            aria-expanded={standaloneOpen || !!q}
+            onClick={toggleStandalone}
+          >
+            <ChevronRight size={14} className="chev" />
+            <span className="eyebrow">Conversas avulsas</span>
+          </button>
           {standalone.length > 0 && <span className="count">{standalone.length}</span>}
           <button
             className="group-action"
             title="Nova conversa avulsa"
             aria-label="Nova conversa avulsa"
-            onClick={() => void newSession(null)}
+            onClick={() => {
+              if (!standaloneOpen) toggleStandalone();
+              void newSession(null);
+            }}
           >
             <Plus size={15} />
           </button>
         </div>
-        {standalone.map((s) => (
-          <SessionRow
-            key={s.session_id}
-            s={s}
-            active={s.session_id === activeSessionId}
-            onClick={() => selectSession(s.session_id)}
-          />
-        ))}
+        {/* busca ativa força a lista aberta para não esconder resultados */}
+        <div className="project-children" data-open={standaloneOpen || !!q}>
+          <div>
+            {standalone.map((s) => (
+              <SessionRow
+                key={s.session_id}
+                s={s}
+                active={s.session_id === activeSessionId}
+                onClick={() => selectSession(s.session_id)}
+              />
+            ))}
+          </div>
+        </div>
 
         <div className="group-label">
           <span className="eyebrow">Projetos</span>

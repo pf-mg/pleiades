@@ -202,6 +202,31 @@ select {
   color: var(--green-ink);
   background: color-mix(in srgb, var(--green) 12%, transparent);
 }
+/* clickable group label that collapses its list (mirrors .project-head's chevron) */
+.group-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+.group-toggle .chev {
+  color: var(--faint);
+  transition: transform var(--dur) var(--ease);
+  flex: 0 0 auto;
+}
+.group-toggle[data-open='true'] .chev {
+  transform: rotate(90deg);
+}
+.group-toggle:hover .eyebrow {
+  color: var(--green-ink);
+}
 
 /* project group (collapsible, folder-style) */
 .project {
