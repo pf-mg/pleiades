@@ -23,7 +23,7 @@ const SUGGESTIONS = [
 ];
 
 export function Conversation(): JSX.Element {
-  const { messages, activeSessionId, status, deleteSession, sendMessage, patchSession, toolCalls, personas } = useApp();
+  const { messages, activeSessionId, status, deleteSession, insertToComposer, patchSession, toolCalls, personas } = useApp();
   const session = useActiveSession();
   const project = useActiveProject();
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -309,7 +309,7 @@ export function Conversation(): JSX.Element {
                       ? activePersona.starter_questions
                       : SUGGESTIONS
                     ).map((s) => (
-                      <button key={s} className="sg" onClick={() => void sendMessage(s, [])}>
+                      <button key={s} className="sg" onClick={() => insertToComposer(s)}>
                         {s}
                       </button>
                     ))}

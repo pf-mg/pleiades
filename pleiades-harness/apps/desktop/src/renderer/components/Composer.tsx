@@ -33,9 +33,11 @@ export function Composer(): JSX.Element {
     query: '',
     index: 0,
   });
+  const [insertedFlash, setInsertedFlash] = useState(false);
   const [formTpl, setFormTpl] = useState<PromptTemplate | null>(null);
   const taRef = useRef<HTMLTextAreaElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
+  const flashTimerRef = useRef<number | null>(null);
 
   // Publica a altura de REPOUSO do composer (texto vazio, sem menções) em --composer-h,
   // para o rodapé da sidebar (.sidebar-foot) espelhar a mesma altura — os dois "docks"
@@ -59,22 +61,35 @@ export function Composer(): JSX.Element {
     setTplPicker({ open: false, query: '', index: 0 });
   }, [session?.session_id]);
 
-  // Consome texto/menções pendentes vindos de um template (view Prompts ou picker).
+  useEffect(() => {
+    return () => {
+      if (flashTimerRef.current !== null) window.clearTimeout(flashTimerRef.current);
+    };
+  }, []);
+
+  // Consome texto/menções pendentes vindos de um template, quebra-gelo ou sugestão.
   useEffect(() => {
     if (!pendingInsert || !session) return;
     const { text: insert, mentions: newMentions } = pendingInsert;
-    setText((prev) => (prev.trim() ? `${prev}\n${insert}` : insert));
-    setMentions((prev) => [
-      ...prev,
-      ...newMentions.filter((m) => !prev.some((p) => p.file_id === m.file_id)),
-    ]);
+    if (text.trim() && !window.confirm('Já existe uma mensagem em edição. Deseja sobrescrever pelo prompt escolhido?')) {
+      clearPendingInsert();
+      return;
+    }
+    setText(insert);
+    setMentions(newMentions);
+    setInsertedFlash(true);
+    if (flashTimerRef.current !== null) window.clearTimeout(flashTimerRef.current);
+    flashTimerRef.current = window.setTimeout(() => {
+      setInsertedFlash(false);
+      flashTimerRef.current = null;
+    }, 950);
     clearPendingInsert();
     requestAnimationFrame(() => {
       taRef.current?.focus();
       autosize();
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pendingInsert, session?.session_id]);
+  }, [pendingInsert, session?.session_id, text]);
 
   useEffect(() => {
     if (!project) {
@@ -249,7 +264,8 @@ export function Composer(): JSX.Element {
           </div>
         )}
 
-        <div className="field">
+        <div className="field" data-inserted={insertedFlash}>
+          {insertedFlash && <div className="insert-feedback">Prompt incorporado</div>}
           {tplPicker.open && (
             <div className="autocomplete">
               <div className="ac-head eyebrow">Templates de prompt</div>
