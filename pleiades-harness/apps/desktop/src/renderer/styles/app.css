@@ -1255,6 +1255,124 @@ select {
   color: var(--faint);
 }
 
+/* ── F5: medidor de contexto + resumo de transição ───────────────────────── */
+.ctx-meter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 7px;
+  font-size: 10.5px;
+  color: var(--faint);
+}
+.ctx-meter .ctx-track {
+  flex: 0 1 180px;
+  height: 3px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--line) 70%, transparent);
+  overflow: hidden;
+}
+.ctx-meter .ctx-fill {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--faint);
+  transition: width 0.3s var(--ease);
+}
+.ctx-meter[data-state='warn'] {
+  color: var(--amber-ink);
+}
+.ctx-meter[data-state='warn'] .ctx-fill {
+  background: var(--amber);
+}
+.ctx-meter[data-state='critical'] {
+  color: var(--red-ink);
+}
+.ctx-meter[data-state='critical'] .ctx-fill {
+  background: var(--red);
+}
+.ctx-meter .ctx-cta {
+  border: 1px solid color-mix(in srgb, var(--red) 40%, transparent);
+  background: color-mix(in srgb, var(--red) 10%, transparent);
+  color: var(--red-ink);
+  border-radius: var(--r-pill);
+  padding: 2px 10px;
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ctx-meter .ctx-cta:hover {
+  background: color-mix(in srgb, var(--red) 18%, transparent);
+}
+
+/* resumo de transição como primeira mensagem da sessão continuada */
+.msg.system {
+  margin: 2px 0 6px;
+}
+.handoff-note {
+  border: 1px dashed color-mix(in srgb, var(--blue) 42%, transparent);
+  background: color-mix(in srgb, var(--blue) 7%, transparent);
+  border-radius: var(--r-md);
+  padding: 12px 16px;
+  font-size: 13.5px;
+}
+.handoff-note .hn-head {
+  color: var(--blue-ink);
+  margin-bottom: 6px;
+}
+
+/* banners navegáveis de vínculo continuada-de / continuada-em */
+.continuation-banner {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px;
+  border-radius: var(--r-pill);
+  border: 1px solid color-mix(in srgb, var(--blue) 32%, transparent);
+  background: color-mix(in srgb, var(--blue) 8%, transparent);
+  color: var(--blue-ink);
+  font-size: 12px;
+  cursor: pointer;
+}
+.continuation-banner:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--blue) 15%, transparent);
+}
+.continuation-banner:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+.continuation-foot {
+  padding: 6px var(--space-5);
+  text-align: center;
+}
+
+/* fatos do modal de confirmação do handoff */
+.handoff-facts {
+  list-style: none;
+  display: grid;
+  gap: 8px;
+  padding: 0;
+  margin: 0;
+  font-size: 13px;
+}
+.handoff-facts li > span:first-child {
+  display: block;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--faint);
+  margin-bottom: 1px;
+}
+.handoff-facts li.warn {
+  color: var(--amber-ink);
+}
+
+/* indicador de encadeamento na sidebar */
+.session-row .stitle .chain {
+  color: var(--blue);
+  font-weight: 700;
+}
+
 /* mention autocomplete */
 .autocomplete {
   position: absolute;

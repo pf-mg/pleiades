@@ -36,6 +36,7 @@ function ipcClient(bridge: PleiadesBridge): PleiadesClient {
     deleteSession: (id) => inv('deleteSession', id),
     getMessages: (id) => inv('getMessages', id),
     sendMessage: (input) => inv('sendMessage', input),
+    summarizeAndContinue: (id) => inv('summarizeAndContinue', id),
     listPersonas: () => inv('listPersonas'),
     savePersona: (input) => inv('savePersona', input),
     deletePersona: (id) => inv('deletePersona', id),

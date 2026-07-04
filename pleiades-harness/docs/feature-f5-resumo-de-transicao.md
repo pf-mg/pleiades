@@ -1,7 +1,7 @@
 # F5 — Gestão de foco: resumo de transição e medidor de contexto
 
-**Status:** Proposta para detalhamento
-**Data:** 2026-07-03
+**Status:** Implementada (MVP — fases 1 a 3, conforme respostas do PM em §9)
+**Data:** 2026-07-03 · Implementação: 2026-07-04
 **Ordem de implementação:** 3 de 7
 **Requisitos relacionados:** RF-004 (chat unificado), RF-009 (histórico — parcial), §12A.4
 **Documentos relacionados:** `features-overview.md`
@@ -124,10 +124,17 @@ summarizeAndContinue(sessionId: string): Promise<{ from: Session; to: Session }>
 
 1. O prompt de sumarização deve ser editável pelo usuário (via F2, como template
    especial) ou fixo? (proposta: fixo no MVP; editável quando F2 estiver madura.)
+R. O prompt de sumarização pode ser fixo no MVP.
+
 2. Limiar e comportamento quando a thread cabe inteira no modelo mas está "suja"
    (assuntos misturados): oferecer handoff manual sempre, independente do medidor? (sim.)
+R. Concordo, pode oferecer handoff manual.
+
 3. Para threads gigantes que nem cabem no modelo para sumarizar: sumarização em blocos
    (map-reduce) ou cortar para as últimas N mensagens? (proposta MVP: últimas N + aviso.)
+R. Concordo com MVP: últimas N + aviso.
+
 4. Interação com RF-009 (árvore) no futuro: o vínculo continuada-de/para deve ser
    modelado como aresta genérica desde já? (proposta: manter campos simples; migrar se a
    árvore chegar.)
+R. Concordo com manter campos simples e migrar se a árvore chegar.

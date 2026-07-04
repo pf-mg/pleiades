@@ -242,7 +242,14 @@ function SessionRow({
 }): JSX.Element {
   return (
     <button className={`session-row ${pathClass(s.inference_path)}`} data-active={active} onClick={onClick}>
-      <span className="stitle">{s.title}</span>
+      <span className="stitle">
+        {s.continued_from_session_id && (
+          <span className="chain" title="Continuação de outra conversa (resumo de transição)">
+            ⤷{' '}
+          </span>
+        )}
+        {s.title}
+      </span>
       <span className="stime">{relativeTime(s.last_activity_at)}</span>
       <span className="spath">
         <PathPill path={s.inference_path} xs />

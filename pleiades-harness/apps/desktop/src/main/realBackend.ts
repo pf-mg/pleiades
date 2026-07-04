@@ -10,9 +10,12 @@
 import {
   type AppSettings,
   type AuditEvent,
+  buildHandoffPrompt,
   type ChatMessage,
+  continuationTitle,
   type CreateProjectInput,
   type GitProjectState,
+  handoffTruncationNotice,
   type HarnessEvent,
   type HarnessEventType,
   type ModelEndpoint,
@@ -113,7 +116,13 @@ export function createRealBackend(): Backend {
     const system = persona ? `${BASE_SYSTEM_PROMPT}\n\n${persona.system_prompt}` : BASE_SYSTEM_PROMPT;
     const turns: ChatTurn[] = [{ role: 'system', content: system }];
     for (const m of history) {
-      if (m.role === 'user' || m.role === 'assistant') turns.push({ role: m.role, content: m.content });
+      if (m.role === 'user' || m.role === 'assistant') {
+        turns.push({ role: m.role, content: m.content });
+      } else if (m.role === 'system') {
+        // Resumo de transição (F5 §5.4): primeira mensagem da sessão continuada — entra
+        // no contexto de todos os turnos seguintes como instrução de sistema.
+        turns.push({ role: 'system', content: `Resumo de transição da conversa anterior:\n\n${m.content}` });
+      }
     }
     let content = input.content;
     if (project && input.mentions.length > 0) {
@@ -146,10 +155,21 @@ export function createRealBackend(): Backend {
     const persona = session.persona_id ? store.getPersona(session.persona_id) : undefined;
     // Hash do prompt vigente NESTE turno — auditabilidade por mensagem (F1 §7).
     const personaHash = persona ? sha256Hex(persona.system_prompt) : null;
-    const piPersona = persona
-      ? { prompt: persona.system_prompt, skillDirs: personaSkillDirs(persona) }
-      : null;
     const history = store.getMessages(sid).filter((m) => m.message_id !== '__pending');
+    // Sessão continuada (F5): o resumo de transição (primeira mensagem system) precisa
+    // chegar ao Pi via --append-system-prompt, já que a nova sessão nasce com diretório
+    // Pi limpo (sem --continue) — o corte de contexto é exatamente o que se deseja.
+    const handoff = session.continued_from_session_id
+      ? history.find((m) => m.role === 'system')?.content ?? null
+      : null;
+    const piSystemExtras = [
+      handoff ? `Resumo de transição da conversa anterior:\n\n${handoff}` : null,
+      persona?.system_prompt ?? null,
+    ].filter((p): p is string => !!p);
+    const piPersona =
+      piSystemExtras.length > 0
+        ? { prompt: piSystemExtras.join('\n\n'), skillDirs: persona ? personaSkillDirs(persona) : [] }
+        : null;
     const messageId = uid('msg');
     const startedAt = new Date().toISOString();
     startedAtByMessage.set(messageId, startedAt);
@@ -237,6 +257,25 @@ export function createRealBackend(): Backend {
     emit(sid, 'message', { message_id: messageId, content: note });
     persistAssistant(sid, messageId, note, session, personaHash);
     emit(sid, 'done', { message_id: messageId });
+  }
+
+  /**
+   * F5 — gera o texto do resumo de transição pelo MESMO modelo/rota da sessão (nenhum
+   * novo destino de dados → sem nova confirmação de saída de conteúdo, §6 da spec).
+   */
+  async function generateHandoffSummary(session: Session, prompt: string): Promise<string> {
+    if (session.inference_path === 'local_only') {
+      return ollama.chatStream(session.model, [{ role: 'user', content: prompt }], () => undefined);
+    }
+    if (session.inference_path === 'pleiades_server' && server.canServe()) {
+      return server.chat(session.model, [{ role: 'user', content: prompt }], session.session_id);
+    }
+    if (session.inference_path === 'pi_provider') {
+      return pi.generateQuiet(session, prompt);
+    }
+    throw new Error(
+      'O caminho de inferência desta conversa não está disponível para gerar o resumo de transição.',
+    );
   }
 
   // Início da inferência por mensagem, para persistir created_at real e completed_at no fim.
@@ -421,6 +460,57 @@ export function createRealBackend(): Backend {
         diff_proposal_id: null,
       });
       void runInference(session, input);
+    },
+
+    // F5 — resumo de transição: gera o resumo pela rota da própria sessão, cria a nova
+    // sessão herdando projeto/persona/modelo/políticas e vincula as duas (linear).
+    async summarizeAndContinue(sessionId: string): Promise<{ from: Session; to: Session }> {
+      const session = store.getSession(sessionId);
+      if (!session) throw new Error('Conversa não encontrada.');
+      const history = store.getMessages(sessionId);
+      if (history.filter((m) => m.role !== 'system').length === 0) {
+        throw new Error('A conversa ainda não tem mensagens para resumir.');
+      }
+
+      const { prompt, truncated } = buildHandoffPrompt(session.title, history);
+      let summary = (await generateHandoffSummary(session, prompt)).trim();
+      if (truncated) summary = `${summary}\n\n${handoffTruncationNotice()}`;
+
+      const to = store.createSession({
+        title: continuationTitle(session.title),
+        project_id: session.project_id,
+        persona_id: session.persona_id,
+        provider: session.provider,
+        model: session.model,
+        inference_path: session.inference_path,
+        inference_policy: session.inference_policy,
+        storage_policy: session.storage_policy,
+        redaction_policy: session.redaction_policy,
+        continued_from_session_id: session.session_id,
+      });
+      // O resumo é a primeira mensagem visível da nova sessão (role system) e entra no
+      // contexto dos turnos seguintes (buildTurns / --append-system-prompt no Pi). No
+      // caminho agêntico a nova sessão nasce com diretório Pi limpo (sem --continue).
+      store.appendMessage({
+        message_id: uid('msg'),
+        session_id: to.session_id,
+        role: 'system',
+        content: summary,
+        mentions: [],
+        model: session.model,
+        inference_path: session.inference_path,
+        streaming: false,
+        created_at: new Date().toISOString(),
+        tool_call_ids: [],
+        diff_proposal_id: null,
+      });
+      const from = store.updateSession(sessionId, { continued_to_session_id: to.session_id });
+      store.pushAudit(
+        'session.continue',
+        `Sessão "${session.title}" continuada em "${to.title}" (resumo de transição gerado por ${session.model})`,
+        'notice',
+      );
+      return { from, to: store.getSession(to.session_id)! };
     },
 
     async listPersonas(): Promise<Persona[]> {

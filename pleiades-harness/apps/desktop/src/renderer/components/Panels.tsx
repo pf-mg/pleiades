@@ -622,7 +622,7 @@ export function ActivityPanel(): JSX.Element {
 
 /* ── Configurações ───────────────────────────────────────────────────────── */
 export function SettingsPanel(): JSX.Element {
-  const { status, theme, setTheme, showAgentSteps, setShowAgentSteps } = useApp();
+  const { status, theme, setTheme, showAgentSteps, setShowAgentSteps, suggestHandoff, setSuggestHandoff } = useApp();
   return (
     <div className="panel-view">
       <div className="pv-inner">
@@ -678,6 +678,16 @@ export function SettingsPanel(): JSX.Element {
                 </button>
                 <button data-on={!showAgentSteps} onClick={() => setShowAgentSteps(false)}>
                   Ocultar
+                </button>
+              </span>
+            </SetRow>
+            <SetRow title="Sugestão de resumo de transição" desc="Quando a conversa passa de 90% do contexto do modelo, sugere resumir e continuar em nova conversa. O comando manual no cabeçalho da conversa permanece disponível.">
+              <span className="seg">
+                <button data-on={suggestHandoff} onClick={() => setSuggestHandoff(true)}>
+                  Sugerir
+                </button>
+                <button data-on={!suggestHandoff} onClick={() => setSuggestHandoff(false)}>
+                  Não sugerir
                 </button>
               </span>
             </SetRow>

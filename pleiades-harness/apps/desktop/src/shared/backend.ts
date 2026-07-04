@@ -9,7 +9,10 @@ import {
   type AppSettings,
   type AuditEvent,
   type ChatMessage,
+  continuationTitle,
   type GitProjectState,
+  HANDOFF_MAX_MESSAGES,
+  handoffTruncationNotice,
   type HarnessEvent,
   type ModelEndpoint,
   type Persona,
@@ -146,6 +149,51 @@ export function createBackend(): Backend {
     async getMessages(sessionId): Promise<ChatMessage[]> {
       return store.getMessages(sessionId);
     },
+    // F5 — resumo de transição mockado (preview:web): mesma orquestração do backend
+    // real (nova sessão herdando projeto/persona/modelo, vínculo bidirecional, resumo
+    // como primeira mensagem system), mas com o texto gerado deterministicamente.
+    async summarizeAndContinue(sessionId: string): Promise<{ from: Session; to: Session }> {
+      const session = store.getSession(sessionId);
+      if (!session) throw new Error('Conversa não encontrada.');
+      const history = store.getMessages(sessionId);
+      if (history.length === 0) throw new Error('A conversa ainda não tem mensagens para resumir.');
+
+      const summary = mockHandoffSummary(session, history);
+
+      const to = store.createSession({
+        title: continuationTitle(session.title),
+        project_id: session.project_id,
+        persona_id: session.persona_id,
+        provider: session.provider,
+        model: session.model,
+        inference_path: session.inference_path,
+        inference_policy: session.inference_policy,
+        storage_policy: session.storage_policy,
+        redaction_policy: session.redaction_policy,
+        continued_from_session_id: session.session_id,
+      });
+      store.appendMessage({
+        message_id: uid('msg'),
+        session_id: to.session_id,
+        role: 'system',
+        content: summary,
+        mentions: [],
+        model: session.model,
+        inference_path: session.inference_path,
+        streaming: false,
+        created_at: new Date().toISOString(),
+        tool_call_ids: [],
+        diff_proposal_id: null,
+      });
+      const from = store.updateSession(sessionId, { continued_to_session_id: to.session_id });
+      store.pushAudit(
+        'session.continue',
+        `Sessão "${session.title}" continuada em "${to.title}" (resumo de transição gerado por ${session.model})`,
+        'notice',
+      );
+      return { from, to: store.getSession(to.session_id)! };
+    },
+
     async sendMessage(input: SendMessageInput): Promise<void> {
       const session = store.getSession(input.session_id);
       if (!session) throw new Error('session not found');
@@ -264,4 +312,30 @@ export function createBackend(): Backend {
       return adapter.on(cb);
     },
   };
+}
+
+/**
+ * Resumo de transição determinístico para o preview de navegador (F5 §8 — "funciona no
+ * preview:web com resumo mockado"). Segue as mesmas regras de conteúdo do prompt real:
+ * apenas caminhos de arquivos, nunca conteúdo integral nem logs brutos.
+ */
+function mockHandoffSummary(session: Session, history: ChatMessage[]): string {
+  const convo = history.filter((m) => m.role === 'user' || m.role === 'assistant');
+  const truncated = convo.length > HANDOFF_MAX_MESSAGES;
+  const recent = truncated ? convo.slice(-HANDOFF_MAX_MESSAGES) : convo;
+  const firstUser = recent.find((m) => m.role === 'user');
+  const last = recent[recent.length - 1];
+  const paths = [...new Set(recent.flatMap((m) => m.mentions.map((f) => f.relative_path)))];
+  const excerpt = (text: string | undefined): string =>
+    (text ?? '').replace(/\s+/g, ' ').trim().slice(0, 160) || '(sem texto)';
+
+  const parts = [
+    `## Objetivo da conversa\n${firstUser ? `- ${excerpt(firstUser.content)}` : `- Continuar o trabalho de "${session.title}".`}`,
+    `## Decisões tomadas\n- Escopo alinhado ao longo de ${convo.length} mensagem(ns) nesta conversa.`,
+    `## Estado atual\n- Última interação (${last?.role === 'user' ? 'usuário' : 'assistente'}): "${excerpt(last?.content)}"`,
+    `## Pendências e próximos passos\n- Retomar deste ponto na nova conversa, re-mencionando com @ os arquivos necessários.`,
+    `## Arquivos e artefatos relevantes\n${paths.length > 0 ? paths.map((p) => `- \`${p}\``).join('\n') : '- Nenhum arquivo mencionado.'}`,
+  ];
+  if (truncated) parts.push(handoffTruncationNotice());
+  return parts.join('\n\n');
 }

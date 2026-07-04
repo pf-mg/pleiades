@@ -254,8 +254,11 @@ export class JsonStore {
       created_at: now,
       updated_at: now,
       last_activity_at: now,
-      storage_policy: 'clear',
-      redaction_policy: 'off',
+      // Continuações (F5) herdam as políticas da sessão de origem via input.
+      storage_policy: input.storage_policy ?? 'clear',
+      redaction_policy: input.redaction_policy ?? 'off',
+      continued_from_session_id: input.continued_from_session_id ?? null,
+      continued_to_session_id: null,
     };
     this.state.sessions.unshift(session);
     this.state.messages[session.session_id] = [];
@@ -581,6 +584,9 @@ function normalizePersisted(state: Persisted): Persisted {
       session.inference_path = 'pi_provider';
       if (!session.model) session.model = project?.default_model || DEFAULT_PI_MODEL;
     }
+    // Sessões gravadas antes da F5 não têm os campos de vínculo de continuação.
+    session.continued_from_session_id ??= null;
+    session.continued_to_session_id ??= null;
   }
   return state;
 }
