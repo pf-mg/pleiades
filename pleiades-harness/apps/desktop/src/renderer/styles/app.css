@@ -1220,9 +1220,27 @@ select {
   background: var(--raise);
   transition: border-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
 }
+.field[data-inserted='true'] {
+  animation: prompt-insert-field 0.72s var(--ease) both;
+}
 .field:focus-within {
   border-color: color-mix(in srgb, var(--green) 60%, var(--line));
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--green) 13%, transparent);
+}
+.insert-feedback {
+  position: absolute;
+  right: 10px;
+  top: -32px;
+  z-index: 3;
+  padding: 5px 9px;
+  border: 1px solid color-mix(in srgb, var(--green) 32%, transparent);
+  border-radius: var(--r-pill);
+  background: var(--raise);
+  color: var(--green-ink);
+  box-shadow: var(--shadow-soft);
+  font-size: 11.5px;
+  pointer-events: none;
+  animation: prompt-insert-label 0.92s var(--ease) both;
 }
 .field textarea {
   display: block;
@@ -2355,6 +2373,38 @@ select {
 @keyframes blink {
   50% {
     opacity: 0;
+  }
+}
+@keyframes prompt-insert-field {
+  0% {
+    border-color: color-mix(in srgb, var(--green) 76%, var(--line));
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--green) 22%, transparent);
+    transform: translateY(0);
+  }
+  38% {
+    border-color: color-mix(in srgb, var(--green) 76%, var(--line));
+    box-shadow: 0 0 0 6px color-mix(in srgb, var(--green) 13%, transparent);
+    transform: translateY(-1px);
+  }
+  100% {
+    border-color: var(--line);
+    box-shadow: none;
+    transform: translateY(0);
+  }
+}
+@keyframes prompt-insert-label {
+  0% {
+    opacity: 0;
+    transform: translateY(5px) scale(0.98);
+  }
+  20%,
+  72% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-3px) scale(0.98);
   }
 }
 
