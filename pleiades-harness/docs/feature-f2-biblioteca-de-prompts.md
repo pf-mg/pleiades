@@ -1,7 +1,7 @@
 # F2 — Biblioteca de prompts com templates estruturados
 
-**Status:** Proposta para detalhamento
-**Data:** 2026-07-03
+**Status:** Detalhada — pronta para implementação (1ª entrega: Fases 1+2)
+**Data:** 2026-07-03 (detalhamento aprovado em 2026-07-03)
 **Ordem de implementação:** 1 de 7
 **Requisitos relacionados:** RF-016 (templates de prompt), §12A (usabilidade)
 **Documentos relacionados:** `features-overview.md`, `feature-f1-personas.md`
@@ -168,13 +168,25 @@ Persistência: nova seção `prompt_templates` em `~/.pleiades/store.json`
 - `preview:web` (mock) exibe e usa templates sem Electron.
 - Deep link abre formulário preenchido e **não** envia nada automaticamente.
 
-## 11. Questões em aberto (para o detalhamento)
+## 11. Decisões de detalhamento (2026-07-03)
 
-1. View própria no Rail vs. seção dentro de "Conversas" (proposta: view própria — a
-   biblioteca é um ativo navegável por si).
-2. Escopo por projeto: template pode ser global e/ou vinculado a projeto? (proposta MVP:
-   global com campo `area`; vínculo por projeto fica para quando houver demanda real.)
-3. Sintaxe de placeholder: `{{campo}}` (proposta) vs. `$campo` vs. estilo LeIA `fld_*`.
-4. O picker por `/` na composer conflita com algum atalho previsto?
-5. Limite de tamanho do corpo (proposta: nenhum; apenas aviso quando estourar o medidor
-   de contexto do F5).
+Questões do detalhamento resolvidas com o usuário:
+
+1. **UI: view própria no Rail** ("Prompts", entre Conversas e Modelos). O picker na
+   composer permanece como ponto de uso; gerenciamento acontece na view.
+2. **Escopo: templates globais com campo `area`** (estilo LeIA Hub). Sem `project_id`
+   no contrato do MVP; vínculo por projeto só se surgir demanda real (migração simples).
+3. **Placeholder: `{{campo}}`** (padrão Mustache/Jinja, igual ao gerador de ACT).
+4. **Primeira entrega: Fases 1+2 juntas** (núcleo CRUD + formulário de uso + salvar da
+   conversa + export/import JSON) — fecha o ciclo criar → usar → compartilhar.
+   Fases 3 (deep link) e 4 (assistente CAPTEI/CO-STAR) ficam para entregas seguintes.
+
+Pontos menores decididos por default (revisáveis):
+
+5. **Picker na composer:** botão "Usar template" sempre visível; digitar `/` como
+   primeiro caractere da composer vazia abre o picker (verificar na implementação que
+   não colide com o autocomplete de `@`; se colidir, fica só o botão nesta entrega).
+6. **Limite de corpo: nenhum.** Aviso de tamanho fica a cargo do medidor de contexto (F5).
+7. **Campo `workspace_file` em sessão sem projeto:** o template aparece no picker com o
+   selo "requer projeto" e o formulário bloqueia o envio até a sessão ter um projeto
+   anexado (mensagem acionável, sem fallback silencioso para texto livre).
