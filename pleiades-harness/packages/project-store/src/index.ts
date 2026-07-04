@@ -5,21 +5,24 @@
  * demonstrable end-to-end. The production target is SQLite via better-sqlite3 (spec §9.4),
  * with clear-by-default content and optional redaction/encryption.
  */
-import type {
-  AuditEvent,
-  ChatMessage,
-  CreateProjectInput,
-  GitProjectState,
-  InferencePath,
-  InferenceMode,
-  ModelProvider,
-  Project,
-  SecrecyProfile,
-  Session,
-  ImportableSkill,
-  SkillInstallSource,
-  SkillPackage,
-  WorkspaceFile,
+import {
+  type AuditEvent,
+  type ChatMessage,
+  type CreateProjectInput,
+  type GitProjectState,
+  type InferencePath,
+  type InferenceMode,
+  type ModelProvider,
+  type Project,
+  PromptTemplate,
+  type SavePromptTemplateInput,
+  parsePromptTemplatesExport,
+  type SecrecyProfile,
+  type Session,
+  type ImportableSkill,
+  type SkillInstallSource,
+  type SkillPackage,
+  type WorkspaceFile,
 } from '@pleiades/contracts';
 
 let idSeq = 0;
@@ -70,6 +73,7 @@ export class ProjectStore {
   private messages = new Map<string, ChatMessage[]>();
   private skills: SkillPackage[] = [];
   private audit: AuditEvent[] = [];
+  private promptTemplates: PromptTemplate[] = [];
 
   constructor() {
     this.seed();
@@ -186,6 +190,52 @@ export class ProjectStore {
     list.push(msg);
     this.messages.set(msg.session_id, list);
     this.touchSession(msg.session_id);
+  }
+
+  /* ── prompt templates (F2 — biblioteca de prompts) ─────────────────────────── */
+  listPromptTemplates(): PromptTemplate[] {
+    return structuredClone(this.promptTemplates).sort(
+      (a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at),
+    );
+  }
+  savePromptTemplate(input: SavePromptTemplateInput): PromptTemplate {
+    if (!input.title.trim()) throw new Error('Informe um título para o template.');
+    if (!input.body.trim()) throw new Error('O corpo do template não pode ficar vazio.');
+    const existing = input.template_id
+      ? this.promptTemplates.find((t) => t.template_id === input.template_id)
+      : undefined;
+    const tpl = PromptTemplate.parse({
+      ...(existing ?? {}),
+      ...input,
+      template_id: existing?.template_id ?? uid('tpl'),
+      origin: existing?.origin ?? input.origin ?? 'local',
+      created_at: existing?.created_at ?? iso(),
+      updated_at: iso(),
+      usage_count: existing?.usage_count ?? 0,
+    });
+    if (existing) {
+      Object.assign(existing, tpl);
+    } else {
+      this.promptTemplates.unshift(tpl);
+    }
+    return structuredClone(tpl);
+  }
+  deletePromptTemplate(templateId: string): void {
+    this.promptTemplates = this.promptTemplates.filter((t) => t.template_id !== templateId);
+  }
+  markTemplateUsed(templateId: string): void {
+    const tpl = this.promptTemplates.find((t) => t.template_id === templateId);
+    if (tpl) tpl.usage_count += 1;
+  }
+  importPromptTemplates(json: string): PromptTemplate[] {
+    const incoming = parsePromptTemplatesExport(json);
+    const known = new Set(this.promptTemplates.map((t) => t.template_id));
+    for (const tpl of incoming) {
+      const id = known.has(tpl.template_id) ? uid('tpl') : tpl.template_id;
+      known.add(id);
+      this.promptTemplates.unshift({ ...tpl, template_id: id, origin: 'imported', updated_at: iso() });
+    }
+    return this.listPromptTemplates();
   }
 
   /* ── skills & audit ───────────────────────────────────────────────────────── */
@@ -369,6 +419,39 @@ export class ProjectStore {
       ),
     );
     this.appendMessage(this.msg(s2, 'user', 'Compare as cláusulas de rescisão do contrato-2024.pdf com o modelo padrão.'));
+
+    this.promptTemplates = [
+      PromptTemplate.parse({
+        template_id: 'tpl_classificacao',
+        title: 'Classificar documento recebido',
+        description: 'Classifica um documento do projeto em categorias periciais e extrai metadados básicos.',
+        area: 'Triagem',
+        tags: ['classificação', 'documentos'],
+        body: 'Você é um analista de triagem documental. Classifique o arquivo {{arquivo}} em uma das categorias: {{categorias}}.\n\nRetorne em Markdown:\n- **Categoria**\n- **Justificativa** (1 frase)\n- **Entidades citadas** (pessoas, empresas, CNPJs)\n- **Datas relevantes**',
+        fields: [
+          { name: 'arquivo', label: 'Documento a classificar', type: 'workspace_file', required: true },
+          { name: 'categorias', label: 'Categorias possíveis', type: 'text', required: true, default_value: 'ofício, contrato, laudo, mídia, outros' },
+        ],
+        created_at: iso(-12 * DAY),
+        updated_at: iso(-2 * DAY),
+        usage_count: 14,
+      }),
+      PromptTemplate.parse({
+        template_id: 'tpl_resumo_formal',
+        title: 'Resumo executivo formal',
+        description: 'Gera resumo executivo em tom formal para encaminhamento a gestores.',
+        area: 'Redação',
+        tags: ['resumo', 'redação'],
+        body: 'Redija um resumo executivo formal, em até {{limite}} parágrafos, do texto abaixo. Destaque decisões, prazos e pendências.\n\n=== TEXTO\n{{texto}}',
+        fields: [
+          { name: 'limite', label: 'Máximo de parágrafos', type: 'select', required: true, options: ['2', '3', '5'], default_value: '3' },
+          { name: 'texto', label: 'Texto a resumir', type: 'multiline', required: true, placeholder: 'Cole aqui o texto…' },
+        ],
+        created_at: iso(-30 * DAY),
+        updated_at: iso(-10 * DAY),
+        usage_count: 31,
+      }),
+    ];
 
     this.pushAudit('node.register', 'Nodo registrado no PLEIADES Server (node_id: nd_7f3a)', 'notice');
     this.pushAudit('model.inventory', 'Inventário Ollama atualizado: 6 modelos detectados', 'info');

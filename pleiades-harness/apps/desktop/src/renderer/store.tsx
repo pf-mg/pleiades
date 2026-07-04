@@ -19,6 +19,8 @@ import type {
   ModelEndpoint,
   PermissionRequest,
   Project,
+  PromptTemplate,
+  SavePromptTemplateInput,
   Session,
   ImportableSkill,
   SkillInstallResult,
@@ -28,7 +30,13 @@ import type {
 } from '@pleiades/contracts';
 import { getClient } from './client';
 
-export type View = 'conversa' | 'modelos' | 'nodo' | 'skills' | 'atividade' | 'config';
+export type View = 'conversa' | 'prompts' | 'modelos' | 'nodo' | 'skills' | 'atividade' | 'config';
+
+/** Texto (+ menções) que um template pediu para inserir na composer da conversa ativa. */
+export interface ComposerInsert {
+  text: string;
+  mentions: FileMention[];
+}
 export type Theme = 'light' | 'dark';
 
 export interface ToolCallView {
@@ -53,6 +61,11 @@ interface AppState {
   sessions: Session[];
   skills: SkillPackage[];
   audit: AuditEvent[];
+  templates: PromptTemplate[];
+  /** Consumido pela Composer: texto/menções pendentes vindos de um template. */
+  pendingInsert: ComposerInsert | null;
+  /** Rascunho pré-preenchido para o editor de templates ("Salvar como template"). */
+  templateDraft: SavePromptTemplateInput | null;
   activeSessionId: string | null;
   messages: Record<string, UiMessage[]>;
   toolCalls: Record<string, ToolCallView>;
@@ -80,6 +93,14 @@ interface AppState {
   resolvePermission(id: string, decision: 'approved' | 'denied', scope: ApprovalScope): Promise<void>;
   resolveDiff(proposalId: string, decisions: Record<string, 'approved' | 'rejected'>): Promise<void>;
   reloadAudit(): Promise<void>;
+
+  saveTemplate(input: SavePromptTemplateInput): Promise<PromptTemplate>;
+  deleteTemplate(templateId: string): Promise<void>;
+  importTemplates(json: string): Promise<number>;
+  useTemplate(templateId: string, text: string, mentions: FileMention[]): void;
+  openTemplateEditor(draft: SavePromptTemplateInput): void;
+  clearTemplateDraft(): void;
+  clearPendingInsert(): void;
 }
 
 const Ctx = createContext<AppState | null>(null);
@@ -134,6 +155,9 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
   const [sessions, setSessions] = useState<Session[]>([]);
   const [skills, setSkills] = useState<SkillPackage[]>([]);
   const [audit, setAudit] = useState<AuditEvent[]>([]);
+  const [templates, setTemplates] = useState<PromptTemplate[]>([]);
+  const [pendingInsert, setPendingInsert] = useState<ComposerInsert | null>(null);
+  const [templateDraft, setTemplateDraft] = useState<SavePromptTemplateInput | null>(null);
 
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Record<string, UiMessage[]>>({});
@@ -166,13 +190,14 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
   useEffect(() => {
     let alive = true;
     void (async () => {
-      const [st, md, pj, se, sk, au] = await Promise.all([
+      const [st, md, pj, se, sk, au, tpl] = await Promise.all([
         client.getSystemStatus(),
         client.listModels(),
         client.listProjects(),
         client.listSessions(),
         client.listSkillPackages(),
         client.listAuditEvents(),
+        client.listPromptTemplates(),
       ]);
       if (!alive) return;
       setStatus(st);
@@ -181,6 +206,7 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
       setSessions(se);
       setSkills(sk);
       setAudit(au);
+      setTemplates(tpl);
       const first = se[0]?.session_id ?? null;
       setActiveSessionId(first);
       if (first) {
@@ -485,6 +511,57 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
     [client, reloadAudit],
   );
 
+  const saveTemplate = useCallback(
+    async (input: SavePromptTemplateInput): Promise<PromptTemplate> => {
+      const tpl = await client.savePromptTemplate(input);
+      setTemplates(await client.listPromptTemplates());
+      void reloadAudit();
+      return tpl;
+    },
+    [client, reloadAudit],
+  );
+
+  const deleteTemplate = useCallback(
+    async (templateId: string) => {
+      await client.deletePromptTemplate(templateId);
+      setTemplates((list) => list.filter((t) => t.template_id !== templateId));
+      void reloadAudit();
+    },
+    [client, reloadAudit],
+  );
+
+  const importTemplates = useCallback(
+    async (json: string): Promise<number> => {
+      const before = templates.length;
+      const list = await client.importPromptTemplates(json);
+      setTemplates(list);
+      void reloadAudit();
+      return list.length - before;
+    },
+    [client, reloadAudit, templates.length],
+  );
+
+  /** Entrega o corpo preenchido à Composer da conversa ativa e registra o uso. */
+  const useTemplate = useCallback(
+    (templateId: string, text: string, mentions: FileMention[]) => {
+      setPendingInsert({ text, mentions });
+      setView('conversa');
+      setTemplates((list) =>
+        list.map((t) => (t.template_id === templateId ? { ...t, usage_count: t.usage_count + 1 } : t)),
+      );
+      void client.markTemplateUsed(templateId);
+    },
+    [client],
+  );
+
+  const openTemplateEditor = useCallback((draft: SavePromptTemplateInput) => {
+    setTemplateDraft(draft);
+    setView('prompts');
+  }, []);
+
+  const clearTemplateDraft = useCallback(() => setTemplateDraft(null), []);
+  const clearPendingInsert = useCallback(() => setPendingInsert(null), []);
+
   const pendingApprovals =
     Object.values(perms).filter((p) => !p.resolved).length +
     Object.values(diffs).filter((d) => d.files.some((f) => f.decision === 'pending')).length;
@@ -501,6 +578,9 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
     sessions,
     skills,
     audit,
+    templates,
+    pendingInsert,
+    templateDraft,
     activeSessionId,
     messages,
     toolCalls,
@@ -527,6 +607,13 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
     resolvePermission,
     resolveDiff,
     reloadAudit,
+    saveTemplate,
+    deleteTemplate,
+    importTemplates,
+    useTemplate,
+    openTemplateEditor,
+    clearTemplateDraft,
+    clearPendingInsert,
   };
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

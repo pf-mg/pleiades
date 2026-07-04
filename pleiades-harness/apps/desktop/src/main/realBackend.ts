@@ -17,8 +17,10 @@ import {
   type HarnessEventType,
   type ModelEndpoint,
   type Project,
+  type PromptTemplate,
   PROVIDER_KEY_IDS,
   PROVIDER_KEY_OPTIONS,
+  type SavePromptTemplateInput,
   type SendMessageInput,
   type Session,
   type SkillPackage,
@@ -398,6 +400,29 @@ export function createRealBackend(): Backend {
         diff_proposal_id: null,
       });
       void runInference(session, input);
+    },
+
+    async listPromptTemplates(): Promise<PromptTemplate[]> {
+      return store.listPromptTemplates();
+    },
+    async savePromptTemplate(input: SavePromptTemplateInput): Promise<PromptTemplate> {
+      const isUpdate = !!input.template_id;
+      const tpl = store.savePromptTemplate(input);
+      store.pushAudit('template.save', `Template "${tpl.title}" ${isUpdate ? 'atualizado' : 'criado'}`, 'info');
+      return tpl;
+    },
+    async deletePromptTemplate(templateId: string): Promise<void> {
+      store.deletePromptTemplate(templateId);
+      store.pushAudit('template.delete', `Template ${templateId} removido`, 'notice');
+    },
+    async markTemplateUsed(templateId: string): Promise<void> {
+      store.markTemplateUsed(templateId);
+      store.pushAudit('template.use', `Template ${templateId} usado`, 'info');
+    },
+    async importPromptTemplates(json: string): Promise<PromptTemplate[]> {
+      const list = store.importPromptTemplates(json);
+      store.pushAudit('template.import', 'Templates importados de arquivo JSON', 'notice');
+      return list;
     },
 
     async listSkillPackages(): Promise<SkillPackage[]> {

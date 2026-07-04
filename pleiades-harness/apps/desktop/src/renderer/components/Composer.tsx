@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AtSign, CornerDownLeft, FileText, ShieldCheck, X } from 'lucide-react';
-import type { FileMention, WorkspaceFile } from '@pleiades/contracts';
+import { AtSign, BookOpen, CornerDownLeft, FileText, ShieldCheck, X } from 'lucide-react';
+import type { FileMention, PromptTemplate, WorkspaceFile } from '@pleiades/contracts';
 import { getClient } from '../client';
 import { useActiveProject, useActiveSession, useApp } from '../store';
 import { PATH_IMPLICATION } from '../util';
 import { ModelSelector } from './ModelSelector';
+import { TemplateFormModal, effectiveFields } from './TemplateForm';
 
 function flatten(nodes: WorkspaceFile[], acc: WorkspaceFile[] = []): WorkspaceFile[] {
   for (const n of nodes) {
@@ -15,7 +16,7 @@ function flatten(nodes: WorkspaceFile[], acc: WorkspaceFile[] = []): WorkspaceFi
 }
 
 export function Composer(): JSX.Element {
-  const { sendMessage } = useApp();
+  const { sendMessage, templates, pendingInsert, clearPendingInsert, useTemplate } = useApp();
   const session = useActiveSession();
   const project = useActiveProject();
   const [text, setText] = useState('');
@@ -26,12 +27,36 @@ export function Composer(): JSX.Element {
     query: '',
     index: 0,
   });
+  const [tplPicker, setTplPicker] = useState<{ open: boolean; query: string; index: number }>({
+    open: false,
+    query: '',
+    index: 0,
+  });
+  const [formTpl, setFormTpl] = useState<PromptTemplate | null>(null);
   const taRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
     setMentions([]);
     setText('');
+    setTplPicker({ open: false, query: '', index: 0 });
   }, [session?.session_id]);
+
+  // Consome texto/menções pendentes vindos de um template (view Prompts ou picker).
+  useEffect(() => {
+    if (!pendingInsert || !session) return;
+    const { text: insert, mentions: newMentions } = pendingInsert;
+    setText((prev) => (prev.trim() ? `${prev}\n${insert}` : insert));
+    setMentions((prev) => [
+      ...prev,
+      ...newMentions.filter((m) => !prev.some((p) => p.file_id === m.file_id)),
+    ]);
+    clearPendingInsert();
+    requestAnimationFrame(() => {
+      taRef.current?.focus();
+      autosize();
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingInsert, session?.session_id]);
 
   useEffect(() => {
     if (!project) {
@@ -50,6 +75,19 @@ export function Composer(): JSX.Element {
       .slice(0, 6);
   }, [files, ac.query]);
 
+  const tplCandidates = useMemo(() => {
+    const q = tplPicker.query.toLowerCase();
+    return templates
+      .filter(
+        (t) =>
+          !q ||
+          t.title.toLowerCase().includes(q) ||
+          t.area.toLowerCase().includes(q) ||
+          t.tags.some((tag) => tag.toLowerCase().includes(q)),
+      )
+      .slice(0, 6);
+  }, [templates, tplPicker.query]);
+
   const path = session?.inference_path ?? 'local_only';
   const nonLocal = path !== 'local_only';
 
@@ -61,6 +99,12 @@ export function Composer(): JSX.Element {
   };
 
   const onChange = (v: string): void => {
+    // "/" como primeiro caractere da composer vazia abre o picker de templates (F2 §11.5).
+    if (v === '/' && templates.length > 0) {
+      setText('');
+      setTplPicker({ open: true, query: '', index: 0 });
+      return;
+    }
     setText(v);
     const caret = taRef.current?.selectionStart ?? v.length;
     const before = v.slice(0, caret);
@@ -71,6 +115,16 @@ export function Composer(): JSX.Element {
       setAc((a) => ({ ...a, open: false }));
     }
     requestAnimationFrame(autosize);
+  };
+
+  const chooseTemplate = (tpl: PromptTemplate): void => {
+    setTplPicker({ open: false, query: '', index: 0 });
+    if (effectiveFields(tpl).length === 0) {
+      // Sem campos: insere direto (via pendingInsert, mesmo caminho da view Prompts).
+      useTemplate(tpl.template_id, tpl.body, []);
+    } else {
+      setFormTpl(tpl);
+    }
   };
 
   const choose = (f: WorkspaceFile): void => {
@@ -120,6 +174,10 @@ export function Composer(): JSX.Element {
   };
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>): void => {
+    if (tplPicker.open && e.key === 'Escape') {
+      setTplPicker((p) => ({ ...p, open: false }));
+      return;
+    }
     if (ac.open && candidates.length > 0) {
       if (e.key === 'ArrowDown') {
         e.preventDefault();
@@ -174,6 +232,56 @@ export function Composer(): JSX.Element {
         )}
 
         <div className="field">
+          {tplPicker.open && (
+            <div className="autocomplete">
+              <div className="ac-head eyebrow">Templates de prompt</div>
+              <input
+                autoFocus
+                type="text"
+                value={tplPicker.query}
+                placeholder="Buscar template…"
+                style={{ margin: '6px 8px', width: 'calc(100% - 16px)' }}
+                onChange={(e) => setTplPicker((p) => ({ ...p, query: e.target.value, index: 0 }))}
+                onKeyDown={(e) => {
+                  if (e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    setTplPicker((p) => ({ ...p, index: (p.index + 1) % Math.max(tplCandidates.length, 1) }));
+                  } else if (e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    setTplPicker((p) => ({
+                      ...p,
+                      index: (p.index - 1 + Math.max(tplCandidates.length, 1)) % Math.max(tplCandidates.length, 1),
+                    }));
+                  } else if (e.key === 'Enter') {
+                    e.preventDefault();
+                    const tpl = tplCandidates[tplPicker.index];
+                    if (tpl) chooseTemplate(tpl);
+                  } else if (e.key === 'Escape') {
+                    setTplPicker((p) => ({ ...p, open: false }));
+                    taRef.current?.focus();
+                  }
+                }}
+              />
+              {tplCandidates.map((t, i) => (
+                <button
+                  key={t.template_id}
+                  className="ac-item"
+                  data-active={i === tplPicker.index}
+                  onMouseEnter={() => setTplPicker((p) => ({ ...p, index: i }))}
+                  onClick={() => chooseTemplate(t)}
+                >
+                  <BookOpen size={15} color="var(--blue)" />
+                  <span className="acn">{t.title}</span>
+                  <span className="acp">{t.area || t.description}</span>
+                </button>
+              ))}
+              {tplCandidates.length === 0 && (
+                <div style={{ padding: '8px 12px', fontSize: 12, color: 'var(--faint)' }}>
+                  Nenhum template encontrado.
+                </div>
+              )}
+            </div>
+          )}
           {ac.open && candidates.length > 0 && (
             <div className="autocomplete">
               <div className="ac-head eyebrow">Arquivos do projeto · {project?.name}</div>
@@ -207,6 +315,15 @@ export function Composer(): JSX.Element {
           <div className="composer-bar">
             <div className="left">
               <ModelSelector />
+              {templates.length > 0 && (
+                <button
+                  className="icon-btn"
+                  title="Usar template de prompt (/)"
+                  onClick={() => setTplPicker((p) => ({ open: !p.open, query: '', index: 0 }))}
+                >
+                  <BookOpen size={16} />
+                </button>
+              )}
               {project && (
                 <button
                   className="icon-btn"
@@ -230,6 +347,16 @@ export function Composer(): JSX.Element {
           </div>
         </div>
       </div>
+      {formTpl && (
+        <TemplateFormModal
+          tpl={formTpl}
+          onClose={() => setFormTpl(null)}
+          onSubmit={(rendered, newMentions) => {
+            useTemplate(formTpl.template_id, rendered, newMentions);
+            setFormTpl(null);
+          }}
+        />
+      )}
     </div>
   );
 }

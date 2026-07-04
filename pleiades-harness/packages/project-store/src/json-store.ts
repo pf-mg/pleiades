@@ -11,19 +11,22 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type {
-  AuditEvent,
-  ChatMessage,
-  CreateProjectInput,
-  InferencePath,
-  InferenceMode,
-  ModelProvider,
-  Project,
-  SecrecyProfile,
-  Session,
-  ImportableSkill,
-  SkillInstallSource,
-  SkillPackage,
+import {
+  type AuditEvent,
+  type ChatMessage,
+  type CreateProjectInput,
+  type InferencePath,
+  type InferenceMode,
+  type ModelProvider,
+  type Project,
+  PromptTemplate,
+  type SavePromptTemplateInput,
+  parsePromptTemplatesExport,
+  type SecrecyProfile,
+  type Session,
+  type ImportableSkill,
+  type SkillInstallSource,
+  type SkillPackage,
 } from '@pleiades/contracts';
 
 const iso = (): string => new Date().toISOString();
@@ -71,6 +74,7 @@ interface Persisted {
   messages: Record<string, ChatMessage[]>;
   audit: AuditEvent[];
   skillOverrides?: Record<string, SkillOverride>;
+  promptTemplates?: PromptTemplate[];
 }
 
 const DEFAULT_PI_MODEL = 'openai-codex/gpt-5.5';
@@ -233,6 +237,60 @@ export class JsonStore {
     const s = this.state.sessions.find((x) => x.session_id === msg.session_id);
     if (s) s.last_activity_at = iso();
     this.persist();
+  }
+
+  /* ── prompt templates (F2 — biblioteca de prompts) ─────────────────────────── */
+  listPromptTemplates(): PromptTemplate[] {
+    return structuredClone(this.state.promptTemplates ?? []).sort(
+      (a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at),
+    );
+  }
+  savePromptTemplate(input: SavePromptTemplateInput): PromptTemplate {
+    if (!input.title.trim()) throw new Error('Informe um título para o template.');
+    if (!input.body.trim()) throw new Error('O corpo do template não pode ficar vazio.');
+    const list = (this.state.promptTemplates ??= []);
+    const existing = input.template_id ? list.find((t) => t.template_id === input.template_id) : undefined;
+    // PromptTemplate.parse normaliza defaults e valida os campos (nomes de placeholder etc.).
+    const tpl = PromptTemplate.parse({
+      ...(existing ?? {}),
+      ...input,
+      template_id: existing?.template_id ?? uid('tpl'),
+      origin: existing?.origin ?? input.origin ?? 'local',
+      created_at: existing?.created_at ?? iso(),
+      updated_at: iso(),
+      usage_count: existing?.usage_count ?? 0,
+    });
+    if (existing) {
+      Object.assign(existing, tpl);
+    } else {
+      list.unshift(tpl);
+    }
+    this.persist();
+    return structuredClone(tpl);
+  }
+  deletePromptTemplate(templateId: string): void {
+    const list = this.state.promptTemplates ?? [];
+    this.state.promptTemplates = list.filter((t) => t.template_id !== templateId);
+    this.persist();
+  }
+  markTemplateUsed(templateId: string): void {
+    const tpl = (this.state.promptTemplates ?? []).find((t) => t.template_id === templateId);
+    if (!tpl) return;
+    tpl.usage_count += 1; // uso não altera updated_at (marcador de mudança de conteúdo)
+    this.persist();
+  }
+  /** Importa um JSON de exportação; ids em conflito ganham id novo. Retorna a lista completa. */
+  importPromptTemplates(json: string): PromptTemplate[] {
+    const incoming = parsePromptTemplatesExport(json);
+    const list = (this.state.promptTemplates ??= []);
+    const known = new Set(list.map((t) => t.template_id));
+    for (const tpl of incoming) {
+      const id = known.has(tpl.template_id) ? uid('tpl') : tpl.template_id;
+      known.add(id);
+      list.unshift({ ...tpl, template_id: id, origin: 'imported', updated_at: iso() });
+    }
+    this.persist();
+    return this.listPromptTemplates();
   }
 
   /* ── skills (isolated in the embedded Pi's agentDir/skills) & audit ─────────── */

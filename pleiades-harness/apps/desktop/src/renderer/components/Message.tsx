@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, Copy, FileText } from 'lucide-react';
+import { BookOpen, Check, Copy, FileText } from 'lucide-react';
 import type { ApprovalScope } from '@pleiades/contracts';
 import { useApp, type UiMessage } from '../store';
 import { durationBetween, fullTimestamp, messageTimestamp } from '../util';
@@ -89,7 +89,7 @@ export function Message({
   m: UiMessage;
   fileContext?: FileReferenceContext;
 }): JSX.Element {
-  const { toolCalls, perms, diffs, showAgentSteps, resolvePermission, resolveDiff } = useApp();
+  const { toolCalls, perms, diffs, showAgentSteps, resolvePermission, resolveDiff, openTemplateEditor } = useApp();
   const isUser = m.role === 'user';
   const governed = m.inference_path === 'pleiades_server' || m.inference_path === 'openshift_ai';
   const waitingGoverned = m.streaming && governed && m.content.length === 0;
@@ -124,6 +124,20 @@ export function Message({
       {!m.streaming && !waitingGoverned && m.content.trim().length > 0 && (
         <div className="msg-actions">
           <CopyButton text={m.content} />
+          {isUser && (
+            <button
+              className="msg-action"
+              title="Salvar como template de prompt"
+              aria-label="Salvar como template de prompt"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                openTemplateEditor({ title: '', body: m.content });
+              }}
+            >
+              <BookOpen size={14} />
+              <span>Salvar template</span>
+            </button>
+          )}
         </div>
       )}
 

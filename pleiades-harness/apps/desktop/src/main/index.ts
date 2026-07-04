@@ -19,7 +19,9 @@ const dir = fileURLToPath(new URL('.', import.meta.url));
 const INVOKABLE = [
   'getSystemStatus', 'listModels', 'refreshModels', 'getSettings', 'saveSettings', 'setOpenRouterKey', 'setProviderKey', 'listProjects', 'createProject', 'getGitState',
   'listWorkspaceFiles', 'listSessions', 'getSession', 'createSession', 'updateSession',
-  'deleteSession', 'getMessages', 'sendMessage', 'listSkillPackages', 'installSkillPackage',
+  'deleteSession', 'getMessages', 'sendMessage',
+  'listPromptTemplates', 'savePromptTemplate', 'deletePromptTemplate', 'markTemplateUsed', 'importPromptTemplates',
+  'listSkillPackages', 'installSkillPackage',
   'setSkillPackageEnabled', 'removeSkillPackage', 'listImportableSkills', 'importSkill', 'listAuditEvents',
   'resolvePermission', 'resolveDiff',
 ] as const;
