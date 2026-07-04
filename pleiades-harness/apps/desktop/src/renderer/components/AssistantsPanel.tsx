@@ -6,7 +6,7 @@
  * com a persona; em conversas de projeto a persona é escolhida no cabeçalho da thread.
  * Ordenação alfabética + busca (decisão §11.3); export/import JSON chega na fase 4.
  */
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Bot, Copy, MessageSquarePlus, Pencil, Plus, Trash2 } from 'lucide-react';
 import {
   PERSONA_COLORS,
@@ -222,6 +222,101 @@ function PersonaCard({
 
 /* ── Editor ───────────────────────────────────────────────────────────────── */
 
+/** Emojis sugeridos para personas (domínio pericial/institucional primeiro). */
+const ICON_CHOICES = [
+  '🤖', '🗂️', '📝', '🔍', '🕵️', '⚖️', '🛡️', '📊',
+  '🧾', '📄', '📁', '✉️', '🌐', '🧠', '🔬', '🧮',
+  '🗺️', '💬', '🚨', '🔐', '🏛️', '🧰', '🧪', '📚',
+];
+
+/** Avatar clicável que abre uma paleta de emojis (com campo livre para outros). */
+function IconPicker({ icon, color, onPick }: { icon: string; color: string; onPick: (icon: string) => void }): JSX.Element {
+  const [open, setOpen] = useState(false);
+  const [custom, setCustom] = useState('');
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent): void => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, [open]);
+
+  const pick = (value: string): void => {
+    onPick(value);
+    setCustom('');
+    setOpen(false);
+  };
+
+  return (
+    <div ref={ref} style={{ position: 'relative' }}>
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        title="Escolher ícone"
+        aria-label="Escolher ícone"
+        style={{
+          width: 38,
+          height: 38,
+          borderRadius: 'var(--r-sm)',
+          border: `1px solid color-mix(in srgb, ${personaColorVar(color)} 45%, transparent)`,
+          background: `color-mix(in srgb, ${personaColorVar(color)} 14%, transparent)`,
+          fontSize: 20,
+          cursor: 'pointer',
+          display: 'inline-flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          padding: 0,
+        }}
+      >
+        {icon || '🤖'}
+      </button>
+      {open && (
+        <div className="popover" style={{ width: 292, padding: 10 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(8, 1fr)', gap: 2 }}>
+            {ICON_CHOICES.map((e) => (
+              <button
+                key={e}
+                type="button"
+                onClick={() => pick(e)}
+                aria-label={`Ícone ${e}`}
+                style={{
+                  fontSize: 18,
+                  padding: '5px 0',
+                  border: 'none',
+                  borderRadius: 6,
+                  cursor: 'pointer',
+                  background: e === icon ? 'color-mix(in srgb, var(--green) 18%, transparent)' : 'transparent',
+                }}
+              >
+                {e}
+              </button>
+            ))}
+          </div>
+          <div style={{ display: 'flex', gap: 6, marginTop: 10, alignItems: 'center' }}>
+            <input
+              type="text"
+              value={custom}
+              onChange={(e) => setCustom(e.target.value)}
+              maxLength={4}
+              placeholder="Outro emoji…"
+              style={{ flex: 1, minWidth: 0, height: 30, padding: '0 8px', fontSize: 14 }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && custom.trim()) pick(custom.trim());
+              }}
+            />
+            <button type="button" className="btn ghost" disabled={!custom.trim()} onClick={() => pick(custom.trim())} style={{ height: 30, padding: '0 10px' }}>
+              Usar
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function PersonaEditorModal({ draft, onClose }: { draft: SavePersonaInput; onClose: () => void }): JSX.Element {
   const { savePersona, models, skills } = useApp();
   const [name, setName] = useState(draft.name);
@@ -293,31 +388,45 @@ function PersonaEditorModal({ draft, onClose }: { draft: SavePersonaInput; onClo
           </p>
         </div>
         <div className="modal-body">
-          <div style={{ display: 'grid', gridTemplateColumns: '64px 1fr 140px', gap: 10 }}>
-            <div className="form-field">
+          <div style={{ display: 'flex', gap: 12, alignItems: 'flex-end' }}>
+            <div className="form-field" style={{ flexShrink: 0 }}>
               <label>Ícone</label>
+              <IconPicker icon={icon} color={color} onPick={setIcon} />
+            </div>
+            <div className="form-field" style={{ flex: 1, minWidth: 0 }}>
+              <label>Nome</label>
               <input
                 type="text"
-                value={icon}
-                onChange={(e) => setIcon(e.target.value)}
-                maxLength={4}
-                style={{ textAlign: 'center', fontSize: 18 }}
-                title="Um emoji"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Classificador DCI…"
+                style={{ width: '100%', minWidth: 0, boxSizing: 'border-box' }}
               />
             </div>
-            <div className="form-field">
-              <label>Nome</label>
-              <input type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder="Classificador DCI…" />
-            </div>
-            <div className="form-field">
+            <div className="form-field" style={{ flexShrink: 0 }}>
               <label>Cor</label>
-              <select value={color} onChange={(e) => setColor(e.target.value)}>
+              <div style={{ display: 'flex', gap: 7, alignItems: 'center', height: 38 }}>
                 {PERSONA_COLORS.map((c) => (
-                  <option key={c} value={c}>
-                    {COLOR_LABEL[c]}
-                  </option>
+                  <button
+                    key={c}
+                    type="button"
+                    title={COLOR_LABEL[c]}
+                    aria-label={`Cor ${COLOR_LABEL[c]}`}
+                    onClick={() => setColor(c)}
+                    style={{
+                      width: 22,
+                      height: 22,
+                      borderRadius: '50%',
+                      cursor: 'pointer',
+                      background: personaColorVar(c),
+                      border: '2px solid var(--raise)',
+                      outline: color === c ? `2px solid ${personaColorVar(c)}` : '1px solid var(--line)',
+                      outlineOffset: 1,
+                      padding: 0,
+                    }}
+                  />
                 ))}
-              </select>
+              </div>
             </div>
           </div>
           <div className="form-field">
@@ -330,7 +439,7 @@ function PersonaEditorModal({ draft, onClose }: { draft: SavePersonaInput; onClo
             />
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, alignItems: 'start' }}>
             <div className="form-field">
               <label>Teto de sigilo</label>
               <select value={ceiling} onChange={(e) => setCeiling(e.target.value as SecrecyProfile)}>
@@ -389,14 +498,41 @@ function PersonaEditorModal({ draft, onClose }: { draft: SavePersonaInput; onClo
               <label>Skills habilitadas com esta persona</label>
               <div className="stack" style={{ gap: 6 }}>
                 {skills.map((s) => (
-                  <label key={s.skill_package_id} style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13 }}>
+                  <label
+                    key={s.skill_package_id}
+                    title={s.description || undefined}
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: '16px 190px 1fr',
+                      gap: 8,
+                      alignItems: 'center',
+                      fontSize: 13,
+                      minWidth: 0,
+                    }}
+                  >
                     <input
                       type="checkbox"
                       checked={skillIds.includes(s.skill_package_id)}
                       onChange={() => toggleSkill(s.skill_package_id)}
                     />
-                    <span className="mono" style={{ fontSize: 12 }}>{s.name}</span>
-                    {s.description && <span style={{ fontSize: 11, color: 'var(--muted)' }}>{s.description}</span>}
+                    <span
+                      className="mono"
+                      style={{ fontSize: 12, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}
+                    >
+                      {s.name}
+                    </span>
+                    <span
+                      style={{
+                        fontSize: 11,
+                        color: 'var(--muted)',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                        minWidth: 0,
+                      }}
+                    >
+                      {s.description ?? ''}
+                    </span>
                   </label>
                 ))}
               </div>
