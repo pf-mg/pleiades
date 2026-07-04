@@ -1,6 +1,6 @@
 # F7 — Ferramentas (function calling gerenciado pelo harness)
 
-**Status:** Proposta para detalhamento
+**Status:** Fases 0–2 implementadas (2026-07-04); fases 3–4 (gates, Git/npm, biblioteca) pendentes
 **Data:** 2026-07-03
 **Ordem de implementação:** 4 de 7
 **Requisitos relacionados:** RF-012 (ferramentas locais), RF-013 (permission gates), RF-014 (sandbox), RF-015 (pacotes globais), RF-020 (Python não embarcado)
@@ -193,15 +193,38 @@ checkToolRequirements(toolId: string): Promise<{ ok: boolean; issues: string[] }
 - Caminho fora do workspace → execução bloqueada e auditada.
 - Python ausente para ferramenta Python → mensagem acionável, sem crash (RF-020).
 
-## 9. Questões em aberto (para o detalhamento)
+## 9. Questões em aberto — decisões do detalhamento (2026-07-04)
 
-1. Resultado do spike da API de extensões do Pi (define tudo).
-2. Contrato próprio `ToolPackage` vs. estender `SkillPackage` (proposta: próprio).
-3. Ferramentas **embutidas** do harness (F4 usará `executar_sql`/`descrever_esquema`):
-   mesmas abstrações, instaladas de fábrica e não removíveis? (proposta: sim —
-   "ferramentas do sistema" com selo próprio.)
-4. `execution.kind` futuro: `http` (chamar API interna institucional com allowlist) —
-   incluir já no manifesto como enum reservado?
-5. Assinatura de pacotes (`signature_status`): manter `unsigned` no piloto como os
-   skills, ou exigir hash pinado ao habilitar? 
-6. Limites de recursos do subprocess (CPU/memória) — adiar para a sandbox (RF-014)?
+1. ~~Resultado do spike~~ → **GO**; ver `spike-f7-pi-extensions.md`. Extensões carregam de
+   `$PI_CODING_AGENT_DIR/extensions`, `registerTool` aceita JSON Schema cru com validação
+   pré-`execute`, subprocess + stdin JSON funciona, `--no-tools` suprime tools de extensão.
+   ⚠️ Factory que lança **trava** o Pi em `--print` — o shim embrulha tudo em try/catch.
+2. ~~ToolPackage vs SkillPackage~~ → **contrato próprio `ToolPackage`** (decidido com o usuário).
+3. Ferramentas embutidas do harness (F4): **em aberto** — decidir no detalhamento do F4.
+4. ~~`http` no enum~~ → **sim, reservado**: aceito pelo manifesto, filtrado do registro em runtime.
+5. ~~Assinatura~~ → **`unsigned` no piloto**, como skills; hash/selo de origem ficam na Fase 3.
+6. ~~Limites de recursos~~ → **adiado para a sandbox (RF-014)**; hoje há apenas
+   `timeout_seconds` (máx. 600) com SIGKILL.
+
+## 10. Notas de implementação (Fases 0–2)
+
+- **Contratos** (`packages/contracts`): `ToolManifest*`, `ToolPackage`, `ToolInstallResult`,
+  `ToolRequirementsResult`, `ToolRegistryEntry`/`ToolRegistryFile` (protocolo harness↔shim),
+  `parseToolManifest`. O manifesto ganhou `execution.path_arguments` — declara quais
+  parâmetros são caminhos do workspace, base do bloqueio fora-do-workspace.
+- **Motor** (`packages/project-store`): `json-store.ts` (instalação por pasta com validação
+  prévia do manifesto, `toolOverrides`, `resolveSessionTools`) e `tool-requirements.ts`
+  (diagnóstico RF-020, nunca lança). Ferramentas vivem em `~/.pleiades/pi-home/agent/tools/`.
+- **Shim** (`apps/desktop/src/main/pleiadesToolsExtension.ts`, gravado por
+  `piToolsShim.ts#ensureToolsExtension`): registro por sessão em
+  `tool-registries/<session_id>.json`, caminho via env `PLEIADES_TOOLS_REGISTRY` no spawn —
+  sempre regravado por turno (mesmo vazio), evitando corrida entre sessões concorrentes e
+  ressurreição de ferramentas desabilitadas. Subprocess com env mínimo (PATH/HOME/LANG/TMPDIR),
+  stderr→`onUpdate` (vira `tool_execution_update` na UI), timeout com SIGKILL, saída `json`
+  validada. Tools são **escopadas a projeto** nesta rodada (turnos standalone não as veem).
+- **UI**: view "Skills & Ferramentas" com abas; `ToolCard` com selos de permissão e
+  diagnóstico de requisitos; `ToolsTab` do painel de contexto com herança projeto/thread
+  (tools nativas do Pi viram seção colapsada).
+- **Testes**: `npm test` (vitest) cobre `parseToolManifest` e `checkToolRequirements`;
+  E2E manual validado com `docs/examples/tools/hash_arquivo/` (fixture viva) nos caminhos
+  OpenRouter e Ollama, incluindo o bloqueio de `../fora.txt`.

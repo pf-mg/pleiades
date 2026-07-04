@@ -220,6 +220,137 @@ export const ImportableSkill = z.object({
 });
 export type ImportableSkill = z.infer<typeof ImportableSkill>;
 
+/* ────────────────────────────────────────────────────────────────────────────
+ * Ferramentas — pacotes com manifesto tool.json (F7, RF-012/RF-013/RF-020)
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+/** Como a ferramenta executa. `http` é reservado (rejeitado em runtime nesta fase). */
+export const ToolManifestExecution = z.object({
+  kind: z.enum(['subprocess', 'http']),
+  /** argv; tokens que existirem na pasta da ferramenta são resolvidos para caminho absoluto. */
+  command: z.array(z.string()).min(1),
+  timeout_seconds: z.number().int().positive().max(600).default(120),
+  /** stdout = resultado: JSON ou texto livre. */
+  output: z.enum(['json', 'text']).default('json'),
+  /** Nomes de parâmetros que são caminhos relativos ao workspace (bloqueio fora-do-workspace). */
+  path_arguments: z.array(z.string()).default([]),
+});
+export type ToolManifestExecution = z.infer<typeof ToolManifestExecution>;
+
+/** Permissões declaradas no manifesto — validadas nos gates (fase futura) e exibidas na UI. */
+export const ToolManifestPermissions = z.object({
+  filesystem: z.enum(['none', 'workspace_read', 'workspace_write']).default('workspace_read'),
+  network: z.boolean().default(false),
+  runs_external_binary: z.boolean().default(false),
+});
+export type ToolManifestPermissions = z.infer<typeof ToolManifestPermissions>;
+
+/** Pré-requisitos diagnosticáveis (RF-020: mensagem acionável, nunca crash). */
+export const ToolManifestRequirements = z.object({
+  binaries: z.array(z.string()).default([]),
+  python_packages: z.array(z.string()).default([]),
+});
+export type ToolManifestRequirements = z.infer<typeof ToolManifestRequirements>;
+
+/** Manifesto `tool.json` de um pacote de ferramenta (feature-f7 §2). */
+export const ToolManifest = z
+  .object({
+    /** Nome visto pelo modelo. */
+    name: z.string().regex(/^[a-z0-9_]+$/, 'nome deve conter apenas [a-z0-9_]'),
+    title: z.string(),
+    description: z.string(),
+    version: z.string().default('0.0.0'),
+    /** JSON Schema (subset draft-07) dos argumentos; deve ser um schema de objeto. */
+    parameters: z.record(z.unknown()),
+    execution: ToolManifestExecution,
+    permissions: ToolManifestPermissions.default({}),
+    requirements: ToolManifestRequirements.default({}),
+  })
+  .superRefine((manifest, ctx) => {
+    if ((manifest.parameters as { type?: unknown }).type !== 'object') {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['parameters'],
+        message: 'parameters deve ser um JSON Schema com "type": "object"',
+      });
+    }
+  });
+export type ToolManifest = z.infer<typeof ToolManifest>;
+
+/** Pacote de ferramenta instalado no dir isolado do Pi (contrato próprio, não SkillPackage). */
+export const ToolPackage = z.object({
+  tool_package_id: z.string(),
+  name: z.string(),
+  title: z.string(),
+  description: z.string(),
+  version: z.string(),
+  manifest: ToolManifest,
+  origin: z.enum(['local', 'global', 'pleiades_server', 'repository', 'manual', 'unknown']),
+  install_path: z.string(),
+  enabled: z.boolean(),
+  hash: z.string().default(''),
+  signature_status: z.enum(['unsigned', 'valid', 'invalid', 'unknown']).default('unsigned'),
+  installed_at: z.string(),
+  updated_at: z.string(),
+});
+export type ToolPackage = z.infer<typeof ToolPackage>;
+
+export interface ToolInstallResult {
+  ok: boolean;
+  error?: string;
+  /** The package that was just installed (when ok). */
+  pkg?: ToolPackage;
+  /** Refreshed global package list after the install. */
+  packages: ToolPackage[];
+}
+
+/** Diagnóstico de pré-requisitos de uma ferramenta (RF-020). */
+export interface ToolRequirementsResult {
+  ok: boolean;
+  issues: string[];
+}
+
+/**
+ * Entrada do registro por sessão lido pela extensão-shim do Pi
+ * (`PLEIADES_TOOLS_REGISTRY` → `tool-registries/<session_id>.json`).
+ */
+export interface ToolRegistryEntry {
+  tool_package_id: string;
+  name: string;
+  title: string;
+  description: string;
+  parameters: Record<string, unknown>;
+  execution: ToolManifestExecution;
+  permissions: ToolManifestPermissions;
+  /** Pasta instalada da ferramenta (para resolver tokens do command). */
+  tool_dir: string;
+}
+
+/** Envelope do registro por sessão — protocolo harness ↔ shim. */
+export interface ToolRegistryFile {
+  version: 1;
+  workspace_root: string;
+  tools: ToolRegistryEntry[];
+}
+
+/** Parseia e valida um `tool.json`, com erros acionáveis em pt-BR. */
+export function parseToolManifest(json: string): ToolManifest {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(json);
+  } catch (err) {
+    throw new Error(`tool.json não é JSON válido: ${(err as Error).message}`);
+  }
+  const parsed = ToolManifest.safeParse(raw);
+  if (!parsed.success) {
+    const issues = parsed.error.issues
+      .map((issue) => `${issue.path.join('.') || '(raiz)'}: ${issue.message}`)
+      .join('; ');
+    throw new Error(`tool.json inválido — ${issues}`);
+  }
+  return parsed.data;
+}
+
 export const ThreadPackageSelection = z.object({
   session_id: z.string(),
   package_id: z.string(),
@@ -829,6 +960,16 @@ export interface PleiadesClient {
   listImportableSkills(): Promise<ImportableSkill[]>;
   /** Copy a global skill into the isolated Pi dir; returns the refreshed installed list. */
   importSkill(name: string): Promise<SkillPackage[]>;
+
+  /** Ferramentas (F7) — pacotes com manifesto tool.json, isolados no dir do Pi embarcado. */
+  listToolPackages(): Promise<ToolPackage[]>;
+  /** Instala uma ferramenta (nesta fase: apenas kind 'folder'). */
+  installToolPackage(source: SkillInstallSource): Promise<ToolInstallResult>;
+  setToolPackageEnabled(toolId: string, enabled: boolean): Promise<ToolPackage[]>;
+  removeToolPackage(toolId: string): Promise<ToolPackage[]>;
+  /** Diagnóstico: verifica requirements (binários, pacotes python) com resultado acionável (RF-020). */
+  checkToolRequirements(toolId: string): Promise<ToolRequirementsResult>;
+
   listAuditEvents(): Promise<AuditEvent[]>;
 
   /** Approve/deny a pending permission gate (RF-013). */

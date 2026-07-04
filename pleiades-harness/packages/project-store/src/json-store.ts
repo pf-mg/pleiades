@@ -30,6 +30,10 @@ import {
   type ImportableSkill,
   type SkillInstallSource,
   type SkillPackage,
+  type ToolManifest,
+  type ToolPackage,
+  type ToolRegistryEntry,
+  parseToolManifest,
 } from '@pleiades/contracts';
 
 const iso = (): string => new Date().toISOString();
@@ -63,10 +67,25 @@ export function embeddedPiSkillsDir(): string {
   return path.join(dataDir(), 'pi-home', 'agent', 'skills');
 }
 
+/**
+ * Isolated tools dir of the embedded Pi: `<PI_CODING_AGENT_DIR>/tools` (F7).
+ * Sibling of `skills/`; each subdir is an installed tool package with a `tool.json`.
+ */
+export function embeddedPiToolsDir(): string {
+  return path.join(dataDir(), 'pi-home', 'agent', 'tools');
+}
+
 /** Per-package metadata the disk scan can't recover (enable state, install origin). */
 interface SkillOverride {
   enabled?: boolean;
   origin?: SkillPackage['origin'];
+  installed_at?: string;
+}
+
+/** Per-tool metadata the disk scan can't recover (mirror of SkillOverride — F7). */
+interface ToolOverride {
+  enabled?: boolean;
+  origin?: ToolPackage['origin'];
   installed_at?: string;
 }
 
@@ -77,6 +96,7 @@ interface Persisted {
   messages: Record<string, ChatMessage[]>;
   audit: AuditEvent[];
   skillOverrides?: Record<string, SkillOverride>;
+  toolOverrides?: Record<string, ToolOverride>;
   promptTemplates?: PromptTemplate[];
   personas?: Persona[];
 }
@@ -126,6 +146,7 @@ const dedupe = (values: string[]): string[] => [...new Set(values)];
 export class JsonStore {
   private file: string;
   private skillsDir: string;
+  private toolsDir: string;
   private state: Persisted;
   private defaultModel: string;
 
@@ -134,6 +155,8 @@ export class JsonStore {
     fs.mkdirSync(dir, { recursive: true });
     this.skillsDir = embeddedPiSkillsDir();
     fs.mkdirSync(this.skillsDir, { recursive: true });
+    this.toolsDir = embeddedPiToolsDir();
+    fs.mkdirSync(this.toolsDir, { recursive: true });
     this.file = path.join(dir, 'store.json');
     this.defaultModel = defaultModel;
     this.state = this.load();
@@ -552,6 +575,122 @@ export class JsonStore {
     this.persist();
     return this.listSkillPackages();
   }
+  /* ── ferramentas (F7 — isoladas em agentDir/tools, espelhando o fluxo de skills) ── */
+
+  listToolPackages(): ToolPackage[] {
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(this.toolsDir, { withFileTypes: true });
+    } catch {
+      entries = [];
+    }
+    const overrides = this.state.toolOverrides ?? {};
+    return entries
+      .filter((e) => e.isDirectory())
+      .map((e) => {
+        const pkg = readToolPackage(path.join(this.toolsDir, e.name), e.name);
+        const ov = overrides[pkg.tool_package_id];
+        if (!ov) return pkg;
+        return {
+          ...pkg,
+          enabled: pkg.enabled && (ov.enabled ?? true),
+          origin: ov.origin ?? pkg.origin,
+          installed_at: ov.installed_at ?? pkg.installed_at,
+        };
+      })
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  /** Instala uma ferramenta por pasta (Git/npm ficam para a próxima fase — feature-f7 §7). */
+  installToolPackage(source: SkillInstallSource): ToolPackage {
+    const location = source.location.trim();
+    if (!location) throw new Error('Informe a origem do pacote.');
+    if (source.kind !== 'folder') {
+      throw new Error('Instalação de ferramentas por Git/npm chega na próxima fase — use uma pasta local.');
+    }
+
+    const src = location.startsWith('~') ? path.join(os.homedir(), location.slice(1)) : location;
+    let stat: fs.Stats;
+    try {
+      stat = fs.statSync(src);
+    } catch {
+      throw new Error(`Pasta não encontrada: ${src}`);
+    }
+    if (!stat.isDirectory()) throw new Error('A origem precisa ser uma pasta.');
+
+    // Valida o manifesto ANTES de copiar: pacote quebrado nunca entra no dir gerenciado.
+    let manifestJson: string;
+    try {
+      manifestJson = fs.readFileSync(path.join(src, 'tool.json'), 'utf8');
+    } catch {
+      throw new Error('A pasta não contém um tool.json (manifesto obrigatório de ferramenta).');
+    }
+    parseToolManifest(manifestJson);
+
+    const destName = sanitizeSkillDirName(skillDirNameFor(source));
+    const dest = path.join(this.toolsDir, destName);
+    if (fs.existsSync(dest)) {
+      throw new Error(`Já existe uma ferramenta instalada em "${destName}". Remova-a antes de reinstalar.`);
+    }
+
+    try {
+      fs.cpSync(src, dest, { recursive: true });
+    } catch (err) {
+      fs.rmSync(dest, { recursive: true, force: true });
+      throw new Error(installErrorMessage('folder', err));
+    }
+
+    const pkg = readToolPackage(dest, destName);
+    const overrides = (this.state.toolOverrides ??= {});
+    overrides[pkg.tool_package_id] = { enabled: true, origin: 'local', installed_at: iso() };
+    this.persist();
+    return { ...pkg, origin: 'local', enabled: true };
+  }
+
+  setToolPackageEnabled(toolId: string, enabled: boolean): ToolPackage[] {
+    const overrides = (this.state.toolOverrides ??= {});
+    overrides[toolId] = { ...overrides[toolId], enabled };
+    this.persist();
+    return this.listToolPackages();
+  }
+
+  removeToolPackage(toolId: string): ToolPackage[] {
+    const pkg = this.listToolPackages().find((p) => p.tool_package_id === toolId);
+    if (!pkg) throw new Error('Ferramenta não encontrada.');
+
+    const target = path.resolve(pkg.install_path);
+    const root = path.resolve(this.toolsDir);
+    const rel = path.relative(root, target);
+    const managed = rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
+    if (!managed) throw new Error('Ferramenta fora do diretório gerenciado; remova manualmente.');
+
+    fs.rmSync(target, { recursive: true, force: true });
+    if (this.state.toolOverrides) delete this.state.toolOverrides[toolId];
+    this.persist();
+    return this.listToolPackages();
+  }
+
+  /**
+   * Ferramentas visíveis para um turno da sessão: habilitadas globalmente E na thread
+   * (`session.enabled_tool_ids`, semeado do projeto/persona na criação). Entradas com
+   * `kind: 'http'` (reservado) ficam fora do registro do shim.
+   */
+  resolveSessionTools(session: Session): ToolRegistryEntry[] {
+    return this.listToolPackages()
+      .filter((pkg) => pkg.enabled && session.enabled_tool_ids.includes(pkg.tool_package_id))
+      .filter((pkg) => pkg.manifest.execution.kind === 'subprocess')
+      .map((pkg) => ({
+        tool_package_id: pkg.tool_package_id,
+        name: pkg.manifest.name,
+        title: pkg.manifest.title,
+        description: pkg.manifest.description,
+        parameters: pkg.manifest.parameters,
+        execution: pkg.manifest.execution,
+        permissions: pkg.manifest.permissions,
+        tool_dir: pkg.install_path,
+      }));
+  }
+
   listAuditEvents(): AuditEvent[] {
     return structuredClone(this.state.audit).sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp));
   }
@@ -631,6 +770,48 @@ function readSkillManifest(dir: string, name: string): SkillPackage {
     hash: '',
     signature_status: 'unsigned',
     declared_permissions: declared,
+    installed_at: iso(),
+    updated_at: iso(),
+  };
+}
+
+/**
+ * Lê um pacote de ferramenta instalado. Manifesto ausente/inválido não crasha: o pacote
+ * aparece desabilitado com o erro na descrição, para a UI mostrar o porquê (RF-020).
+ */
+function readToolPackage(dir: string, dirName: string): ToolPackage {
+  let manifest: ToolManifest | null = null;
+  let error: string | null = null;
+  try {
+    manifest = parseToolManifest(fs.readFileSync(path.join(dir, 'tool.json'), 'utf8'));
+  } catch (err) {
+    error = (err as Error).message;
+  }
+
+  const fallbackName = dirName.toLowerCase().replace(/[^a-z0-9_]/g, '_').replace(/^_+|_+$/g, '') || 'ferramenta';
+  const effective: ToolManifest = manifest ?? {
+    name: fallbackName,
+    title: dirName,
+    description: error ?? 'tool.json ausente',
+    version: '0.0.0',
+    parameters: { type: 'object' },
+    execution: { kind: 'subprocess', command: ['false'], timeout_seconds: 1, output: 'text', path_arguments: [] },
+    permissions: { filesystem: 'none', network: false, runs_external_binary: false },
+    requirements: { binaries: [], python_packages: [] },
+  };
+
+  return {
+    tool_package_id: `tool_${dirName}`,
+    name: effective.name,
+    title: effective.title,
+    description: error ? `tool.json inválido: ${error}` : effective.description,
+    version: effective.version,
+    manifest: effective,
+    origin: 'unknown',
+    install_path: dir,
+    enabled: manifest !== null,
+    hash: '',
+    signature_status: 'unsigned',
     installed_at: iso(),
     updated_at: iso(),
   };

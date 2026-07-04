@@ -10,7 +10,7 @@ import {
   ShieldCheck,
   Wrench,
 } from 'lucide-react';
-import type { GitProjectState, Project, Session, SkillPackage, WorkspaceFile } from '@pleiades/contracts';
+import type { GitProjectState, Project, Session, SkillPackage, ToolPackage, WorkspaceFile } from '@pleiades/contracts';
 import { getClient } from '../client';
 import { useApp, useActiveSession } from '../store';
 import { fileSize } from '../util';
@@ -339,8 +339,111 @@ function SkillsTab({ project }: { project: Project }): JSX.Element {
   );
 }
 
+/** F7 — ferramentas instaladas: herança do projeto + sobrescrita por thread (como SkillsTab). */
 function ToolsTab({ project }: { project: Project }): JSX.Element {
-  const tools = [
+  const { tools, patchSession } = useApp();
+  const session = useActiveSession();
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [showNative, setShowNative] = useState(false);
+
+  const toggle = async (tool: ToolPackage, enabled: boolean): Promise<void> => {
+    if (!session) return;
+    const next = enabled
+      ? [...new Set([...session.enabled_tool_ids, tool.tool_package_id])]
+      : session.enabled_tool_ids.filter((id) => id !== tool.tool_package_id);
+    setBusyId(tool.tool_package_id);
+    try {
+      await patchSession({ enabled_tool_ids: next });
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  return (
+    <div>
+      <div className="ctx-section-title eyebrow">Ferramentas ativas</div>
+      {!session && (
+        <p style={{ color: 'var(--faint)', fontSize: 11.5, lineHeight: 1.5 }}>
+          Abra ou crie uma conversa para selecionar ferramentas nesta thread.
+        </p>
+      )}
+      {tools.length === 0 && (
+        <p style={{ color: 'var(--faint)', fontSize: 11.5, lineHeight: 1.5 }}>
+          Nenhuma ferramenta instalada. Instale em <b>Skills & Ferramentas</b> (painel lateral) para usá-las aqui.
+        </p>
+      )}
+      {tools.map((tool) => {
+        const inherited = project.default_tool_ids.includes(tool.tool_package_id);
+        const enabled = !!session && session.enabled_tool_ids.includes(tool.tool_package_id);
+        const overridden = !!session && enabled !== inherited;
+        const disabled = !session || busyId === tool.tool_package_id || !tool.enabled;
+        const risky = tool.manifest.permissions.network || tool.manifest.permissions.filesystem === 'workspace_write';
+        return (
+          <div className="skill-row" key={tool.tool_package_id}>
+            <div className="si">
+              <b className="mono" style={{ fontSize: 12.5 }}>{tool.name}</b>
+              <div className="sm">
+                <span className="mono">{tool.version}</span>
+                {risky && (
+                  <span className="tag" style={{ fontSize: 10, color: 'var(--amber-ink)' }}>
+                    {tool.manifest.permissions.network ? 'rede' : 'escrita'}
+                  </span>
+                )}
+                {!tool.enabled ? (
+                  <span style={{ color: 'var(--amber-ink)' }}>desabilitada globalmente</span>
+                ) : overridden ? (
+                  <span style={{ color: 'var(--amber-ink)' }}>{enabled ? 'ativada na thread' : 'desativada na thread'}</span>
+                ) : inherited ? (
+                  <span style={{ color: 'var(--green-ink)' }}>herdada do projeto</span>
+                ) : null}
+              </div>
+            </div>
+            <button
+              type="button"
+              className="toggle"
+              data-on={enabled}
+              disabled={disabled}
+              title={
+                !tool.enabled
+                  ? 'Ferramenta desabilitada globalmente em Skills & Ferramentas'
+                  : enabled
+                    ? 'Ativa nesta thread — clique para desativar'
+                    : 'Inativa — clique para ativar nesta thread'
+              }
+              aria-label={`${enabled ? 'Desativar' : 'Ativar'} ${tool.name} nesta thread`}
+              onClick={() => void toggle(tool, !enabled)}
+            />
+          </div>
+        );
+      })}
+
+      <button
+        type="button"
+        className="ctx-section-title eyebrow"
+        style={{ marginTop: 14, display: 'flex', gap: 4, alignItems: 'center', background: 'none', border: 0, padding: 0, cursor: 'pointer' }}
+        onClick={() => setShowNative((v) => !v)}
+        aria-expanded={showNative}
+      >
+        <ChevronRight
+          size={12}
+          style={{ transform: showNative ? 'rotate(90deg)' : 'none', transition: 'transform .2s' }}
+        />
+        Ferramentas do Pi (nativas) — perfil {profileLabel(project.permission_profile)}
+      </button>
+      {showNative && <NativeToolsList project={project} />}
+
+      <p style={{ color: 'var(--faint)', fontSize: 11.5, marginTop: 12, lineHeight: 1.5, display: 'flex', gap: 6 }}>
+        <ShieldCheck size={14} style={{ flexShrink: 0, marginTop: 1 }} />
+        O modelo solicita a chamada; quem executa é o harness, validando argumentos contra o manifesto e
+        bloqueando caminhos fora do workspace.
+      </p>
+    </div>
+  );
+}
+
+/** Políticas das ferramentas nativas do Pi (exibição — controladas pelo perfil do projeto). */
+function NativeToolsList({ project }: { project: Project }): JSX.Element {
+  const native = [
     { name: 'ler_arquivo', scope: 'workspace', danger: false, on: true },
     { name: 'buscar', scope: 'workspace', danger: false, on: true },
     { name: 'aplicar_patch', scope: 'workspace · aprovação', danger: false, on: project.write_policy !== 'denied' },
@@ -350,8 +453,7 @@ function ToolsTab({ project }: { project: Project }): JSX.Element {
   ];
   return (
     <div>
-      <div className="ctx-section-title eyebrow">Perfil: {profileLabel(project.permission_profile)}</div>
-      {tools.map((t) => (
+      {native.map((t) => (
         <div className="skill-row" key={t.name}>
           <div className="si">
             <b className="mono" style={{ fontSize: 12.5 }}>
@@ -369,10 +471,6 @@ function ToolsTab({ project }: { project: Project }): JSX.Element {
           />
         </div>
       ))}
-      <p style={{ color: 'var(--faint)', fontSize: 11.5, marginTop: 12, lineHeight: 1.5, display: 'flex', gap: 6 }}>
-        <ShieldCheck size={14} style={{ flexShrink: 0, marginTop: 1 }} />
-        Ferramentas perigosas ficam bloqueadas; o subprocesso Pi e scripts Python rodam sob a mesma sandbox.
-      </p>
     </div>
   );
 }

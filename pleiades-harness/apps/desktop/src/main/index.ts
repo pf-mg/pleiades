@@ -6,7 +6,7 @@ import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import type { HarnessEvent } from '@pleiades/contracts';
 import type { OpenDialogOptions } from 'electron';
 import type { Backend } from '@shared/backend';
-import { embeddedPiSkillsDir } from '@pleiades/project-store/json-store';
+import { embeddedPiSkillsDir, embeddedPiToolsDir } from '@pleiades/project-store/json-store';
 import { createRealBackend } from './realBackend';
 import { registerPiLoginTerminalIpc } from './piLoginTerminal';
 
@@ -23,7 +23,9 @@ const INVOKABLE = [
   'listPersonas', 'savePersona', 'deletePersona',
   'listPromptTemplates', 'savePromptTemplate', 'deletePromptTemplate', 'markTemplateUsed', 'importPromptTemplates',
   'listSkillPackages', 'installSkillPackage',
-  'setSkillPackageEnabled', 'removeSkillPackage', 'listImportableSkills', 'importSkill', 'listAuditEvents',
+  'setSkillPackageEnabled', 'removeSkillPackage', 'listImportableSkills', 'importSkill',
+  'listToolPackages', 'installToolPackage', 'setToolPackageEnabled', 'removeToolPackage', 'checkToolRequirements',
+  'listAuditEvents',
   'resolvePermission', 'resolveDiff',
 ] as const;
 
@@ -99,18 +101,20 @@ function registerIpc(backend: Backend): void {
     },
   );
 
-  // Abre a pasta de uma skill instalada no gerenciador de arquivos do SO, para edição
-  // externa. Só aceita caminhos dentro da pasta de skills do Pi embutido.
+  // Abre a pasta de uma skill ou ferramenta instalada no gerenciador de arquivos do SO,
+  // para edição externa. Só aceita caminhos dentro dos dirs gerenciados do Pi embutido.
   ipcMain.handle('pleiades:open-skill-folder', async (_e, installPath: unknown) => {
     try {
       if (typeof installPath !== 'string' || !installPath.trim() || installPath.includes('\0')) {
         throw new Error('caminho inválido');
       }
-      const root = resolve(embeddedPiSkillsDir());
       const target = resolve(installPath);
-      const rel = relative(root, target);
-      if (!rel || rel.startsWith('..') || isAbsolute(rel)) {
-        throw new Error('caminho fora da pasta de skills');
+      const managed = [embeddedPiSkillsDir(), embeddedPiToolsDir()].some((dir) => {
+        const rel = relative(resolve(dir), target);
+        return !!rel && !rel.startsWith('..') && !isAbsolute(rel);
+      });
+      if (!managed) {
+        throw new Error('caminho fora das pastas gerenciadas');
       }
       if (!existsSync(target)) {
         throw new Error('pasta não encontrada');

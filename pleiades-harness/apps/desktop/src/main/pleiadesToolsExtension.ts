@@ -1,0 +1,195 @@
+// pleiades-shim-version: 1
+/**
+ * Extensão-shim do PLEIADES para o Pi embarcado (F7 — feature-f7-ferramentas.md §3).
+ *
+ * Este arquivo NÃO roda no Electron: o harness copia seu código-fonte (via import ?raw
+ * em piToolsShim.ts) para `<PI_CODING_AGENT_DIR>/extensions/pleiades-tools.ts`, de onde
+ * o Pi o carrega a cada spawn. Ele lê o registro de ferramentas da sessão corrente
+ * (caminho em PLEIADES_TOOLS_REGISTRY) e registra cada uma via pi.registerTool(),
+ * executando o subprocess do manifesto com o protocolo stdin JSON.
+ *
+ * Regra de ouro (aprendida no spike): uma exceção não capturada na factory TRAVA o Pi
+ * em modo --print. Tudo aqui degrada para "sem ferramentas" com log no stderr.
+ */
+import { spawn } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import { isAbsolute, join, relative, resolve } from 'node:path';
+
+interface ShimExecution {
+  kind: string;
+  command: string[];
+  timeout_seconds: number;
+  output: 'json' | 'text';
+  path_arguments: string[];
+}
+
+interface ShimRegistryEntry {
+  tool_package_id: string;
+  name: string;
+  title: string;
+  description: string;
+  parameters: Record<string, unknown>;
+  execution: ShimExecution;
+  tool_dir: string;
+}
+
+interface ShimRegistry {
+  version: number;
+  workspace_root: string;
+  tools: ShimRegistryEntry[];
+}
+
+interface ToolResult {
+  content: Array<{ type: 'text'; text: string }>;
+  details: Record<string, unknown>;
+}
+
+type OnUpdate = ((update: ToolResult) => void) | undefined;
+
+const log = (message: string): void => console.error(`[pleiades-tools] ${message}`);
+
+export default function (pi: {
+  registerTool: (definition: Record<string, unknown>) => void;
+}): void {
+  try {
+    const registryPath = process.env.PLEIADES_TOOLS_REGISTRY;
+    if (!registryPath) return; // turno sem ferramentas — nada a fazer
+    let registry: ShimRegistry;
+    try {
+      registry = JSON.parse(readFileSync(registryPath, 'utf8')) as ShimRegistry;
+    } catch (err) {
+      log(`registro ilegível (${registryPath}): ${(err as Error).message}`);
+      return;
+    }
+    if (!registry || registry.version !== 1 || !Array.isArray(registry.tools)) {
+      log(`registro em formato inesperado (${registryPath}) — ignorando`);
+      return;
+    }
+
+    for (const entry of registry.tools) {
+      try {
+        if (entry.execution.kind !== 'subprocess') continue; // 'http' é reservado
+        pi.registerTool({
+          name: entry.name,
+          label: entry.title,
+          description: entry.description,
+          parameters: entry.parameters,
+          execute: (
+            _toolCallId: string,
+            params: Record<string, unknown>,
+            signal: AbortSignal | undefined,
+            onUpdate: OnUpdate,
+          ) => executeSubprocess(entry, params, registry.workspace_root, signal, onUpdate),
+        });
+      } catch (err) {
+        log(`falha ao registrar "${entry.name}": ${(err as Error).message}`);
+      }
+    }
+  } catch (err) {
+    log(`falha inesperada na inicialização: ${(err as Error).message}`);
+  }
+}
+
+function executeSubprocess(
+  entry: ShimRegistryEntry,
+  params: Record<string, unknown>,
+  workspaceRoot: string,
+  signal: AbortSignal | undefined,
+  onUpdate: OnUpdate,
+): Promise<ToolResult> {
+  // Bloqueio fora-do-workspace: argumentos declarados como caminho precisam resolver
+  // para dentro do workspace (mesma regra das menções @ — feature-f7 §4).
+  for (const argName of entry.execution.path_arguments) {
+    const value = params[argName];
+    if (typeof value !== 'string' || !value) continue;
+    const cleaned = value.startsWith('@') ? value.slice(1) : value;
+    const resolved = resolve(workspaceRoot, cleaned);
+    const rel = relative(resolve(workspaceRoot), resolved);
+    if (rel.startsWith('..') || isAbsolute(rel)) {
+      return Promise.reject(new Error(`Caminho fora do workspace bloqueado: ${value}`));
+    }
+    if (cleaned !== value) params[argName] = cleaned;
+  }
+
+  const [program, ...rest] = entry.execution.command;
+  if (!program) return Promise.reject(new Error('Manifesto sem comando executável.'));
+  // Tokens que existem na pasta da ferramenta viram caminho absoluto, para
+  // ["python3", "run.py"] funcionar com cwd = workspace.
+  const argv = rest.map((token) => {
+    const inToolDir = join(entry.tool_dir, token);
+    return existsSync(inToolDir) ? inToolDir : token;
+  });
+
+  const timeoutMs = Math.max(1, entry.execution.timeout_seconds) * 1000;
+
+  return new Promise<ToolResult>((resolvePromise, reject) => {
+    const child = spawn(program, argv, {
+      cwd: workspaceRoot,
+      // Ambiente mínimo e explícito: segredos do app não vazam para a ferramenta (RF-014).
+      env: {
+        PATH: process.env.PATH ?? '',
+        HOME: process.env.HOME ?? '',
+        LANG: process.env.LANG ?? '',
+        TMPDIR: process.env.TMPDIR ?? '',
+      },
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+
+    let stdout = '';
+    let stderr = '';
+    let settled = false;
+    const finish = (fn: () => void): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      fn();
+    };
+
+    const timer = setTimeout(() => {
+      child.kill('SIGKILL');
+      finish(() => reject(new Error(`Ferramenta "${entry.name}" excedeu o tempo limite de ${entry.execution.timeout_seconds}s.`)));
+    }, timeoutMs);
+
+    signal?.addEventListener('abort', () => {
+      child.kill('SIGKILL');
+      finish(() => reject(new Error(`Ferramenta "${entry.name}" cancelada.`)));
+    });
+
+    child.stdout.on('data', (chunk: Buffer) => {
+      stdout += chunk.toString();
+    });
+    child.stderr.on('data', (chunk: Buffer) => {
+      stderr += chunk.toString();
+      onUpdate?.({ content: [{ type: 'text', text: stderr.slice(-2000) }], details: {} });
+    });
+    child.on('error', (err: Error) => {
+      finish(() => reject(new Error(`Não foi possível executar "${program}": ${err.message}`)));
+    });
+    child.on('close', (code: number | null) => {
+      finish(() => {
+        if (code !== 0) {
+          reject(new Error(`Ferramenta "${entry.name}" falhou (exit ${code ?? 'desconhecido'}): ${stderr.slice(-1000) || 'sem stderr'}`));
+          return;
+        }
+        const text = stdout.trim();
+        if (entry.execution.output === 'json') {
+          try {
+            JSON.parse(text);
+          } catch {
+            reject(new Error(`Ferramenta "${entry.name}" declara saída JSON mas produziu: ${text.slice(0, 300)}`));
+            return;
+          }
+        }
+        resolvePromise({ content: [{ type: 'text', text }], details: {} });
+      });
+    });
+
+    try {
+      child.stdin.write(JSON.stringify({ arguments: params, workspace_root: workspaceRoot }));
+      child.stdin.end();
+    } catch (err) {
+      child.kill('SIGKILL');
+      finish(() => reject(new Error(`Falha ao enviar argumentos: ${(err as Error).message}`)));
+    }
+  });
+}
