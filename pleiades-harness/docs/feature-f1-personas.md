@@ -138,6 +138,26 @@ Persistência: seção `personas` em `~/.pleiades/store.json`.
 
 ## 6. UI
 
+### 6.0 Pontos de entrada (como uma conversa com persona começa)
+
+1. **Galeria → "Conversar" (fluxo principal):** cria conversa **avulsa** já com
+   `persona_id` e o modelo padrão da persona (respeitando o teto), navega para a view
+   de conversa vazia com os quebra-gelos visíveis.
+2. **Seletor no cabeçalho da thread vazia:** o `+` da Sidebar segue criando conversa
+   sem persona (avulsa ou de projeto). Enquanto a conversa está vazia, o cabeçalho
+   mostra um chip "Sem assistente ▾" com picker de personas. **Após a primeira mensagem
+   enviada, a persona trava** — uma conversa tem no máximo uma persona, do início ao
+   fim (política efetiva estável; o hash por mensagem cobre edições da persona entre
+   turnos, não trocas de persona).
+3. **Em projeto:** `persona_id` e `project_id` coexistem em `Session`; a política
+   efetiva é a interseção do §7. Na fase 3, `Project.default_persona_id` pré-seleciona
+   a persona em conversas novas do projeto (destravável antes da primeira mensagem).
+
+Fora do MVP: "Conversar neste projeto…" direto do card da galeria (o ponto 2 cobre o
+caso com menos UI; promover se houver demanda).
+
+### 6.1 Telas
+
 1. **Nova view "Assistentes" no Rail:** galeria de cards (ícone, nome, descrição, teto de
    sigilo como selo colorido — mesma linguagem visual dos caminhos de inferência),
    botão "Conversar" em cada card.
