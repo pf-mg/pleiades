@@ -357,7 +357,7 @@ function TemplateEditorModal({
 
   return (
     <div className="scrim" onMouseDown={onClose}>
-      <div className="modal" style={{ maxWidth: 760 }} onMouseDown={(e) => e.stopPropagation()}>
+      <div className="modal" style={{ width: 'min(860px, 100%)' }} onMouseDown={(e) => e.stopPropagation()}>
         <div className="modal-head">
           <h3>{draft.template_id ? 'Editar template' : 'Novo template'}</h3>
           <p>
