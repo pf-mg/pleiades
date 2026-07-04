@@ -1,0 +1,34 @@
+{
+  "name": "hash_arquivo",
+  "title": "Hash de arquivo",
+  "description": "Calcula o hash criptográfico de um arquivo do workspace. Use quando o usuário pedir o hash, checksum ou impressão digital de um arquivo.",
+  "version": "1.0.0",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "arquivo": { "type": "string", "description": "Caminho relativo ao workspace" },
+      "algoritmo": {
+        "type": "string",
+        "enum": ["sha256", "sha1", "md5"],
+        "description": "Algoritmo de hash (padrão: sha256)"
+      }
+    },
+    "required": ["arquivo"]
+  },
+  "execution": {
+    "kind": "subprocess",
+    "command": ["python3", "run.py"],
+    "timeout_seconds": 30,
+    "output": "json",
+    "path_arguments": ["arquivo"]
+  },
+  "permissions": {
+    "filesystem": "workspace_read",
+    "network": false,
+    "runs_external_binary": true
+  },
+  "requirements": {
+    "binaries": ["python3"],
+    "python_packages": []
+  }
+}

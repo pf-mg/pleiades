@@ -14,7 +14,7 @@ import { appendFileSync, mkdirSync, readFileSync, readdirSync, writeFileSync } f
 import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { promisify } from 'node:util';
-import type { HarnessEventType, ModelEndpoint, Project, SendMessageInput, Session } from '@pleiades/contracts';
+import type { HarnessEventType, ModelEndpoint, Project, SendMessageInput, Session, ToolRegistryEntry } from '@pleiades/contracts';
 import { resolveRoot } from '@pleiades/project-store/fs-workspace';
 import {
   DEFAULT_PI_TIMEOUT_SECONDS,
@@ -23,6 +23,7 @@ import {
   loadSettings,
 } from '@pleiades/project-store/settings';
 import { piConfigDir, resolvePiRuntime, type PiRuntime } from './piRuntime';
+import { ensureToolsExtension, writeSessionToolRegistry } from './piToolsShim';
 
 const run = promisify(execFile);
 const BASE_PATHS = [
@@ -85,12 +86,12 @@ export class PiHarness {
   }
 
   /** Spawna o Pi em modo streaming (turnos agênticos). */
-  private spawnPi(args: string[], cwd: string) {
+  private spawnPi(args: string[], cwd: string, extraEnv: NodeJS.ProcessEnv = {}) {
     const rt = this.runtime;
     return spawn(rt.command, [...rt.prefixArgs, ...args], {
       cwd,
       shell: rt.source === 'system' && process.platform === 'win32',
-      env: { ...process.env, ...rt.env, PATH: augmentedPath() },
+      env: { ...process.env, ...rt.env, PATH: augmentedPath(), ...extraEnv },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
   }
@@ -151,12 +152,21 @@ export class PiHarness {
     messageId: string,
     persist: (text: string) => void,
     persona: PiPersonaContext | null = null,
+    tools: ToolRegistryEntry[] | null = null,
   ): Promise<void> {
     if (!(await this.available())) throw new Error('Runtime do Pi indisponível');
 
     const command = this.commandLabel();
     const args = piArgs(session, input, !!project, persona);
     const cwd = project ? resolveRoot(project.root_path) : standaloneCwd();
+
+    // F7 — ferramentas por sessão: o registro é regravado a cada turno (mesmo vazio,
+    // para não ressuscitar ferramentas desabilitadas) e o shim o lê via env var.
+    const extraEnv: NodeJS.ProcessEnv = {};
+    if (project) {
+      ensureToolsExtension();
+      extraEnv.PLEIADES_TOOLS_REGISTRY = writeSessionToolRegistry(session.session_id, cwd, tools ?? []);
+    }
     const toolCallId = `pi_${Date.now().toString(36)}`;
     let full = '';
     let stderr = '';
@@ -190,7 +200,7 @@ export class PiHarness {
     });
 
     await new Promise<void>((resolve, reject) => {
-      const child = this.spawnPi(args, cwd);
+      const child = this.spawnPi(args, cwd, extraEnv);
       writePiDebug(`spawned pid=${child.pid ?? 'unknown'}`);
       const startedAt = Date.now();
       let timedOut = false;

@@ -31,6 +31,7 @@ import {
   type Session,
   type SkillPackage,
   type SystemStatus,
+  type ToolPackage,
   type WorkspaceFile,
 } from '@pleiades/contracts';
 import { OllamaClient, type ChatTurn } from '@pleiades/core/ollama';
@@ -45,8 +46,10 @@ import {
   loadSettings,
   saveSettings,
 } from '@pleiades/project-store/settings';
+import { checkToolRequirements } from '@pleiades/project-store/tool-requirements';
 import type { Backend } from '@shared/backend';
-import { PiHarness } from './piHarness';
+import { PiHarness, augmentedPath } from './piHarness';
+import { ensureToolsExtension, pruneToolRegistries } from './piToolsShim';
 import { configuredProviderKeys, isOpenRouterKeyConfigured, isProviderKeyConfigured, setProviderKey } from './piRuntime';
 import { ServerConnector } from './serverConnector';
 
@@ -59,6 +62,10 @@ export function createRealBackend(): Backend {
   const listeners = new Set<(e: HarnessEvent) => void>();
   const pi = new PiHarness(emit);
   const server = new ServerConnector();
+
+  // F7 — instala/atualiza a extensão-shim de ferramentas e poda registros antigos.
+  ensureToolsExtension();
+  pruneToolRegistries();
 
   /** Build the UI-facing settings snapshot (status-only fields, never secrets). */
   const appSettings = (): AppSettings => ({
@@ -187,7 +194,15 @@ export function createRealBackend(): Backend {
         return;
       }
       try {
-        await pi.run(session, input, project, messageId, (text) => persistAssistant(sid, messageId, text, session, personaHash), piPersona);
+        await pi.run(
+          session,
+          input,
+          project,
+          messageId,
+          (text) => persistAssistant(sid, messageId, text, session, personaHash),
+          piPersona,
+          store.resolveSessionTools(session),
+        );
       } catch (err) {
         const note = `⚠️ Falha ao executar esta conversa pelo Pi: ${(err as Error).message}`;
         emit(sid, 'message', { message_id: messageId, role: 'assistant', streaming: false, model: session.model, inference_path: path });
@@ -584,6 +599,34 @@ export function createRealBackend(): Backend {
       const list = store.importSkill(name);
       store.pushAudit('skill.import', `Skill "${name}" importada de ~/.agents/skills`, 'notice');
       return list;
+    },
+
+    async listToolPackages(): Promise<ToolPackage[]> {
+      return store.listToolPackages();
+    },
+    async installToolPackage(source) {
+      try {
+        const pkg = store.installToolPackage(source);
+        store.pushAudit('tool.install', `Ferramenta "${pkg.name}" instalada (${source.kind})`, 'notice');
+        return { ok: true, pkg, packages: store.listToolPackages() };
+      } catch (err) {
+        return { ok: false, error: (err as Error).message, packages: store.listToolPackages() };
+      }
+    },
+    async setToolPackageEnabled(toolId, enabled) {
+      const list = store.setToolPackageEnabled(toolId, enabled);
+      store.pushAudit('tool.toggle', `Ferramenta ${toolId} ${enabled ? 'habilitada' : 'desabilitada'}`, 'info');
+      return list;
+    },
+    async removeToolPackage(toolId) {
+      const list = store.removeToolPackage(toolId);
+      store.pushAudit('tool.remove', `Ferramenta ${toolId} removida`, 'notice');
+      return list;
+    },
+    async checkToolRequirements(toolId) {
+      const pkg = store.listToolPackages().find((p) => p.tool_package_id === toolId);
+      if (!pkg) return { ok: false, issues: ['Ferramenta não encontrada.'] };
+      return checkToolRequirements(pkg.manifest, augmentedPath());
     },
     async listAuditEvents(): Promise<AuditEvent[]> {
       return store.listAuditEvents();

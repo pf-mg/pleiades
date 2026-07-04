@@ -19,6 +19,7 @@ import {
   ShieldCheck,
   Terminal,
   Trash2,
+  Wrench,
   X,
 } from 'lucide-react';
 import {
@@ -30,6 +31,8 @@ import {
   type SkillInstallSource,
   type SkillPackage,
   type SystemStatus,
+  type ToolPackage,
+  type ToolRequirementsResult,
 } from '@pleiades/contracts';
 import { getClient, isElectron } from '../client';
 import { useApp } from '../store';
@@ -259,44 +262,338 @@ export function NodePanel(): JSX.Element {
   );
 }
 
-/* ── Skills ──────────────────────────────────────────────────────────────── */
+/* ── Skills & Ferramentas ────────────────────────────────────────────────── */
 export function SkillsPanel(): JSX.Element {
-  const { skills } = useApp();
+  const { skills, tools } = useApp();
+  const [tab, setTab] = useState<'skills' | 'ferramentas'>('skills');
   const [installing, setInstalling] = useState(false);
   const [importing, setImporting] = useState(false);
+
+  const switchTab = (next: 'skills' | 'ferramentas'): void => {
+    setTab(next);
+    setInstalling(false);
+    setImporting(false);
+  };
+
   return (
     <div className="panel-view">
       <div className="pv-inner">
         <div className="row-between">
-          <PanelHead title="Skills, workflows e ferramentas" desc="Pacotes do Pi embarcado, isolados em ~/.pleiades/pi-home/agent/skills — independentes das skills globais da máquina. Selecionáveis por projeto e por thread." />
+          <PanelHead
+            title="Skills & Ferramentas"
+            desc={
+              tab === 'skills'
+                ? 'Skills e workflows do Pi embarcado, isolados em ~/.pleiades/pi-home/agent/skills — independentes das skills globais da máquina. Selecionáveis por projeto e por thread.'
+                : 'Ferramentas com manifesto tool.json (function calling gerenciado pelo harness), isoladas em ~/.pleiades/pi-home/agent/tools. Quem executa é o harness, com permissões, logs e validações.'
+            }
+          />
           {!installing && !importing && (
             <div style={{ display: 'flex', gap: 8 }}>
-              <button className="btn ghost" onClick={() => setImporting(true)}>
-                <FolderInput size={15} /> Importar da máquina…
-              </button>
+              {tab === 'skills' && (
+                <button className="btn ghost" onClick={() => setImporting(true)}>
+                  <FolderInput size={15} /> Importar da máquina…
+                </button>
+              )}
               <button className="btn ghost" onClick={() => setInstalling(true)}>
-                <Plus size={15} /> Instalar pacote…
+                <Plus size={15} /> {tab === 'skills' ? 'Instalar pacote…' : 'Instalar ferramenta…'}
               </button>
             </div>
           )}
         </div>
-        <div className="stack">
-          {installing && <InstallPackageForm onClose={() => setInstalling(false)} />}
-          {importing && <ImportSkillsForm onClose={() => setImporting(false)} />}
-          {skills.map((sk) => (
-            <SkillCard key={sk.skill_package_id} sk={sk} />
-          ))}
-          {skills.length === 0 && !installing && (
-            <div className="card" style={{ textAlign: 'center', color: 'var(--muted)', fontSize: 13 }}>
-              Nenhum pacote instalado. Use <b>Instalar pacote…</b> para adicionar uma skill de uma pasta
-              local, repositório Git ou pacote npm.
-            </div>
-          )}
-          <p style={{ color: 'var(--faint)', fontSize: 12, display: 'flex', gap: 6 }}>
-            <ShieldCheck size={14} style={{ flexShrink: 0 }} /> No piloto a origem não é restrita além de avisos,
-            metadados e permission gates. Distribuição central pelo PLEIADES Server é pós-MVP.
-          </p>
+
+        <div className="seg" style={{ marginBottom: 12, width: 'fit-content' }}>
+          <button data-on={tab === 'skills'} onClick={() => switchTab('skills')}>
+            <Package size={13} /> Skills
+          </button>
+          <button data-on={tab === 'ferramentas'} onClick={() => switchTab('ferramentas')}>
+            <Wrench size={13} /> Ferramentas
+          </button>
         </div>
+
+        {tab === 'skills' ? (
+          <div className="stack">
+            {installing && <InstallPackageForm onClose={() => setInstalling(false)} />}
+            {importing && <ImportSkillsForm onClose={() => setImporting(false)} />}
+            {skills.map((sk) => (
+              <SkillCard key={sk.skill_package_id} sk={sk} />
+            ))}
+            {skills.length === 0 && !installing && (
+              <div className="card" style={{ textAlign: 'center', color: 'var(--muted)', fontSize: 13 }}>
+                Nenhum pacote instalado. Use <b>Instalar pacote…</b> para adicionar uma skill de uma pasta
+                local, repositório Git ou pacote npm.
+              </div>
+            )}
+            <p style={{ color: 'var(--faint)', fontSize: 12, display: 'flex', gap: 6 }}>
+              <ShieldCheck size={14} style={{ flexShrink: 0 }} /> No piloto a origem não é restrita além de avisos,
+              metadados e permission gates. Distribuição central pelo PLEIADES Server é pós-MVP.
+            </p>
+          </div>
+        ) : (
+          <div className="stack">
+            {installing && <InstallToolForm onClose={() => setInstalling(false)} />}
+            {tools.map((tool) => (
+              <ToolCard key={tool.tool_package_id} tool={tool} />
+            ))}
+            {tools.length === 0 && !installing && (
+              <div className="card" style={{ textAlign: 'center', color: 'var(--muted)', fontSize: 13 }}>
+                Nenhuma ferramenta instalada. Use <b>Instalar ferramenta…</b> para adicionar uma pasta com
+                <span className="mono"> tool.json</span> — o modelo passa a poder invocá-la em conversas de projeto.
+              </div>
+            )}
+            <p style={{ color: 'var(--faint)', fontSize: 12, display: 'flex', gap: 6 }}>
+              <ShieldCheck size={14} style={{ flexShrink: 0 }} /> O modelo não executa nada diretamente: ele solicita a
+              chamada e o harness executa por subprocess, validando argumentos contra o manifesto. Gates de
+              escrita/rede chegam na próxima fase.
+            </p>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Selos de permissão declarados no manifesto (feature-f7 §4 — visíveis desde já). */
+function ToolPermissionTags({ tool }: { tool: ToolPackage }): JSX.Element {
+  const { permissions } = tool.manifest;
+  return (
+    <>
+      {permissions.filesystem === 'workspace_write' ? (
+        <span className="tag" style={{ color: 'var(--amber-ink)' }}>
+          <ShieldAlert size={12} /> escrita no workspace
+        </span>
+      ) : (
+        <span className="tag" style={{ fontSize: 10 }}>
+          {permissions.filesystem === 'workspace_read' ? 'leitura do workspace' : 'sem acesso a arquivos'}
+        </span>
+      )}
+      {permissions.network && (
+        <span className="tag" style={{ color: 'var(--amber-ink)' }}>
+          <ShieldAlert size={12} /> rede
+        </span>
+      )}
+      {permissions.runs_external_binary && (
+        <span className="tag" style={{ fontSize: 10 }}>
+          binário externo
+        </span>
+      )}
+    </>
+  );
+}
+
+/** Diagnóstico de requisitos (RF-020): binários/pacotes com dica acionável. */
+function ToolRequirementsStatus({ toolId }: { toolId: string }): JSX.Element {
+  const { checkToolRequirements } = useApp();
+  const [result, setResult] = useState<ToolRequirementsResult | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    checkToolRequirements(toolId)
+      .then((r) => alive && setResult(r))
+      .catch((err) => alive && setResult({ ok: false, issues: [`Falha ao verificar requisitos: ${(err as Error).message}`] }));
+    return () => {
+      alive = false;
+    };
+  }, [checkToolRequirements, toolId]);
+
+  if (!result) {
+    return <span style={{ fontSize: 11.5, color: 'var(--faint)' }}>Verificando requisitos…</span>;
+  }
+  if (result.ok) {
+    return (
+      <span style={{ fontSize: 11.5, color: 'var(--green-ink)', display: 'inline-flex', gap: 4, alignItems: 'center' }}>
+        <CircleCheck size={12} /> requisitos ok
+      </span>
+    );
+  }
+  return (
+    <span style={{ fontSize: 11.5, color: 'var(--amber-ink)', display: 'grid', gap: 2 }}>
+      {result.issues.map((issue) => (
+        <span key={issue}>{issue}</span>
+      ))}
+    </span>
+  );
+}
+
+function ToolCard({ tool }: { tool: ToolPackage }): JSX.Element {
+  const { setToolEnabled, removeTool } = useApp();
+  const [busy, setBusy] = useState(false);
+
+  const toggle = async (): Promise<void> => {
+    setBusy(true);
+    try {
+      await setToolEnabled(tool.tool_package_id, !tool.enabled);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openFolder = async (): Promise<void> => {
+    const bridge = window.pleiades;
+    if (!bridge?.openSkillFolder) return;
+    const res = await bridge.openSkillFolder(tool.install_path);
+    if (!res.ok) window.alert(`Não foi possível abrir a pasta: ${res.error}`);
+  };
+
+  const remove = async (): Promise<void> => {
+    if (!window.confirm(`Remover a ferramenta "${tool.name}"? A pasta instalada será apagada.`)) return;
+    setBusy(true);
+    try {
+      await removeTool(tool.tool_package_id);
+    } catch (err) {
+      window.alert(`Falha ao remover: ${(err as Error).message}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="card raise row-between" data-disabled={!tool.enabled}>
+      <div style={{ minWidth: 0 }}>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'baseline' }}>
+          <b className="mono" style={{ fontSize: 14 }}>{tool.name}</b>
+          <span style={{ fontSize: 12.5, color: 'var(--muted)' }}>{tool.title}</span>
+          <span className="mono" style={{ fontSize: 11.5, color: 'var(--muted)' }}>
+            {tool.version}
+          </span>
+          <span className="tag" style={{ fontSize: 10 }}>
+            {tool.origin}
+          </span>
+        </div>
+        {tool.description && (
+          <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 4 }}>{tool.description}</div>
+        )}
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 6, flexWrap: 'wrap' }}>
+          <ToolPermissionTags tool={tool} />
+          <span className="tag" style={{ color: 'var(--amber-ink)' }}>
+            <ShieldAlert size={12} /> {tool.signature_status === 'unsigned' ? 'sem assinatura' : tool.signature_status}
+          </span>
+          <span className="mono" style={{ fontSize: 11, color: 'var(--faint)' }}>
+            {tool.install_path}
+          </span>
+        </div>
+        <div style={{ marginTop: 6 }}>
+          <ToolRequirementsStatus toolId={tool.tool_package_id} />
+        </div>
+      </div>
+      <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexShrink: 0 }}>
+        {isElectron && (
+          <button
+            className="icon-btn"
+            title="Abrir pasta da ferramenta (editar externamente)"
+            aria-label={`Abrir pasta de ${tool.name}`}
+            onClick={() => void openFolder()}
+          >
+            <FolderOpen size={15} />
+          </button>
+        )}
+        <button
+          className="icon-btn danger"
+          title="Remover ferramenta"
+          aria-label={`Remover ${tool.name}`}
+          onClick={() => void remove()}
+          disabled={busy}
+        >
+          <Trash2 size={15} />
+        </button>
+        <button
+          className="toggle"
+          data-on={tool.enabled}
+          title={tool.enabled ? 'Habilitada' : 'Desabilitada'}
+          aria-label={tool.enabled ? 'Desabilitar' : 'Habilitar'}
+          onClick={() => void toggle()}
+          disabled={busy}
+        />
+      </div>
+    </div>
+  );
+}
+
+/** Instala uma ferramenta por pasta local (Git/npm chegam na próxima fase — feature-f7 §7). */
+function InstallToolForm({ onClose }: { onClose: () => void }): JSX.Element {
+  const { installTool } = useApp();
+  const [location, setLocation] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const pickFolder = async (): Promise<void> => {
+    const selected = await window.pleiades?.selectDirectory?.();
+    if (selected) {
+      setLocation(selected);
+      setError(null);
+    }
+  };
+
+  const install = async (): Promise<void> => {
+    if (!location.trim()) {
+      setError('Informe a pasta da ferramenta.');
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await installTool({ kind: 'folder', location: location.trim() });
+      if (result.ok) {
+        onClose();
+      } else {
+        setError(result.error ?? 'Falha ao instalar a ferramenta.');
+      }
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="card raise install-form">
+      <div className="row-between" style={{ alignItems: 'center' }}>
+        <h3 className="eyebrow" style={{ margin: 0 }}>
+          Instalar ferramenta no Pi
+        </h3>
+        <button className="icon-btn" title="Cancelar" aria-label="Cancelar" onClick={onClose} disabled={busy}>
+          <X size={15} />
+        </button>
+      </div>
+
+      <div className="form-field" style={{ marginTop: 12 }}>
+        <label>Pasta da ferramenta (com tool.json)</label>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <input
+            type="text"
+            value={location}
+            placeholder="~/ferramentas/hash_arquivo"
+            onChange={(e) => setLocation(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') void install();
+            }}
+            disabled={busy}
+            style={{ flex: 1 }}
+          />
+          <button className="btn subtle" onClick={() => void pickFolder()} disabled={busy}>
+            <FolderInput size={14} /> Escolher…
+          </button>
+        </div>
+      </div>
+
+      <p style={{ color: 'var(--faint)', fontSize: 12, marginTop: 8 }}>
+        O manifesto é validado antes da cópia; permissões declaradas aparecem como selos no card.
+        Instalação via Git/npm chega na próxima fase.
+      </p>
+
+      {error && (
+        <div className="install-error">
+          <ShieldAlert size={14} style={{ flexShrink: 0, marginTop: 1 }} /> {error}
+        </div>
+      )}
+
+      <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 12 }}>
+        <button className="btn ghost" onClick={onClose} disabled={busy}>
+          Cancelar
+        </button>
+        <button className="btn" onClick={() => void install()} disabled={busy || !location.trim()}>
+          {busy ? <RefreshCw size={15} className="spin" /> : <Download size={15} />}
+          {busy ? 'Instalando…' : 'Instalar'}
+        </button>
       </div>
     </div>
   );

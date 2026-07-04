@@ -25,6 +25,9 @@ import {
   type ImportableSkill,
   type SkillInstallSource,
   type SkillPackage,
+  type ToolManifest,
+  type ToolPackage,
+  type ToolRequirementsResult,
   type WorkspaceFile,
 } from '@pleiades/contracts';
 
@@ -91,6 +94,7 @@ export class ProjectStore {
   private sessions: Session[] = [];
   private messages = new Map<string, ChatMessage[]>();
   private skills: SkillPackage[] = [];
+  private tools: ToolPackage[] = [];
   private audit: AuditEvent[] = [];
   private promptTemplates: PromptTemplate[] = [];
   private personas: Persona[] = [];
@@ -382,6 +386,46 @@ export class ProjectStore {
   importSkill(_name: string): SkillPackage[] {
     return structuredClone(this.skills);
   }
+  /* ── ferramentas (F7 — mock em memória para o preview web) ────────────────── */
+  listToolPackages(): ToolPackage[] {
+    return structuredClone(this.tools);
+  }
+  installToolPackage(source: SkillInstallSource): ToolPackage {
+    const loc = source.location.trim();
+    if (!loc) throw new Error('Informe a origem do pacote.');
+    if (source.kind !== 'folder') {
+      throw new Error('Instalação de ferramentas por Git/npm chega na próxima fase — use uma pasta local.');
+    }
+    const base = loc.replace(/[/\\]+$/, '').split(/[/\\]/).pop() ?? 'ferramenta';
+    const name = base.toLowerCase().replace(/[^a-z0-9_]/g, '_') || 'ferramenta';
+    if (this.tools.some((t) => t.name === name)) {
+      throw new Error(`Já existe uma ferramenta "${name}".`);
+    }
+    const pkg = this.tool(`tool_${name}`, name, base, '0.1.0', 'workspace_read', false, ['python3']);
+    this.tools = [...this.tools, pkg].sort((a, b) => a.name.localeCompare(b.name));
+    return structuredClone(pkg);
+  }
+  setToolPackageEnabled(toolId: string, enabled: boolean): ToolPackage[] {
+    this.tools = this.tools.map((t) =>
+      t.tool_package_id === toolId ? { ...t, enabled, updated_at: iso() } : t,
+    );
+    return structuredClone(this.tools);
+  }
+  removeToolPackage(toolId: string): ToolPackage[] {
+    this.tools = this.tools.filter((t) => t.tool_package_id !== toolId);
+    return structuredClone(this.tools);
+  }
+  /** Mock: resultados fixos para exercitar a UI de diagnóstico sem depender da máquina. */
+  checkToolRequirements(toolId: string): ToolRequirementsResult {
+    if (toolId === 'tool_ocr_documento') {
+      return {
+        ok: false,
+        issues: ['✗ tesseract não encontrado no PATH — instale via "brew install tesseract" (macOS) ou "apt install tesseract-ocr"'],
+      };
+    }
+    return { ok: true, issues: [] };
+  }
+
   listAuditEvents(): AuditEvent[] {
     return structuredClone(this.audit).sort(
       (a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp),
@@ -404,7 +448,7 @@ export class ProjectStore {
       default_inference_policy: 'local_only',
       default_workflow_ids: ['sk_redator'],
       default_skill_ids: ['sk_entidades'],
-      default_tool_ids: ['sk_escritorio'],
+      default_tool_ids: ['tool_hash_arquivo'],
       read_policy: 'workspace',
       write_policy: 'approval',
       command_policy: 'safe_auto',
@@ -498,6 +542,12 @@ export class ProjectStore {
       this.skill('sk_redator', 'redator-pericial', '0.9.2', 'workflow', ['ler-arquivo', 'aplicar-patch'], 'valid'),
       this.skill('sk_escritorio', 'ferramentas-escritorio', '2.1.0', 'tool_bundle', ['subprocesso:python', 'gravar-arquivo'], 'unsigned'),
       this.skill('sk_ocr', 'ocr-documentos', '1.0.0', 'tool_bundle', ['subprocesso:python', 'rede:none'], 'unknown'),
+    ];
+
+    // F7 — ferramentas mock: uma saudável e uma com requisito faltando, para a UI de diagnóstico.
+    this.tools = [
+      this.tool('tool_hash_arquivo', 'hash_arquivo', 'Hash de arquivo', '1.0.0', 'workspace_read', false, ['python3']),
+      this.tool('tool_ocr_documento', 'ocr_documento', 'OCR de documento', '1.2.0', 'workspace_read', false, ['python3', 'tesseract']),
     ];
 
     // Seed standalone chats + project chats.
@@ -626,6 +676,52 @@ export class ProjectStore {
       declared_permissions: perms,
       installed_at: iso(-20 * DAY),
       updated_at: iso(-2 * DAY),
+    };
+  }
+
+  private tool(
+    id: string,
+    name: string,
+    title: string,
+    version: string,
+    filesystem: ToolManifest['permissions']['filesystem'],
+    network: boolean,
+    binaries: string[],
+  ): ToolPackage {
+    const manifest: ToolManifest = {
+      name,
+      title,
+      description: `Ferramenta pericial de exemplo (${title.toLowerCase()}).`,
+      version,
+      parameters: {
+        type: 'object',
+        properties: { arquivo: { type: 'string', description: 'Caminho relativo ao workspace' } },
+        required: ['arquivo'],
+      },
+      execution: {
+        kind: 'subprocess',
+        command: ['python3', 'run.py'],
+        timeout_seconds: 120,
+        output: 'json',
+        path_arguments: ['arquivo'],
+      },
+      permissions: { filesystem, network, runs_external_binary: binaries.length > 0 },
+      requirements: { binaries, python_packages: [] },
+    };
+    return {
+      tool_package_id: id,
+      name,
+      title,
+      description: manifest.description,
+      version,
+      manifest,
+      origin: 'local',
+      install_path: `~/.pleiades/pi-home/agent/tools/${name}`,
+      enabled: true,
+      hash: '',
+      signature_status: 'unsigned',
+      installed_at: iso(-10 * DAY),
+      updated_at: iso(-1 * DAY),
     };
   }
 

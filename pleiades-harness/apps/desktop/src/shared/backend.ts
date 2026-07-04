@@ -283,6 +283,33 @@ export function createBackend(): Backend {
       store.pushAudit('skill.import', `Skill "${name}" importada de ~/.agents/skills`, 'notice');
       return list;
     },
+
+    async listToolPackages() {
+      return store.listToolPackages();
+    },
+    async installToolPackage(source) {
+      try {
+        const pkg = store.installToolPackage(source);
+        store.pushAudit('tool.install', `Ferramenta "${pkg.name}" instalada (${source.kind})`, 'notice');
+        return { ok: true, pkg, packages: store.listToolPackages() };
+      } catch (err) {
+        return { ok: false, error: (err as Error).message, packages: store.listToolPackages() };
+      }
+    },
+    async setToolPackageEnabled(toolId, enabled) {
+      const list = store.setToolPackageEnabled(toolId, enabled);
+      store.pushAudit('tool.toggle', `Ferramenta ${toolId} ${enabled ? 'habilitada' : 'desabilitada'}`, 'info');
+      return list;
+    },
+    async removeToolPackage(toolId) {
+      const list = store.removeToolPackage(toolId);
+      store.pushAudit('tool.remove', `Ferramenta ${toolId} removida`, 'notice');
+      return list;
+    },
+    async checkToolRequirements(toolId) {
+      return store.checkToolRequirements(toolId);
+    },
+
     async listAuditEvents(): Promise<AuditEvent[]> {
       return store.listAuditEvents();
     },

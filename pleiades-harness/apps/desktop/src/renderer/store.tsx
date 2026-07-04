@@ -29,6 +29,9 @@ import type {
   SkillInstallSource,
   SkillPackage,
   SystemStatus,
+  ToolInstallResult,
+  ToolPackage,
+  ToolRequirementsResult,
 } from '@pleiades/contracts';
 import { getClient } from './client';
 
@@ -64,6 +67,7 @@ interface AppState {
   projects: Project[];
   sessions: Session[];
   skills: SkillPackage[];
+  tools: ToolPackage[];
   audit: AuditEvent[];
   templates: PromptTemplate[];
   personas: Persona[];
@@ -102,6 +106,10 @@ interface AppState {
   removeSkill(packageId: string): Promise<void>;
   listImportableSkills(): Promise<ImportableSkill[]>;
   importSkill(name: string): Promise<void>;
+  installTool(source: SkillInstallSource): Promise<ToolInstallResult>;
+  setToolEnabled(toolId: string, enabled: boolean): Promise<void>;
+  removeTool(toolId: string): Promise<void>;
+  checkToolRequirements(toolId: string): Promise<ToolRequirementsResult>;
   resolvePermission(id: string, decision: 'approved' | 'denied', scope: ApprovalScope): Promise<void>;
   resolveDiff(proposalId: string, decisions: Record<string, 'approved' | 'rejected'>): Promise<void>;
   reloadAudit(): Promise<void>;
@@ -169,6 +177,7 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
   const [projects, setProjects] = useState<Project[]>([]);
   const [sessions, setSessions] = useState<Session[]>([]);
   const [skills, setSkills] = useState<SkillPackage[]>([]);
+  const [tools, setTools] = useState<ToolPackage[]>([]);
   const [audit, setAudit] = useState<AuditEvent[]>([]);
   const [templates, setTemplates] = useState<PromptTemplate[]>([]);
   const [personas, setPersonas] = useState<Persona[]>([]);
@@ -211,12 +220,13 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
   useEffect(() => {
     let alive = true;
     void (async () => {
-      const [st, md, pj, se, sk, au, tpl, ps] = await Promise.all([
+      const [st, md, pj, se, sk, tl, au, tpl, ps] = await Promise.all([
         client.getSystemStatus(),
         client.listModels(),
         client.listProjects(),
         client.listSessions(),
         client.listSkillPackages(),
+        client.listToolPackages(),
         client.listAuditEvents(),
         client.listPromptTemplates(),
         client.listPersonas(),
@@ -227,6 +237,7 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
       setProjects(pj);
       setSessions(se);
       setSkills(sk);
+      setTools(tl);
       setAudit(au);
       setTemplates(tpl);
       setPersonas(ps);
@@ -550,6 +561,42 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
     [client, reloadAudit],
   );
 
+  const installTool = useCallback(
+    async (source: SkillInstallSource): Promise<ToolInstallResult> => {
+      const result = await client.installToolPackage(source);
+      setTools(result.packages);
+      void reloadAudit();
+      return result;
+    },
+    [client, reloadAudit],
+  );
+
+  const setToolEnabled = useCallback(
+    async (toolId: string, enabled: boolean) => {
+      setTools((list) =>
+        list.map((t) => (t.tool_package_id === toolId ? { ...t, enabled } : t)),
+      );
+      const updated = await client.setToolPackageEnabled(toolId, enabled);
+      setTools(updated);
+      void reloadAudit();
+    },
+    [client, reloadAudit],
+  );
+
+  const removeTool = useCallback(
+    async (toolId: string) => {
+      const updated = await client.removeToolPackage(toolId);
+      setTools(updated);
+      void reloadAudit();
+    },
+    [client, reloadAudit],
+  );
+
+  const checkToolRequirements = useCallback(
+    (toolId: string) => client.checkToolRequirements(toolId),
+    [client],
+  );
+
   const resolvePermission = useCallback(
     async (id: string, decision: 'approved' | 'denied', scope: ApprovalScope) => {
       setPerms((m) => (m[id] ? { ...m, [id]: { ...m[id]!, resolved: decision } } : m));
@@ -649,6 +696,7 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
     projects,
     sessions,
     skills,
+    tools,
     audit,
     templates,
     personas,
@@ -682,6 +730,10 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
     removeSkill,
     listImportableSkills,
     importSkill,
+    installTool,
+    setToolEnabled,
+    removeTool,
+    checkToolRequirements,
     resolvePermission,
     resolveDiff,
     reloadAudit,
