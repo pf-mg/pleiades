@@ -3,8 +3,8 @@
   "configurations": [
     {
       "name": "harness-web",
-      "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "preview:web", "--workspace", "@pleiades/desktop"],
+      "runtimeExecutable": "node_modules/.bin/vite",
+      "runtimeArgs": ["--config", "apps/desktop/vite.web.config.ts", "--port", "5181", "--strictPort"],
       "port": 5181
     }
   ]

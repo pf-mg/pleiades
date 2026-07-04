@@ -410,6 +410,103 @@ export type WorkspaceFile = {
 };
 
 /* ────────────────────────────────────────────────────────────────────────────
+ * Prompt templates — biblioteca de prompts (F2, RF-016)
+ * Spec: docs/feature-f2-biblioteca-de-prompts.md
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+export const PromptFieldType = z.enum([
+  'text', // uma linha
+  'multiline', // textarea
+  'date', // date picker → ISO 8601 (yyyy-mm-dd)
+  'select', // lista fechada (options)
+  'workspace_file', // arquivo do projeto atual → vira menção @ (FileMention)
+]);
+export type PromptFieldType = z.infer<typeof PromptFieldType>;
+
+export const PromptField = z.object({
+  /** Identificador usado em {{name}} no corpo (slug: [a-z0-9_]+). */
+  name: z.string().regex(/^[a-z0-9_]+$/),
+  label: z.string(),
+  type: PromptFieldType.default('text'),
+  required: z.boolean().default(true),
+  placeholder: z.string().optional(),
+  default_value: z.string().optional(),
+  /** Apenas para type='select'. */
+  options: z.array(z.string()).optional(),
+  help: z.string().optional(),
+});
+export type PromptField = z.infer<typeof PromptField>;
+
+export const PromptTemplate = z.object({
+  template_id: z.string(),
+  title: z.string(),
+  description: z.string().default(''),
+  /** Agrupador principal (estilo LeIA Hub); tags complementam. */
+  area: z.string().default(''),
+  tags: z.array(z.string()).default([]),
+  /** Markdown com placeholders {{campo}}. */
+  body: z.string(),
+  fields: z.array(PromptField).default([]),
+  /** Vínculos opcionais — aplicados ao usar o template (persona chega com F1). */
+  persona_id: z.string().nullable().default(null),
+  preferred_model: z.string().nullable().default(null),
+  origin: z.enum(['local', 'imported']).default('local'),
+  created_at: z.string(),
+  updated_at: z.string(),
+  usage_count: z.number().int().nonnegative().default(0),
+});
+export type PromptTemplate = z.infer<typeof PromptTemplate>;
+
+/** Patch de criação/edição: título e corpo são obrigatórios; o resto tem default. */
+export type SavePromptTemplateInput = Partial<PromptTemplate> & { title: string; body: string };
+
+const PLACEHOLDER_RE = /\{\{\s*([a-z0-9_]+)\s*\}\}/g;
+
+/** Nomes de placeholder {{campo}} presentes no corpo, na ordem, sem duplicatas. */
+export function extractPlaceholders(body: string): string[] {
+  const seen = new Set<string>();
+  for (const m of body.matchAll(PLACEHOLDER_RE)) {
+    if (m[1]) seen.add(m[1]);
+  }
+  return [...seen];
+}
+
+/** Substitui {{campo}} pelos valores dados; placeholders sem valor viram string vazia. */
+export function renderPromptBody(body: string, values: Record<string, string>): string {
+  return body.replace(PLACEHOLDER_RE, (_all, name: string) => values[name] ?? '');
+}
+
+/** Formato do arquivo de exportação/importação de templates (compartilhamento por JSON). */
+export const PROMPT_TEMPLATE_EXPORT_FORMAT = 'pleiades-prompt-templates';
+
+export const PromptTemplateExport = z.object({
+  format: z.literal(PROMPT_TEMPLATE_EXPORT_FORMAT),
+  version: z.literal(1),
+  templates: z.array(PromptTemplate),
+});
+export type PromptTemplateExport = z.infer<typeof PromptTemplateExport>;
+
+export function serializePromptTemplates(templates: PromptTemplate[]): string {
+  const payload: PromptTemplateExport = { format: PROMPT_TEMPLATE_EXPORT_FORMAT, version: 1, templates };
+  return JSON.stringify(payload, null, 2);
+}
+
+/** Valida um JSON de exportação; lança Error com mensagem acionável (pt-BR) se inválido. */
+export function parsePromptTemplatesExport(json: string): PromptTemplate[] {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(json);
+  } catch {
+    throw new Error('O arquivo não é um JSON válido.');
+  }
+  const parsed = PromptTemplateExport.safeParse(raw);
+  if (!parsed.success) {
+    throw new Error('O arquivo não é uma exportação de templates do PLEIADES (formato pleiades-prompt-templates v1).');
+  }
+  return parsed.data.templates;
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
  * Client API surface — implemented by IPC bridge (Electron) and in-renderer mock.
  * ──────────────────────────────────────────────────────────────────────────── */
 
@@ -485,6 +582,16 @@ export interface PleiadesClient {
 
   getMessages(sessionId: string): Promise<ChatMessage[]>;
   sendMessage(input: SendMessageInput): Promise<void>;
+
+  /** Biblioteca de prompts (F2). Exportação é client-side via serializePromptTemplates. */
+  listPromptTemplates(): Promise<PromptTemplate[]>;
+  /** Cria (sem template_id) ou atualiza (com template_id) um template. */
+  savePromptTemplate(input: SavePromptTemplateInput): Promise<PromptTemplate>;
+  deletePromptTemplate(templateId: string): Promise<void>;
+  /** Incrementa usage_count; a renderização do corpo é feita no renderer. */
+  markTemplateUsed(templateId: string): Promise<void>;
+  /** Importa um JSON de exportação (valida formato); retorna a lista atualizada. */
+  importPromptTemplates(json: string): Promise<PromptTemplate[]>;
 
   listSkillPackages(): Promise<SkillPackage[]>;
   /** Install a global skill/workflow/tool package from a folder, Git repo or npm (RF-015). */

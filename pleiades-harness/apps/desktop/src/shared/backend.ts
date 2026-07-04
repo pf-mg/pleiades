@@ -14,6 +14,8 @@ import {
   type ModelEndpoint,
   type PleiadesClient,
   type Project,
+  type PromptTemplate,
+  type SavePromptTemplateInput,
   type SendMessageInput,
   type Session,
   type SkillPackage,
@@ -156,6 +158,28 @@ export function createBackend(): Backend {
       store.appendMessage(userMsg);
       // Fire-and-forget; the renderer follows progress via harness events.
       void adapter.run(session, input.content, input.mentions);
+    },
+
+    async listPromptTemplates(): Promise<PromptTemplate[]> {
+      return store.listPromptTemplates();
+    },
+    async savePromptTemplate(input: SavePromptTemplateInput): Promise<PromptTemplate> {
+      const isUpdate = !!input.template_id;
+      const tpl = store.savePromptTemplate(input);
+      store.pushAudit('template.save', `Template "${tpl.title}" ${isUpdate ? 'atualizado' : 'criado'}`, 'info');
+      return tpl;
+    },
+    async deletePromptTemplate(templateId: string): Promise<void> {
+      store.deletePromptTemplate(templateId);
+      store.pushAudit('template.delete', `Template ${templateId} removido`, 'notice');
+    },
+    async markTemplateUsed(templateId: string): Promise<void> {
+      store.markTemplateUsed(templateId);
+    },
+    async importPromptTemplates(json: string): Promise<PromptTemplate[]> {
+      const list = store.importPromptTemplates(json);
+      store.pushAudit('template.import', 'Templates importados de arquivo JSON', 'notice');
+      return list;
     },
 
     async listSkillPackages(): Promise<SkillPackage[]> {
