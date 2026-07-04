@@ -2119,7 +2119,20 @@ select {
   background: var(--raise);
   outline: none;
 }
-.form-field input:focus {
+/* Selects acompanham a altura/borda dos inputs e não esticam com a linha do grid. */
+.form-field select {
+  height: 38px;
+  align-self: start;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--raise);
+  color: inherit;
+  font: inherit;
+  outline: none;
+}
+.form-field input:focus,
+.form-field select:focus {
   border-color: var(--green);
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--green) 12%, transparent);
 }
