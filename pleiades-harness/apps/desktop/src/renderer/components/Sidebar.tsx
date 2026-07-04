@@ -9,15 +9,37 @@ import { NewProjectModal } from './NewProjectModal';
 export function Sidebar(): JSX.Element {
   const { projects, sessions, activeSessionId, selectSession, newSession, status } = useApp();
   const [query, setQuery] = useState('');
-  const [open, setOpen] = useState<Record<string, boolean>>({ proj_marola: true, proj_acervo: true });
+  // Grupos começam COLAPSADOS por padrão; o estado persiste em localStorage porque o
+  // Sidebar é desmontado ao trocar de view (senão a preferência resetaria a cada aba).
+  const [open, setOpenState] = useState<Record<string, boolean>>(() => {
+    try {
+      const raw = localStorage.getItem('pleiades.projects_open');
+      const parsed = raw ? (JSON.parse(raw) as Record<string, boolean>) : {};
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+      return {};
+    }
+  });
   const [standaloneOpen, setStandaloneOpen] = useState(() => {
     try {
-      return localStorage.getItem('pleiades.standalone_open') !== '0';
+      return localStorage.getItem('pleiades.standalone_open') === '1';
     } catch {
-      return true;
+      return false;
     }
   });
   const [showNew, setShowNew] = useState(false);
+
+  const setOpen = (update: (prev: Record<string, boolean>) => Record<string, boolean>): void => {
+    setOpenState((prev) => {
+      const next = update(prev);
+      try {
+        localStorage.setItem('pleiades.projects_open', JSON.stringify(next));
+      } catch {
+        /* preferência não crítica */
+      }
+      return next;
+    });
+  };
 
   const toggleStandalone = (): void => {
     setStandaloneOpen((v) => {
@@ -109,7 +131,7 @@ export function Sidebar(): JSX.Element {
             className="group-action"
             title="Colapsar todos"
             aria-label="Colapsar todos os projetos"
-            onClick={() => setOpen(Object.fromEntries(projects.map((p) => [p.project_id, false])))}
+            onClick={() => setOpen(() => Object.fromEntries(projects.map((p) => [p.project_id, false])))}
           >
             <ChevronsDownUp size={15} />
           </button>
@@ -117,7 +139,7 @@ export function Sidebar(): JSX.Element {
             className="group-action"
             title="Expandir todos"
             aria-label="Expandir todos os projetos"
-            onClick={() => setOpen(Object.fromEntries(projects.map((p) => [p.project_id, true])))}
+            onClick={() => setOpen(() => Object.fromEntries(projects.map((p) => [p.project_id, true])))}
           >
             <ChevronsUpDown size={15} />
           </button>
@@ -132,7 +154,8 @@ export function Sidebar(): JSX.Element {
         </div>
 
         {projects.map((p) => {
-          const isOpen = open[p.project_id] ?? true;
+          // padrão colapsado; busca ativa força a abertura para não esconder resultados
+          const isOpen = (open[p.project_id] ?? false) || !!q;
           const items = byProject[p.project_id] ?? [];
           if (q && items.length === 0 && !p.name.toLowerCase().includes(q)) return null;
           return (
@@ -154,7 +177,10 @@ export function Sidebar(): JSX.Element {
                   className="project-new"
                   title="Nova conversa neste projeto"
                   aria-label={`Nova conversa em ${p.name}`}
-                  onClick={() => void newSession(p.project_id)}
+                  onClick={() => {
+                    setOpen((o) => ({ ...o, [p.project_id]: true }));
+                    void newSession(p.project_id);
+                  }}
                 >
                   <Plus size={15} />
                 </button>
