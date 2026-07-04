@@ -1,7 +1,7 @@
 # F1 — Personas (assistentes restritos)
 
-**Status:** Proposta para detalhamento
-**Data:** 2026-07-03
+**Status:** Detalhada — pronta para implementação (decisões em §11)
+**Data:** 2026-07-03 (detalhamento: 2026-07-04)
 **Ordem de implementação:** 2 de 7
 **Requisitos relacionados:** RF-016 (instruções), RF-017 (política de inferência), RF-015 (skills por projeto/thread)
 **Documentos relacionados:** `features-overview.md`, `feature-f2-biblioteca-de-prompts.md`, `feature-f3-conhecimento-local-okf.md`
@@ -65,36 +65,60 @@ export const Persona = z.object({
   /** Reservado para F3 (bundles OKF de conhecimento). Vazio no MVP. */
   knowledge_bundle_ids: z.array(z.string()).default([]),
   origin: z.enum(['local', 'imported']).default('local'),
-  /** Hash do system_prompt no momento do uso — auditabilidade (ver §7). */
+  /** Última conversa iniciada com a persona — reservado para ordenação "Recentes" (pós-MVP). */
+  last_used_at: z.string().nullable().default(null),
   created_at: z.string(),
   updated_at: z.string(),
 });
 ```
 
-**Alteração em `Session`:** novo campo `persona_id: z.string().nullable().default(null)`
-e `persona_prompt_hash: z.string().nullable().default(null)` (snapshot para auditoria).
+**Alteração em `Session`:** novo campo `persona_id: z.string().nullable().default(null)`.
+
+**Alteração em `Message`:** novo campo `persona_prompt_hash: z.string().nullable().default(null)`
+— SHA-256 do `system_prompt` vigente no turno que gerou a resposta (ver §7). O hash fica na
+mensagem (não na sessão) para que uma sessão continuada após edição da persona registre com
+precisão qual versão produziu cada resposta.
 
 ## 4. Materialização das instruções
 
 ### 4.1 Caminho agêntico (Pi)
-- O harness já cria um diretório por sessão (`~/.pleiades/pi-sessions/<id>`,
-  `piHarness.ts:363`). Ao iniciar sessão com persona, gravar as instruções nesse
-  diretório no formato que o Pi consome como contexto de projeto (`AGENTS.md`).
-- **⚠️ Verificação necessária (spike):** confirmar no Pi 0.80.x qual arquivo é lido a
-  partir do `cwd`/`--session-dir` (`AGENTS.md`, `SYSTEM.md`, ambos?) e se existe flag de
-  system prompt adicional (`--append-system-prompt` ou equivalente). O RF-016 menciona
-  `AGENTS.md`/`SYSTEM.md` do Pi. Nota: em sessões **com projeto**, o `cwd` é a raiz do
-  workspace — não devemos gravar `AGENTS.md` na pasta do usuário sem consentimento;
-  preferir o mecanismo de session-dir/flag. Este é o principal risco técnico da feature.
-- Em turnos com `--continue`, as instruções não precisam ser reenviadas (ficam na
-  sessão Pi); regravar apenas se `persona.updated_at` mudou (e registrar a mudança).
+
+**Spike resolvido (2026-07-04, Pi embutido 0.80.2 — docs no próprio pacote,
+`node_modules/@earendil-works/pi-coding-agent/docs/usage.md`):**
+
+- **Mecanismo escolhido: `--append-system-prompt <texto>` em todo turno**, inclusive
+  com `--continue` — o system prompt do Pi é reconstruído a cada execução, então a flag
+  é stateless: nada é gravado em disco, sem lógica de "regravar se `updated_at` mudou".
+  Anexa ao prompt padrão do Pi (que ensina o uso de ferramentas), não o substitui.
+- Alternativas descartadas:
+  - `--system-prompt` **substitui** o prompt padrão — quebraria o comportamento
+    agêntico do Pi.
+  - `APPEND_SYSTEM.md` por arquivo: no config dir global (`~/.pleiades/pi-home/agent`)
+    causaria corrida entre sessões concorrentes; em `.pi/` do projeto **é ignorado em
+    modo não-interativo** sem trust (`defaultProjectTrust: ask` → ignora em
+    `--print`/`--mode json`, exatamente como o `piHarness.ts` roda o Pi) e ainda
+    gravaria na pasta do usuário.
+- Ressalva registrada: o prompt aparece como argumento de processo (visível em `ps`
+  enquanto o turno roda). Aceito no MVP — máquina local mono-usuário e o prompt não é
+  credencial. O `redactArgs()` do `piHarness.ts` já trunca argumentos longos nos logs.
+- Bônus do spike: `--skill <path>` (repetível) e `--no-skills` mapeiam diretamente
+  `enabled_skill_ids` → linha de comando; `--no-context-files` já é usado em sessões
+  sem projeto, então a persona funciona nos dois modos.
 
 ### 4.2 Caminho de chat simples (Ollama direto)
 - `packages/core/src/ollama.ts`: prepend de mensagem `role: system` com o
   `system_prompt` na chamada de chat. Multi-turn já é suportado; a mensagem de sistema
   entra uma vez no início do histórico enviado.
 
-### 4.3 Rotas governadas (`pleiades_server` / `openshift_ai`)
+### 4.3 Ordem persona × instruções de projeto (resolve questão 2 do detalhamento)
+- A mecânica do Pi define a ordem: `--append-system-prompt` entra **no system prompt**;
+  os context files do workspace (`AGENTS.md`) são anexados **depois**. Logo:
+  **persona primeiro (identidade), convenções do projeto depois** — o caminho Ollama
+  espelha a mesma ordem por consistência.
+- UI: ambas as fontes visíveis ao usuário ("quais instruções influenciaram esta
+  resposta"), conforme RF-016.
+
+### 4.4 Rotas governadas (`pleiades_server` / `openshift_ai`)
 - Enviar o system prompt como parte do payload de `/chat` se a API suportar mensagens de
   sistema; caso contrário, prefixar de forma explícita e documentada. Detalhar quando a
   feature chegar a essas rotas.
@@ -129,12 +153,18 @@ Persistência: seção `personas` em `~/.pleiades/store.json`.
 
 ## 7. Governança, segurança e auditoria
 
-- **Política efetiva = min(teto da persona, perfil do projeto, política central).**
+- **Política efetiva = interseção dos caminhos de inferência permitidos** por persona,
+  projeto e política central. `SecrecyProfile` não é linearmente ordenável
+  (`mixed_controlled` não é comparável a `pi_subscriptions_allowed` num eixo único),
+  então "min()" é indefinido — cada perfil mapeia para um **conjunto** de caminhos
+  permitidos e a política efetiva é `persona ∩ projeto ∩ central`. Interseção vazia
+  bloqueia o início da conversa com mensagem que nomeia os perfis em conflito.
   Sem exceções e sem prompt de "tem certeza?" para ampliar — ampliar simplesmente não é
   possível pela UI (mensagem explica o porquê).
-- **Auditabilidade pericial:** ao iniciar/continuar conversa, gravar em `Session` o
-  `persona_prompt_hash` (SHA-256 do `system_prompt`). Permite responder "qual versão da
-  persona produziu esta resposta?" — relevante para laudos e revisão.
+- **Auditabilidade pericial:** cada resposta do assistente grava em `Message` o
+  `persona_prompt_hash` (SHA-256 do `system_prompt` vigente naquele turno). Permite
+  responder "qual versão da persona produziu esta resposta?" com precisão de mensagem,
+  mesmo em sessão continuada após edição da persona — relevante para laudos e revisão.
 - Importação valida com zod; personas importadas exibem `origin='imported'` e o teto de
   sigilo em destaque antes do primeiro uso (confirmação única).
 - `AuditEvent` para: criação, edição (com hash novo), importação, exclusão, primeiro uso.
@@ -149,12 +179,19 @@ Persistência: seção `personas` em `~/.pleiades/store.json`.
 
 ## 9. Plano de implementação (fases)
 
-0. **Spike:** confirmar mecanismo de instruções no Pi 0.80.x (§4.1) — meio dia.
+~~0. Spike~~ — **resolvido em 2026-07-04 sem código** (§4.1): o Pi 0.80.2 embutido tem
+`--append-system-prompt`; a fase 2 encolheu de "materializar arquivos" para "passar flags".
+
+**Primeira entrega = Fases 1+2+3** (decisão §11.4): a governança é o diferencial da
+feature — persona sem teto de sigilo aplicado seria só um CustomGPT local.
+
 1. **Fase 1 — núcleo:** contrato + store + view Assistentes + editor + chat simples com
    system prompt (Ollama). Persona funcional para conversa não agêntica.
-2. **Fase 2 — Pi:** materialização de instruções no caminho agêntico + snapshot de hash.
-3. **Fase 3 — governança fina:** teto de sigilo aplicado no ModelSelector + selos + bloqueios.
-4. **Fase 4 — troca:** exportar/importar JSON + confirmação de primeiro uso de importadas.
+2. **Fase 2 — Pi:** `--append-system-prompt` + `--skill` no `piArgs()` + hash por mensagem.
+3. **Fase 3 — governança fina:** teto de sigilo aplicado no ModelSelector (interseção,
+   §7) + selos + bloqueios + `Project.default_persona_id`.
+4. **Fase 4 — troca (entrega seguinte):** exportar/importar JSON + confirmação de
+   primeiro uso de importadas.
 
 ## 10. Critérios de aceite
 
@@ -167,13 +204,35 @@ Persistência: seção `personas` em `~/.pleiades/store.json`.
 - Exportar/importar persona entre duas máquinas → comportamento idêntico.
 - `preview:web` (mock) exibe galeria e editor.
 
-## 11. Questões em aberto (para o detalhamento)
+## 11. Decisões de detalhamento (2026-07-04)
 
-1. Resultado do spike §4.1 (AGENTS.md vs SYSTEM.md vs flag) — define a Fase 2.
-2. Interação persona × instruções de projeto (RF-016): concatenar? Ordem? Proposta:
-   projeto primeiro, persona depois, ambas visíveis ao usuário ("quais instruções
-   influenciaram esta resposta").
-3. Persona padrão por projeto (`Project.default_persona_id`)? Proposta: sim, mas em fase 3+.
-4. Limite de personas exibidas na galeria/ordenação (uso recente vs alfabética).
-5. O painel "Testar" cria sessão real marcada como descartável ou sessão efêmera fora do
-   store? (proposta: efêmera, não persistida).
+Questões do detalhamento resolvidas com o usuário:
+
+1. **Mecanismo Pi: `--append-system-prompt` por turno** (spike resolvido lendo os docs
+   do Pi 0.80.2 embutido — detalhes e alternativas descartadas em §4.1). Ressalva aceita:
+   prompt visível em `ps` durante o turno (máquina local mono-usuário).
+2. **Hash de auditoria por mensagem** (`Message.persona_prompt_hash`), não por sessão —
+   sessão continuada após edição da persona registra com precisão qual versão produziu
+   cada resposta (§3, §7).
+3. **Galeria: alfabética + busca no MVP** (mesmo padrão da F2). `last_used_at` já entra
+   no contrato para habilitar ordenação "Recentes" depois, sem migração.
+4. **Primeira entrega: Fases 1+2+3 juntas** — inclui a governança (teto de sigilo no
+   ModelSelector), que é o diferencial da feature. Fase 4 (export/import) fica para a
+   entrega seguinte.
+
+Decisões derivadas da investigação (não exigiam escolha):
+
+5. **Ordem das instruções: persona primeiro, projeto depois** — imposta pela mecânica do
+   Pi (append entra no system prompt; `AGENTS.md` do workspace é anexado depois); o
+   caminho Ollama espelha (§4.3). Inverte a proposta original da spec.
+6. **"min()" de sigilo substituído por interseção de conjuntos** — `SecrecyProfile` não
+   tem ordem total; a política efetiva é `persona ∩ projeto ∩ central` sobre os caminhos
+   de inferência permitidos (§7).
+
+Pontos menores decididos por default (revisáveis):
+
+7. **Persona padrão por projeto:** sim, `Project.default_persona_id`, na fase 3.
+8. **Painel "Testar": sessão efêmera, fora do store**, e limitada ao caminho de chat
+   simples na primeira versão — o caminho agêntico cria diretório de sessão Pi em disco
+   (`~/.pleiades/pi-sessions/<id>`), o que conflita com "descartável"; teste agêntico
+   pode vir depois com limpeza do diretório ao fechar.
