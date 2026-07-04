@@ -206,8 +206,11 @@ export class ProjectStore {
       created_at: now,
       updated_at: now,
       last_activity_at: now,
-      storage_policy: 'clear',
-      redaction_policy: 'off',
+      // Continuações (F5) herdam as políticas da sessão de origem via input.
+      storage_policy: input.storage_policy ?? 'clear',
+      redaction_policy: input.redaction_policy ?? 'off',
+      continued_from_session_id: input.continued_from_session_id ?? null,
+      continued_to_session_id: null,
     };
     this.sessions.unshift(session);
     this.messages.set(session.session_id, []);
@@ -654,6 +657,8 @@ export class ProjectStore {
       last_activity_at: iso(when),
       storage_policy: 'clear',
       redaction_policy: 'off',
+      continued_from_session_id: null,
+      continued_to_session_id: null,
     };
     this.sessions.push(s);
     this.messages.set(s.session_id, []);

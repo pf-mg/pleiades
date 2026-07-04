@@ -56,6 +56,8 @@ interface AppState {
   onboarded: boolean;
   theme: Theme;
   showAgentSteps: boolean;
+  /** F5 fase 3: sugestão proativa de handoff quando o contexto passa de 90% (dispensável). */
+  suggestHandoff: boolean;
   view: View;
   status: SystemStatus | null;
   models: ModelEndpoint[];
@@ -78,6 +80,7 @@ interface AppState {
 
   setTheme(t: Theme): void;
   setShowAgentSteps(v: boolean): void;
+  setSuggestHandoff(v: boolean): void;
   setView(v: View): void;
   finishOnboarding(): void;
   selectSession(id: string): void;
@@ -88,6 +91,8 @@ interface AppState {
   deletePersona(personaId: string): Promise<void>;
   createProject(input: CreateProjectInput): Promise<Project>;
   sendMessage(content: string, mentions: FileMention[]): Promise<void>;
+  /** F5 — gera o resumo de transição da conversa ativa e abre a sessão continuação. */
+  summarizeAndContinue(): Promise<void>;
   patchSession(patch: Partial<Session>): Promise<void>;
   deleteSession(id: string): Promise<void>;
   refreshStatus(): Promise<void>;
@@ -154,6 +159,7 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
   const [onboarded, setOnboarded] = useState(ls.get('pleiades.onboarded') === '1');
   const [theme, setThemeState] = useState<Theme>((ls.get('pleiades.theme') as Theme) || 'light');
   const [showAgentSteps, setShowAgentStepsState] = useState<boolean>(ls.get('pleiades.show_agent_steps') !== '0');
+  const [suggestHandoff, setSuggestHandoffState] = useState<boolean>(ls.get('pleiades.suggest_handoff') !== '0');
   const [view, setView] = useState<View>('conversa');
 
   const [status, setStatus] = useState<SystemStatus | null>(null);
@@ -187,6 +193,11 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
   const setShowAgentSteps = useCallback((v: boolean) => {
     setShowAgentStepsState(v);
     ls.set('pleiades.show_agent_steps', v ? '1' : '0');
+  }, []);
+
+  const setSuggestHandoff = useCallback((v: boolean) => {
+    setSuggestHandoffState(v);
+    ls.set('pleiades.suggest_handoff', v ? '1' : '0');
   }, []);
 
   const finishOnboarding = useCallback(() => {
@@ -450,6 +461,18 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
     [activeSessionId, client],
   );
 
+  const summarizeAndContinue = useCallback(async () => {
+    const sid = activeSessionId;
+    if (!sid) return;
+    const { from, to } = await client.summarizeAndContinue(sid);
+    const msgs = await client.getMessages(to.session_id);
+    setSessions((prev) => [to, ...prev.map((s) => (s.session_id === from.session_id ? from : s))]);
+    setMessages((all) => ({ ...all, [to.session_id]: msgs.map(toUi) }));
+    setActiveSessionId(to.session_id);
+    setView('conversa');
+    void client.listAuditEvents().then(setAudit);
+  }, [activeSessionId, client]);
+
   const patchSession = useCallback(
     async (patch: Partial<Session>) => {
       if (!activeSessionId) return;
@@ -613,6 +636,7 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
     onboarded,
     theme,
     showAgentSteps,
+    suggestHandoff,
     view,
     status,
     models,
@@ -632,6 +656,7 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
     pendingApprovals,
     setTheme,
     setShowAgentSteps,
+    setSuggestHandoff,
     setView,
     finishOnboarding,
     selectSession,
@@ -641,6 +666,7 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
     deletePersona,
     createProject,
     sendMessage,
+    summarizeAndContinue,
     patchSession,
     deleteSession,
     refreshStatus,

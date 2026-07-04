@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { Bot, ChevronDown, Folder, Pencil, Trash2 } from 'lucide-react';
+import { Bot, ChevronDown, Folder, Forward, Pencil, Trash2 } from 'lucide-react';
 import {
   effectiveAllowedPaths,
   type Persona,
@@ -13,6 +13,7 @@ import { PathPill } from './common';
 import { Message } from './Message';
 import { Composer } from './Composer';
 import { ContextPanel } from './ContextPanel';
+import { ContinuationBanner, HandoffModal } from './Handoff';
 
 const SUGGESTIONS = [
   'Resuma os pontos centrais de um documento',
@@ -35,6 +36,7 @@ export function Conversation(): JSX.Element {
   const [renameTitle, setRenameTitle] = useState('');
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [showHandoff, setShowHandoff] = useState(false);
   const [workspaceFiles, setWorkspaceFiles] = useState<WorkspaceFile[]>([]);
 
   const list = activeSessionId ? messages[activeSessionId] ?? [] : [];
@@ -79,6 +81,7 @@ export function Conversation(): JSX.Element {
     setConfirmDiscard(false);
     setShowRenameDialog(false);
     setConfirmDelete(false);
+    setShowHandoff(false);
   }, [activeSessionId]);
 
   useEffect(() => {
@@ -261,6 +264,16 @@ export function Conversation(): JSX.Element {
               </div>
             </div>
             <div className="convo-actions no-drag">
+              {/* Handoff manual sempre disponível (F5 §9.2), mesmo com o medidor baixo. */}
+              {list.length > 0 && (
+                <button
+                  className="icon-btn"
+                  title="Resumir e continuar em nova conversa"
+                  onClick={() => setShowHandoff(true)}
+                >
+                  <Forward size={16} />
+                </button>
+              )}
               <button className="icon-btn" title="Renomear conversa" onClick={openRenameDialog}>
                 <Pencil size={16} />
               </button>
@@ -305,6 +318,9 @@ export function Conversation(): JSX.Element {
               </div>
             ) : (
               <div className="msg-wrap">
+                {session.continued_from_session_id && (
+                  <ContinuationBanner direction="from" sessionId={session.continued_from_session_id} />
+                )}
                 {piDown && (
                   <div className="banner">
                     Harness Pi indisponível — operando em chat básico (sem ferramentas/agente).
@@ -317,11 +333,19 @@ export function Conversation(): JSX.Element {
             )}
           </div>
 
+          {session.continued_to_session_id && (
+            <div className="continuation-foot">
+              <ContinuationBanner direction="to" sessionId={session.continued_to_session_id} />
+            </div>
+          )}
+
           <Composer />
         </div>
 
         {project && <ContextPanel project={project} files={workspaceFiles} onRefreshFiles={refreshWorkspaceFiles} />}
       </div>
+
+      {showHandoff && <HandoffModal onClose={() => setShowHandoff(false)} />}
 
       {showRenameDialog && (
         <div className="scrim" onMouseDown={() => setShowRenameDialog(false)}>

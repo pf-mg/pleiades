@@ -126,6 +126,12 @@ export const Session = z.object({
   last_activity_at: z.string(),
   storage_policy: StoragePolicy.default('clear'),
   redaction_policy: z.enum(['off', 'on']).default('off'),
+  /**
+   * Vínculo linear de continuação (F5 — resumo de transição). RF-009 (árvore completa)
+   * continua pós-MVP; se a árvore chegar, estes campos migram para arestas genéricas.
+   */
+  continued_from_session_id: z.string().nullable().default(null),
+  continued_to_session_id: z.string().nullable().default(null),
 });
 export type Session = z.infer<typeof Session>;
 
@@ -637,6 +643,83 @@ export function parsePromptTemplatesExport(json: string): PromptTemplate[] {
 }
 
 /* ────────────────────────────────────────────────────────────────────────────
+ * Gestão de foco — resumo de transição e medidor de contexto (F5, §12A.4)
+ * Spec: docs/feature-f5-resumo-de-transicao.md
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+/**
+ * Threads gigantes que não cabem no modelo para sumarizar: MVP corta para as
+ * últimas N mensagens e avisa (F5 §9.3 — decisão do PM; map-reduce fica pós-MVP).
+ */
+export const HANDOFF_MAX_MESSAGES = 40;
+
+/** Limiares do medidor de contexto (F5 §4): âmbar em 70%, vermelho/sugestão em 90%. */
+export const CONTEXT_WARN_RATIO = 0.7;
+export const CONTEXT_CRITICAL_RATIO = 0.9;
+
+/**
+ * Estimativa MVP de tokens: `ceil(chars / 4)`. Suficiente para orientar o medidor;
+ * tokenização exata por modelo não é objetivo (F5 §4).
+ */
+export function estimateTokensFromChars(chars: number): number {
+  return Math.ceil(Math.max(0, chars) / 4);
+}
+
+export type HandoffSourceMessage = Pick<ChatMessage, 'role' | 'content' | 'mentions'>;
+
+/** Aviso anexado ao resumo quando a thread excedeu HANDOFF_MAX_MESSAGES. */
+export function handoffTruncationNotice(): string {
+  return (
+    `> ⚠️ A conversa era longa demais para sumarizar por inteiro — este resumo cobre ` +
+    `apenas as últimas ${HANDOFF_MAX_MESSAGES} mensagens.`
+  );
+}
+
+/**
+ * Prompt fixo de sumarização (pt-BR) do resumo de transição (F5 §5 — fixo no MVP,
+ * editável via F2 quando ela estiver madura). Regras de conteúdo: apenas caminhos de
+ * arquivos mencionados (nunca conteúdo integral) e conclusões de ferramentas (nunca
+ * log bruto). Retorna o prompt e se a thread foi truncada para as últimas N mensagens.
+ */
+export function buildHandoffPrompt(
+  title: string,
+  messages: HandoffSourceMessage[],
+): { prompt: string; truncated: boolean } {
+  const convo = messages.filter((m) => m.role === 'user' || m.role === 'assistant');
+  const truncated = convo.length > HANDOFF_MAX_MESSAGES;
+  const recent = truncated ? convo.slice(-HANDOFF_MAX_MESSAGES) : convo;
+  const transcript = recent
+    .map((m) => {
+      const who = m.role === 'user' ? 'Usuário' : 'Assistente';
+      const files =
+        m.mentions.length > 0
+          ? `\n[arquivos mencionados: ${m.mentions.map((f) => f.relative_path).join(', ')}]`
+          : '';
+      return `${who}: ${m.content}${files}`;
+    })
+    .join('\n\n');
+
+  const prompt =
+    `Você vai gerar um RESUMO DE TRANSIÇÃO desta conversa para que ela continue em uma ` +
+    `nova conversa com contexto limpo. Escreva em português do Brasil, em markdown compacto, ` +
+    `com exatamente estas seções:\n\n` +
+    `## Objetivo da conversa\n## Decisões tomadas\n## Estado atual\n## Pendências e próximos passos\n## Arquivos e artefatos relevantes\n\n` +
+    `Regras obrigatórias:\n` +
+    `- NÃO inclua conteúdo integral de arquivos — cite apenas os caminhos.\n` +
+    `- NÃO reproduza logs brutos de ferramentas — apenas conclusões ("a ferramenta X gerou Y").\n` +
+    `- Seja factual: não invente decisões ou pendências que não estejam na conversa.\n` +
+    `- Responda SOMENTE com o resumo em markdown, sem preâmbulo.\n\n` +
+    `=== CONVERSA ("${title}") ===\n\n${transcript}`;
+
+  return { prompt, truncated };
+}
+
+/** Título padrão da sessão de continuação (F5 §5.3). */
+export function continuationTitle(title: string): string {
+  return `${title} (continuação)`;
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
  * Client API surface — implemented by IPC bridge (Electron) and in-renderer mock.
  * ──────────────────────────────────────────────────────────────────────────── */
 
@@ -712,6 +795,12 @@ export interface PleiadesClient {
 
   getMessages(sessionId: string): Promise<ChatMessage[]>;
   sendMessage(input: SendMessageInput): Promise<void>;
+
+  /**
+   * F5 — Gera o resumo de transição da sessão (usando o modelo/rota da própria sessão),
+   * cria a nova sessão vinculada (mesmo projeto/persona/modelo) e retorna ambas atualizadas.
+   */
+  summarizeAndContinue(sessionId: string): Promise<{ from: Session; to: Session }>;
 
   /** Personas — assistentes restritos (F1). Export/import JSON chega na fase 4. */
   listPersonas(): Promise<Persona[]>;

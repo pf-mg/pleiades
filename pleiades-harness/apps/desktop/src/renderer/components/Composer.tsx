@@ -4,6 +4,7 @@ import type { FileMention, PromptTemplate, WorkspaceFile } from '@pleiades/contr
 import { getClient } from '../client';
 import { useActiveProject, useActiveSession, useApp } from '../store';
 import { PATH_IMPLICATION } from '../util';
+import { ContextMeter } from './Handoff';
 import { ModelSelector } from './ModelSelector';
 import { TemplateFormModal, effectiveFields } from './TemplateForm';
 
@@ -363,6 +364,9 @@ export function Composer(): JSX.Element {
             </button>
           </div>
         </div>
+        <ContextMeter
+          draftChars={text.length + mentions.reduce((acc, m) => acc + (m.size_bytes ?? 0), 0)}
+        />
       </div>
       {formTpl && (
         <TemplateFormModal

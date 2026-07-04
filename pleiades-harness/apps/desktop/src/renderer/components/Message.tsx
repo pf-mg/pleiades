@@ -100,6 +100,19 @@ export function Message({
   const governed = m.inference_path === 'pleiades_server' || m.inference_path === 'openshift_ai';
   const waitingGoverned = m.streaming && governed && m.content.length === 0;
 
+  // Resumo de transição (F5 §5.4): primeira mensagem da sessão continuada, com estilo
+  // distinto — não é fala do assistente nem do usuário.
+  if (m.role === 'system') {
+    return (
+      <div className="msg system">
+        <div className="handoff-note">
+          <div className="hn-head eyebrow">Resumo de transição</div>
+          <Md fileContext={fileContext}>{m.content}</Md>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className={`msg ${isUser ? 'user' : 'assistant'}`}>
       <div className="who">

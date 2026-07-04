@@ -126,6 +126,24 @@ export class PiHarness {
     this.pendingPermissions.delete(requestId);
   }
 
+  /**
+   * F5 — geração de texto "silenciosa" (sem HarnessEvents) pela rota do Pi, usada para o
+   * resumo de transição. Roda sem ferramentas, sem context files e SEM --continue: o
+   * resumo não deve poluir (nem depender) do diretório de sessão do Pi.
+   */
+  async generateQuiet(session: Session, prompt: string): Promise<string> {
+    if (!(await this.available())) throw new Error('Runtime do Pi indisponível');
+    const args = ['--print', '--no-tools', '--no-context-files'];
+    const model = modelForPi(session);
+    if (model) args.push('--model', model);
+    args.push(prompt);
+    writePiDebug(`generateQuiet sid=${session.session_id} model=${model ?? 'default'} promptChars=${prompt.length}`);
+    const { stdout } = await this.runPi(args, piTimeoutMs());
+    const text = stdout.trim();
+    if (!text) throw new Error('O Pi não retornou texto para o resumo.');
+    return text;
+  }
+
   async run(
     session: Session,
     input: SendMessageInput,
