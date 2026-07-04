@@ -1,8 +1,9 @@
-import { Activity, BookOpen, Boxes, MessagesSquare, Moon, Puzzle, Server, Settings, Sun } from 'lucide-react';
+import { Activity, BookOpen, Bot, Boxes, MessagesSquare, Moon, Puzzle, Server, Settings, Sun } from 'lucide-react';
 import { useApp, type View } from '../store';
 
 const NAV: { view: View; label: string; Icon: typeof MessagesSquare }[] = [
   { view: 'conversa', label: 'Conversas', Icon: MessagesSquare },
+  { view: 'assistentes', label: 'Assistentes', Icon: Bot },
   { view: 'prompts', label: 'Prompts', Icon: BookOpen },
   { view: 'modelos', label: 'Modelos', Icon: Boxes },
   { view: 'nodo', label: 'Nodo', Icon: Server },

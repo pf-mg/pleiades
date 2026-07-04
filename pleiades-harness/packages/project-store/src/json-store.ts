@@ -18,9 +18,12 @@ import {
   type InferencePath,
   type InferenceMode,
   type ModelProvider,
+  Persona,
   type Project,
   PromptTemplate,
+  type SavePersonaInput,
   type SavePromptTemplateInput,
+  effectiveAllowedPaths,
   parsePromptTemplatesExport,
   type SecrecyProfile,
   type Session,
@@ -75,6 +78,7 @@ interface Persisted {
   audit: AuditEvent[];
   skillOverrides?: Record<string, SkillOverride>;
   promptTemplates?: PromptTemplate[];
+  personas?: Persona[];
 }
 
 const DEFAULT_PI_MODEL = 'openai-codex/gpt-5.5';
@@ -102,6 +106,22 @@ function pathForMode(mode: InferenceMode): InferencePath {
       return 'local_only';
   }
 }
+
+function modeForProvider(provider: ModelProvider): InferenceMode {
+  switch (provider) {
+    case 'pleiades_server':
+      return 'pleiades_server_allowed';
+    case 'openshift_ai':
+      return 'openshift_ai_allowed';
+    case 'pi_authenticated_provider':
+    case 'future_provider':
+      return 'pi_authenticated_providers_allowed';
+    default:
+      return 'local_only';
+  }
+}
+
+const dedupe = (values: string[]): string[] => [...new Set(values)];
 
 export class JsonStore {
   private file: string;
@@ -192,18 +212,45 @@ export class JsonStore {
   createSession(input: Partial<Session> & { title?: string }): Session {
     const now = iso();
     const project = input.project_id ? this.getProject(input.project_id) : undefined;
+    const persona = input.persona_id ? this.getPersona(input.persona_id) : undefined;
+
+    let provider = input.provider ?? project?.default_provider ?? 'local';
+    let model = input.model ?? project?.default_model ?? this.defaultModel;
+    let policy = input.inference_policy ?? project?.default_inference_policy ?? 'local_only';
+    let path = input.inference_path ?? pathForMode(policy);
+
+    if (persona) {
+      if (!input.model && persona.default_model) {
+        model = persona.default_model;
+        provider = persona.default_provider ?? provider;
+        policy = modeForProvider(provider);
+        path = pathForMode(policy);
+      }
+      // Teto de sigilo (F1 §7): interseção persona ∩ projeto; rota fora dela cai para o local.
+      const allowed = effectiveAllowedPaths([persona.secrecy_ceiling, project?.secrecy_profile]);
+      if (!allowed.includes(path)) {
+        provider = 'local';
+        model = this.defaultModel;
+        policy = 'local_only';
+        path = 'local_only';
+      }
+      persona.last_used_at = now;
+      this.pushAudit('persona.use', `Conversa iniciada com a persona "${persona.name}"`, 'info');
+    }
+
     const session: Session = {
       session_id: uid('ses'),
-      title: input.title ?? 'Nova conversa',
+      title: input.title ?? (persona ? `Conversa com ${persona.name}` : 'Nova conversa'),
       project_id: input.project_id ?? null,
       workspace_id: project?.workspace_id ?? null,
-      provider: input.provider ?? project?.default_provider ?? 'local',
-      model: input.model ?? project?.default_model ?? this.defaultModel,
-      inference_path: input.inference_path ?? pathForMode(input.inference_policy ?? project?.default_inference_policy ?? 'local_only'),
-      inference_policy: input.inference_policy ?? project?.default_inference_policy ?? 'local_only',
+      persona_id: persona?.persona_id ?? null,
+      provider,
+      model,
+      inference_path: path,
+      inference_policy: policy,
       enabled_workflow_ids: project?.default_workflow_ids ?? [],
-      enabled_skill_ids: project?.default_skill_ids ?? [],
-      enabled_tool_ids: project?.default_tool_ids ?? [],
+      enabled_skill_ids: dedupe([...(project?.default_skill_ids ?? []), ...(persona?.enabled_skill_ids ?? [])]),
+      enabled_tool_ids: dedupe([...(project?.default_tool_ids ?? []), ...(persona?.enabled_tool_ids ?? [])]),
       created_at: now,
       updated_at: now,
       last_activity_at: now,
@@ -218,6 +265,22 @@ export class JsonStore {
   updateSession(id: string, patch: Partial<Session>): Session {
     const s = this.state.sessions.find((x) => x.session_id === id);
     if (!s) throw new Error(`session ${id} not found`);
+    if (patch.persona_id !== undefined && patch.persona_id !== s.persona_id) {
+      // Uma conversa tem no máximo uma persona, do início ao fim (F1 §6.0).
+      if ((this.state.messages[id] ?? []).length > 0) {
+        throw new Error('A persona de uma conversa não pode mudar depois da primeira mensagem.');
+      }
+      const persona = patch.persona_id ? this.getPersona(patch.persona_id) : undefined;
+      if (patch.persona_id && !persona) throw new Error('Persona não encontrada.');
+      if (persona) {
+        persona.last_used_at = iso();
+        this.pushAudit('persona.use', `Conversa iniciada com a persona "${persona.name}"`, 'info');
+      }
+      // Recalcula skills/tools da thread: defaults do projeto + os da persona escolhida.
+      const project = s.project_id ? this.getProject(s.project_id) : undefined;
+      s.enabled_skill_ids = dedupe([...(project?.default_skill_ids ?? []), ...(persona?.enabled_skill_ids ?? [])]);
+      s.enabled_tool_ids = dedupe([...(project?.default_tool_ids ?? []), ...(persona?.enabled_tool_ids ?? [])]);
+    }
     Object.assign(s, patch, { updated_at: iso() });
     this.persist();
     return structuredClone(s);
@@ -236,6 +299,41 @@ export class JsonStore {
     (this.state.messages[msg.session_id] ??= []).push(msg);
     const s = this.state.sessions.find((x) => x.session_id === msg.session_id);
     if (s) s.last_activity_at = iso();
+    this.persist();
+  }
+
+  /* ── personas (F1 — assistentes restritos) ─────────────────────────────────── */
+  listPersonas(): Persona[] {
+    return structuredClone(this.state.personas ?? []).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+  }
+  getPersona(id: string): Persona | undefined {
+    return (this.state.personas ?? []).find((p) => p.persona_id === id);
+  }
+  savePersona(input: SavePersonaInput): Persona {
+    if (!input.name.trim()) throw new Error('Informe um nome para a persona.');
+    if (!input.system_prompt.trim()) throw new Error('As instruções da persona não podem ficar vazias.');
+    const list = (this.state.personas ??= []);
+    const existing = input.persona_id ? list.find((p) => p.persona_id === input.persona_id) : undefined;
+    // Persona.parse normaliza defaults e valida enums (teto de sigilo, origem etc.).
+    const persona = Persona.parse({
+      ...(existing ?? {}),
+      ...input,
+      persona_id: existing?.persona_id ?? uid('psn'),
+      origin: existing?.origin ?? input.origin ?? 'local',
+      last_used_at: existing?.last_used_at ?? null,
+      created_at: existing?.created_at ?? iso(),
+      updated_at: iso(),
+    });
+    if (existing) {
+      Object.assign(existing, persona);
+    } else {
+      list.unshift(persona);
+    }
+    this.persist();
+    return structuredClone(persona);
+  }
+  deletePersona(personaId: string): void {
+    this.state.personas = (this.state.personas ?? []).filter((p) => p.persona_id !== personaId);
     this.persist();
   }
 

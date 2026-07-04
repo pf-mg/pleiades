@@ -12,10 +12,13 @@ import {
   type GitProjectState,
   type HarnessEvent,
   type ModelEndpoint,
+  type Persona,
   type PleiadesClient,
   type Project,
   type PromptTemplate,
+  type SavePersonaInput,
   type SavePromptTemplateInput,
+  sha256Hex,
   type SendMessageInput,
   type Session,
   type SkillPackage,
@@ -56,6 +59,7 @@ export function createBackend(): Backend {
       const d = drafts.get(p.message_id);
       const session = findSessionForEvent(e.session_id);
       if (d && session) {
+        const persona = session.persona_id ? store.getPersona(session.persona_id) : undefined;
         const msg: ChatMessage = {
           message_id: p.message_id,
           session_id: e.session_id,
@@ -64,6 +68,7 @@ export function createBackend(): Backend {
           mentions: [],
           model: session.model,
           inference_path: session.inference_path,
+          persona_prompt_hash: persona ? sha256Hex(persona.system_prompt) : null,
           streaming: false,
           created_at: d.started_at,
           completed_at: e.timestamp,
@@ -158,6 +163,24 @@ export function createBackend(): Backend {
       store.appendMessage(userMsg);
       // Fire-and-forget; the renderer follows progress via harness events.
       void adapter.run(session, input.content, input.mentions);
+    },
+
+    async listPersonas(): Promise<Persona[]> {
+      return store.listPersonas();
+    },
+    async savePersona(input: SavePersonaInput): Promise<Persona> {
+      const isUpdate = !!input.persona_id;
+      const persona = store.savePersona(input);
+      store.pushAudit(
+        'persona.save',
+        `Persona "${persona.name}" ${isUpdate ? 'atualizada' : 'criada'} (prompt sha256:${sha256Hex(persona.system_prompt).slice(0, 12)}…)`,
+        'info',
+      );
+      return persona;
+    },
+    async deletePersona(personaId: string): Promise<void> {
+      store.deletePersona(personaId);
+      store.pushAudit('persona.delete', `Persona ${personaId} removida`, 'notice');
     },
 
     async listPromptTemplates(): Promise<PromptTemplate[]> {

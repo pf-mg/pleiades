@@ -10,6 +10,7 @@ import {
   SkillsPanel,
 } from './components/Panels';
 import { PromptsPanel } from './components/PromptsPanel';
+import { AssistantsPanel } from './components/AssistantsPanel';
 import { useApp } from './store';
 
 export function App(): JSX.Element {
@@ -35,6 +36,7 @@ export function App(): JSX.Element {
       <Rail />
       {view === 'conversa' ? <Sidebar /> : <div />}
       {view === 'conversa' && <Conversation />}
+      {view === 'assistentes' && <AssistantsPanel />}
       {view === 'prompts' && <PromptsPanel />}
       {view === 'modelos' && <ModelsPanel />}
       {view === 'nodo' && <NodePanel />}

@@ -16,11 +16,14 @@ import {
   type HarnessEvent,
   type HarnessEventType,
   type ModelEndpoint,
+  type Persona,
   type Project,
   type PromptTemplate,
   PROVIDER_KEY_IDS,
   PROVIDER_KEY_OPTIONS,
+  type SavePersonaInput,
   type SavePromptTemplateInput,
+  sha256Hex,
   type SendMessageInput,
   type Session,
   type SkillPackage,
@@ -101,11 +104,14 @@ export function createRealBackend(): Backend {
     return pi.available(true);
   }
 
+  const BASE_SYSTEM_PROMPT = 'Você é o PLEIADES, um assistente técnico local. Responda no idioma do usuário, de forma objetiva.';
+
   /** Compose the prompt sent to the model: history + @-mention file contents (RF-011). */
-  function buildTurns(session: Session, history: ChatMessage[], input: SendMessageInput, project?: Project): ChatTurn[] {
-    const turns: ChatTurn[] = [
-      { role: 'system', content: 'Você é o PLEIADES, um assistente técnico local. Responda no idioma do usuário, de forma objetiva.' },
-    ];
+  function buildTurns(session: Session, history: ChatMessage[], input: SendMessageInput, project?: Project, persona?: Persona): ChatTurn[] {
+    // Persona entra no system prompt (identidade primeiro), espelhando o caminho Pi,
+    // onde --append-system-prompt precede os context files do projeto (F1 §4.3).
+    const system = persona ? `${BASE_SYSTEM_PROMPT}\n\n${persona.system_prompt}` : BASE_SYSTEM_PROMPT;
+    const turns: ChatTurn[] = [{ role: 'system', content: system }];
     for (const m of history) {
       if (m.role === 'user' || m.role === 'assistant') turns.push({ role: m.role, content: m.content });
     }
@@ -126,9 +132,23 @@ export function createRealBackend(): Backend {
     return turns;
   }
 
+  /** Pastas das skills habilitadas pela persona, para --skill no Pi (F1 §4.1). */
+  function personaSkillDirs(persona: Persona): string[] {
+    const packages = store.listSkillPackages();
+    return persona.enabled_skill_ids
+      .map((id) => packages.find((p) => p.skill_package_id === id && p.enabled)?.install_path)
+      .filter((dir): dir is string => !!dir);
+  }
+
   async function runInference(session: Session, input: SendMessageInput): Promise<void> {
     const sid = session.session_id;
     const project = session.project_id ? store.getProject(session.project_id) : undefined;
+    const persona = session.persona_id ? store.getPersona(session.persona_id) : undefined;
+    // Hash do prompt vigente NESTE turno — auditabilidade por mensagem (F1 §7).
+    const personaHash = persona ? sha256Hex(persona.system_prompt) : null;
+    const piPersona = persona
+      ? { prompt: persona.system_prompt, skillDirs: personaSkillDirs(persona) }
+      : null;
     const history = store.getMessages(sid).filter((m) => m.message_id !== '__pending');
     const messageId = uid('msg');
     const startedAt = new Date().toISOString();
@@ -142,17 +162,17 @@ export function createRealBackend(): Backend {
         const note = '⚠️ Esta conversa está vinculada a um projeto e deve passar pelo Pi, mas o Pi não está disponível. Verifique o PATH/instalação do Pi ou abra uma conversa avulsa para chat direto.';
         emit(sid, 'message', { message_id: messageId, role: 'assistant', streaming: false, model: session.model, inference_path: path });
         emit(sid, 'message', { message_id: messageId, content: note });
-        persistAssistant(sid, messageId, note, session);
+        persistAssistant(sid, messageId, note, session, personaHash);
         emit(sid, 'done', { message_id: messageId });
         return;
       }
       try {
-        await pi.run(session, input, project, messageId, (text) => persistAssistant(sid, messageId, text, session));
+        await pi.run(session, input, project, messageId, (text) => persistAssistant(sid, messageId, text, session, personaHash), piPersona);
       } catch (err) {
         const note = `⚠️ Falha ao executar esta conversa pelo Pi: ${(err as Error).message}`;
         emit(sid, 'message', { message_id: messageId, role: 'assistant', streaming: false, model: session.model, inference_path: path });
         emit(sid, 'message', { message_id: messageId, content: note });
-        persistAssistant(sid, messageId, note, session);
+        persistAssistant(sid, messageId, note, session, personaHash);
         emit(sid, 'done', { message_id: messageId });
       }
       return;
@@ -163,17 +183,17 @@ export function createRealBackend(): Backend {
         const note = '⚠️ Este modelo usa provedores autenticados do Pi, mas o Pi não está disponível. Verifique o PATH/instalação do Pi ou escolha um modelo local.';
         emit(sid, 'message', { message_id: messageId, role: 'assistant', streaming: false, model: session.model, inference_path: path });
         emit(sid, 'message', { message_id: messageId, content: note });
-        persistAssistant(sid, messageId, note, session);
+        persistAssistant(sid, messageId, note, session, personaHash);
         emit(sid, 'done', { message_id: messageId });
         return;
       }
       try {
-        await pi.run(session, input, null, messageId, (text) => persistAssistant(sid, messageId, text, session));
+        await pi.run(session, input, null, messageId, (text) => persistAssistant(sid, messageId, text, session, personaHash), piPersona);
       } catch (err) {
         const note = `⚠️ Falha ao executar provedor autenticado do Pi: ${(err as Error).message}`;
         emit(sid, 'message', { message_id: messageId, role: 'assistant', streaming: false, model: session.model, inference_path: path });
         emit(sid, 'message', { message_id: messageId, content: note });
-        persistAssistant(sid, messageId, note, session);
+        persistAssistant(sid, messageId, note, session, personaHash);
         emit(sid, 'done', { message_id: messageId });
       }
       return;
@@ -181,14 +201,14 @@ export function createRealBackend(): Backend {
 
     if (path === 'local_only') {
       emit(sid, 'message', { message_id: messageId, role: 'assistant', streaming: true, model: session.model, inference_path: path });
-      const turns = buildTurns(session, history, input, project);
+      const turns = buildTurns(session, history, input, project, persona);
       try {
         const full = await ollama.chatStream(session.model, turns, (delta) => emit(sid, 'token', { message_id: messageId, text: delta }));
-        persistAssistant(sid, messageId, full, session);
+        persistAssistant(sid, messageId, full, session, personaHash);
       } catch (err) {
         const msg = `⚠️ Falha ao chamar o Ollama: ${(err as Error).message}. Verifique se o modelo \`${session.model}\` está instalado (\`ollama pull\`).`;
         emit(sid, 'token', { message_id: messageId, text: msg });
-        persistAssistant(sid, messageId, msg, session);
+        persistAssistant(sid, messageId, msg, session, personaHash);
       }
       emit(sid, 'done', { message_id: messageId });
       return;
@@ -197,15 +217,15 @@ export function createRealBackend(): Backend {
     // Governed path → PLEIADES Server (non-streaming in the MVP, §10A): show progress, deliver.
     if (path === 'pleiades_server' && server.canServe()) {
       emit(sid, 'message', { message_id: messageId, role: 'assistant', streaming: false, model: session.model, inference_path: path });
-      const turns = buildTurns(session, history, input, project);
+      const turns = buildTurns(session, history, input, project, persona);
       try {
         const text = await server.chat(session.model, turns, sid);
         emit(sid, 'message', { message_id: messageId, content: text });
-        persistAssistant(sid, messageId, text, session);
+        persistAssistant(sid, messageId, text, session, personaHash);
       } catch (err) {
         const note = `⚠️ Falha no PLEIADES Server: ${(err as Error).message}.`;
         emit(sid, 'message', { message_id: messageId, content: note });
-        persistAssistant(sid, messageId, note, session);
+        persistAssistant(sid, messageId, note, session, personaHash);
       }
       emit(sid, 'done', { message_id: messageId });
       return;
@@ -215,14 +235,14 @@ export function createRealBackend(): Backend {
     emit(sid, 'message', { message_id: messageId, role: 'assistant', streaming: false, model: session.model, inference_path: path });
     const note = pathPlaceholder(path);
     emit(sid, 'message', { message_id: messageId, content: note });
-    persistAssistant(sid, messageId, note, session);
+    persistAssistant(sid, messageId, note, session, personaHash);
     emit(sid, 'done', { message_id: messageId });
   }
 
   // Início da inferência por mensagem, para persistir created_at real e completed_at no fim.
   const startedAtByMessage = new Map<string, string>();
 
-  function persistAssistant(sid: string, messageId: string, content: string, session: Session): void {
+  function persistAssistant(sid: string, messageId: string, content: string, session: Session, personaHash: string | null = null): void {
     const startedAt = startedAtByMessage.get(messageId);
     startedAtByMessage.delete(messageId);
     store.appendMessage({
@@ -233,6 +253,7 @@ export function createRealBackend(): Backend {
       mentions: [],
       model: session.model,
       inference_path: session.inference_path,
+      persona_prompt_hash: personaHash,
       streaming: false,
       created_at: startedAt ?? new Date().toISOString(),
       completed_at: new Date().toISOString(),
@@ -400,6 +421,25 @@ export function createRealBackend(): Backend {
         diff_proposal_id: null,
       });
       void runInference(session, input);
+    },
+
+    async listPersonas(): Promise<Persona[]> {
+      return store.listPersonas();
+    },
+    async savePersona(input: SavePersonaInput): Promise<Persona> {
+      const isUpdate = !!input.persona_id;
+      const persona = store.savePersona(input);
+      store.pushAudit(
+        'persona.save',
+        `Persona "${persona.name}" ${isUpdate ? 'atualizada' : 'criada'} (prompt sha256:${sha256Hex(persona.system_prompt).slice(0, 12)}…)`,
+        'info',
+      );
+      return persona;
+    },
+    async deletePersona(personaId: string): Promise<void> {
+      const persona = store.getPersona(personaId);
+      store.deletePersona(personaId);
+      store.pushAudit('persona.delete', `Persona ${persona ? `"${persona.name}"` : personaId} removida`, 'notice');
     },
 
     async listPromptTemplates(): Promise<PromptTemplate[]> {
