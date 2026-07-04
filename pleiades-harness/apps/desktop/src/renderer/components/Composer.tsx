@@ -34,6 +34,23 @@ export function Composer(): JSX.Element {
   });
   const [formTpl, setFormTpl] = useState<PromptTemplate | null>(null);
   const taRef = useRef<HTMLTextAreaElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+
+  // Publica a altura de REPOUSO do composer (texto vazio, sem menções) em --composer-h,
+  // para o rodapé da sidebar (.sidebar-foot) espelhar a mesma altura — os dois "docks"
+  // inferiores ficam alinhados independentemente de fonte/plataforma.
+  useEffect(() => {
+    const el = rootRef.current;
+    if (!el) return;
+    const publish = (): void => {
+      if (taRef.current?.value) return; // digitando/multilinha: mantém a última altura de repouso
+      document.documentElement.style.setProperty('--composer-h', `${el.getBoundingClientRect().height}px`);
+    };
+    publish();
+    const ro = new ResizeObserver(publish);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   useEffect(() => {
     setMentions([]);
@@ -207,7 +224,7 @@ export function Composer(): JSX.Element {
   };
 
   return (
-    <div className="composer">
+    <div className="composer" ref={rootRef}>
       <div className="composer-inner">
         {mentions.length > 0 && (
           <div className="mention-chips">

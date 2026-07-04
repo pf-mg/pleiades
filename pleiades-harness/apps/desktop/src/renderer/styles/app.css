@@ -359,8 +359,13 @@ select {
 .sidebar-foot {
   border-top: 1px solid var(--line);
   padding: 10px var(--space-3);
+  /* espelha a altura de repouso do composer (--composer-h, publicada pelo Composer)
+     para os dois docks inferiores ficarem alinhados em qualquer plataforma/fonte */
+  box-sizing: border-box;
+  min-height: var(--composer-h, auto);
   display: grid;
   gap: 7px;
+  align-content: center;
   background: color-mix(in srgb, var(--panel-2) 70%, transparent);
 }
 
