@@ -13,9 +13,12 @@ import {
   type InferencePath,
   type InferenceMode,
   type ModelProvider,
+  Persona,
   type Project,
   PromptTemplate,
+  type SavePersonaInput,
   type SavePromptTemplateInput,
+  effectiveAllowedPaths,
   parsePromptTemplatesExport,
   type SecrecyProfile,
   type Session,
@@ -61,6 +64,22 @@ function pathForMode(mode: InferenceMode): InferencePath {
       return 'local_only';
   }
 }
+
+function modeForProvider(provider: ModelProvider): InferenceMode {
+  switch (provider) {
+    case 'pleiades_server':
+      return 'pleiades_server_allowed';
+    case 'openshift_ai':
+      return 'openshift_ai_allowed';
+    case 'pi_authenticated_provider':
+    case 'future_provider':
+      return 'pi_authenticated_providers_allowed';
+    default:
+      return 'local_only';
+  }
+}
+
+const dedupe = (values: string[]): string[] => [...new Set(values)];
 const MIN = 60_000;
 const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
@@ -74,6 +93,7 @@ export class ProjectStore {
   private skills: SkillPackage[] = [];
   private audit: AuditEvent[] = [];
   private promptTemplates: PromptTemplate[] = [];
+  private personas: Persona[] = [];
 
   constructor() {
     this.seed();
@@ -144,18 +164,45 @@ export class ProjectStore {
   createSession(input: Partial<Session> & { title?: string }): Session {
     const now = iso();
     const project = input.project_id ? this.getProject(input.project_id) : undefined;
+    const persona = input.persona_id ? this.getPersona(input.persona_id) : undefined;
+
+    let provider = input.provider ?? project?.default_provider ?? 'local';
+    let model = input.model ?? project?.default_model ?? 'llama3.1:8b';
+    let policy = input.inference_policy ?? project?.default_inference_policy ?? 'local_only';
+    let path = input.inference_path ?? pathForMode(policy);
+
+    if (persona) {
+      if (!input.model && persona.default_model) {
+        model = persona.default_model;
+        provider = persona.default_provider ?? provider;
+        policy = modeForProvider(provider);
+        path = pathForMode(policy);
+      }
+      // Teto de sigilo (F1 §7): interseção persona ∩ projeto; rota fora dela cai para o local.
+      const allowed = effectiveAllowedPaths([persona.secrecy_ceiling, project?.secrecy_profile]);
+      if (!allowed.includes(path)) {
+        provider = 'local';
+        model = 'qwen2.5:14b';
+        policy = 'local_only';
+        path = 'local_only';
+      }
+      persona.last_used_at = now;
+      this.pushAudit('persona.use', `Conversa iniciada com a persona "${persona.name}"`, 'info');
+    }
+
     const session: Session = {
       session_id: uid('ses'),
-      title: input.title ?? 'Nova conversa',
+      title: input.title ?? (persona ? `Conversa com ${persona.name}` : 'Nova conversa'),
       project_id: input.project_id ?? null,
       workspace_id: project?.workspace_id ?? null,
-      provider: input.provider ?? project?.default_provider ?? 'local',
-      model: input.model ?? project?.default_model ?? 'llama3.1:8b',
-      inference_path: input.inference_path ?? pathForMode(input.inference_policy ?? project?.default_inference_policy ?? 'local_only'),
-      inference_policy: input.inference_policy ?? project?.default_inference_policy ?? 'local_only',
+      persona_id: persona?.persona_id ?? null,
+      provider,
+      model,
+      inference_path: path,
+      inference_policy: policy,
       enabled_workflow_ids: project?.default_workflow_ids ?? [],
-      enabled_skill_ids: project?.default_skill_ids ?? [],
-      enabled_tool_ids: project?.default_tool_ids ?? [],
+      enabled_skill_ids: dedupe([...(project?.default_skill_ids ?? []), ...(persona?.enabled_skill_ids ?? [])]),
+      enabled_tool_ids: dedupe([...(project?.default_tool_ids ?? []), ...(persona?.enabled_tool_ids ?? [])]),
       created_at: now,
       updated_at: now,
       last_activity_at: now,
@@ -169,6 +216,22 @@ export class ProjectStore {
   updateSession(id: string, patch: Partial<Session>): Session {
     const s = this.sessions.find((x) => x.session_id === id);
     if (!s) throw new Error(`session ${id} not found`);
+    if (patch.persona_id !== undefined && patch.persona_id !== s.persona_id) {
+      // Uma conversa tem no máximo uma persona, do início ao fim (F1 §6.0).
+      if ((this.messages.get(id) ?? []).length > 0) {
+        throw new Error('A persona de uma conversa não pode mudar depois da primeira mensagem.');
+      }
+      const persona = patch.persona_id ? this.getPersona(patch.persona_id) : undefined;
+      if (patch.persona_id && !persona) throw new Error('Persona não encontrada.');
+      if (persona) {
+        persona.last_used_at = iso();
+        this.pushAudit('persona.use', `Conversa iniciada com a persona "${persona.name}"`, 'info');
+      }
+      // Recalcula skills/tools da thread: defaults do projeto + os da persona escolhida.
+      const project = s.project_id ? this.getProject(s.project_id) : undefined;
+      s.enabled_skill_ids = dedupe([...(project?.default_skill_ids ?? []), ...(persona?.enabled_skill_ids ?? [])]);
+      s.enabled_tool_ids = dedupe([...(project?.default_tool_ids ?? []), ...(persona?.enabled_tool_ids ?? [])]);
+    }
     Object.assign(s, patch, { updated_at: iso() });
     return structuredClone(s);
   }
@@ -190,6 +253,37 @@ export class ProjectStore {
     list.push(msg);
     this.messages.set(msg.session_id, list);
     this.touchSession(msg.session_id);
+  }
+
+  /* ── personas (F1 — assistentes restritos) ─────────────────────────────────── */
+  listPersonas(): Persona[] {
+    return structuredClone(this.personas).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+  }
+  getPersona(id: string): Persona | undefined {
+    return this.personas.find((p) => p.persona_id === id);
+  }
+  savePersona(input: SavePersonaInput): Persona {
+    if (!input.name.trim()) throw new Error('Informe um nome para a persona.');
+    if (!input.system_prompt.trim()) throw new Error('As instruções da persona não podem ficar vazias.');
+    const existing = input.persona_id ? this.getPersona(input.persona_id) : undefined;
+    const persona = Persona.parse({
+      ...(existing ?? {}),
+      ...input,
+      persona_id: existing?.persona_id ?? uid('psn'),
+      origin: existing?.origin ?? input.origin ?? 'local',
+      last_used_at: existing?.last_used_at ?? null,
+      created_at: existing?.created_at ?? iso(),
+      updated_at: iso(),
+    });
+    if (existing) {
+      Object.assign(existing, persona);
+    } else {
+      this.personas.unshift(persona);
+    }
+    return structuredClone(persona);
+  }
+  deletePersona(personaId: string): void {
+    this.personas = this.personas.filter((p) => p.persona_id !== personaId);
   }
 
   /* ── prompt templates (F2 — biblioteca de prompts) ─────────────────────────── */
@@ -453,6 +547,53 @@ export class ProjectStore {
       }),
     ];
 
+    this.personas = [
+      Persona.parse({
+        persona_id: 'psn_dci',
+        name: 'Classificador DCI',
+        description: 'Classifica mensagens e documentos apreendidos nas categorias DCI, com justificativa e entidades.',
+        icon: '🗂️',
+        color: 'green',
+        system_prompt:
+          'Você é um classificador de documentos de inteligência (DCI). Para cada texto recebido:\n\n' +
+          '1. Classifique em UMA categoria: `financeiro`, `operacional`, `comunicação pessoal`, `logística`, `outros`.\n' +
+          '2. Justifique em uma frase.\n' +
+          '3. Liste entidades citadas (pessoas, empresas, CNPJ/CPF, locais, datas).\n\n' +
+          'Responda sempre em tabela Markdown. Não especule além do texto; marque incertezas com "(?)".',
+        starter_questions: [
+          'Classifique a mensagem que vou colar a seguir',
+          'Quais categorias DCI você usa e o que significa cada uma?',
+          'Monte um lote de classificação para várias mensagens',
+        ],
+        default_provider: 'local',
+        default_model: 'qwen2.5:14b',
+        secrecy_ceiling: 'local_strict',
+        enabled_skill_ids: ['sk_entidades'],
+        created_at: iso(-15 * DAY),
+        updated_at: iso(-3 * DAY),
+        last_used_at: iso(-1 * DAY),
+      }),
+      Persona.parse({
+        persona_id: 'psn_redator',
+        name: 'Redator de Laudos',
+        description: 'Redige seções de laudo pericial em linguagem técnica formal, seguindo a estrutura institucional.',
+        icon: '📝',
+        color: 'blue',
+        system_prompt:
+          'Você é um redator de laudos periciais. Escreva em norma culta, voz impessoal e terminologia técnica.\n\n' +
+          '- Estruture em: Objetivo, Material examinado, Exames realizados, Resultados, Conclusão.\n' +
+          '- Nunca afirme além do que os exames sustentam; use "indica", "é compatível com".\n' +
+          '- Numere parágrafos no formato institucional (1., 1.1., …).',
+        starter_questions: [
+          'Rascunhe a seção de Conclusão a partir dos resultados que vou descrever',
+          'Revise este parágrafo para o padrão de laudo',
+        ],
+        secrecy_ceiling: 'institutional_internal',
+        created_at: iso(-40 * DAY),
+        updated_at: iso(-6 * DAY),
+      }),
+    ];
+
     this.pushAudit('node.register', 'Nodo registrado no PLEIADES Server (node_id: nd_7f3a)', 'notice');
     this.pushAudit('model.inventory', 'Inventário Ollama atualizado: 6 modelos detectados', 'info');
     this.pushAudit('whitelist.local', 'Modelo qwen2.5:14b compartilhado localmente', 'info');
@@ -500,6 +641,7 @@ export class ProjectStore {
       title,
       project_id: projectId,
       workspace_id: project?.workspace_id ?? null,
+      persona_id: null,
       provider,
       model,
       inference_path: path,

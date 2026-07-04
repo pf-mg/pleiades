@@ -24,6 +24,6 @@ export default defineConfig({
       '@shared': resolve(dir, 'src/shared'),
     },
   },
-  server: { port: 5181, strictPort: false },
+  server: { port: Number(process.env.PORT) || 5181, strictPort: false },
   build: { outDir: resolve(dir, 'dist-web'), emptyOutDir: true },
 });

@@ -9,7 +9,8 @@
         "--config",
         "pleiades-harness/apps/desktop/vite.web.config.ts"
       ],
-      "port": 5181
+      "port": 5181,
+      "autoPort": true
     }
   ]
 }

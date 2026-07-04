@@ -126,11 +126,18 @@ export class PiHarness {
     this.pendingPermissions.delete(requestId);
   }
 
-  async run(session: Session, input: SendMessageInput, project: Project | null, messageId: string, persist: (text: string) => void): Promise<void> {
+  async run(
+    session: Session,
+    input: SendMessageInput,
+    project: Project | null,
+    messageId: string,
+    persist: (text: string) => void,
+    persona: PiPersonaContext | null = null,
+  ): Promise<void> {
     if (!(await this.available())) throw new Error('Runtime do Pi indisponível');
 
     const command = this.commandLabel();
-    const args = piArgs(session, input, !!project);
+    const args = piArgs(session, input, !!project, persona);
     const cwd = project ? resolveRoot(project.root_path) : standaloneCwd();
     const toolCallId = `pi_${Date.now().toString(36)}`;
     let full = '';
@@ -323,7 +330,15 @@ function redactArgs(args: string[]): string[] {
   return args.map((arg) => (arg.length > 180 ? `${arg.slice(0, 180)}...` : arg));
 }
 
-function piArgs(session: Session, input: SendMessageInput, projectScoped: boolean): string[] {
+/** Instruções e skills da persona ativa, materializadas como flags do Pi (F1 §4.1). */
+export interface PiPersonaContext {
+  /** system_prompt da persona — vai em --append-system-prompt a cada turno. */
+  prompt: string;
+  /** Pastas de skills habilitadas pela persona (--no-skills + --skill <dir>). */
+  skillDirs: string[];
+}
+
+function piArgs(session: Session, input: SendMessageInput, projectScoped: boolean, persona: PiPersonaContext | null): string[] {
   // Pi 0.74.x has no --session-id/--name/--approve flags. We give each PLEIADES
   // session its own session-dir so Pi stores its .jsonl there, and resume it with
   // --continue on later turns. In --print mode Pi runs tools without any approval
@@ -335,6 +350,17 @@ function piArgs(session: Session, input: SendMessageInput, projectScoped: boolea
   }
   if (!projectScoped) {
     args.push('--no-tools', '--no-context-files');
+  }
+  if (persona) {
+    // O system prompt do Pi é reconstruído a cada execução, então a flag precisa ir em
+    // TODO turno (inclusive com --continue) — stateless, nada gravado em disco (F1 §4.1).
+    args.push('--append-system-prompt', persona.prompt);
+    if (persona.skillDirs.length > 0) {
+      // Com persona ativa valem só as skills dela: desliga a descoberta e carrega as
+      // pastas explicitamente (--skill é aditivo mesmo com --no-skills).
+      args.push('--no-skills');
+      for (const dir of persona.skillDirs) args.push('--skill', dir);
+    }
   }
 
   const model = modelForPi(session);

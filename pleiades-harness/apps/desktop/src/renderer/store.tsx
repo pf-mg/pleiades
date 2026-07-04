@@ -18,8 +18,10 @@ import type {
   HarnessEvent,
   ModelEndpoint,
   PermissionRequest,
+  Persona,
   Project,
   PromptTemplate,
+  SavePersonaInput,
   SavePromptTemplateInput,
   Session,
   ImportableSkill,
@@ -30,7 +32,7 @@ import type {
 } from '@pleiades/contracts';
 import { getClient } from './client';
 
-export type View = 'conversa' | 'prompts' | 'modelos' | 'nodo' | 'skills' | 'atividade' | 'config';
+export type View = 'conversa' | 'assistentes' | 'prompts' | 'modelos' | 'nodo' | 'skills' | 'atividade' | 'config';
 
 /** Texto (+ menções) que um template pediu para inserir na composer da conversa ativa. */
 export interface ComposerInsert {
@@ -62,6 +64,7 @@ interface AppState {
   skills: SkillPackage[];
   audit: AuditEvent[];
   templates: PromptTemplate[];
+  personas: Persona[];
   /** Consumido pela Composer: texto/menções pendentes vindos de um template. */
   pendingInsert: ComposerInsert | null;
   /** Rascunho pré-preenchido para o editor de templates ("Salvar como template"). */
@@ -79,6 +82,10 @@ interface AppState {
   finishOnboarding(): void;
   selectSession(id: string): void;
   newSession(projectId?: string | null): Promise<void>;
+  /** Galeria de Assistentes → "Conversar": conversa avulsa já com a persona (F1 §6.0). */
+  startPersonaChat(personaId: string): Promise<void>;
+  savePersona(input: SavePersonaInput): Promise<Persona>;
+  deletePersona(personaId: string): Promise<void>;
   createProject(input: CreateProjectInput): Promise<Project>;
   sendMessage(content: string, mentions: FileMention[]): Promise<void>;
   patchSession(patch: Partial<Session>): Promise<void>;
@@ -156,6 +163,7 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
   const [skills, setSkills] = useState<SkillPackage[]>([]);
   const [audit, setAudit] = useState<AuditEvent[]>([]);
   const [templates, setTemplates] = useState<PromptTemplate[]>([]);
+  const [personas, setPersonas] = useState<Persona[]>([]);
   const [pendingInsert, setPendingInsert] = useState<ComposerInsert | null>(null);
   const [templateDraft, setTemplateDraft] = useState<SavePromptTemplateInput | null>(null);
 
@@ -190,7 +198,7 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
   useEffect(() => {
     let alive = true;
     void (async () => {
-      const [st, md, pj, se, sk, au, tpl] = await Promise.all([
+      const [st, md, pj, se, sk, au, tpl, ps] = await Promise.all([
         client.getSystemStatus(),
         client.listModels(),
         client.listProjects(),
@@ -198,6 +206,7 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
         client.listSkillPackages(),
         client.listAuditEvents(),
         client.listPromptTemplates(),
+        client.listPersonas(),
       ]);
       if (!alive) return;
       setStatus(st);
@@ -207,6 +216,7 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
       setSkills(sk);
       setAudit(au);
       setTemplates(tpl);
+      setPersonas(ps);
       const first = se[0]?.session_id ?? null;
       setActiveSessionId(first);
       if (first) {
@@ -373,6 +383,38 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
       setMessages((m) => ({ ...m, [s.session_id]: [] }));
       setActiveSessionId(s.session_id);
       setView('conversa');
+    },
+    [client],
+  );
+
+  const startPersonaChat = useCallback(
+    async (personaId: string) => {
+      const s = await client.createSession({ persona_id: personaId });
+      setSessions((prev) => [s, ...prev]);
+      setMessages((m) => ({ ...m, [s.session_id]: [] }));
+      setActiveSessionId(s.session_id);
+      setView('conversa');
+      // last_used_at da persona mudou no backend.
+      void client.listPersonas().then(setPersonas);
+    },
+    [client],
+  );
+
+  const savePersona = useCallback(
+    async (input: SavePersonaInput): Promise<Persona> => {
+      const persona = await client.savePersona(input);
+      setPersonas(await client.listPersonas());
+      void reloadAudit();
+      return persona;
+    },
+    [client],
+  );
+
+  const deletePersona = useCallback(
+    async (personaId: string) => {
+      await client.deletePersona(personaId);
+      setPersonas((list) => list.filter((p) => p.persona_id !== personaId));
+      void reloadAudit();
     },
     [client],
   );
@@ -579,6 +621,7 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
     skills,
     audit,
     templates,
+    personas,
     pendingInsert,
     templateDraft,
     activeSessionId,
@@ -593,6 +636,9 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
     finishOnboarding,
     selectSession,
     newSession,
+    startPersonaChat,
+    savePersona,
+    deletePersona,
     createProject,
     sendMessage,
     patchSession,

@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { BookOpen, Check, Copy, FileText } from 'lucide-react';
 import type { ApprovalScope } from '@pleiades/contracts';
-import { useApp, type UiMessage } from '../store';
-import { durationBetween, fullTimestamp, messageTimestamp } from '../util';
+import { useActiveSession, useApp, type UiMessage } from '../store';
+import { durationBetween, fullTimestamp, messageTimestamp, personaColorVar } from '../util';
 import { Md, PathPill, type FileReferenceContext } from './common';
 import { DiffCard, PermissionCard, ToolCallCard } from './artifacts';
 
@@ -89,7 +89,13 @@ export function Message({
   m: UiMessage;
   fileContext?: FileReferenceContext;
 }): JSX.Element {
-  const { toolCalls, perms, diffs, showAgentSteps, resolvePermission, resolveDiff, openTemplateEditor } = useApp();
+  const { toolCalls, perms, diffs, showAgentSteps, resolvePermission, resolveDiff, openTemplateEditor, personas } = useApp();
+  const session = useActiveSession();
+  // Selo da persona (F1 §6): a persona trava antes da primeira mensagem, então toda
+  // resposta da sessão foi gerada sob ela. O hash (persistido por mensagem) identifica
+  // a VERSÃO do prompt no tooltip; durante o streaming ele ainda não está disponível.
+  const withPersona = !!session?.persona_id;
+  const persona = withPersona ? personas.find((p) => p.persona_id === session!.persona_id) ?? null : null;
   const isUser = m.role === 'user';
   const governed = m.inference_path === 'pleiades_server' || m.inference_path === 'openshift_ai';
   const waitingGoverned = m.streaming && governed && m.content.length === 0;
@@ -100,6 +106,23 @@ export function Message({
         <span className="av">{isUser ? 'V' : 'P'}</span>
         {isUser ? 'Você' : 'PLEIADES'}
         {!isUser && m.inference_path && <PathPill path={m.inference_path} xs />}
+        {!isUser && withPersona && (
+          <span
+            className="tag"
+            style={{
+              fontSize: 10,
+              borderColor: persona ? `color-mix(in srgb, ${personaColorVar(persona.color)} 45%, transparent)` : undefined,
+              background: persona ? `color-mix(in srgb, ${personaColorVar(persona.color)} 10%, transparent)` : undefined,
+            }}
+            title={
+              m.persona_prompt_hash
+                ? `Resposta gerada com persona · versão do prompt: sha256 ${m.persona_prompt_hash.slice(0, 12)}…`
+                : 'Resposta gerada com persona'
+            }
+          >
+            {persona ? `${persona.icon} ${persona.name}` : 'persona'}
+          </span>
+        )}
         {!isUser && m.model && (
           <span className="mono" style={{ fontSize: 10.5, color: 'var(--faint)' }}>
             {m.model}

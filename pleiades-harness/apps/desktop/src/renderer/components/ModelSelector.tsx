@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, Lock, Search } from 'lucide-react';
-import type { InferenceMode, ModelEndpoint, ModelProvider } from '@pleiades/contracts';
+import { effectiveAllowedPaths, type InferencePath, type ModelEndpoint, type ModelProvider } from '@pleiades/contracts';
 import { inferencePathForProvider } from '@pleiades/core';
-import { useApp, useActiveSession } from '../store';
-import { PATH_LABEL, pathClass } from '../util';
+import { useActiveProject, useActiveSession, useApp } from '../store';
+import { MODE_BY_PROVIDER, PATH_LABEL, pathClass } from '../util';
 
 const GROUP_ORDER: { provider: ModelProvider; label: string }[] = [
   { provider: 'local', label: 'Local · Ollama (Pi direto)' },
@@ -12,17 +12,10 @@ const GROUP_ORDER: { provider: ModelProvider; label: string }[] = [
   { provider: 'pi_authenticated_provider', label: 'Provedores Pi (assinatura)' },
 ];
 
-const MODE_BY_PROVIDER: Record<ModelProvider, InferenceMode> = {
-  local: 'local_only',
-  pleiades_server: 'pleiades_server_allowed',
-  openshift_ai: 'openshift_ai_allowed',
-  pi_authenticated_provider: 'pi_authenticated_providers_allowed',
-  future_provider: 'pi_authenticated_providers_allowed',
-};
-
 export function ModelSelector(): JSX.Element | null {
-  const { models, patchSession } = useApp();
+  const { models, personas, patchSession } = useApp();
   const session = useActiveSession();
+  const project = useActiveProject();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const ref = useRef<HTMLDivElement>(null);
@@ -59,8 +52,22 @@ export function ModelSelector(): JSX.Element | null {
   if (!session) return null;
   const current = models.find((m) => m.model_id === session.model);
 
+  // Governança F1 §7: política efetiva = interseção teto da persona ∩ perfil do projeto.
+  // Rotas fora da interseção aparecem desabilitadas com o motivo — ampliar não é possível.
+  const persona = session.persona_id ? personas.find((p) => p.persona_id === session.persona_id) : undefined;
+  const allowedPaths = new Set<InferencePath>(
+    effectiveAllowedPaths([persona?.secrecy_ceiling, project?.secrecy_profile]),
+  );
+  const blockReason = (m: ModelEndpoint): string | null => {
+    if (allowedPaths.has(m.inference_path)) return null;
+    if (persona && !effectiveAllowedPaths([persona.secrecy_ceiling]).includes(m.inference_path)) {
+      return `bloqueado pelo teto de sigilo da persona ${persona.name}`;
+    }
+    return `bloqueado pelo perfil de sigilo do projeto ${project?.name ?? ''}`.trim();
+  };
+
   const pick = (m: ModelEndpoint): void => {
-    if (!m.available) return;
+    if (!m.available || blockReason(m)) return;
     void patchSession({
       model: m.model_id,
       provider: m.provider,
@@ -105,7 +112,13 @@ export function ModelSelector(): JSX.Element | null {
               <div key={provider}>
                 <div className="pop-section eyebrow">{label}</div>
                 {group.map((m) => (
-                  <ModelOption key={m.model_id} m={m} active={m.model_id === session.model} onPick={() => pick(m)} />
+                  <ModelOption
+                    key={m.model_id}
+                    m={m}
+                    active={m.model_id === session.model}
+                    blocked={blockReason(m)}
+                    onPick={() => pick(m)}
+                  />
                 ))}
               </div>
             );
@@ -122,21 +135,24 @@ export function ModelSelector(): JSX.Element | null {
 function ModelOption({
   m,
   active,
+  blocked,
   onPick,
 }: {
   m: ModelEndpoint;
   active: boolean;
+  blocked: string | null;
   onPick: () => void;
 }): JSX.Element {
   const path = m.inference_path;
   const governed = m.approved_centrally && (path === 'pleiades_server' || path === 'openshift_ai');
+  const reason = blocked ?? m.blocked_reason;
   return (
     <button
       className={`model-opt ${pathClass(path)}`}
       data-active={active}
-      disabled={!m.available}
+      disabled={!m.available || !!blocked}
       onClick={onPick}
-      title={m.blocked_reason ?? undefined}
+      title={reason ?? undefined}
     >
       <span className="dot" style={{ width: 8, height: 8, borderRadius: 9, background: 'var(--path)' }} />
       <span className="mo-name">
@@ -145,9 +161,9 @@ function ModelOption({
           <span className="mono">{m.runtime}</span>
           {m.size_label && <span>{m.size_label}</span>}
           {m.context_window && <span>{(m.context_window / 1000).toFixed(0)}k ctx</span>}
-          {m.blocked_reason && (
+          {reason && (
             <span style={{ color: 'var(--red)', display: 'inline-flex', gap: 3, alignItems: 'center' }}>
-              <Lock size={11} /> {m.blocked_reason}
+              <Lock size={11} /> {reason}
             </span>
           )}
         </span>

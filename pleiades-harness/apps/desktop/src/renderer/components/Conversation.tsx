@@ -1,8 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { Folder, Pencil, Trash2 } from 'lucide-react';
-import type { WorkspaceFile } from '@pleiades/contracts';
+import { Bot, ChevronDown, Folder, Pencil, Trash2 } from 'lucide-react';
+import {
+  effectiveAllowedPaths,
+  type Persona,
+  type Session,
+  type WorkspaceFile,
+} from '@pleiades/contracts';
 import { useActiveProject, useActiveSession, useApp } from '../store';
 import { getClient } from '../client';
+import { MODE_BY_PROVIDER, SECRECY_LABEL, personaColorVar } from '../util';
 import { PathPill } from './common';
 import { Message } from './Message';
 import { Composer } from './Composer';
@@ -16,7 +22,7 @@ const SUGGESTIONS = [
 ];
 
 export function Conversation(): JSX.Element {
-  const { messages, activeSessionId, status, deleteSession, sendMessage, patchSession, toolCalls } = useApp();
+  const { messages, activeSessionId, status, deleteSession, sendMessage, patchSession, toolCalls, personas } = useApp();
   const session = useActiveSession();
   const project = useActiveProject();
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -32,6 +38,9 @@ export function Conversation(): JSX.Element {
   const [workspaceFiles, setWorkspaceFiles] = useState<WorkspaceFile[]>([]);
 
   const list = activeSessionId ? messages[activeSessionId] ?? [] : [];
+  const activePersona = session?.persona_id
+    ? personas.find((p) => p.persona_id === session.persona_id) ?? null
+    : null;
   const latestCompletedAssistantId = latestCompletedAssistantMessageId(list);
   const fileContext = useMemo(
     () => (project ? { rootPath: project.root_path, files: workspaceFiles } : undefined),
@@ -240,6 +249,11 @@ export function Conversation(): JSX.Element {
                     <Folder size={13} /> {project.name}
                   </span>
                 )}
+                <PersonaHeaderChip
+                  session={session}
+                  persona={activePersona}
+                  locked={list.length > 0}
+                />
                 <PathPill path={session.inference_path} xs />
                 <span className="tag" style={{ fontSize: 10 }}>
                   armazenamento: {session.storage_policy === 'clear' ? 'claro' : session.storage_policy}
@@ -260,14 +274,28 @@ export function Conversation(): JSX.Element {
             {list.length === 0 ? (
               <div className="empty">
                 <div>
-                  <h2 className="ee">{project ? `Trabalhando em ${project.name}` : 'Em que posso ajudar?'}</h2>
-                  <p>
-                    {project
-                      ? 'Cite arquivos com @ e peça uma tarefa. Edições e comandos passam por aprovação antes de tocar o disco.'
-                      : 'Converse com modelos locais ou remotos. O caminho de inferência fica sempre visível.'}
-                  </p>
+                  {activePersona ? (
+                    <>
+                      <h2 className="ee">
+                        {activePersona.icon} {activePersona.name}
+                      </h2>
+                      <p>{activePersona.description || 'Persona ativa nesta conversa.'}</p>
+                    </>
+                  ) : (
+                    <>
+                      <h2 className="ee">{project ? `Trabalhando em ${project.name}` : 'Em que posso ajudar?'}</h2>
+                      <p>
+                        {project
+                          ? 'Cite arquivos com @ e peça uma tarefa. Edições e comandos passam por aprovação antes de tocar o disco.'
+                          : 'Converse com modelos locais ou remotos. O caminho de inferência fica sempre visível.'}
+                      </p>
+                    </>
+                  )}
                   <div className="suggest">
-                    {SUGGESTIONS.map((s) => (
+                    {(activePersona && activePersona.starter_questions.length > 0
+                      ? activePersona.starter_questions
+                      : SUGGESTIONS
+                    ).map((s) => (
                       <button key={s} className="sg" onClick={() => void sendMessage(s, [])}>
                         {s}
                       </button>
@@ -390,6 +418,143 @@ export function Conversation(): JSX.Element {
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * Chip da persona no cabeçalho da thread (F1 §6.0). Em conversa vazia é um seletor
+ * ("Sem assistente ▾" → picker); após a primeira mensagem a persona trava e o chip
+ * vira apenas informativo — trocar não é possível (governança/auditoria estáveis).
+ */
+function PersonaHeaderChip({
+  session,
+  persona,
+  locked,
+}: {
+  session: Session;
+  persona: Persona | null;
+  locked: boolean;
+}): JSX.Element | null {
+  const { personas, models, patchSession } = useApp();
+  const project = useActiveProject();
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLSpanElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent): void => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, [open]);
+
+  useEffect(() => setOpen(false), [session.session_id]);
+
+  const choose = async (next: Persona | null): Promise<void> => {
+    setOpen(false);
+    if ((next?.persona_id ?? null) === session.persona_id) return;
+    const patch: Partial<Session> = { persona_id: next?.persona_id ?? null };
+    if (next) {
+      // Alinha o modelo ao teto: usa o padrão da persona se permitido; se o modelo atual
+      // ficou acima do teto, cai para o primeiro modelo disponível dentro da interseção.
+      const allowed = new Set(effectiveAllowedPaths([next.secrecy_ceiling, project?.secrecy_profile]));
+      const preferred = next.default_model
+        ? models.find((m) => m.model_id === next.default_model && m.available && allowed.has(m.inference_path))
+        : undefined;
+      const currentOk = allowed.has(session.inference_path);
+      const fallback = currentOk ? undefined : models.find((m) => m.available && allowed.has(m.inference_path));
+      const chosen = preferred ?? fallback;
+      if (chosen) {
+        patch.model = chosen.model_id;
+        patch.provider = chosen.provider;
+        patch.inference_path = chosen.inference_path;
+        patch.inference_policy = MODE_BY_PROVIDER[chosen.provider];
+      }
+    }
+    try {
+      await patchSession(patch);
+    } catch (err) {
+      window.alert((err as Error).message);
+    }
+  };
+
+  const chipStyle = (p: Persona | null): React.CSSProperties =>
+    p
+      ? {
+          borderColor: `color-mix(in srgb, ${personaColorVar(p.color)} 45%, transparent)`,
+          background: `color-mix(in srgb, ${personaColorVar(p.color)} 10%, transparent)`,
+        }
+      : {};
+
+  if (locked) {
+    if (!persona) return null;
+    return (
+      <span
+        className="tag"
+        style={{ fontSize: 10, ...chipStyle(persona) }}
+        title={`Persona ativa · teto: ${SECRECY_LABEL[persona.secrecy_ceiling]} · travada após a primeira mensagem`}
+      >
+        {persona.icon} {persona.name}
+      </span>
+    );
+  }
+
+  if (personas.length === 0) return null;
+
+  return (
+    <span className="selector" ref={ref} style={{ position: 'relative' }}>
+      <button
+        className="tag"
+        style={{ fontSize: 10, cursor: 'pointer', display: 'inline-flex', gap: 4, alignItems: 'center', ...chipStyle(persona) }}
+        onClick={() => setOpen((o) => !o)}
+        title="Escolher a persona desta conversa (antes da primeira mensagem)"
+      >
+        {persona ? (
+          <>
+            {persona.icon} {persona.name}
+          </>
+        ) : (
+          <>
+            <Bot size={11} /> Sem assistente
+          </>
+        )}
+        <ChevronDown size={11} />
+      </button>
+      {open && (
+        <div className="popover" style={{ width: 320 }}>
+          <button className="model-opt" data-active={!persona} onClick={() => void choose(null)}>
+            <span className="mo-name">
+              <b>Sem assistente</b>
+              <span className="mo-sub">conversa padrão, sem instruções extras</span>
+            </span>
+          </button>
+          {personas.map((p) => {
+            const compatible = effectiveAllowedPaths([p.secrecy_ceiling, project?.secrecy_profile]).length > 0;
+            return (
+              <button
+                key={p.persona_id}
+                className="model-opt"
+                data-active={p.persona_id === session.persona_id}
+                disabled={!compatible}
+                title={
+                  compatible
+                    ? p.description || undefined
+                    : `Incompatível: o teto da persona não intersecta o perfil do projeto ${project?.name ?? ''}`
+                }
+                onClick={() => void choose(p)}
+              >
+                <span style={{ fontSize: 15 }}>{p.icon}</span>
+                <span className="mo-name">
+                  <b>{p.name}</b>
+                  <span className="mo-sub">{SECRECY_LABEL[p.secrecy_ceiling]}</span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </span>
   );
 }
 

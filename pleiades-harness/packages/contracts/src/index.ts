@@ -112,6 +112,8 @@ export const Session = z.object({
   title: z.string(),
   project_id: z.string().nullable().default(null),
   workspace_id: z.string().nullable().default(null),
+  /** Persona ativa (F1). Escolhida antes da primeira mensagem; travada depois. */
+  persona_id: z.string().nullable().default(null),
   provider: ModelProvider,
   model: z.string(),
   inference_path: InferencePath,
@@ -317,6 +319,11 @@ export const ChatMessage = z.object({
   mentions: z.array(FileMention).default([]),
   inference_path: InferencePath.optional(),
   model: z.string().optional(),
+  /**
+   * SHA-256 do system_prompt da persona vigente no turno que gerou esta resposta
+   * (F1 §7 — auditabilidade pericial por mensagem). Nulo quando não havia persona.
+   */
+  persona_prompt_hash: z.string().nullable().optional(),
   streaming: z.boolean().default(false),
   created_at: z.string(),
   /** When the assistant finished producing this turn; created_at → completed_at = duração. */
@@ -408,6 +415,129 @@ export type WorkspaceFile = {
   size_bytes: number | null;
   children?: WorkspaceFile[];
 };
+
+/* ────────────────────────────────────────────────────────────────────────────
+ * Personas — assistentes restritos (F1, RF-016/RF-017)
+ * Spec: docs/feature-f1-personas.md
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+/** Cores disponíveis para a identidade visual da persona (mapeiam para vars do tema). */
+export const PERSONA_COLORS = ['violet', 'blue', 'green', 'amber', 'terracotta', 'red'] as const;
+export type PersonaColor = (typeof PERSONA_COLORS)[number];
+
+export const Persona = z.object({
+  persona_id: z.string(),
+  name: z.string(),
+  description: z.string().default(''),
+  /** Identidade visual leve: emoji + cor (sem upload de imagem no MVP). */
+  icon: z.string().default('🤖'),
+  color: z.string().default('violet'),
+  /** Instruções de sistema em markdown — o "cérebro" da persona. */
+  system_prompt: z.string(),
+  /** Perguntas quebra-gelo exibidas ao iniciar conversa (estilo CustomGPT). */
+  starter_questions: z.array(z.string()).default([]),
+  /** Modelo/rota sugeridos ao iniciar conversa com a persona. */
+  default_provider: ModelProvider.nullable().default(null),
+  default_model: z.string().nullable().default(null),
+  /**
+   * Teto de sigilo: a persona NUNCA roda em rota mais permissiva que isto.
+   * Ex.: persona de classificação de documentos sensíveis → 'local_strict'.
+   */
+  secrecy_ceiling: SecrecyProfile.default('mixed_controlled'),
+  /** Pacotes habilitados quando a persona está ativa (ids de SkillPackage). */
+  enabled_skill_ids: z.array(z.string()).default([]),
+  enabled_tool_ids: z.array(z.string()).default([]),
+  /** Reservado para F3 (bundles OKF de conhecimento). Vazio no MVP. */
+  knowledge_bundle_ids: z.array(z.string()).default([]),
+  origin: z.enum(['local', 'imported']).default('local'),
+  /** Última conversa iniciada com a persona — reservado para ordenação "Recentes". */
+  last_used_at: z.string().nullable().default(null),
+  created_at: z.string(),
+  updated_at: z.string(),
+});
+export type Persona = z.infer<typeof Persona>;
+
+/** Patch de criação/edição: nome e instruções são obrigatórios; o resto tem default. */
+export type SavePersonaInput = Partial<Persona> & { name: string; system_prompt: string };
+
+/**
+ * Caminhos de inferência que cada perfil de sigilo permite. `SecrecyProfile` não tem
+ * ordem total (F1 §7), então a governança opera sobre CONJUNTOS: a política efetiva é a
+ * interseção persona ∩ projeto ∩ central. O caminho local é permitido em todos os perfis
+ * por ser o mais restritivo possível (conteúdo nunca sai da máquina).
+ */
+export const SECRECY_ALLOWED_PATHS: Record<SecrecyProfile, readonly InferencePath[]> = {
+  local_strict: ['local_only'],
+  institutional_internal: ['local_only', 'pleiades_server', 'openshift_ai'],
+  pi_subscriptions_allowed: ['local_only', 'pleiades_server', 'openshift_ai', 'pi_provider'],
+  mixed_controlled: ['local_only', 'pleiades_server', 'openshift_ai', 'pi_provider'],
+};
+
+/** Interseção dos caminhos permitidos pelos perfis dados (nulos/indefinidos são ignorados). */
+export function effectiveAllowedPaths(
+  profiles: (SecrecyProfile | null | undefined)[],
+): InferencePath[] {
+  let allowed: readonly InferencePath[] = InferencePath.options;
+  for (const profile of profiles) {
+    if (!profile) continue;
+    const set = new Set(SECRECY_ALLOWED_PATHS[profile]);
+    allowed = allowed.filter((p) => set.has(p));
+  }
+  return [...allowed];
+}
+
+/**
+ * SHA-256 síncrono e sem dependências, para o hash de auditoria do system prompt
+ * (Message.persona_prompt_hash, F1 §7). Implementação pura para produzir o MESMO hash
+ * no Electron main (Node) e no preview de navegador (mock) — e, no futuro, em qualquer
+ * máquina que importe uma persona.
+ */
+export function sha256Hex(text: string): string {
+  const K = [
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+  ];
+  const H = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+  const rr = (x: number, n: number): number => (x >>> n) | (x << (32 - n));
+
+  const bytes = new TextEncoder().encode(text);
+  const bitLen = bytes.length * 8;
+  const padded = new Uint8Array((((bytes.length + 8) >> 6) + 1) << 6);
+  padded.set(bytes);
+  padded[bytes.length] = 0x80;
+  new DataView(padded.buffer).setUint32(padded.length - 4, bitLen >>> 0);
+  new DataView(padded.buffer).setUint32(padded.length - 8, Math.floor(bitLen / 0x100000000));
+
+  const w = new Array<number>(64);
+  for (let off = 0; off < padded.length; off += 64) {
+    const view = new DataView(padded.buffer, off, 64);
+    for (let i = 0; i < 16; i++) w[i] = view.getUint32(i * 4);
+    for (let i = 16; i < 64; i++) {
+      const s0 = rr(w[i - 15]!, 7) ^ rr(w[i - 15]!, 18) ^ (w[i - 15]! >>> 3);
+      const s1 = rr(w[i - 2]!, 17) ^ rr(w[i - 2]!, 19) ^ (w[i - 2]! >>> 10);
+      w[i] = (w[i - 16]! + s0 + w[i - 7]! + s1) >>> 0;
+    }
+    let [a, b, c, d, e, f, g, h] = H as [number, number, number, number, number, number, number, number];
+    for (let i = 0; i < 64; i++) {
+      const S1 = rr(e, 6) ^ rr(e, 11) ^ rr(e, 25);
+      const ch = (e & f) ^ (~e & g);
+      const t1 = (h + S1 + ch + K[i]! + w[i]!) >>> 0;
+      const S0 = rr(a, 2) ^ rr(a, 13) ^ rr(a, 22);
+      const maj = (a & b) ^ (a & c) ^ (b & c);
+      const t2 = (S0 + maj) >>> 0;
+      h = g; g = f; f = e; e = (d + t1) >>> 0; d = c; c = b; b = a; a = (t1 + t2) >>> 0;
+    }
+    H[0] = (H[0]! + a) >>> 0; H[1] = (H[1]! + b) >>> 0; H[2] = (H[2]! + c) >>> 0; H[3] = (H[3]! + d) >>> 0;
+    H[4] = (H[4]! + e) >>> 0; H[5] = (H[5]! + f) >>> 0; H[6] = (H[6]! + g) >>> 0; H[7] = (H[7]! + h) >>> 0;
+  }
+  return H.map((x) => x.toString(16).padStart(8, '0')).join('');
+}
 
 /* ────────────────────────────────────────────────────────────────────────────
  * Prompt templates — biblioteca de prompts (F2, RF-016)
@@ -582,6 +712,12 @@ export interface PleiadesClient {
 
   getMessages(sessionId: string): Promise<ChatMessage[]>;
   sendMessage(input: SendMessageInput): Promise<void>;
+
+  /** Personas — assistentes restritos (F1). Export/import JSON chega na fase 4. */
+  listPersonas(): Promise<Persona[]>;
+  /** Cria (sem persona_id) ou atualiza (com persona_id) uma persona. */
+  savePersona(input: SavePersonaInput): Promise<Persona>;
+  deletePersona(personaId: string): Promise<void>;
 
   /** Biblioteca de prompts (F2). Exportação é client-side via serializePromptTemplates. */
   listPromptTemplates(): Promise<PromptTemplate[]>;

@@ -1,4 +1,4 @@
-import type { InferencePath } from '@pleiades/contracts';
+import type { InferenceMode, InferencePath, ModelProvider, SecrecyProfile } from '@pleiades/contracts';
 
 /** Compact pt-BR relative time, right-aligned in the sidebar (§12.3). */
 export function relativeTime(iso: string): string {
@@ -80,4 +80,26 @@ export const PATH_IMPLICATION: Record<InferencePath, string> = {
 
 export function pathClass(path: InferencePath): string {
   return `path-${path}`;
+}
+
+/** Modo de política de inferência implicado por cada provedor (usado ao trocar modelo/persona). */
+export const MODE_BY_PROVIDER: Record<ModelProvider, InferenceMode> = {
+  local: 'local_only',
+  pleiades_server: 'pleiades_server_allowed',
+  openshift_ai: 'openshift_ai_allowed',
+  pi_authenticated_provider: 'pi_authenticated_providers_allowed',
+  future_provider: 'pi_authenticated_providers_allowed',
+};
+
+export const SECRECY_LABEL: Record<SecrecyProfile, string> = {
+  local_strict: 'Sigilo máximo · só local',
+  institutional_internal: 'Institucional interno',
+  pi_subscriptions_allowed: 'Assinaturas externas permitidas',
+  mixed_controlled: 'Misto controlado',
+};
+
+/** Cor da persona (F1) → var do tema. Nomes fora da paleta caem no violeta. */
+export function personaColorVar(color: string): string {
+  const known = new Set(['violet', 'blue', 'green', 'amber', 'terracotta', 'red']);
+  return `var(--${known.has(color) ? color : 'violet'})`;
 }
