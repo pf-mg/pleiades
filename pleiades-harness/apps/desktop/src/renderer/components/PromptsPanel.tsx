@@ -148,7 +148,7 @@ export function PromptsPanel(): JSX.Element {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Buscar por título, descrição, área ou tag…"
-            style={{ maxWidth: 340 }}
+            style={{ maxWidth: 680, flex: 1 }}
           />
           {areas.length > 0 && (
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
