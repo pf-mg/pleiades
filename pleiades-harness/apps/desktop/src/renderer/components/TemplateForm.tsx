@@ -119,9 +119,11 @@ export function TemplateFormModal({
         <div className="modal-body">
           {blocked && (
             <div className="banner">
-              <ShieldAlert size={16} />
-              Este template usa campo de <b>arquivo do projeto</b> e a conversa ativa não tem projeto
-              anexado. Abra ou crie uma conversa de projeto para usá-lo.
+              <ShieldAlert size={16} style={{ flexShrink: 0 }} />
+              <span>
+                Este template usa campo de <b>arquivo do projeto</b> e a conversa ativa não tem
+                projeto anexado. Abra ou crie uma conversa de projeto para usá-lo.
+              </span>
             </div>
           )}
           {fields.length === 0 && (
