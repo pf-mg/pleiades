@@ -110,6 +110,8 @@ interface AppState {
   deleteTemplate(templateId: string): Promise<void>;
   importTemplates(json: string): Promise<number>;
   useTemplate(templateId: string, text: string, mentions: FileMention[]): void;
+  /** Insere texto na composer da conversa ativa (ex.: perguntas quebra-gelo), sem enviar. */
+  insertToComposer(text: string, mentions?: FileMention[]): void;
   openTemplateEditor(draft: SavePromptTemplateInput): void;
   clearTemplateDraft(): void;
   clearPendingInsert(): void;
@@ -619,6 +621,10 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
     [client],
   );
 
+  const insertToComposer = useCallback((text: string, mentions: FileMention[] = []) => {
+    setPendingInsert({ text, mentions });
+  }, []);
+
   const openTemplateEditor = useCallback((draft: SavePromptTemplateInput) => {
     setTemplateDraft(draft);
     setView('prompts');
@@ -683,6 +689,7 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
     deleteTemplate,
     importTemplates,
     useTemplate,
+    insertToComposer,
     openTemplateEditor,
     clearTemplateDraft,
     clearPendingInsert,
