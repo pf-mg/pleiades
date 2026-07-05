@@ -7,7 +7,7 @@
  * Ordenação alfabética + busca (decisão §11.3); export/import JSON chega na fase 4.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Bot, Copy, MessageSquarePlus, Pencil, Plus, Trash2 } from 'lucide-react';
+import { Bot, Copy, Eye, Lock, MessageSquarePlus, Pencil, Plus, Trash2 } from 'lucide-react';
 import {
   PERSONA_COLORS,
   effectiveAllowedPaths,
@@ -38,7 +38,7 @@ const SECRECY_HELP: Record<SecrecyProfile, string> = {
 export function AssistantsPanel(): JSX.Element {
   const { personas, deletePersona, startPersonaChat } = useApp();
   const [search, setSearch] = useState('');
-  const [editing, setEditing] = useState<SavePersonaInput | null>(null);
+  const [editor, setEditor] = useState<{ draft: SavePersonaInput; readOnly: boolean } | null>(null);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -47,6 +47,9 @@ export function AssistantsPanel(): JSX.Element {
       (p) => p.name.toLowerCase().includes(q) || p.description.toLowerCase().includes(q),
     );
   }, [personas, search]);
+
+  const systemPersonas = useMemo(() => filtered.filter((p) => p.origin === 'system'), [filtered]);
+  const userPersonas = useMemo(() => filtered.filter((p) => p.origin !== 'system'), [filtered]);
 
   const remove = async (persona: Persona): Promise<void> => {
     if (!window.confirm(`Excluir a persona "${persona.name}"? Conversas antigas mantêm o registro (hash) da versão usada.`)) return;
@@ -70,7 +73,7 @@ export function AssistantsPanel(): JSX.Element {
             </p>
           </div>
           <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
-            <button className="btn" onClick={() => setEditing({ name: '', system_prompt: '' })}>
+            <button className="btn" onClick={() => setEditor({ draft: { name: '', system_prompt: '' }, readOnly: false })}>
               <Plus size={15} /> Nova persona
             </button>
           </div>
@@ -86,33 +89,99 @@ export function AssistantsPanel(): JSX.Element {
           />
         </div>
 
-        <div className="stack">
-          {filtered.map((p) => (
-            <PersonaCard
-              key={p.persona_id}
-              persona={p}
-              onChat={() => void startPersonaChat(p.persona_id)}
-              onEdit={() => setEditing({ ...p })}
-              onDuplicate={() => setEditing({ ...p, persona_id: undefined, name: `${p.name} (cópia)` })}
-              onDelete={() => void remove(p)}
-            />
-          ))}
-          {filtered.length === 0 && (
-            <div className="card" style={{ textAlign: 'center', color: 'var(--muted)', fontSize: 13 }}>
-              {personas.length === 0 ? (
-                <>
-                  Nenhuma persona ainda. Crie com <b>Nova persona</b>: dê instruções, um teto de
-                  sigilo e (opcional) skills — e converse com um assistente sob medida.
-                </>
-              ) : (
-                'Nenhuma persona corresponde à busca.'
+        {filtered.length === 0 ? (
+          <div className="card" style={{ textAlign: 'center', color: 'var(--muted)', fontSize: 13 }}>
+            {personas.length === 0 ? (
+              <>
+                Nenhuma persona ainda. Crie com <b>Nova persona</b>: dê instruções, um teto de
+                sigilo e (opcional) skills — e converse com um assistente sob medida.
+              </>
+            ) : (
+              'Nenhuma persona corresponde à busca.'
+            )}
+          </div>
+        ) : (
+          <>
+            <PersonaGroup
+              title="Assistentes do usuário"
+              hint="Criados por você — edite, duplique ou exclua livremente."
+              personas={userPersonas}
+              emptyText={
+                personas.some((p) => p.origin !== 'system')
+                  ? 'Nenhum assistente do usuário corresponde à busca.'
+                  : 'Você ainda não criou assistentes. Use "Nova persona" acima (ou duplique um do sistema).'
+              }
+              renderCard={(p) => (
+                <PersonaCard
+                  key={p.persona_id}
+                  persona={p}
+                  onChat={() => void startPersonaChat(p.persona_id)}
+                  onEdit={() => setEditor({ draft: { ...p }, readOnly: false })}
+                  onView={() => setEditor({ draft: { ...p }, readOnly: true })}
+                  onDuplicate={() => setEditor({ draft: { ...p, persona_id: undefined, name: `${p.name} (cópia)` }, readOnly: false })}
+                  onDelete={() => void remove(p)}
+                />
               )}
-            </div>
-          )}
-        </div>
+            />
+            {systemPersonas.length > 0 && (
+              <PersonaGroup
+                title="Assistentes do sistema"
+                hint="Embutidos no PLEIADES: somente leitura. Duplique para criar uma versão editável."
+                personas={systemPersonas}
+                renderCard={(p) => (
+                  <PersonaCard
+                    key={p.persona_id}
+                    persona={p}
+                    onChat={() => void startPersonaChat(p.persona_id)}
+                    onEdit={() => setEditor({ draft: { ...p }, readOnly: false })}
+                    onView={() => setEditor({ draft: { ...p }, readOnly: true })}
+                    onDuplicate={() => setEditor({ draft: { ...p, persona_id: undefined, name: `${p.name} (cópia)` }, readOnly: false })}
+                    onDelete={() => void remove(p)}
+                  />
+                )}
+              />
+            )}
+          </>
+        )}
       </div>
 
-      {editing && <PersonaEditorModal draft={editing} onClose={() => setEditing(null)} />}
+      {editor && <PersonaEditorModal draft={editor.draft} readOnly={editor.readOnly} onClose={() => setEditor(null)} />}
+    </div>
+  );
+}
+
+/** Seção de assistentes com título e dica; renderiza os cards ou um texto de vazio. */
+function PersonaGroup({
+  title,
+  hint,
+  personas,
+  emptyText,
+  renderCard,
+}: {
+  title: string;
+  hint: string;
+  personas: Persona[];
+  emptyText?: string;
+  renderCard: (p: Persona) => JSX.Element;
+}): JSX.Element | null {
+  if (personas.length === 0 && !emptyText) return null;
+  return (
+    <div style={{ marginBottom: 20 }}>
+      <div className="ctx-section-title eyebrow" style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
+        {title}
+        <span style={{ fontWeight: 400, textTransform: 'none', letterSpacing: 0, color: 'var(--faint)', fontSize: 11.5 }}>
+          {hint}
+        </span>
+      </div>
+      <div className="stack">
+        {personas.length > 0
+          ? personas.map(renderCard)
+          : emptyText && (
+              <div className="card" style={{ textAlign: 'center', color: 'var(--muted)', fontSize: 12.5 }}>
+                {emptyText}
+              </div>
+            )}
+      </div>
     </div>
   );
 }
@@ -165,15 +234,18 @@ function PersonaCard({
   persona,
   onChat,
   onEdit,
+  onView,
   onDuplicate,
   onDelete,
 }: {
   persona: Persona;
   onChat: () => void;
   onEdit: () => void;
+  onView: () => void;
   onDuplicate: () => void;
   onDelete: () => void;
 }): JSX.Element {
+  const isSystem = persona.origin === 'system';
   return (
     <div className="card raise row-between">
       <div style={{ display: 'flex', gap: 12, minWidth: 0, alignItems: 'flex-start' }}>
@@ -182,6 +254,11 @@ function PersonaCard({
           <div style={{ display: 'flex', gap: 8, alignItems: 'baseline', flexWrap: 'wrap' }}>
             <b style={{ fontSize: 14 }}>{persona.name}</b>
             <SecrecyBadge profile={persona.secrecy_ceiling} />
+            {isSystem && (
+              <span className="tag" style={{ fontSize: 10, display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                <Lock size={9} /> sistema
+              </span>
+            )}
             {persona.origin === 'imported' && (
               <span className="tag" style={{ fontSize: 10 }}>
                 importada
@@ -203,15 +280,23 @@ function PersonaCard({
         </div>
       </div>
       <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexShrink: 0 }}>
-        <button className="icon-btn" title="Editar" aria-label={`Editar ${persona.name}`} onClick={onEdit}>
-          <Pencil size={15} />
-        </button>
+        {isSystem ? (
+          <button className="icon-btn" title="Visualizar (somente leitura)" aria-label={`Visualizar ${persona.name}`} onClick={onView}>
+            <Eye size={15} />
+          </button>
+        ) : (
+          <button className="icon-btn" title="Editar" aria-label={`Editar ${persona.name}`} onClick={onEdit}>
+            <Pencil size={15} />
+          </button>
+        )}
         <button className="icon-btn" title="Duplicar" aria-label={`Duplicar ${persona.name}`} onClick={onDuplicate}>
           <Copy size={15} />
         </button>
-        <button className="icon-btn danger" title="Excluir" aria-label={`Excluir ${persona.name}`} onClick={onDelete}>
-          <Trash2 size={15} />
-        </button>
+        {!isSystem && (
+          <button className="icon-btn danger" title="Excluir" aria-label={`Excluir ${persona.name}`} onClick={onDelete}>
+            <Trash2 size={15} />
+          </button>
+        )}
         <button className="btn" onClick={onChat} title="Iniciar conversa avulsa com esta persona">
           <MessageSquarePlus size={14} /> Conversar
         </button>
@@ -317,7 +402,15 @@ function IconPicker({ icon, color, onPick }: { icon: string; color: string; onPi
   );
 }
 
-function PersonaEditorModal({ draft, onClose }: { draft: SavePersonaInput; onClose: () => void }): JSX.Element {
+function PersonaEditorModal({
+  draft,
+  readOnly = false,
+  onClose,
+}: {
+  draft: SavePersonaInput;
+  readOnly?: boolean;
+  onClose: () => void;
+}): JSX.Element {
   const { savePersona, models, skills } = useApp();
   const [name, setName] = useState(draft.name);
   const [description, setDescription] = useState(draft.description ?? '');
@@ -381,17 +474,18 @@ function PersonaEditorModal({ draft, onClose }: { draft: SavePersonaInput; onClo
     <div className="scrim" onMouseDown={onClose}>
       <div className="modal" style={{ width: 'min(860px, 100%)' }} onMouseDown={(e) => e.stopPropagation()}>
         <div className="modal-head">
-          <h3>{draft.persona_id ? 'Editar persona' : 'Nova persona'}</h3>
+          <h3>{readOnly ? 'Ver assistente do sistema' : draft.persona_id ? 'Editar persona' : 'Nova persona'}</h3>
           <p>
-            As instruções valem nos dois caminhos (chat direto e agêntico via Pi). Cada resposta
-            registra o hash da versão usada — editar aqui não altera conversas passadas.
+            {readOnly
+              ? 'Assistente embutido do PLEIADES: somente leitura. Para uma versão sua, feche e use "Duplicar".'
+              : 'As instruções valem nos dois caminhos (chat direto e agêntico via Pi). Cada resposta registra o hash da versão usada — editar aqui não altera conversas passadas.'}
           </p>
         </div>
         <div className="modal-body">
           <div style={{ display: 'flex', gap: 12, alignItems: 'flex-end' }}>
             <div className="form-field" style={{ flexShrink: 0 }}>
               <label>Ícone</label>
-              <IconPicker icon={icon} color={color} onPick={setIcon} />
+              {readOnly ? <PersonaAvatar icon={icon} color={color} /> : <IconPicker icon={icon} color={color} onPick={setIcon} />}
             </div>
             <div className="form-field" style={{ flex: 1, minWidth: 0 }}>
               <label>Nome</label>
@@ -399,6 +493,7 @@ function PersonaEditorModal({ draft, onClose }: { draft: SavePersonaInput; onClo
                 type="text"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
+                disabled={readOnly}
                 placeholder="Classificador DCI…"
                 style={{ width: '100%', minWidth: 0, boxSizing: 'border-box' }}
               />
@@ -413,6 +508,7 @@ function PersonaEditorModal({ draft, onClose }: { draft: SavePersonaInput; onClo
                     title={COLOR_LABEL[c]}
                     aria-label={`Cor ${COLOR_LABEL[c]}`}
                     onClick={() => setColor(c)}
+                    disabled={readOnly}
                     style={{
                       width: 22,
                       height: 22,
@@ -435,6 +531,7 @@ function PersonaEditorModal({ draft, onClose }: { draft: SavePersonaInput; onClo
               type="text"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
+              disabled={readOnly}
               placeholder="Uma linha explicando o que esta persona faz"
             />
           </div>
@@ -442,7 +539,7 @@ function PersonaEditorModal({ draft, onClose }: { draft: SavePersonaInput; onClo
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, alignItems: 'start' }}>
             <div className="form-field">
               <label>Teto de sigilo</label>
-              <select value={ceiling} onChange={(e) => setCeiling(e.target.value as SecrecyProfile)}>
+              <select value={ceiling} onChange={(e) => setCeiling(e.target.value as SecrecyProfile)} disabled={readOnly}>
                 {(Object.keys(SECRECY_LABEL) as SecrecyProfile[]).map((p) => (
                   <option key={p} value={p}>
                     {SECRECY_LABEL[p]}
@@ -453,7 +550,7 @@ function PersonaEditorModal({ draft, onClose }: { draft: SavePersonaInput; onClo
             </div>
             <div className="form-field">
               <label>Modelo padrão (opcional)</label>
-              <select value={defaultModelBlocked ? '' : defaultModel} onChange={(e) => setDefaultModel(e.target.value)}>
+              <select value={defaultModelBlocked ? '' : defaultModel} onChange={(e) => setDefaultModel(e.target.value)} disabled={readOnly}>
                 <option value="">(usa o padrão do contexto)</option>
                 {eligibleModels.map((m) => (
                   <option key={m.model_id} value={m.model_id}>
@@ -478,6 +575,7 @@ function PersonaEditorModal({ draft, onClose }: { draft: SavePersonaInput; onClo
               rows={9}
               value={systemPrompt}
               onChange={(e) => setSystemPrompt(e.target.value)}
+              disabled={readOnly}
               placeholder={'Você é um classificador de documentos… Para cada texto recebido:\n1. …'}
               style={{ fontFamily: 'var(--mono, monospace)', fontSize: 12.5 }}
             />
@@ -489,6 +587,7 @@ function PersonaEditorModal({ draft, onClose }: { draft: SavePersonaInput; onClo
               rows={3}
               value={startersText}
               onChange={(e) => setStartersText(e.target.value)}
+              disabled={readOnly}
               placeholder={'Classifique a mensagem que vou colar a seguir\nQuais categorias você usa?'}
             />
           </div>
@@ -514,6 +613,7 @@ function PersonaEditorModal({ draft, onClose }: { draft: SavePersonaInput; onClo
                       type="checkbox"
                       checked={skillIds.includes(s.skill_package_id)}
                       onChange={() => toggleSkill(s.skill_package_id)}
+                      disabled={readOnly}
                     />
                     <span
                       className="mono"
@@ -543,12 +643,20 @@ function PersonaEditorModal({ draft, onClose }: { draft: SavePersonaInput; onClo
           )}
         </div>
         <div className="modal-foot">
-          <button className="btn ghost" onClick={onClose}>
-            Cancelar
-          </button>
-          <button className="btn" onClick={() => void save()} disabled={busy}>
-            <Bot size={14} /> Salvar persona
-          </button>
+          {readOnly ? (
+            <button className="btn" onClick={onClose}>
+              Fechar
+            </button>
+          ) : (
+            <>
+              <button className="btn ghost" onClick={onClose}>
+                Cancelar
+              </button>
+              <button className="btn" onClick={() => void save()} disabled={busy}>
+                <Bot size={14} /> Salvar persona
+              </button>
+            </>
+          )}
         </div>
       </div>
     </div>
