@@ -165,6 +165,54 @@ export function createRealBackend(): Backend {
     return store.resolveSessionTools(session, systemEntries);
   }
 
+  const TABULAR_EXTS = ['.csv', '.tsv', '.parquet', '.pq'];
+  const AUTO_REGISTER_LIMIT = 25;
+
+  /** Aplaina a árvore do workspace nos caminhos relativos de arquivos tabulares. */
+  function collectTabularFiles(nodes: WorkspaceFile[], acc: string[] = []): string[] {
+    for (const n of nodes) {
+      if (acc.length >= AUTO_REGISTER_LIMIT) break;
+      if (n.kind === 'file' && TABULAR_EXTS.some((ext) => n.relative_path.toLowerCase().endsWith(ext))) {
+        acc.push(n.relative_path);
+      } else if (n.kind === 'dir' && n.children) {
+        collectTabularFiles(n.children, acc);
+      }
+    }
+    return acc;
+  }
+
+  /**
+   * F4 — auto-registro: quando a sessão usa análise de dados (persona "Analista…"), registra
+   * como views do DuckDB os CSV/Parquet do workspace ainda não registrados, para o modelo
+   * consultar sem passo manual na aba "Dados". Idempotente e best-effort (nunca derruba o turno).
+   */
+  async function autoRegisterWorkspaceData(project: Project, session: Session): Promise<void> {
+    const wantsData = SYSTEM_TOOL_IDS.some((id) => session.enabled_tool_ids.includes(id));
+    if (!wantsData) return;
+    let files: WorkspaceFile[];
+    try {
+      files = listWorkspaceFiles(project.root_path);
+    } catch {
+      return;
+    }
+    const existing = new Set(store.listDataSources(project.project_id).map((d) => d.relative_path));
+    for (const rel of collectTabularFiles(files)) {
+      if (existing.has(rel)) continue;
+      try {
+        const source = await registerView({
+          projectId: project.project_id,
+          rootPath: project.root_path,
+          relativePath: rel,
+          sourceId: uid('src'),
+        });
+        store.addDataSource(source);
+        store.pushAudit('data.auto_register', `Fonte "${source.view_name}" (${rel}) registrada automaticamente`, 'info');
+      } catch {
+        /* arquivo ilegível/formato não suportado — ignora silenciosamente */
+      }
+    }
+  }
+
   /** Pastas das skills habilitadas pela persona, para --skill no Pi (F1 §4.1). */
   function personaSkillDirs(persona: Persona): string[] {
     const packages = store.listSkillPackages();
@@ -211,6 +259,7 @@ export function createRealBackend(): Backend {
         return;
       }
       try {
+        await autoRegisterWorkspaceData(project, session);
         await pi.run(
           session,
           input,
