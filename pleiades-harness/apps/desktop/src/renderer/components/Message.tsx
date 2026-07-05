@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { BookOpen, Check, Copy, FileText } from 'lucide-react';
+import { BookOpen, Check, Copy, FileText, Trash2 } from 'lucide-react';
 import type { ApprovalScope } from '@pleiades/contracts';
 import { useActiveSession, useApp, type UiMessage } from '../store';
 import { durationBetween, fullTimestamp, messageTimestamp, personaColorVar } from '../util';
@@ -89,7 +89,18 @@ export function Message({
   m: UiMessage;
   fileContext?: FileReferenceContext;
 }): JSX.Element {
-  const { toolCalls, perms, diffs, showAgentSteps, resolvePermission, resolveDiff, openTemplateEditor, personas } = useApp();
+  const {
+    toolCalls,
+    perms,
+    diffs,
+    showAgentSteps,
+    resolvePermission,
+    resolveDiff,
+    openTemplateEditor,
+    deleteMessagesFrom,
+    messages,
+    personas,
+  } = useApp();
   const session = useActiveSession();
   // Selo da persona (F1 §6): a persona trava antes da primeira mensagem, então toda
   // resposta da sessão foi gerada sob ela. O hash (persistido por mensagem) identifica
@@ -97,6 +108,9 @@ export function Message({
   const withPersona = !!session?.persona_id;
   const persona = withPersona ? personas.find((p) => p.persona_id === session!.persona_id) ?? null : null;
   const isUser = m.role === 'user';
+  const sessionMessages = session ? messages[session.session_id] ?? [] : [];
+  const messageIndex = sessionMessages.findIndex((msg) => msg.message_id === m.message_id);
+  const deleteCount = messageIndex >= 0 ? sessionMessages.length - messageIndex : 0;
   const governed = m.inference_path === 'pleiades_server' || m.inference_path === 'openshift_ai';
   const waitingGoverned = m.streaming && governed && m.content.length === 0;
 
@@ -161,18 +175,36 @@ export function Message({
         <div className="msg-actions">
           <CopyButton text={m.content} />
           {isUser && (
-            <button
-              className="msg-action"
-              title="Salvar como template de prompt"
-              aria-label="Salvar como template de prompt"
-              onClick={(e) => {
-                e.currentTarget.blur();
-                openTemplateEditor({ title: '', body: m.content });
-              }}
-            >
-              <BookOpen size={14} />
-              <span>Salvar template</span>
-            </button>
+            <>
+              <button
+                className="msg-action"
+                title="Salvar como template de prompt"
+                aria-label="Salvar como template de prompt"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  openTemplateEditor({ title: '', body: m.content });
+                }}
+              >
+                <BookOpen size={14} />
+                <span>Salvar template</span>
+              </button>
+              <button
+                className="msg-action danger"
+                title="Apagar esta mensagem e tudo que veio depois"
+                aria-label="Apagar mensagens a partir daqui"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  const total = deleteCount || 1;
+                  const ok = window.confirm(
+                    `Apagar ${total} mensagem(ns) e resposta(s) a partir deste ponto? Esta ação não pode ser desfeita.`,
+                  );
+                  if (ok) void deleteMessagesFrom(m.message_id);
+                }}
+              >
+                <Trash2 size={14} />
+                <span>Apagar daqui</span>
+              </button>
+            </>
           )}
         </div>
       )}

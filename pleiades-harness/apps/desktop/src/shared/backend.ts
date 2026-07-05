@@ -149,6 +149,11 @@ export function createBackend(): Backend {
     async getMessages(sessionId): Promise<ChatMessage[]> {
       return store.getMessages(sessionId);
     },
+    async deleteMessagesFrom(sessionId, messageId): Promise<ChatMessage[]> {
+      const remaining = store.deleteMessagesFrom(sessionId, messageId);
+      store.pushAudit('session.truncate', 'Mensagens removidas a partir de um ponto da conversa', 'notice');
+      return remaining;
+    },
     // F5 — resumo de transição mockado (preview:web): mesma orquestração do backend
     // real (nova sessão herdando projeto/persona/modelo, vínculo bidirecional, resumo
     // como primeira mensagem system), mas com o texto gerado deterministicamente.
@@ -308,6 +313,24 @@ export function createBackend(): Backend {
     },
     async checkToolRequirements(toolId) {
       return store.checkToolRequirements(toolId);
+    },
+
+    async listDataSources(projectId) {
+      return store.listDataSources(projectId);
+    },
+    async registerDataSource(projectId, relativePath) {
+      const source = store.registerDataSource(projectId, relativePath);
+      store.pushAudit('data.register', `Fonte de dados "${source.view_name}" (${relativePath}) registrada`, 'notice');
+      return source;
+    },
+    async removeDataSource(sourceId) {
+      store.removeDataSource(sourceId);
+      store.pushAudit('data.remove', `Fonte de dados ${sourceId} removida`, 'notice');
+    },
+    async refreshDataSource(sourceId) {
+      const source = store.refreshDataSource(sourceId);
+      store.pushAudit('data.refresh', `Fonte de dados "${source.view_name}" atualizada`, 'info');
+      return source;
     },
 
     async listAuditEvents(): Promise<AuditEvent[]> {

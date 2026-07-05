@@ -18,6 +18,9 @@ import {
   PromptTemplate,
   type SavePersonaInput,
   type SavePromptTemplateInput,
+  buildAnalistaDadosPersona,
+  SYSTEM_PERSONA_ANALISTA_ID,
+  type DataSource,
   effectiveAllowedPaths,
   parsePromptTemplatesExport,
   type SecrecyProfile,
@@ -98,6 +101,7 @@ export class ProjectStore {
   private audit: AuditEvent[] = [];
   private promptTemplates: PromptTemplate[] = [];
   private personas: Persona[] = [];
+  private dataSources: DataSource[] = [];
 
   constructor() {
     this.seed();
@@ -260,6 +264,15 @@ export class ProjectStore {
     list.push(msg);
     this.messages.set(msg.session_id, list);
     this.touchSession(msg.session_id);
+  }
+  deleteMessagesFrom(sessionId: string, messageId: string): ChatMessage[] {
+    const list = this.messages.get(sessionId) ?? [];
+    const idx = list.findIndex((m) => m.message_id === messageId);
+    if (idx < 0) throw new Error('Mensagem não encontrada.');
+    const next = list.slice(0, idx);
+    this.messages.set(sessionId, next);
+    this.touchSession(sessionId);
+    return structuredClone(next);
   }
 
   /* ── personas (F1 — assistentes restritos) ─────────────────────────────────── */
@@ -424,6 +437,42 @@ export class ProjectStore {
       };
     }
     return { ok: true, issues: [] };
+  }
+
+  /* ── fontes de dados (F4 — mock em memória; sem DuckDB no preview web) ──────── */
+  listDataSources(projectId: string): DataSource[] {
+    return structuredClone(this.dataSources.filter((d) => d.project_id === projectId));
+  }
+  getDataSource(sourceId: string): DataSource | undefined {
+    return this.dataSources.find((d) => d.source_id === sourceId);
+  }
+  registerDataSource(projectId: string, relativePath: string): DataSource {
+    const base = relativePath.replace(/[/\\]+$/, '').split(/[/\\]/).pop() ?? 'fonte';
+    const ext = (base.split('.').pop() ?? '').toLowerCase();
+    const format = (['csv', 'parquet', 'xlsx', 'sqlite'].includes(ext) ? ext : 'csv') as DataSource['format'];
+    const view = base.replace(/\.[^.]+$/, '').toLowerCase().replace(/[^a-z0-9_]/g, '_') || 'fonte';
+    const source: DataSource = {
+      source_id: uid('src'),
+      project_id: projectId,
+      relative_path: relativePath,
+      format,
+      view_name: view,
+      registered_at: iso(),
+      last_refreshed_at: iso(),
+      row_count: 1234,
+    };
+    this.dataSources.push(source);
+    return structuredClone(source);
+  }
+  removeDataSource(sourceId: string): void {
+    this.dataSources = this.dataSources.filter((d) => d.source_id !== sourceId);
+  }
+  refreshDataSource(sourceId: string): DataSource {
+    const src = this.dataSources.find((d) => d.source_id === sourceId);
+    if (!src) throw new Error('Fonte não encontrada.');
+    src.last_refreshed_at = iso();
+    src.row_count = (src.row_count ?? 1000) + 1;
+    return structuredClone(src);
   }
 
   listAuditEvents(): AuditEvent[] {

@@ -21,10 +21,12 @@ files:
   - package.json
 
 asar: true
-# node-pty é nativo (precisa do .node em disco) e traz o binário `spawn-helper` (darwin/linux)
-# que precisa ficar fora do asar e executável — ver afterPack.cjs.
+# Módulos nativos precisam do `.node` em disco (fora do asar). node-pty ainda traz o binário
+# `spawn-helper` (darwin/linux) que precisa ser executável — ver afterPack.cjs.
+# @duckdb/node-api (F4) carrega o binding via @duckdb/node-bindings-<plataforma>.
 asarUnpack:
   - "**/node_modules/node-pty/**"
+  - "**/node_modules/@duckdb/**"
 afterPack: ./afterPack.cjs
 
 # Pi embutido: copiado intacto (auto-contido por causa do npm-shrinkwrap do pacote),

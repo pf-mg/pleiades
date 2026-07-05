@@ -1,4 +1,4 @@
-// pleiades-shim-version: 1
+// pleiades-shim-version: 2
 /**
  * Extensão-shim do PLEIADES para o Pi embarcado (F7 — feature-f7-ferramentas.md §3).
  *
@@ -47,6 +47,15 @@ interface ToolResult {
 type OnUpdate = ((update: ToolResult) => void) | undefined;
 
 const log = (message: string): void => console.error(`[pleiades-tools] ${message}`);
+
+/** Variáveis PLEIADES_* a repassar ao subprocess (ex.: F4 aponta o DuckDB do projeto). */
+function forwardPleiadesEnv(): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (key.startsWith('PLEIADES_') && typeof value === 'string') out[key] = value;
+  }
+  return out;
+}
 
 export default function (pi: {
   registerTool: (definition: Record<string, unknown>) => void;
@@ -126,11 +135,15 @@ function executeSubprocess(
     const child = spawn(program, argv, {
       cwd: workspaceRoot,
       // Ambiente mínimo e explícito: segredos do app não vazam para a ferramenta (RF-014).
+      // Encaminha ELECTRON_RUN_AS_NODE (ferramentas do sistema rodam Node embutido) e as
+      // variáveis PLEIADES_* (ex.: PLEIADES_ANALYSIS_DB, PLEIADES_DUCKDB_MODULE do F4).
       env: {
         PATH: process.env.PATH ?? '',
         HOME: process.env.HOME ?? '',
         LANG: process.env.LANG ?? '',
         TMPDIR: process.env.TMPDIR ?? '',
+        ...(process.env.ELECTRON_RUN_AS_NODE ? { ELECTRON_RUN_AS_NODE: process.env.ELECTRON_RUN_AS_NODE } : {}),
+        ...forwardPleiadesEnv(),
       },
       stdio: ['pipe', 'pipe', 'pipe'],
     });
@@ -173,10 +186,21 @@ function executeSubprocess(
         }
         const text = stdout.trim();
         if (entry.execution.output === 'json') {
+          let parsed: unknown;
           try {
-            JSON.parse(text);
+            parsed = JSON.parse(text);
           } catch {
             reject(new Error(`Ferramenta "${entry.name}" declara saída JSON mas produziu: ${text.slice(0, 300)}`));
+            return;
+          }
+          // Convenção de artefato (F4): { model_text, artifact } → só model_text vai ao modelo;
+          // o artefato completo viaja em details.pleiades_artifact para a UI (não infla o contexto).
+          if (parsed && typeof parsed === 'object' && 'model_text' in (parsed as Record<string, unknown>)) {
+            const env = parsed as { model_text?: unknown; artifact?: unknown };
+            resolvePromise({
+              content: [{ type: 'text', text: String(env.model_text ?? '') }],
+              details: env.artifact ? { pleiades_artifact: env.artifact } : {},
+            });
             return;
           }
         }
