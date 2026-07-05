@@ -23,8 +23,7 @@ import {
   PromptTemplate,
   type SavePersonaInput,
   type SavePromptTemplateInput,
-  buildAnalistaDadosPersona,
-  SYSTEM_PERSONA_ANALISTA_ID,
+  buildSystemPersonas,
   type DataSource,
   effectiveAllowedPaths,
   parsePromptTemplatesExport,
@@ -170,14 +169,15 @@ export class JsonStore {
   /** Semeia/atualiza as personas de sistema (F4). Idempotente; roda a cada startup. */
   private ensureSystemPersonas(): void {
     const list = (this.state.personas ??= []);
-    const analista = buildAnalistaDadosPersona(iso());
-    const idx = list.findIndex((p) => p.persona_id === SYSTEM_PERSONA_ANALISTA_ID);
-    if (idx >= 0) {
-      const previous = list[idx]!;
-      // Preserva created_at/last_used_at; atualiza o resto (prompt pode evoluar entre versões).
-      list[idx] = { ...analista, created_at: previous.created_at, last_used_at: previous.last_used_at };
-    } else {
-      list.unshift(analista);
+    for (const persona of buildSystemPersonas(iso())) {
+      const idx = list.findIndex((p) => p.persona_id === persona.persona_id);
+      if (idx >= 0) {
+        const previous = list[idx]!;
+        // Preserva created_at/last_used_at; atualiza o resto (o prompt pode evoluir entre versões).
+        list[idx] = { ...persona, created_at: previous.created_at, last_used_at: previous.last_used_at };
+      } else {
+        list.unshift(persona);
+      }
     }
     this.persist();
   }
