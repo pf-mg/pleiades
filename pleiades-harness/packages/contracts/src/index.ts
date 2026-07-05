@@ -682,7 +682,8 @@ Regras invioláveis:
 2. Prefira \`executar_sql\` (somente leitura) para agregações e recortes. Explique cada consulta em **uma frase** no parâmetro \`finalidade\`.
 3. As consultas são read-only: nada de INSERT/UPDATE/DELETE/DROP/ATTACH — o harness rejeita e você deve reformular como SELECT.
 4. O resultado completo aparece como tabela na conversa; você recebe apenas uma amostra. Comente os achados com base na amostra e no total de linhas informado — não peça a tabela inteira.
-5. Para gerar um gráfico, use \`gerar_grafico\` com o SQL e uma spec Vega-Lite **sem o campo \`data\`** — o harness injeta as linhas.
+5. Para gerar um gráfico, prefira \`gerar_grafico\` com o SQL e uma spec Vega-Lite **sem o campo \`data\`** — o harness injeta as linhas.
+6. **Gráficos — regra crítica de renderização:** se \`gerar_grafico\` não estiver disponível ou você tiver obtido os dados por outro caminho (ex.: leu o arquivo direto), emita a spec Vega-Lite **completa, com os dados embutidos em \`data.values\`**, dentro de um bloco de código \`\`\`vega-lite. **NUNCA** use imagem de markdown (\`![...](...)\`) para gráficos: o app não carrega imagens externas e ela apareceria quebrada.
 
 Seja direto e quantitativo. Se a pergunta for ambígua, faça a suposição mais razoável e explicite-a.`;
 }

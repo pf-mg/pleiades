@@ -89,9 +89,12 @@ export class HarnessAdapter {
 
     const agentic = this.isAgentic(session, content, mentions);
     const dataQuestion = !!session.project_id && this.isDataQuestion(content);
+    const inlineChart = /\binline\b/i.test(content);
 
     try {
-      if (dataQuestion) {
+      if (inlineChart) {
+        await this.stream(session.session_id, messageId, this.inlineChartReply());
+      } else if (dataQuestion) {
         await this.runDataAnalysis(session, messageId, streams);
       } else if (agentic) {
         await this.runAgentic(session, messageId, content, mentions, streams);
@@ -113,9 +116,31 @@ export class HarnessAdapter {
   }
 
   private isDataQuestion(content: string): boolean {
+    if (/\binline\b/i.test(content)) return false; // deixa o caminho de spec em markdown
     return /\b(quantos|munic[ií]pios?|gr[aá]fico|sql|consulta|soma|m[eé]dia|top\s*\d|por ano|por tipo|ranking|autos)\b/i.test(
       content,
     );
+  }
+
+  /** Mock: resposta com a spec Vega-Lite embutida no markdown (bloco ```vega-lite```). */
+  private inlineChartReply(): string {
+    const spec = {
+      mark: 'bar',
+      encoding: {
+        x: { field: 'uf', type: 'nominal', sort: '-y' },
+        y: { field: 'autos', type: 'quantitative' },
+      },
+      data: {
+        values: [
+          { uf: 'PA', autos: 2229 },
+          { uf: 'SP', autos: 1435 },
+          { uf: 'AM', autos: 1121 },
+          { uf: 'CE', autos: 1034 },
+          { uf: 'MT', autos: 987 },
+        ],
+      },
+    };
+    return `Contei os registros por UF direto no CSV. Total: **6.806** autos.\n\n\`\`\`vega-lite\n${JSON.stringify(spec, null, 2)}\n\`\`\`\n\nPA lidera com folga.`;
   }
 
   /** Mock F4: emite um tool call executar_sql + artefato tabela + artefato gráfico. */

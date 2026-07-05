@@ -5,6 +5,17 @@ import remarkGfm from 'remark-gfm';
 import type { InferencePath, SecrecyProfile, ServiceStatus, WorkspaceFile } from '@pleiades/contracts';
 import type { WorkspaceFileAction } from '../../preload';
 import { PATH_IMPLICATION, PATH_LABEL, pathClass } from '../util';
+import { VegaChart } from './VegaChart';
+
+/** Parse tolerante de JSON (aceita cercas de código já removidas); nulo se inválido. */
+function tryParseJson(text: string): Record<string, unknown> | null {
+  try {
+    const parsed = JSON.parse(text.trim());
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
 
 export function PathPill({ path, xs }: { path: InferencePath; xs?: boolean }): JSX.Element {
   return (
@@ -77,6 +88,30 @@ export function Md({
       remarkPlugins={[remarkGfm]}
       components={{
         a: ({ children: c }) => <span>{c}</span>,
+        // A CSP bloqueia imagens externas; um `![gráfico](url)` viraria ícone quebrado.
+        // Degradamos para uma legenda discreta (o texto alternativo), sem <img>.
+        img: ({ alt }) => (alt ? <span className="md-img-caption">🖼 {alt}</span> : <></>),
+        // Bloco ```vega-lite``` / ```vegalite``` / ```vega``` → gráfico real (F4): permite que
+        // modelos que embutem a spec no texto (em vez de chamar gerar_grafico) produzam um gráfico.
+        pre: ({ children }) => {
+          const child = Array.isArray(children) ? children[0] : children;
+          const cls =
+            child && typeof child === 'object' && 'props' in child
+              ? String((child.props as { className?: string }).className ?? '')
+              : '';
+          if (/language-(vega-lite|vegalite|vega)\b/i.test(cls)) {
+            const raw = String((child as { props: { children?: unknown } }).props.children ?? '');
+            const spec = tryParseJson(raw);
+            if (spec) {
+              return (
+                <div className="md-vega data-artifact">
+                  <VegaChart spec={spec} />
+                </div>
+              );
+            }
+          }
+          return <pre>{children}</pre>;
+        },
         code: ({ children: c, className }) => {
           const text = String(c);
           const isBlock = !!className || text.includes('\n');
