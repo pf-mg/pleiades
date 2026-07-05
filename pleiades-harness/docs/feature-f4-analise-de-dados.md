@@ -210,6 +210,20 @@ Arquitetura e detalhes em `spike-f4-duckdb.md`. Resumo:
 - **Read-only garantido** por construção (conexão DuckDB `access_mode: 'READ_ONLY'`) + parsing
   (`assertReadOnlySql` rejeita não-SELECT e keywords mutadoras), com teste vitest.
 
+### Caminho nativo forçado + auto-registro (ajuste pós-teste com modelo real)
+Modelos agênticos fortes (ex.: gpt-5.5-codex) tendem a **escrever Python + matplotlib** via a
+ferramenta `bash` do Pi em vez de usar as ferramentas nativas — e, sem matplotlib instalado, o
+gráfico falha e vira uma imagem markdown quebrada. Correções:
+- **Prompt das personas de dados** proíbe explicitamente Python/`bash`/imagens para dados e
+  gráficos ("você não tem pandas/matplotlib") e manda usar só `descrever_esquema`/`executar_sql`/
+  `amostrar_linhas`/`gerar_grafico` (alinhado ao RF-020 — Python não embarcado).
+- **Render de \`\`\`vega-lite no markdown** (`VegaChart` + handler `pre` no `Md`) e **imagem markdown
+  degrada para legenda** (a CSP bloqueia imagens): mesmo que o modelo embuta a spec no texto, o
+  gráfico aparece; e nunca mais aparece ícone quebrado.
+- **Auto-registro** (`autoRegisterWorkspaceData` em `realBackend`): quando a sessão usa análise
+  (persona com as ferramentas), o harness registra como views os CSV/Parquet do workspace ainda
+  não registrados antes do turno — a análise ad-hoc funciona sem passo manual na aba "Dados".
+
 ### Verificação feita
 - vitest: guarda SQL (aceita/rejeita), `systemToolRegistryEntries`, seed idempotente da persona de
   sistema e não-remoção, CRUD de `DataSource` no mock — 35 testes verdes.
