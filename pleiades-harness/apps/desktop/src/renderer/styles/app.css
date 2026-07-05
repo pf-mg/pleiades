@@ -1085,6 +1085,26 @@ pre.data-sql {
 .chart-actions:focus-within {
   opacity: 1;
 }
+/* Gráfico Vega embutido na resposta (bloco ```vega-lite```). */
+.md-vega {
+  display: block;
+  margin: 10px 0;
+}
+.chart-fallback {
+  padding: 12px 14px;
+  font-size: 12px;
+  color: var(--amber-ink);
+}
+/* Legenda no lugar de uma imagem markdown (bloqueada pela CSP). */
+.md-img-caption {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--faint);
+  font-size: 12px;
+  font-style: italic;
+}
+
 /* Seletor de arquivo na aba "Dados". */
 .ds-pick {
   display: flex;

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -8,7 +8,6 @@ import {
   Download,
   FileDiff as FileDiffIcon,
   Globe,
-  Image as ImageIcon,
   KeyRound,
   ShieldQuestion,
   Table as TableIcon,
@@ -20,140 +19,18 @@ import {
 import type { ApprovalScope, ChartArtifact, DataTableArtifact, DiffProposal, PermissionRequest } from '@pleiades/contracts';
 import type { PermView, ToolCallView } from '../store';
 import { Spinner } from './common';
+import { VegaChart } from './VegaChart';
 
-/** Artefato de gráfico Vega-Lite (F4 fase 2): render via vega-embed, export PNG, fallback tabela. */
+/** Artefato de gráfico Vega-Lite (F4 fase 2): render CSP-safe (VegaChart) + toggle do SQL. */
 export function ChartCard({ artifact }: { artifact: ChartArtifact }): JSX.Element {
-  const ref = useRef<HTMLDivElement | null>(null);
-  const viewRef = useRef<{ toImageURL: (t: string) => Promise<string>; finalize: () => void } | null>(null);
-  const [failed, setFailed] = useState(false);
   const [showSql, setShowSql] = useState(false);
-  const [copied, setCopied] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      if (!ref.current) return;
-      try {
-        const [{ default: embed }, { expressionInterpreter }] = await Promise.all([
-          import('vega-embed'),
-          import('vega-interpreter'),
-        ]);
-        if (cancelled || !ref.current) return;
-        // A CSP do app bloqueia `unsafe-eval`; o Vega compila expressões via new Function().
-        // `ast: true` + expressionInterpreter usa um interpretador de AST em vez de eval (CSP-safe).
-        const result = await embed(ref.current, artifact.vega_lite_spec as Record<string, unknown>, {
-          actions: false,
-          renderer: 'canvas',
-          ast: true,
-          expr: expressionInterpreter,
-        });
-        viewRef.current = result.view as unknown as typeof viewRef.current;
-      } catch {
-        if (!cancelled) setFailed(true);
-      }
-    })();
-    return () => {
-      cancelled = true;
-      viewRef.current?.finalize?.();
-      viewRef.current = null;
-    };
-  }, [artifact.vega_lite_spec]);
-
-  const exportPng = async (): Promise<void> => {
-    if (!viewRef.current) return;
-    const url = await viewRef.current.toImageURL('png');
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'grafico.png';
-    a.click();
-  };
-
-  const chartCanvasBlob = (): Promise<Blob | null> => {
-    const canvas = ref.current?.querySelector('canvas');
-    if (!canvas) return Promise.resolve(null);
-    return new Promise((resolve) => canvas.toBlob((b) => resolve(b), 'image/png'));
-  };
-
-  const copyImage = async (): Promise<void> => {
-    try {
-      const blob = await chartCanvasBlob();
-      if (!blob) return;
-      // Clipboard API de imagem (Chromium/Electron): grava um ClipboardItem image/png.
-      const ClipItem = (window as unknown as { ClipboardItem?: typeof ClipboardItem }).ClipboardItem;
-      if (!ClipItem || !navigator.clipboard?.write) return;
-      await navigator.clipboard.write([new ClipItem({ 'image/png': blob })]);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1500);
-    } catch {
-      /* área de transferência indisponível — silencioso, o PNG continua como alternativa */
-    }
-  };
-
-  // Fallback: se a spec for inválida, mostra os dados embutidos como tabela.
-  if (failed) {
-    const values = (artifact.vega_lite_spec as { data?: { values?: Record<string, unknown>[] } })?.data?.values ?? [];
-    const columns = values[0] ? Object.keys(values[0]).map((name) => ({ name, type: '' })) : [];
-    const rows = values.map((v) => columns.map((c) => v[c.name]));
-    return (
-      <div className="data-artifact">
-        <div className="tool-head" style={{ borderBottom: '1px solid var(--line)' }}>
-          <BarChart3 size={15} color="var(--amber)" />
-          <span className="tn">Gráfico (spec inválida — mostrando dados)</span>
-        </div>
-        {columns.length > 0 && (
-          <DataTableCard
-            artifact={{
-              kind: 'data_table',
-              artifact_id: `${artifact.artifact_id}_fb`,
-              columns,
-              rows,
-              total_rows: rows.length,
-              truncated: false,
-              sql: artifact.sql,
-              source_ids: [],
-            }}
-          />
-        )}
-      </div>
-    );
-  }
-
   return (
     <div className="data-artifact">
       <div className="tool-head" style={{ borderBottom: '1px solid var(--line)' }}>
         <BarChart3 size={15} color="var(--blue)" />
         <span className="tn">Gráfico</span>
       </div>
-      {/* Menu revelado no hover (como o "Copiar mensagem"): copiar imagem + baixar PNG. */}
-      <div className="chart-figure">
-        <div className="chart-actions">
-          <button
-            className={`msg-action${copied ? ' copied' : ''}`}
-            onClick={(e) => {
-              e.currentTarget.blur();
-              void copyImage();
-            }}
-            title={copied ? 'Imagem copiada' : 'Copiar imagem'}
-            aria-label={copied ? 'Imagem copiada' : 'Copiar imagem'}
-          >
-            {copied ? <Check size={14} /> : <ImageIcon size={14} />}
-            <span>{copied ? 'Copiada' : 'Copiar imagem'}</span>
-          </button>
-          <button
-            className="msg-action"
-            onClick={(e) => {
-              e.currentTarget.blur();
-              void exportPng();
-            }}
-            title="Baixar PNG"
-            aria-label="Baixar PNG"
-          >
-            <Download size={14} />
-            <span>PNG</span>
-          </button>
-        </div>
-        <div ref={ref} className="chart-embed" />
-      </div>
+      <VegaChart spec={artifact.vega_lite_spec as Record<string, unknown>} />
       <div className="data-table-foot">
         <button className="sql-toggle" onClick={() => setShowSql((v) => !v)} aria-expanded={showSql}>
           <ChevronRight size={12} style={{ transform: showSql ? 'rotate(90deg)' : 'none', transition: 'transform .2s' }} />
