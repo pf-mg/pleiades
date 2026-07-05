@@ -24,6 +24,7 @@ export default defineConfig({
       '@shared': resolve(dir, 'src/shared'),
     },
   },
+  optimizeDeps: { include: ['vega-embed', 'vega-lite', 'vega', 'vega-interpreter'] },
   server: { port: Number(process.env.PORT) || 5181, strictPort: false },
   build: { outDir: resolve(dir, 'dist-web'), emptyOutDir: true },
 });

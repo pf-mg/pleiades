@@ -12,6 +12,7 @@ import type {
   ApprovalScope,
   AuditEvent,
   ChatMessage,
+  DataArtifact,
   CreateProjectInput,
   DiffProposal,
   FileMention,
@@ -52,7 +53,7 @@ export interface ToolCallView {
   log_lines: string[];
 }
 export type PermView = PermissionRequest & { resolved?: 'approved' | 'denied' };
-export type UiMessage = ChatMessage & { permission_request_ids: string[] };
+export type UiMessage = ChatMessage & { permission_request_ids: string[]; artifact_ids: string[] };
 
 interface AppState {
   ready: boolean;
@@ -78,6 +79,7 @@ interface AppState {
   activeSessionId: string | null;
   messages: Record<string, UiMessage[]>;
   toolCalls: Record<string, ToolCallView>;
+  artifacts: Record<string, DataArtifact>;
   perms: Record<string, PermView>;
   diffs: Record<string, DiffProposal>;
   pendingApprovals: number;
@@ -188,6 +190,7 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Record<string, UiMessage[]>>({});
   const [toolCalls, setToolCalls] = useState<Record<string, ToolCallView>>({});
+  const [artifacts, setArtifacts] = useState<Record<string, DataArtifact>>({});
   const [perms, setPerms] = useState<Record<string, PermView>>({});
   const [diffs, setDiffs] = useState<Record<string, DiffProposal>>({});
 
@@ -290,6 +293,7 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
                 tool_call_ids: [],
                 diff_proposal_id: null,
                 permission_request_ids: [],
+                artifact_ids: [],
               });
             } else if (typeof p.content === 'string') {
               list[idx] = { ...list[idx]!, content: p.content };
@@ -336,6 +340,15 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
             const prev = m[p.tool_call_id];
             if (!prev) return m;
             return { ...m, [p.tool_call_id]: { ...prev, status: p.status, log_lines: p.log_lines } };
+          });
+          break;
+        }
+        case 'artifact': {
+          const p = e.payload as { tool_call_id: string; artifact: DataArtifact };
+          setArtifacts((m) => ({ ...m, [p.artifact.artifact_id]: p.artifact }));
+          attachToCurrent(sid, (msg) => {
+            if (!msg.artifact_ids.includes(p.artifact.artifact_id))
+              msg.artifact_ids = [...msg.artifact_ids, p.artifact.artifact_id];
           });
           break;
         }
@@ -468,6 +481,7 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
         tool_call_ids: [],
         diff_proposal_id: null,
         permission_request_ids: [],
+        artifact_ids: [],
       };
       setMessages((all) => ({ ...all, [sid]: [...(all[sid] ?? []), userMsg] }));
       await client.sendMessage({ session_id: sid, content, mentions });
@@ -727,6 +741,7 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
     activeSessionId,
     messages,
     toolCalls,
+    artifacts,
     perms,
     diffs,
     pendingApprovals,
@@ -774,5 +789,5 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
 }
 
 function toUi(m: ChatMessage): UiMessage {
-  return { ...m, permission_request_ids: [] };
+  return { ...m, permission_request_ids: [], artifact_ids: [] };
 }

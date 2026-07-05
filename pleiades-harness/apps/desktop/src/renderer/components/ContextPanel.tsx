@@ -1,22 +1,27 @@
 import { useEffect, useState } from 'react';
 import {
   ChevronRight,
+  Database,
   File as FileIcon,
   FolderOpen,
   GitBranch,
   GitCommitHorizontal,
+  Plus,
   Puzzle,
   RefreshCw,
   ShieldCheck,
+  Trash2,
   Wrench,
 } from 'lucide-react';
-import type { GitProjectState, Project, Session, SkillPackage, ToolPackage, WorkspaceFile } from '@pleiades/contracts';
+import type { DataSource, GitProjectState, Project, Session, SkillPackage, ToolPackage, WorkspaceFile } from '@pleiades/contracts';
 import { getClient } from '../client';
 import { useApp, useActiveSession } from '../store';
 import { fileSize } from '../util';
 import { WorkspaceFileActions } from './common';
 
-type Tab = 'arquivos' | 'git' | 'skills' | 'tools';
+type Tab = 'arquivos' | 'git' | 'dados' | 'skills' | 'tools';
+
+const DATA_EXTS = ['.csv', '.tsv', '.parquet', '.pq', '.xlsx', '.xls', '.sqlite', '.db'];
 
 export function ContextPanel({
   project,
@@ -43,6 +48,7 @@ export function ContextPanel({
       <div className="ctx-body">
         {tab === 'arquivos' && <FilesTab files={files} project={project} onRefresh={onRefreshFiles} />}
         {tab === 'git' && <GitTab git={git} project={project} />}
+        {tab === 'dados' && <DadosTab project={project} files={files} />}
         {tab === 'skills' && <SkillsTab project={project} />}
         {tab === 'tools' && <ToolsTab project={project} />}
       </div>
@@ -54,6 +60,7 @@ function Tabs({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => void }): JSX.Elem
   const items: { id: Tab; label: string; Icon: typeof FileIcon }[] = [
     { id: 'arquivos', label: 'Arquivos', Icon: FolderOpen },
     { id: 'git', label: 'Git', Icon: GitBranch },
+    { id: 'dados', label: 'Dados', Icon: Database },
     { id: 'skills', label: 'Skills', Icon: Puzzle },
     { id: 'tools', label: 'Tools', Icon: Wrench },
   ];
@@ -335,6 +342,140 @@ function SkillsTab({ project }: { project: Project }): JSX.Element {
           </div>
         );
       })}
+    </div>
+  );
+}
+
+/** Coleta arquivos tabulares do workspace (para o seletor de registro de fontes). */
+function collectDataFiles(nodes: WorkspaceFile[], acc: WorkspaceFile[] = []): WorkspaceFile[] {
+  for (const n of nodes) {
+    if (n.kind === 'file' && DATA_EXTS.some((ext) => n.relative_path.toLowerCase().endsWith(ext))) acc.push(n);
+    if (n.kind === 'dir' && n.children) collectDataFiles(n.children, acc);
+  }
+  return acc;
+}
+
+/** F4 — fontes de dados registradas no DuckDB do projeto: registrar/atualizar/remover. */
+function DadosTab({ project, files }: { project: Project; files: WorkspaceFile[] }): JSX.Element {
+  const [sources, setSources] = useState<DataSource[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [picking, setPicking] = useState(false);
+
+  const load = (): void => {
+    void getClient()
+      .listDataSources(project.project_id)
+      .then(setSources)
+      .catch((e) => setError((e as Error).message));
+  };
+  useEffect(load, [project.project_id]);
+
+  const candidates = collectDataFiles(files).filter(
+    (f) => !(sources ?? []).some((s) => s.relative_path === f.relative_path),
+  );
+
+  const register = async (relativePath: string): Promise<void> => {
+    setBusy(true);
+    setError(null);
+    try {
+      await getClient().registerDataSource(project.project_id, relativePath);
+      setPicking(false);
+      load();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async (sourceId: string): Promise<void> => {
+    setBusy(true);
+    try {
+      await getClient().removeDataSource(sourceId);
+      load();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const refresh = async (sourceId: string): Promise<void> => {
+    setBusy(true);
+    try {
+      await getClient().refreshDataSource(sourceId);
+      load();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div>
+      <div className="ctx-section-title eyebrow row-between" style={{ display: 'flex', alignItems: 'center' }}>
+        <span>Fontes de dados</span>
+        <button className="btn ghost sm" onClick={() => setPicking((v) => !v)} disabled={busy}>
+          <Plus size={13} /> Registrar
+        </button>
+      </div>
+
+      {picking && (
+        <div className="card" style={{ marginBottom: 8 }}>
+          {candidates.length === 0 ? (
+            <p style={{ color: 'var(--faint)', fontSize: 11.5, margin: 0 }}>
+              Nenhum arquivo CSV/Parquet/XLSX/SQLite disponível no workspace (ou já registrado).
+            </p>
+          ) : (
+            candidates.map((f) => (
+              <button
+                key={f.file_id}
+                className="ds-pick"
+                disabled={busy}
+                onClick={() => void register(f.relative_path)}
+                title={`Registrar ${f.relative_path}`}
+              >
+                <Database size={12} /> <span className="mono">{f.relative_path}</span>
+              </button>
+            ))
+          )}
+        </div>
+      )}
+
+      {error && <div className="card" style={{ color: 'var(--red)', fontSize: 12 }}>{error}</div>}
+
+      {sources && sources.length === 0 && !picking && (
+        <p style={{ color: 'var(--faint)', fontSize: 11.5, lineHeight: 1.5 }}>
+          Nenhuma fonte registrada. Registre um arquivo tabular do workspace para consultá-lo em linguagem
+          natural — o modelo gera o SQL e o harness executa localmente.
+        </p>
+      )}
+
+      {(sources ?? []).map((s) => (
+        <div className="skill-row" key={s.source_id}>
+          <div className="si">
+            <b className="mono" style={{ fontSize: 12.5 }}>{s.view_name}</b>
+            <div className="sm">
+              <span className="tag" style={{ fontSize: 10 }}>{s.format}</span>
+              <span style={{ color: 'var(--muted)' }}>{s.relative_path}</span>
+              {s.row_count != null && <span style={{ color: 'var(--faint)' }}>{s.row_count.toLocaleString('pt-BR')} linhas</span>}
+            </div>
+          </div>
+          <div style={{ display: 'flex', gap: 6 }}>
+            <button className="icon-btn" title="Reindexar" onClick={() => void refresh(s.source_id)} disabled={busy}>
+              <RefreshCw size={14} />
+            </button>
+            <button className="icon-btn danger" title="Remover" onClick={() => void remove(s.source_id)} disabled={busy}>
+              <Trash2 size={14} />
+            </button>
+          </div>
+        </div>
+      ))}
+
+      <p style={{ color: 'var(--faint)', fontSize: 11.5, marginTop: 12, lineHeight: 1.5, display: 'flex', gap: 6 }}>
+        <ShieldCheck size={14} style={{ flexShrink: 0, marginTop: 1 }} />
+        As consultas rodam em DuckDB local (somente leitura). Com fontes registradas, as ferramentas de
+        análise ficam disponíveis ao modelo mesmo sem a persona "Analista de Dados".
+      </p>
     </div>
   );
 }

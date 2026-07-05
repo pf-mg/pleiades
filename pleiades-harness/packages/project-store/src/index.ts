@@ -694,6 +694,22 @@ export class ProjectStore {
         created_at: iso(-40 * DAY),
         updated_at: iso(-6 * DAY),
       }),
+      // F4 — persona de sistema "Analista de Dados" (também semeada no store real).
+      buildAnalistaDadosPersona(iso(-30 * DAY)),
+    ];
+
+    // F4 — uma fonte de dados de exemplo para exercitar a aba "Dados" e os artefatos na :5181.
+    this.dataSources = [
+      {
+        source_id: 'src_autos_ibama',
+        project_id: 'proj_marola',
+        relative_path: 'dados/autos_ibama.csv',
+        format: 'csv',
+        view_name: 'autos_ibama',
+        registered_at: iso(-5 * DAY),
+        last_refreshed_at: iso(-2 * DAY),
+        row_count: 102384,
+      },
     ];
 
     this.pushAudit('node.register', 'Nodo registrado no PLEIADES Server (node_id: nd_7f3a)', 'notice');

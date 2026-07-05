@@ -88,9 +88,12 @@ export class HarnessAdapter {
     } satisfies MessageStartPayload);
 
     const agentic = this.isAgentic(session, content, mentions);
+    const dataQuestion = !!session.project_id && this.isDataQuestion(content);
 
     try {
-      if (agentic) {
+      if (dataQuestion) {
+        await this.runDataAnalysis(session, messageId, streams);
+      } else if (agentic) {
         await this.runAgentic(session, messageId, content, mentions, streams);
       } else if (streams) {
         await this.stream(session.session_id, messageId, this.chatReply(content, session));
@@ -107,6 +110,83 @@ export class HarnessAdapter {
       this.emit(session.session_id, 'error', { message: String(err) });
       this.emit(session.session_id, 'done', { message_id: messageId } satisfies DonePayload);
     }
+  }
+
+  private isDataQuestion(content: string): boolean {
+    return /\b(quantos|munic[ií]pios?|gr[aá]fico|sql|consulta|soma|m[eé]dia|top\s*\d|por ano|por tipo|ranking|autos)\b/i.test(
+      content,
+    );
+  }
+
+  /** Mock F4: emite um tool call executar_sql + artefato tabela + artefato gráfico. */
+  private async runDataAnalysis(session: Session, messageId: string, streams: boolean): Promise<void> {
+    const sid = session.session_id;
+    const preamble = 'Vou consultar os dados registrados com SQL e montar a tabela e o gráfico.';
+    if (streams) await this.stream(sid, messageId, preamble);
+    else this.emit(sid, 'message', { message_id: messageId, content: preamble });
+
+    const sql =
+      "SELECT municipio, count(*) AS autos FROM autos_ibama WHERE ano = 2024 GROUP BY municipio ORDER BY autos DESC LIMIT 10";
+    const tcId = id('tc');
+    this.emit(sid, 'tool_call_start', {
+      tool_call_id: tcId,
+      tool_name: 'executar_sql',
+      arguments_payload: { sql, finalidade: 'top 10 municípios por autos em 2024' },
+      status: 'running',
+      requires_approval: false,
+    });
+    await sleep(500);
+    this.emit(sid, 'tool_call_end', { tool_call_id: tcId, status: 'succeeded', log_lines: ['10 linhas'] });
+
+    const cities = ['Manaus', 'Santarém', 'Belém', 'Altamira', 'Marabá', 'Itaituba', 'Novo Progresso', 'Anapu', 'Uruará', 'Jacareacanga'];
+    const rows = cities.map((c, i) => [c, 900 - i * 73]);
+    this.emit(sid, 'artifact', {
+      tool_call_id: tcId,
+      artifact: {
+        kind: 'data_table',
+        artifact_id: id('art'),
+        columns: [
+          { name: 'municipio', type: 'VARCHAR' },
+          { name: 'autos', type: 'BIGINT' },
+        ],
+        rows,
+        total_rows: rows.length,
+        truncated: false,
+        sql,
+        source_ids: ['src_autos_ibama'],
+      },
+    });
+
+    const tcChart = id('tc');
+    this.emit(sid, 'tool_call_start', {
+      tool_call_id: tcChart,
+      tool_name: 'gerar_grafico',
+      arguments_payload: { sql, finalidade: 'barras dos 10 municípios' },
+      status: 'running',
+      requires_approval: false,
+    });
+    await sleep(400);
+    this.emit(sid, 'tool_call_end', { tool_call_id: tcChart, status: 'succeeded', log_lines: ['gráfico gerado'] });
+    this.emit(sid, 'artifact', {
+      tool_call_id: tcChart,
+      artifact: {
+        kind: 'chart',
+        artifact_id: id('art'),
+        vega_lite_spec: {
+          mark: 'bar',
+          encoding: {
+            x: { field: 'municipio', type: 'nominal', sort: '-y' },
+            y: { field: 'autos', type: 'quantitative' },
+          },
+          data: { values: rows.map(([municipio, autos]) => ({ municipio, autos })) },
+        },
+        sql,
+      },
+    });
+
+    const closing = '\n\n**Manaus** lidera com 900 autos em 2024, seguida de Santarém e Belém. A distribuição cai de forma aproximadamente linear no top 10.';
+    if (streams) await this.stream(sid, messageId, closing);
+    else this.emit(sid, 'message', { message_id: messageId, content: preamble + closing });
   }
 
   private isAgentic(session: Session, content: string, mentions: FileMention[]): boolean {

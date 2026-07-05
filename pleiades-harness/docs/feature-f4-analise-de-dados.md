@@ -1,6 +1,6 @@
 # F4 — Análise de dados privados (arquivos → SQL → tabelas e gráficos)
 
-**Status:** Proposta para detalhamento
+**Status:** Fases 1–2 implementadas (2026-07-05); ver §11. Falta o E2E do loop agêntico com modelo real e o smoke test da build empacotada.
 **Data:** 2026-07-03
 **Ordem de implementação:** 5 de 7
 **Requisitos relacionados:** RF-012 (ferramentas), RF-013 (gates), RF-017 (política de inferência), §12A.4 (progresso)
@@ -169,16 +169,58 @@ refreshDataSource(sourceId: string): Promise<DataSource>;  // re-inferir esquema
 - Exportar CSV do resultado → passa por gate de escrita e aparece no workspace.
 - Build empacotada (electron-builder) executa consultas (validação do binding nativo).
 
-## 10. Questões em aberto (para o detalhamento)
+## 10. Questões em aberto — decisões do detalhamento (2026-07-05)
 
-1. Binding DuckDB: `@duckdb/node-api` (novo, N-API) vs `duckdb` (legado) — validar
-   empacotamento nos três SOs; plano B: `duckdb-wasm` (mais lento, zero nativo).
-2. XLSX: extensão do DuckDB vs conversão prévia (proposta: extensão; fallback conversão).
-3. Onde vive o `.duckdb`: `~/.pleiades/analysis/` (proposta — fora do workspace, não
-   polui o Git do usuário) vs `.pleiades/` dentro do workspace (portátil com a pasta).
-4. Artefatos persistidos no store: política de retenção/tamanho (resultados grandes).
-5. O modo análise deve ser uma **persona de sistema** (sinergia F1: "Analista de Dados"
-   com system prompt especializado) ou instruções injetadas ad hoc? (proposta: persona
-   de sistema — ganha teto de sigilo e aparece na galeria.)
-6. Vega-Lite: dar ao modelo exemplos few-shot fixos de specs (barra, linha, pizza,
-   heatmap) no prompt da ferramenta? (proposta: sim — melhora muito modelos menores.)
+1. ~~Binding DuckDB~~ → **`@duckdb/node-api` 1.5.4** (N-API). Spike A confirmou carga em
+   subprocess `ELECTRON_RUN_AS_NODE` via caminho absoluto. Empacotamento nos 3 SOs é
+   follow-up (asarUnpack + validação no afterPack já configurados). Plano B `duckdb-wasm`
+   não foi necessário.
+2. ~~XLSX~~ → **adiado para a Fase 3**: hoje CSV/Parquet suportados; XLSX e SQLite emitem
+   erro acionável ("converta para CSV"). A extensão `excel`/`st_read` do DuckDB fica para depois.
+3. ~~Local do `.duckdb`~~ → **`~/.pleiades/analysis/<project_id>.duckdb`** (decidido com o usuário).
+4. ~~Artefatos persistidos~~ → **não persistidos nesta rodada** (Fase 3). `artifact_ids` vive só
+   no `UiMessage` (renderer); o tool call com SQL continua auditável. Trade-off: reabrir sessão
+   antiga não re-renderiza a tabela.
+5. ~~Persona de sistema vs ad hoc~~ → **persona de sistema "Analista de Dados"** (`origin:'system'`,
+   não editável/removível, teto `local_strict`). Ferramentas também auto-incluídas quando o
+   projeto tem fontes registradas (análise ad-hoc sem trocar de persona).
+6. ~~Few-shot Vega-Lite~~ → **sim**: exemplos de spec (barra/linha/pizza/heatmap) embutidos no
+   system prompt da persona; a regra "spec sem o campo `data`" também está na descrição da ferramenta.
+
+## 11. Notas de implementação (Fases 1–2)
+
+Arquitetura e detalhes em `spike-f4-duckdb.md`. Resumo:
+
+- **Motor**: `apps/desktop/src/main/analysisEngine.ts` (main process, RW: cria/atualiza/remove
+  views sobre `read_csv_auto`/`read_parquet`; conexão fechada após cada registro) +
+  `apps/desktop/resources/data-tools/` (scripts `.mjs` read-only executados por Node embutido:
+  `_lib.mjs` com `runQuery`/`describeSchema`/`buildChart`, `sql-guard.mjs` com `assertReadOnlySql`).
+- **Ferramentas do sistema** (`packages/project-store/src/system-tools.ts`): `descrever_esquema`,
+  `executar_sql`, `amostrar_linhas`, `gerar_grafico` — registradas via o motor F7
+  (`command: [process.execPath, script]`), com `ELECTRON_RUN_AS_NODE` e `PLEIADES_ANALYSIS_DB`/
+  `PLEIADES_DUCKDB_MODULE` encaminhados pelo shim.
+- **Canal de artefatos**: o script emite `{model_text, artifact}`; o shim envia só `model_text` ao
+  modelo e põe `artifact` em `details.pleiades_artifact`; `piHarness.emitPiToolUpdate` extrai e
+  emite `HarnessEvent 'artifact'`; a UI renderiza `DataTableCard`/`ChartCard` (bloco próprio,
+  sempre visível — não sob `showAgentSteps`).
+- **⚠️ Achado (CSP)**: o `index.html` do renderer tem `default-src 'self'` sem `unsafe-eval`, e o
+  Vega compila expressões via `new Function()`. Solução: `vega-embed` com `ast: true` +
+  `expressionInterpreter` do `vega-interpreter` (interpretador de AST, CSP-safe). Sem isso o
+  gráfico quebra também no Electron empacotado.
+- **Read-only garantido** por construção (conexão DuckDB `access_mode: 'READ_ONLY'`) + parsing
+  (`assertReadOnlySql` rejeita não-SELECT e keywords mutadoras), com teste vitest.
+
+### Verificação feita
+- vitest: guarda SQL (aceita/rejeita), `systemToolRegistryEntries`, seed idempotente da persona de
+  sistema e não-remoção, CRUD de `DataSource` no mock — 35 testes verdes.
+- Scripts `.mjs` validados de ponta a ponta contra um DuckDB real (esquema, consulta com amostra +
+  artefato, rejeição de DROP/UPDATE/DELETE/ATTACH).
+- QA :5181 (mock): aba "Dados", `DataTableCard` (ordenação/paginação/export CSV) e `ChartCard`
+  (canvas Vega sob CSP, export PNG) renderizando.
+
+### Verificação pendente
+- **E2E do loop agêntico com modelo real** (modelo chama `executar_sql` no Electron e o artefato
+  aparece) — não executado por instabilidade dos modelos disponíveis no dia; componentes validados
+  isoladamente, falta o teste ligando todos ao vivo.
+- **Smoke test da build empacotada** (`npm run package`) para confirmar o binding nativo em
+  `app.asar.unpacked` (critério §9).
