@@ -123,6 +123,12 @@ export function createBackend(): Backend {
     async createProject(input): Promise<Project> {
       return store.createProject(input);
     },
+    async updateProject(id, patch): Promise<Project> {
+      return store.updateProject(id, patch);
+    },
+    async deleteProject(id): Promise<void> {
+      store.deleteProject(id);
+    },
     async getGitState(projectId: string): Promise<GitProjectState | null> {
       return store.getGitState(projectId);
     },

@@ -3,7 +3,7 @@ import { FolderOpen } from 'lucide-react';
 import type { PermissionProfile, SecrecyProfile } from '@pleiades/contracts';
 import { useApp } from '../store';
 
-const SECRECY: { id: SecrecyProfile; title: string; desc: string }[] = [
+export const SECRECY: { id: SecrecyProfile; title: string; desc: string }[] = [
   { id: 'local_strict', title: 'Local estrito', desc: 'Apenas local_only; conteúdo de arquivos nunca sai da máquina.' },
   { id: 'institutional_internal', title: 'Institucional interno', desc: 'Permite PLEIADES Server e/ou OpenShift AI conforme a organização.' },
   { id: 'pi_subscriptions_allowed', title: 'Pi / assinaturas', desc: 'Permite provedores autenticados no Pi (tratados como externos).' },

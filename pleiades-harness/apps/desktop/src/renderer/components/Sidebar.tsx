@@ -1,13 +1,14 @@
 import { useMemo, useState } from 'react';
-import { ChevronRight, ChevronsDownUp, ChevronsUpDown, FolderPlus, Plus, Search } from 'lucide-react';
-import type { ServiceStatus, Session } from '@pleiades/contracts';
+import { ChevronRight, ChevronsDownUp, ChevronsUpDown, FolderPlus, Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import type { Project, ServiceStatus, Session } from '@pleiades/contracts';
 import { useApp } from '../store';
 import { relativeTime, pathClass } from '../util';
 import { PathPill, SecrecyDot, StatusDot } from './common';
 import { NewProjectModal } from './NewProjectModal';
+import { EditProjectModal } from './EditProjectModal';
 
 export function Sidebar(): JSX.Element {
-  const { projects, sessions, activeSessionId, selectSession, newSession, status } = useApp();
+  const { projects, sessions, activeSessionId, selectSession, newSession, deleteProject, status } = useApp();
   const [query, setQuery] = useState('');
   // Grupos começam COLAPSADOS por padrão; o estado persiste em localStorage porque o
   // Sidebar é desmontado ao trocar de view (senão a preferência resetaria a cada aba).
@@ -28,6 +29,8 @@ export function Sidebar(): JSX.Element {
     }
   });
   const [showNew, setShowNew] = useState(false);
+  const [editingProject, setEditingProject] = useState<Project | null>(null);
+  const [deletingProject, setDeletingProject] = useState<Project | null>(null);
 
   const setOpen = (update: (prev: Record<string, boolean>) => Record<string, boolean>): void => {
     setOpenState((prev) => {
@@ -187,6 +190,16 @@ export function Sidebar(): JSX.Element {
               </div>
               <div className="project-children" data-open={isOpen}>
                 <div>
+                  {isOpen && (
+                    <div className="project-actions">
+                      <button className="project-action" onClick={() => setEditingProject(p)}>
+                        <Pencil size={12} /> Editar
+                      </button>
+                      <button className="project-action danger" onClick={() => setDeletingProject(p)}>
+                        <Trash2 size={12} /> Excluir
+                      </button>
+                    </div>
+                  )}
                   {items.map((s) => (
                     <SessionRow
                       key={s.session_id}
@@ -214,6 +227,38 @@ export function Sidebar(): JSX.Element {
       </div>
 
       {showNew && <NewProjectModal onClose={() => setShowNew(false)} />}
+      {editingProject && <EditProjectModal project={editingProject} onClose={() => setEditingProject(null)} />}
+      {deletingProject && (
+        <div className="scrim" onMouseDown={() => setDeletingProject(null)}>
+          <div
+            className="modal compact"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-project-title"
+            onMouseDown={(event) => event.stopPropagation()}
+          >
+            <div className="modal-head">
+              <h3 id="delete-project-title">Excluir projeto?</h3>
+              <p>Esta ação remove "{deletingProject.name}" e todas as conversas associadas a ele.</p>
+            </div>
+            <div className="modal-foot">
+              <button className="btn ghost" onClick={() => setDeletingProject(null)}>
+                Cancelar
+              </button>
+              <button
+                className="btn danger"
+                onClick={() => {
+                  const id = deletingProject.project_id;
+                  setDeletingProject(null);
+                  void deleteProject(id);
+                }}
+              >
+                Excluir projeto
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </aside>
   );
 }

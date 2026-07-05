@@ -155,6 +155,20 @@ export class ProjectStore {
     this.pushAudit('project.create', `Projeto "${project.name}" adicionado (${input.secrecy_profile})`, 'notice');
     return structuredClone(project);
   }
+  updateProject(id: string, patch: Partial<Project>): Project {
+    const p = this.projects.find((x) => x.project_id === id);
+    if (!p) throw new Error(`project ${id} not found`);
+    Object.assign(p, patch);
+    return structuredClone(p);
+  }
+  deleteProject(id: string): void {
+    const orphanedSessions = this.sessions.filter((s) => s.project_id === id);
+    for (const s of orphanedSessions) this.messages.delete(s.session_id);
+    this.sessions = this.sessions.filter((s) => s.project_id !== id);
+    this.projects = this.projects.filter((p) => p.project_id !== id);
+    this.files.delete(id);
+    this.git.delete(id);
+  }
   listWorkspaceFiles(projectId: string): WorkspaceFile[] {
     return structuredClone(this.files.get(projectId) ?? []);
   }

@@ -1075,6 +1075,8 @@ export interface PleiadesClient {
 
   listProjects(): Promise<Project[]>;
   createProject(input: CreateProjectInput): Promise<Project>;
+  updateProject(id: string, patch: Partial<Project>): Promise<Project>;
+  deleteProject(id: string): Promise<void>;
   getGitState(projectId: string): Promise<GitProjectState | null>;
   listWorkspaceFiles(projectId: string): Promise<WorkspaceFile[]>;
 

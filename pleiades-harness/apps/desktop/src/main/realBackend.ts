@@ -455,6 +455,12 @@ export function createRealBackend(): Backend {
     async createProject(input: CreateProjectInput): Promise<Project> {
       return store.createProject(input);
     },
+    async updateProject(id: string, patch: Partial<Project>): Promise<Project> {
+      return store.updateProject(id, patch);
+    },
+    async deleteProject(id: string): Promise<void> {
+      store.deleteProject(id);
+    },
     async getGitState(projectId: string): Promise<GitProjectState | null> {
       const project = store.getProject(projectId);
       if (!project) return null;
