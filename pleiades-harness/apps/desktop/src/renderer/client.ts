@@ -27,6 +27,8 @@ function ipcClient(bridge: PleiadesBridge): PleiadesClient {
     setProviderKey: (providerId, key) => inv('setProviderKey', providerId, key),
     listProjects: () => inv('listProjects'),
     createProject: (input) => inv('createProject', input),
+    updateProject: (id, patch) => inv('updateProject', id, patch),
+    deleteProject: (id) => inv('deleteProject', id),
     getGitState: (id) => inv('getGitState', id),
     listWorkspaceFiles: (id) => inv('listWorkspaceFiles', id),
     listSessions: () => inv('listSessions'),

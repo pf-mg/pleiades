@@ -96,6 +96,8 @@ interface AppState {
   savePersona(input: SavePersonaInput): Promise<Persona>;
   deletePersona(personaId: string): Promise<void>;
   createProject(input: CreateProjectInput): Promise<Project>;
+  updateProject(id: string, patch: Partial<Project>): Promise<Project>;
+  deleteProject(id: string): Promise<void>;
   sendMessage(content: string, mentions: FileMention[]): Promise<void>;
   deleteMessagesFrom(messageId: string): Promise<void>;
   /** F5 — gera o resumo de transição da conversa ativa e abre a sessão continuação. */
@@ -466,6 +468,30 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
     [client],
   );
 
+  const updateProject = useCallback(
+    async (id: string, patch: Partial<Project>): Promise<Project> => {
+      const p = await client.updateProject(id, patch);
+      setProjects((prev) => prev.map((proj) => (proj.project_id === id ? p : proj)));
+      return p;
+    },
+    [client],
+  );
+
+  const deleteProject = useCallback(
+    async (id: string): Promise<void> => {
+      await client.deleteProject(id);
+      setProjects((prev) => prev.filter((proj) => proj.project_id !== id));
+      setSessions((prev) => {
+        const next = prev.filter((s) => s.project_id !== id);
+        if (activeSessionId && !next.some((s) => s.session_id === activeSessionId)) {
+          setActiveSessionId(next[0]?.session_id ?? null);
+        }
+        return next;
+      });
+    },
+    [activeSessionId, client],
+  );
+
   const sendMessage = useCallback(
     async (content: string, mentions: FileMention[]) => {
       const sid = activeSessionId;
@@ -756,6 +782,8 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
     savePersona,
     deletePersona,
     createProject,
+    updateProject,
+    deleteProject,
     sendMessage,
     deleteMessagesFrom,
     summarizeAndContinue,

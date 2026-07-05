@@ -242,6 +242,15 @@ export class JsonStore {
     this.persist();
     return structuredClone(p);
   }
+  deleteProject(id: string): void {
+    const project = this.state.projects.find((x) => x.project_id === id);
+    const orphanedSessions = this.state.sessions.filter((s) => s.project_id === id);
+    for (const s of orphanedSessions) delete this.state.messages[s.session_id];
+    this.state.sessions = this.state.sessions.filter((s) => s.project_id !== id);
+    this.state.projects = this.state.projects.filter((p) => p.project_id !== id);
+    if (project) this.pushAudit('project.delete', `Projeto "${project.name}" excluído.`, 'notice');
+    this.persist();
+  }
 
   /* ── sessions ───────────────────────────────────────────────────────────── */
   listSessions(): Session[] {

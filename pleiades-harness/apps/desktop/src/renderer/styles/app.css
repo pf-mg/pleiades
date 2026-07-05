@@ -256,6 +256,33 @@ select {
   color: var(--green-ink);
   background: color-mix(in srgb, var(--green) 14%, transparent);
 }
+.project-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
+  padding: 2px 9px 6px;
+}
+.project-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: transparent;
+  color: var(--faint);
+  font-size: 11px;
+  padding: 3px 6px;
+  cursor: pointer;
+  transition: color var(--dur) var(--ease), background var(--dur) var(--ease);
+}
+.project-action:hover {
+  color: var(--ink-soft);
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+}
+.project-action.danger:hover {
+  color: var(--red-ink);
+  background: color-mix(in srgb, var(--red) 12%, transparent);
+}
 .project-head {
   display: flex;
   align-items: center;
