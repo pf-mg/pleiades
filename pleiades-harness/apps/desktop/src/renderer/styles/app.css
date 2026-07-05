@@ -671,6 +671,10 @@ select {
   color: var(--ink-soft);
   background: color-mix(in srgb, var(--ink) 7%, transparent);
 }
+.msg-action.danger:hover {
+  color: var(--red-ink);
+  background: color-mix(in srgb, var(--red) 14%, transparent);
+}
 .msg-action.copied {
   color: var(--green-ink);
   opacity: 1;

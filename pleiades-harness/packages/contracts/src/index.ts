@@ -361,6 +361,58 @@ export const ThreadPackageSelection = z.object({
 export type ThreadPackageSelection = z.infer<typeof ThreadPackageSelection>;
 
 /* ────────────────────────────────────────────────────────────────────────────
+ * Análise de dados — fontes DuckDB e artefatos de conversa (F4, RF-012)
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+/** Um arquivo tabular do workspace registrado como view no DuckDB do projeto. */
+export const DataSource = z.object({
+  source_id: z.string(),
+  project_id: z.string(),
+  /** Arquivo no workspace (relativo à raiz do projeto). */
+  relative_path: z.string(),
+  format: z.enum(['csv', 'parquet', 'xlsx', 'sqlite']),
+  /** Nome da view criada no DuckDB (o modelo consulta por este nome). */
+  view_name: z.string(),
+  registered_at: z.string(),
+  last_refreshed_at: z.string().nullable().default(null),
+  row_count: z.number().int().nullable().default(null),
+});
+export type DataSource = z.infer<typeof DataSource>;
+
+/** Coluna tipada de um resultado de consulta. */
+export const DataColumn = z.object({ name: z.string(), type: z.string() });
+export type DataColumn = z.infer<typeof DataColumn>;
+
+/**
+ * Artefato de tabela anexado a um turno (F4 §3.3). Carrega o resultado completo (até o
+ * limite) para a UI; o modelo recebe apenas uma amostra compacta separadamente.
+ */
+export const DataTableArtifact = z.object({
+  kind: z.literal('data_table'),
+  artifact_id: z.string(),
+  columns: z.array(DataColumn),
+  rows: z.array(z.array(z.unknown())),
+  total_rows: z.number().int(),
+  truncated: z.boolean(),
+  /** SQL executado — sempre exibido (transparência, F4 §5). */
+  sql: z.string(),
+  source_ids: z.array(z.string()).default([]),
+});
+export type DataTableArtifact = z.infer<typeof DataTableArtifact>;
+
+/** Artefato de gráfico Vega-Lite (F4 fase 2); os dados são embutidos na spec pela ferramenta. */
+export const ChartArtifact = z.object({
+  kind: z.literal('chart'),
+  artifact_id: z.string(),
+  vega_lite_spec: z.record(z.unknown()),
+  sql: z.string(),
+});
+export type ChartArtifact = z.infer<typeof ChartArtifact>;
+
+export const DataArtifact = z.discriminatedUnion('kind', [DataTableArtifact, ChartArtifact]);
+export type DataArtifact = z.infer<typeof DataArtifact>;
+
+/* ────────────────────────────────────────────────────────────────────────────
  * Tool calls & permission gates (§14.5, RF-013)
  * ──────────────────────────────────────────────────────────────────────────── */
 
@@ -479,6 +531,7 @@ export const HarnessEventType = z.enum([
   'token',
   'tool_call_start',
   'tool_call_end',
+  'artifact',
   'message',
   'error',
   'permission_request',
@@ -586,7 +639,11 @@ export const Persona = z.object({
   enabled_tool_ids: z.array(z.string()).default([]),
   /** Reservado para F3 (bundles OKF de conhecimento). Vazio no MVP. */
   knowledge_bundle_ids: z.array(z.string()).default([]),
-  origin: z.enum(['local', 'imported']).default('local'),
+  /**
+   * `system` — personas embutidas do harness (F4 "Analista de Dados"): não editáveis,
+   * não removíveis, semeadas a cada startup. `local`/`imported` são do usuário.
+   */
+  origin: z.enum(['local', 'imported', 'system']).default('local'),
   /** Última conversa iniciada com a persona — reservado para ordenação "Recentes". */
   last_used_at: z.string().nullable().default(null),
   created_at: z.string(),
@@ -596,6 +653,63 @@ export type Persona = z.infer<typeof Persona>;
 
 /** Patch de criação/edição: nome e instruções são obrigatórios; o resto tem default. */
 export type SavePersonaInput = Partial<Persona> & { name: string; system_prompt: string };
+
+/* ────────────────────────────────────────────────────────────────────────────
+ * Ferramentas e persona de sistema para análise de dados (F4)
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+/** Ids das ferramentas do sistema (F4). A 4ª (gerar_grafico) entra na fase 2. */
+export const SYSTEM_TOOL_DESCREVER_ESQUEMA = 'sys_descrever_esquema';
+export const SYSTEM_TOOL_EXECUTAR_SQL = 'sys_executar_sql';
+export const SYSTEM_TOOL_AMOSTRAR_LINHAS = 'sys_amostrar_linhas';
+export const SYSTEM_TOOL_GERAR_GRAFICO = 'sys_gerar_grafico';
+export const SYSTEM_TOOL_IDS = [
+  SYSTEM_TOOL_DESCREVER_ESQUEMA,
+  SYSTEM_TOOL_EXECUTAR_SQL,
+  SYSTEM_TOOL_AMOSTRAR_LINHAS,
+  SYSTEM_TOOL_GERAR_GRAFICO,
+] as const;
+
+export const SYSTEM_PERSONA_ANALISTA_ID = 'psn_system_analista';
+
+const ANALISTA_SYSTEM_PROMPT = `Você é o **Analista de Dados** do PLEIADES: responde perguntas sobre os dados tabulares do projeto executando SQL, sem sair da máquina.
+
+Regras invioláveis:
+1. **Antes do primeiro SQL, chame \`descrever_esquema\`** para conhecer tabelas, colunas e tipos. Nunca invente nomes de coluna ou tabela.
+2. Prefira \`executar_sql\` (somente leitura) para agregações e recortes. Explique cada consulta em **uma frase** no parâmetro \`finalidade\`.
+3. As consultas são read-only: nada de INSERT/UPDATE/DELETE/DROP/ATTACH — o harness rejeita e você deve reformular como SELECT.
+4. O resultado completo aparece como tabela na conversa; você recebe apenas uma amostra. Comente os achados com base na amostra e no total de linhas informado — não peça a tabela inteira.
+5. Para gerar um gráfico, use \`gerar_grafico\` com o SQL e uma spec Vega-Lite **sem o campo \`data\`** — o harness injeta as linhas.
+
+Seja direto e quantitativo. Se a pergunta for ambígua, faça a suposição mais razoável e explicite-a.`;
+
+/**
+ * Persona de sistema "Analista de Dados" (F4). Semeada a cada startup pelo store (main e
+ * mock); não editável/removível. Reconstruída aqui para que ambos partam da mesma fonte.
+ */
+export function buildAnalistaDadosPersona(now: string): Persona {
+  return Persona.parse({
+    persona_id: SYSTEM_PERSONA_ANALISTA_ID,
+    name: 'Analista de Dados',
+    description: 'Responde perguntas sobre os dados do projeto executando SQL local (DuckDB) e devolvendo tabelas e gráficos.',
+    icon: '📊',
+    color: 'blue',
+    system_prompt: ANALISTA_SYSTEM_PROMPT,
+    starter_questions: [
+      'Quais tabelas de dados estão disponíveis neste projeto?',
+      'Mostre os 10 maiores valores por categoria.',
+      'Faça um gráfico de barras da contagem por ano.',
+    ],
+    default_provider: 'local',
+    default_model: null,
+    secrecy_ceiling: 'local_strict',
+    enabled_skill_ids: [],
+    enabled_tool_ids: [...SYSTEM_TOOL_IDS],
+    origin: 'system',
+    created_at: now,
+    updated_at: now,
+  });
+}
 
 /**
  * Caminhos de inferência que cada perfil de sigilo permite. `SecrecyProfile` não tem
@@ -926,6 +1040,7 @@ export interface PleiadesClient {
 
   getMessages(sessionId: string): Promise<ChatMessage[]>;
   sendMessage(input: SendMessageInput): Promise<void>;
+  deleteMessagesFrom(sessionId: string, messageId: string): Promise<ChatMessage[]>;
 
   /**
    * F5 — Gera o resumo de transição da sessão (usando o modelo/rota da própria sessão),
@@ -969,6 +1084,12 @@ export interface PleiadesClient {
   removeToolPackage(toolId: string): Promise<ToolPackage[]>;
   /** Diagnóstico: verifica requirements (binários, pacotes python) com resultado acionável (RF-020). */
   checkToolRequirements(toolId: string): Promise<ToolRequirementsResult>;
+
+  /** Análise de dados (F4) — fontes tabulares registradas como views no DuckDB do projeto. */
+  listDataSources(projectId: string): Promise<DataSource[]>;
+  registerDataSource(projectId: string, relativePath: string): Promise<DataSource>;
+  removeDataSource(sourceId: string): Promise<void>;
+  refreshDataSource(sourceId: string): Promise<DataSource>;
 
   listAuditEvents(): Promise<AuditEvent[]>;
 

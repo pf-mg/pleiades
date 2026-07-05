@@ -23,6 +23,9 @@ import {
   PromptTemplate,
   type SavePersonaInput,
   type SavePromptTemplateInput,
+  buildAnalistaDadosPersona,
+  SYSTEM_PERSONA_ANALISTA_ID,
+  type DataSource,
   effectiveAllowedPaths,
   parsePromptTemplatesExport,
   type SecrecyProfile,
@@ -99,6 +102,7 @@ interface Persisted {
   toolOverrides?: Record<string, ToolOverride>;
   promptTemplates?: PromptTemplate[];
   personas?: Persona[];
+  dataSources?: DataSource[];
 }
 
 const DEFAULT_PI_MODEL = 'openai-codex/gpt-5.5';
@@ -160,6 +164,22 @@ export class JsonStore {
     this.file = path.join(dir, 'store.json');
     this.defaultModel = defaultModel;
     this.state = this.load();
+    this.ensureSystemPersonas();
+  }
+
+  /** Semeia/atualiza as personas de sistema (F4). Idempotente; roda a cada startup. */
+  private ensureSystemPersonas(): void {
+    const list = (this.state.personas ??= []);
+    const analista = buildAnalistaDadosPersona(iso());
+    const idx = list.findIndex((p) => p.persona_id === SYSTEM_PERSONA_ANALISTA_ID);
+    if (idx >= 0) {
+      const previous = list[idx]!;
+      // Preserva created_at/last_used_at; atualiza o resto (prompt pode evoluar entre versões).
+      list[idx] = { ...analista, created_at: previous.created_at, last_used_at: previous.last_used_at };
+    } else {
+      list.unshift(analista);
+    }
+    this.persist();
   }
 
   setDefaultModel(model: string): void {
@@ -327,6 +347,17 @@ export class JsonStore {
     if (s) s.last_activity_at = iso();
     this.persist();
   }
+  deleteMessagesFrom(sessionId: string, messageId: string): ChatMessage[] {
+    const list = this.state.messages[sessionId] ?? [];
+    const idx = list.findIndex((m) => m.message_id === messageId);
+    if (idx < 0) throw new Error('Mensagem não encontrada.');
+    const next = list.slice(0, idx);
+    this.state.messages[sessionId] = next;
+    const s = this.state.sessions.find((x) => x.session_id === sessionId);
+    if (s) s.last_activity_at = iso();
+    this.persist();
+    return structuredClone(next);
+  }
 
   /* ── personas (F1 — assistentes restritos) ─────────────────────────────────── */
   listPersonas(): Persona[] {
@@ -340,12 +371,14 @@ export class JsonStore {
     if (!input.system_prompt.trim()) throw new Error('As instruções da persona não podem ficar vazias.');
     const list = (this.state.personas ??= []);
     const existing = input.persona_id ? list.find((p) => p.persona_id === input.persona_id) : undefined;
+    if (existing?.origin === 'system') throw new Error('Persona do sistema não pode ser editada.');
     // Persona.parse normaliza defaults e valida enums (teto de sigilo, origem etc.).
+    // origin 'system' nunca vem do usuário — só o seed cria personas de sistema.
     const persona = Persona.parse({
       ...(existing ?? {}),
       ...input,
       persona_id: existing?.persona_id ?? uid('psn'),
-      origin: existing?.origin ?? input.origin ?? 'local',
+      origin: existing?.origin ?? (input.origin === 'system' ? 'local' : input.origin) ?? 'local',
       last_used_at: existing?.last_used_at ?? null,
       created_at: existing?.created_at ?? iso(),
       updated_at: iso(),
@@ -359,7 +392,32 @@ export class JsonStore {
     return structuredClone(persona);
   }
   deletePersona(personaId: string): void {
+    const target = (this.state.personas ?? []).find((p) => p.persona_id === personaId);
+    if (target?.origin === 'system') throw new Error('Persona do sistema não pode ser removida.');
     this.state.personas = (this.state.personas ?? []).filter((p) => p.persona_id !== personaId);
+    this.persist();
+  }
+
+  /* ── fontes de dados (F4 — metadados; as views vivem no DuckDB do projeto) ──── */
+  listDataSources(projectId: string): DataSource[] {
+    return structuredClone((this.state.dataSources ?? []).filter((d) => d.project_id === projectId));
+  }
+  getDataSource(sourceId: string): DataSource | undefined {
+    return (this.state.dataSources ?? []).find((d) => d.source_id === sourceId);
+  }
+  addDataSource(source: DataSource): DataSource {
+    const list = (this.state.dataSources ??= []);
+    const idx = list.findIndex((d) => d.source_id === source.source_id);
+    if (idx >= 0) list[idx] = source;
+    else list.push(source);
+    this.persist();
+    return structuredClone(source);
+  }
+  updateDataSource(source: DataSource): DataSource {
+    return this.addDataSource(source);
+  }
+  removeDataSourceRecord(sourceId: string): void {
+    this.state.dataSources = (this.state.dataSources ?? []).filter((d) => d.source_id !== sourceId);
     this.persist();
   }
 
@@ -675,8 +733,8 @@ export class JsonStore {
    * (`session.enabled_tool_ids`, semeado do projeto/persona na criação). Entradas com
    * `kind: 'http'` (reservado) ficam fora do registro do shim.
    */
-  resolveSessionTools(session: Session): ToolRegistryEntry[] {
-    return this.listToolPackages()
+  resolveSessionTools(session: Session, systemEntries: ToolRegistryEntry[] = []): ToolRegistryEntry[] {
+    const userTools = this.listToolPackages()
       .filter((pkg) => pkg.enabled && session.enabled_tool_ids.includes(pkg.tool_package_id))
       .filter((pkg) => pkg.manifest.execution.kind === 'subprocess')
       .map((pkg) => ({
@@ -689,6 +747,9 @@ export class JsonStore {
         permissions: pkg.manifest.permissions,
         tool_dir: pkg.install_path,
       }));
+    // F4 — ferramentas do sistema (não são pacotes em disco): o chamador decide quais entram
+    // (habilitadas pela persona ou auto-incluídas quando o projeto tem fontes de dados).
+    return [...userTools, ...systemEntries];
   }
 
   listAuditEvents(): AuditEvent[] {

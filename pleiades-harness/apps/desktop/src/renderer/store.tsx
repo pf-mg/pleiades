@@ -95,6 +95,7 @@ interface AppState {
   deletePersona(personaId: string): Promise<void>;
   createProject(input: CreateProjectInput): Promise<Project>;
   sendMessage(content: string, mentions: FileMention[]): Promise<void>;
+  deleteMessagesFrom(messageId: string): Promise<void>;
   /** F5 — gera o resumo de transição da conversa ativa e abre a sessão continuação. */
   summarizeAndContinue(): Promise<void>;
   patchSession(patch: Partial<Session>): Promise<void>;
@@ -486,6 +487,18 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
     void client.listAuditEvents().then(setAudit);
   }, [activeSessionId, client]);
 
+  const deleteMessagesFrom = useCallback(
+    async (messageId: string) => {
+      const sid = activeSessionId;
+      if (!sid) return;
+      const remaining = await client.deleteMessagesFrom(sid, messageId);
+      setMessages((all) => ({ ...all, [sid]: remaining.map(toUi) }));
+      void client.listSessions().then(setSessions);
+      void client.listAuditEvents().then(setAudit);
+    },
+    [activeSessionId, client],
+  );
+
   const patchSession = useCallback(
     async (patch: Partial<Session>) => {
       if (!activeSessionId) return;
@@ -720,6 +733,7 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
     deletePersona,
     createProject,
     sendMessage,
+    deleteMessagesFrom,
     summarizeAndContinue,
     patchSession,
     deleteSession,

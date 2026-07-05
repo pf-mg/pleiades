@@ -16,6 +16,7 @@
       "@pleiades/project-store/git": ["../../packages/project-store/src/git.ts"],
       "@pleiades/project-store/settings": ["../../packages/project-store/src/settings.ts"],
       "@pleiades/project-store/tool-requirements": ["../../packages/project-store/src/tool-requirements.ts"],
+      "@pleiades/project-store/system-tools": ["../../packages/project-store/src/system-tools.ts"],
       "@pleiades/contracts": ["../../packages/contracts/src/index.ts"],
       "@pleiades/core": ["../../packages/core/src/index.ts"],
       "@pleiades/harness-adapter": ["../../packages/harness-adapter/src/index.ts"],

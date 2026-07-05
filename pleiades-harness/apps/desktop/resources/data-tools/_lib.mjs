@@ -1,0 +1,220 @@
+// Lib compartilhado das ferramentas de dados (F4). NÃO é bundlado — roda como .mjs cru
+// dentro de um subprocess lançado pelo shim (process.execPath + ELECTRON_RUN_AS_NODE=1).
+// Resolve o @duckdb/node-api por caminho absoluto (PLEIADES_DUCKDB_MODULE), pois em build
+// empacotada o módulo vive em app.asar.unpacked, longe deste script.
+import { createRequire } from 'node:module';
+import { assertReadOnlySql } from './sql-guard.mjs';
+
+export { assertReadOnlySql };
+
+const ROW_LIMIT = 10_000; // teto do artefato que vai à UI
+const SAMPLE_LIMIT = 200; // amostra que vai ao modelo
+const TIMEOUT_MS = 30_000;
+
+let duckdbModulePromise = null;
+function loadDuckDB() {
+  if (!duckdbModulePromise) {
+    const moduleDir = process.env.PLEIADES_DUCKDB_MODULE;
+    if (!moduleDir) throw new Error('PLEIADES_DUCKDB_MODULE não definido — não é possível localizar o DuckDB.');
+    const require = createRequire(moduleDir.endsWith('/') ? moduleDir : moduleDir + '/');
+    duckdbModulePromise = import(require.resolve('@duckdb/node-api'));
+  }
+  return duckdbModulePromise;
+}
+
+function dbPath() {
+  const p = process.env.PLEIADES_ANALYSIS_DB;
+  if (!p) throw new Error('PLEIADES_ANALYSIS_DB não definido — nenhum banco de análise para este projeto.');
+  return p;
+}
+
+/** Converte BigInt para número (ou string, se estourar o inteiro seguro) — JSON não serializa BigInt. */
+export function jsonSafe(value) {
+  if (typeof value === 'bigint') {
+    return value <= 9007199254740991n && value >= -9007199254740991n ? Number(value) : value.toString();
+  }
+  return value;
+}
+
+function safeRows(rows) {
+  return rows.map((row) => row.map(jsonSafe));
+}
+
+async function openReadOnly() {
+  const { DuckDBInstance } = await loadDuckDB();
+  const instance = await DuckDBInstance.create(dbPath(), { access_mode: 'READ_ONLY' });
+  const connection = await instance.connect();
+  return { instance, connection };
+}
+
+/** Corrida com timeout: a promessa da consulta contra um relógio. */
+function withTimeout(promise, ms, onTimeout) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      onTimeout?.();
+      reject(new Error(`Consulta excedeu o tempo limite de ${ms / 1000}s.`));
+    }, ms);
+    promise.then(
+      (v) => {
+        clearTimeout(timer);
+        resolve(v);
+      },
+      (e) => {
+        clearTimeout(timer);
+        reject(e);
+      },
+    );
+  });
+}
+
+/** Lista tabelas/views com colunas, tipos e nº de linhas. Retorna texto compacto para o modelo. */
+export async function describeSchema() {
+  const { connection } = await openReadOnly();
+  const tablesReader = await connection.runAndReadAll(
+    "SELECT table_name FROM information_schema.tables WHERE table_schema NOT IN ('information_schema','pg_catalog') ORDER BY table_name",
+  );
+  const tableNames = tablesReader.getRowsJS().map((r) => String(r[0]));
+  const lines = [];
+  for (const name of tableNames) {
+    const colReader = await connection.runAndReadAll(
+      `SELECT column_name, data_type FROM information_schema.columns WHERE table_name = '${name.replace(/'/g, "''")}' ORDER BY ordinal_position`,
+    );
+    const cols = colReader.getRowsJS().map((r) => `${r[0]} ${r[1]}`);
+    let count = null;
+    try {
+      const cReader = await connection.runAndReadAll(`SELECT count(*) FROM "${name.replace(/"/g, '""')}"`);
+      count = jsonSafe(cReader.getRowsJS()[0][0]);
+    } catch {
+      /* view pode falhar se a fonte sumiu */
+    }
+    lines.push(`- ${name}${count != null ? ` (${count} linhas)` : ''}: ${cols.join(', ')}`);
+  }
+  const text = tableNames.length
+    ? `Tabelas/views disponíveis:\n${lines.join('\n')}`
+    : 'Nenhuma fonte de dados registrada neste projeto. Registre um arquivo na aba "Dados".';
+  return { model_text: text, artifact: null };
+}
+
+/** Primeiras N linhas de uma tabela (N ≤ 50). */
+export async function sampleRows(table, n) {
+  if (typeof table !== 'string' || !/^[A-Za-z0-9_]+$/.test(table)) {
+    throw new Error(`Nome de tabela inválido: ${table}`);
+  }
+  const limit = Math.min(Math.max(1, Number(n) || 10), 50);
+  const { connection } = await openReadOnly();
+  const reader = await connection.runAndReadAll(`SELECT * FROM "${table}" LIMIT ${limit}`);
+  const columns = reader.columnNames().map((name, i) => ({ name, type: String(reader.columnTypes()[i]) }));
+  const rows = safeRows(reader.getRowsJS());
+  const text = markdownTable(columns.map((c) => c.name), rows);
+  return { model_text: `Amostra de ${rows.length} linha(s) de ${table}:\n\n${text}`, artifact: null };
+}
+
+/**
+ * Executa uma consulta somente-leitura. Retorna ao modelo uma amostra ≤200 linhas + metadados;
+ * o artefato completo (≤10k) vai para a UI via o campo `artifact`.
+ */
+export async function runQuery(sql, finalidade, sourceIds = []) {
+  assertReadOnlySql(sql);
+  const { instance, connection } = await openReadOnly();
+  const wrapped = `SELECT * FROM (${sql.replace(/;\s*$/, '')}) AS _pleiades_q LIMIT ${ROW_LIMIT + 1}`;
+  const reader = await withTimeout(connection.runAndReadAll(wrapped), TIMEOUT_MS, () => {
+    try {
+      instance.closeSync?.();
+    } catch {
+      /* best-effort */
+    }
+  });
+  const columns = reader.columnNames().map((name, i) => ({ name, type: String(reader.columnTypes()[i]) }));
+  const allRows = safeRows(reader.getRowsJS());
+  const truncated = allRows.length > ROW_LIMIT;
+  const rows = truncated ? allRows.slice(0, ROW_LIMIT) : allRows;
+  const totalRows = rows.length; // nota: total real ≥ este quando truncado
+
+  const sample = rows.slice(0, SAMPLE_LIMIT);
+  const sampleText = markdownTable(columns.map((c) => c.name), sample);
+  const model_text = [
+    finalidade ? `Consulta (${finalidade}):` : 'Consulta executada:',
+    '```sql',
+    sql.trim(),
+    '```',
+    truncated
+      ? `Resultado truncado no limite de ${ROW_LIMIT} linhas (a tabela na conversa mostra até esse limite).`
+      : `${totalRows} linha(s) no total.` + (totalRows > SAMPLE_LIMIT ? ` Mostrando as primeiras ${SAMPLE_LIMIT}.` : ''),
+    '',
+    sampleText,
+  ].join('\n');
+
+  const artifact = {
+    kind: 'data_table',
+    artifact_id: `art_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`,
+    columns,
+    rows,
+    total_rows: truncated ? ROW_LIMIT : totalRows,
+    truncated,
+    sql: sql.trim(),
+    source_ids: sourceIds,
+  };
+  return { model_text, artifact };
+}
+
+/** Roda o SQL e injeta as linhas (como objetos) em `spec.data.values` de uma spec Vega-Lite (fase 2). */
+export async function buildChart(sql, vegaLiteSpec, finalidade) {
+  assertReadOnlySql(sql);
+  const { connection } = await openReadOnly();
+  const wrapped = `SELECT * FROM (${sql.replace(/;\s*$/, '')}) AS _pleiades_q LIMIT ${ROW_LIMIT}`;
+  const reader = await withTimeout(connection.runAndReadAll(wrapped), TIMEOUT_MS);
+  const names = reader.columnNames();
+  const rows = safeRows(reader.getRowsJS());
+  const values = rows.map((row) => Object.fromEntries(names.map((n, i) => [n, row[i]])));
+  const spec = { ...(vegaLiteSpec || {}), data: { values } };
+  const artifact = {
+    kind: 'chart',
+    artifact_id: `art_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`,
+    vega_lite_spec: spec,
+    sql: sql.trim(),
+  };
+  return {
+    model_text: `Gráfico gerado a partir de ${values.length} linha(s)${finalidade ? ` (${finalidade})` : ''}.`,
+    artifact,
+  };
+}
+
+function markdownTable(headers, rows) {
+  if (rows.length === 0) return '_(sem linhas)_';
+  const head = `| ${headers.join(' | ')} |`;
+  const sep = `| ${headers.map(() => '---').join(' | ')} |`;
+  const body = rows
+    .map((r) => `| ${r.map((c) => (c == null ? '' : String(c)).replace(/\|/g, '\\|')).join(' | ')} |`)
+    .join('\n');
+  return `${head}\n${sep}\n${body}`;
+}
+
+/** Lê o payload JSON `{arguments, workspace_root}` do stdin. */
+export function readStdin() {
+  return new Promise((resolve, reject) => {
+    let data = '';
+    process.stdin.setEncoding('utf8');
+    process.stdin.on('data', (c) => (data += c));
+    process.stdin.on('end', () => {
+      try {
+        resolve(data ? JSON.parse(data) : {});
+      } catch (e) {
+        reject(new Error(`stdin não é JSON válido: ${e.message}`));
+      }
+    });
+    process.stdin.on('error', reject);
+  });
+}
+
+/** Emite o envelope `{model_text, artifact}` no stdout e encerra. Erros vão para o stderr + exit 1. */
+export async function runTool(fn) {
+  try {
+    const payload = await readStdin();
+    const result = await fn(payload.arguments ?? {}, payload);
+    process.stdout.write(JSON.stringify(result, (_k, v) => jsonSafe(v)));
+    process.exit(0);
+  } catch (err) {
+    process.stderr.write(String(err?.stack || err?.message || err));
+    process.exit(1);
+  }
+}

@@ -1,0 +1,204 @@
+/**
+ * analysisEngine — motor de análise de dados por projeto (F4), no processo main do Electron.
+ *
+ * Faz as operações read-write sobre o DuckDB do projeto (registrar/atualizar/remover views
+ * sobre arquivos do workspace). As CONSULTAS do modelo NÃO passam por aqui: rodam num
+ * subprocess read-only lançado pelo shim (resources/data-tools/*.mjs) — este módulo só
+ * prepara as views e colhe metadados de esquema.
+ *
+ * A conexão read-write é aberta e FECHADA a cada operação (não segura lock de escrita),
+ * para não conflitar com os subprocessos read-only (DuckDB: um escritor / N leitores).
+ */
+import { existsSync, mkdirSync } from 'node:fs';
+import { homedir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { DataSource } from '@pleiades/contracts';
+import { DuckDBInstance } from '@duckdb/node-api';
+import { resolveRoot } from '@pleiades/project-store/fs-workspace';
+
+/**
+ * Pasta dos scripts de ferramenta de dados. Em produção são copiados via extraResources
+ * (electron-builder) para `Resources/data-tools`; em dev ficam em apps/desktop/resources.
+ * Mesmo padrão de embeddedPiCliPath() no piRuntime.
+ */
+export function dataToolsDir(): string {
+  const here = path.dirname(fileURLToPath(import.meta.url)); // out/main em prod, src/main via alias em dev
+  const candidates = [
+    process.resourcesPath ? path.join(process.resourcesPath, 'data-tools') : null,
+    path.join(here, '..', '..', 'resources', 'data-tools'), // apps/desktop/resources
+    path.join(here, '..', 'resources', 'data-tools'),
+  ];
+  return candidates.find((p): p is string => !!p && existsSync(p)) ?? candidates[1]!;
+}
+
+const FORMAT_BY_EXT: Record<string, DataSource['format']> = {
+  '.csv': 'csv',
+  '.tsv': 'csv',
+  '.txt': 'csv',
+  '.parquet': 'parquet',
+  '.pq': 'parquet',
+  '.xlsx': 'xlsx',
+  '.xls': 'xlsx',
+  '.sqlite': 'sqlite',
+  '.db': 'sqlite',
+  '.duckdb': 'sqlite',
+};
+
+export function analysisDir(): string {
+  const dir = path.join(homedir(), '.pleiades', 'analysis');
+  mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+export function analysisDbPath(projectId: string): string {
+  const safe = projectId.replace(/[^A-Za-z0-9_-]/g, '_');
+  return path.join(analysisDir(), `${safe}.duckdb`);
+}
+
+/** Diretório absoluto do módulo @duckdb/node-api — passado ao subprocess via env. */
+export function duckdbModuleDir(): string {
+  // require.resolve segue o hoisting do monorepo em dev e o app.asar.unpacked em produção.
+  // entry = .../@duckdb/node-api/lib/index.js → raiz do pacote é dois níveis acima.
+  const entry = require.resolve('@duckdb/node-api');
+  return path.dirname(path.dirname(entry));
+}
+
+function detectFormat(relativePath: string): DataSource['format'] {
+  const ext = path.extname(relativePath).toLowerCase();
+  const fmt = FORMAT_BY_EXT[ext];
+  if (!fmt) {
+    throw new Error(`Formato não suportado (${ext || 'sem extensão'}). Use CSV, Parquet, XLSX ou SQLite.`);
+  }
+  return fmt;
+}
+
+function sanitizeViewName(relativePath: string, existing: Set<string>): string {
+  const base = path.basename(relativePath, path.extname(relativePath));
+  let name = base.toLowerCase().replace(/[^a-z0-9_]/g, '_').replace(/^_+|_+$/g, '') || 'fonte';
+  if (/^[0-9]/.test(name)) name = `t_${name}`;
+  let candidate = name;
+  let i = 2;
+  while (existing.has(candidate)) candidate = `${name}_${i++}`;
+  return candidate;
+}
+
+/** Resolve e valida que o arquivo está dentro do workspace (mesma regra das menções @). */
+function resolveInsideWorkspace(rootPath: string, relativePath: string): string {
+  const base = resolveRoot(rootPath);
+  const abs = path.resolve(base, relativePath);
+  if (abs !== base && !abs.startsWith(base + path.sep)) {
+    throw new Error('Arquivo fora do workspace do projeto.');
+  }
+  return abs;
+}
+
+function sqlLiteral(value: string): string {
+  return value.replace(/'/g, "''");
+}
+
+/** Constrói o SELECT que a view expõe, conforme o formato. */
+function viewSelect(format: DataSource['format'], absFile: string): string {
+  const lit = sqlLiteral(absFile);
+  switch (format) {
+    case 'csv':
+      return `SELECT * FROM read_csv_auto('${lit}', sample_size=-1)`;
+    case 'parquet':
+      return `SELECT * FROM read_parquet('${lit}')`;
+    case 'sqlite':
+      // ATTACH exige nome de schema; aqui expomos a primeira tabela como view exige passos —
+      // mantemos simples no MVP: o usuário registra por tabela via caminho "arquivo.sqlite".
+      throw new Error('SQLite ainda não é suportado nesta fase — exporte a tabela para CSV/Parquet.');
+    case 'xlsx':
+      throw new Error('XLSX ainda não é suportado nesta fase — converta a planilha para CSV.');
+    default:
+      throw new Error(`Formato não suportado: ${format}`);
+  }
+}
+
+async function withWriteConnection<T>(projectId: string, fn: (conn: Awaited<ReturnType<Awaited<ReturnType<typeof DuckDBInstance.create>>['connect']>>) => Promise<T>): Promise<T> {
+  const instance = await DuckDBInstance.create(analysisDbPath(projectId), { access_mode: 'READ_WRITE' });
+  const conn = await instance.connect();
+  try {
+    return await fn(conn);
+  } finally {
+    try {
+      instance.closeSync?.();
+    } catch {
+      /* best-effort */
+    }
+  }
+}
+
+async function existingViewNames(projectId: string): Promise<Set<string>> {
+  return withWriteConnection(projectId, async (conn) => {
+    const reader = await conn.runAndReadAll(
+      "SELECT table_name FROM information_schema.tables WHERE table_schema NOT IN ('information_schema','pg_catalog')",
+    );
+    return new Set(reader.getRowsJS().map((r) => String(r[0])));
+  });
+}
+
+async function countRows(projectId: string, viewName: string): Promise<number | null> {
+  try {
+    return await withWriteConnection(projectId, async (conn) => {
+      const reader = await conn.runAndReadAll(`SELECT count(*) FROM "${viewName.replace(/"/g, '""')}"`);
+      const v = reader.getRowsJS()[0]?.[0];
+      return typeof v === 'bigint' ? Number(v) : Number(v);
+    });
+  } catch {
+    return null;
+  }
+}
+
+export interface RegisterInput {
+  projectId: string;
+  rootPath: string;
+  relativePath: string;
+  viewName?: string;
+  sourceId: string;
+}
+
+/** Cria/atualiza a view no DuckDB do projeto e devolve os metadados da fonte. */
+export async function registerView(input: RegisterInput): Promise<DataSource> {
+  const format = detectFormat(input.relativePath);
+  const absFile = resolveInsideWorkspace(input.rootPath, input.relativePath);
+  const viewName = input.viewName ?? sanitizeViewName(input.relativePath, await existingViewNames(input.projectId));
+
+  await withWriteConnection(input.projectId, async (conn) => {
+    await conn.run(`CREATE OR REPLACE VIEW "${viewName.replace(/"/g, '""')}" AS ${viewSelect(format, absFile)}`);
+  });
+
+  const now = new Date().toISOString();
+  return {
+    source_id: input.sourceId,
+    project_id: input.projectId,
+    relative_path: input.relativePath,
+    format,
+    view_name: viewName,
+    registered_at: now,
+    last_refreshed_at: now,
+    row_count: await countRows(input.projectId, viewName),
+  };
+}
+
+/** Recria a view (re-inferindo o esquema) e atualiza row_count/last_refreshed_at. */
+export async function refreshView(source: DataSource, rootPath: string): Promise<DataSource> {
+  const absFile = resolveInsideWorkspace(rootPath, source.relative_path);
+  await withWriteConnection(source.project_id, async (conn) => {
+    await conn.run(
+      `CREATE OR REPLACE VIEW "${source.view_name.replace(/"/g, '""')}" AS ${viewSelect(source.format, absFile)}`,
+    );
+  });
+  return {
+    ...source,
+    last_refreshed_at: new Date().toISOString(),
+    row_count: await countRows(source.project_id, source.view_name),
+  };
+}
+
+export async function dropView(projectId: string, viewName: string): Promise<void> {
+  await withWriteConnection(projectId, async (conn) => {
+    await conn.run(`DROP VIEW IF EXISTS "${viewName.replace(/"/g, '""')}"`);
+  });
+}

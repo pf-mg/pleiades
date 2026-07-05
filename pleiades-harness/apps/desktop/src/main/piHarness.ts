@@ -24,6 +24,7 @@ import {
 } from '@pleiades/project-store/settings';
 import { piConfigDir, resolvePiRuntime, type PiRuntime } from './piRuntime';
 import { ensureToolsExtension, writeSessionToolRegistry } from './piToolsShim';
+import { analysisDbPath, duckdbModuleDir } from './analysisEngine';
 
 const run = promisify(execFile);
 const BASE_PATHS = [
@@ -166,6 +167,14 @@ export class PiHarness {
     if (project) {
       ensureToolsExtension();
       extraEnv.PLEIADES_TOOLS_REGISTRY = writeSessionToolRegistry(session.session_id, cwd, tools ?? []);
+      // F4 — ferramentas de análise: o subprocess read-only precisa do DuckDB do projeto e do
+      // caminho absoluto do módulo nativo (o shim repassa toda variável PLEIADES_*).
+      extraEnv.PLEIADES_ANALYSIS_DB = analysisDbPath(project.project_id);
+      try {
+        extraEnv.PLEIADES_DUCKDB_MODULE = duckdbModuleDir();
+      } catch (err) {
+        writePiDebug(`duckdbModuleDir indisponível: ${(err as Error).message}`);
+      }
     }
     const toolCallId = `pi_${Date.now().toString(36)}`;
     let full = '';
@@ -681,6 +690,15 @@ function emitPiToolUpdate(
     status,
     log_lines: summarizePiResult(result),
   });
+
+  // F4 — canal lateral de artefatos: o shim põe o artefato completo em
+  // result.details.pleiades_artifact (fora do contexto do modelo). Repassa à UI.
+  if (status === 'succeeded') {
+    const artifact = asRecord(asRecord(result)?.details)?.pleiades_artifact;
+    if (artifact && typeof artifact === 'object') {
+      ctx.emit(ctx.sessionId, 'artifact', { tool_call_id: id, artifact });
+    }
+  }
 }
 
 function summarizePiResult(value: unknown): string[] {

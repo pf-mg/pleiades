@@ -47,11 +47,14 @@ import {
   saveSettings,
 } from '@pleiades/project-store/settings';
 import { checkToolRequirements } from '@pleiades/project-store/tool-requirements';
+import { systemToolRegistryEntries } from '@pleiades/project-store/system-tools';
 import type { Backend } from '@shared/backend';
 import { PiHarness, augmentedPath } from './piHarness';
 import { ensureToolsExtension, pruneToolRegistries } from './piToolsShim';
+import { dataToolsDir, dropView, refreshView, registerView } from './analysisEngine';
 import { configuredProviderKeys, isOpenRouterKeyConfigured, isProviderKeyConfigured, setProviderKey } from './piRuntime';
 import { ServerConnector } from './serverConnector';
+import { SYSTEM_TOOL_IDS } from '@pleiades/contracts';
 
 let n = 0;
 const uid = (p: string): string => `${p}_${Date.now().toString(36)}${(n++).toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -148,6 +151,20 @@ export function createRealBackend(): Backend {
     return turns;
   }
 
+  /**
+   * Ferramentas efetivas do turno: pacotes do usuário + ferramentas do sistema (F4). As de
+   * sistema entram quando habilitadas pela sessão (persona "Analista de Dados") OU quando o
+   * projeto já tem fontes de dados registradas (análise ad-hoc sem trocar de persona).
+   */
+  function resolveToolsForSession(session: Session, projectId: string): ReturnType<typeof store.resolveSessionTools> {
+    const allSystem = systemToolRegistryEntries(process.execPath, dataToolsDir());
+    const hasData = store.listDataSources(projectId).length > 0;
+    const systemEntries = allSystem.filter(
+      (e) => hasData || session.enabled_tool_ids.includes(e.tool_package_id),
+    );
+    return store.resolveSessionTools(session, systemEntries);
+  }
+
   /** Pastas das skills habilitadas pela persona, para --skill no Pi (F1 §4.1). */
   function personaSkillDirs(persona: Persona): string[] {
     const packages = store.listSkillPackages();
@@ -201,7 +218,7 @@ export function createRealBackend(): Backend {
           messageId,
           (text) => persistAssistant(sid, messageId, text, session, personaHash),
           piPersona,
-          store.resolveSessionTools(session),
+          resolveToolsForSession(session, project.project_id),
         );
       } catch (err) {
         const note = `⚠️ Falha ao executar esta conversa pelo Pi: ${(err as Error).message}`;
@@ -460,6 +477,11 @@ export function createRealBackend(): Backend {
     async getMessages(sessionId): Promise<ChatMessage[]> {
       return store.getMessages(sessionId);
     },
+    async deleteMessagesFrom(sessionId, messageId): Promise<ChatMessage[]> {
+      const remaining = store.deleteMessagesFrom(sessionId, messageId);
+      store.pushAudit('session.truncate', 'Mensagens removidas a partir de um ponto da conversa', 'notice');
+      return remaining;
+    },
     async sendMessage(input: SendMessageInput): Promise<void> {
       const session = store.getSession(input.session_id);
       if (!session) throw new Error('session not found');
@@ -628,6 +650,45 @@ export function createRealBackend(): Backend {
       if (!pkg) return { ok: false, issues: ['Ferramenta não encontrada.'] };
       return checkToolRequirements(pkg.manifest, augmentedPath());
     },
+
+    async listDataSources(projectId) {
+      return store.listDataSources(projectId);
+    },
+    async registerDataSource(projectId, relativePath) {
+      const project = store.getProject(projectId);
+      if (!project) throw new Error('Projeto não encontrado.');
+      const source = await registerView({
+        projectId,
+        rootPath: project.root_path,
+        relativePath,
+        sourceId: uid('src'),
+      });
+      store.addDataSource(source);
+      store.pushAudit('data.register', `Fonte de dados "${source.view_name}" (${relativePath}) registrada`, 'notice');
+      return source;
+    },
+    async removeDataSource(sourceId) {
+      const source = store.getDataSource(sourceId);
+      if (!source) return;
+      try {
+        await dropView(source.project_id, source.view_name);
+      } catch {
+        /* view pode já não existir */
+      }
+      store.removeDataSourceRecord(sourceId);
+      store.pushAudit('data.remove', `Fonte de dados "${source.view_name}" removida`, 'notice');
+    },
+    async refreshDataSource(sourceId) {
+      const source = store.getDataSource(sourceId);
+      if (!source) throw new Error('Fonte de dados não encontrada.');
+      const project = store.getProject(source.project_id);
+      if (!project) throw new Error('Projeto não encontrado.');
+      const updated = await refreshView(source, project.root_path);
+      store.updateDataSource(updated);
+      store.pushAudit('data.refresh', `Fonte de dados "${updated.view_name}" atualizada`, 'info');
+      return updated;
+    },
+
     async listAuditEvents(): Promise<AuditEvent[]> {
       return store.listAuditEvents();
     },
