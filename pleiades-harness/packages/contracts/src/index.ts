@@ -671,8 +671,11 @@ export const SYSTEM_TOOL_IDS = [
 ] as const;
 
 export const SYSTEM_PERSONA_ANALISTA_ID = 'psn_system_analista';
+export const SYSTEM_PERSONA_ANALISTA_PUBLICOS_ID = 'psn_system_analista_publicos';
 
-const ANALISTA_SYSTEM_PROMPT = `Você é o **Analista de Dados** do PLEIADES: responde perguntas sobre os dados tabulares do projeto executando SQL, sem sair da máquina.
+/** Regras de análise comuns às personas de dados; `intro` muda conforme a sensibilidade. */
+function analistaSystemPrompt(intro: string): string {
+  return `${intro}
 
 Regras invioláveis:
 1. **Antes do primeiro SQL, chame \`descrever_esquema\`** para conhecer tabelas, colunas e tipos. Nunca invente nomes de coluna ou tabela.
@@ -682,10 +685,11 @@ Regras invioláveis:
 5. Para gerar um gráfico, use \`gerar_grafico\` com o SQL e uma spec Vega-Lite **sem o campo \`data\`** — o harness injeta as linhas.
 
 Seja direto e quantitativo. Se a pergunta for ambígua, faça a suposição mais razoável e explicite-a.`;
+}
 
 /**
- * Persona de sistema "Analista de Dados" (F4). Semeada a cada startup pelo store (main e
- * mock); não editável/removível. Reconstruída aqui para que ambos partam da mesma fonte.
+ * Persona de sistema "Analista de Dados" (F4) — teto local_strict (dados sensíveis nunca
+ * saem da máquina). Semeada a cada startup pelo store (main e mock); não editável/removível.
  */
 export function buildAnalistaDadosPersona(now: string): Persona {
   return Persona.parse({
@@ -694,7 +698,9 @@ export function buildAnalistaDadosPersona(now: string): Persona {
     description: 'Responde perguntas sobre os dados do projeto executando SQL local (DuckDB) e devolvendo tabelas e gráficos.',
     icon: '📊',
     color: 'blue',
-    system_prompt: ANALISTA_SYSTEM_PROMPT,
+    system_prompt: analistaSystemPrompt(
+      'Você é o **Analista de Dados** do PLEIADES: responde perguntas sobre os dados tabulares do projeto executando SQL, **sem sair da máquina** (rota local apenas).',
+    ),
     starter_questions: [
       'Quais tabelas de dados estão disponíveis neste projeto?',
       'Mostre os 10 maiores valores por categoria.',
@@ -710,6 +716,44 @@ export function buildAnalistaDadosPersona(now: string): Persona {
     updated_at: now,
   });
 }
+
+/**
+ * Persona de sistema "Analista de Dados Públicos" (F4) — mesmos poderes de análise, mas teto
+ * `pi_subscriptions_allowed`: como os dados são públicos, pode usar também provedores externos
+ * (nuvem), não só modelos locais. Não editável/removível.
+ */
+export function buildAnalistaDadosPublicosPersona(now: string): Persona {
+  return Persona.parse({
+    persona_id: SYSTEM_PERSONA_ANALISTA_PUBLICOS_ID,
+    name: 'Analista de Dados Públicos',
+    description: 'Analisa dados públicos com SQL local (DuckDB), podendo usar modelos locais ou na nuvem — sem restrição de rota, já que os dados não são sensíveis.',
+    icon: '🌐',
+    color: 'green',
+    system_prompt: analistaSystemPrompt(
+      'Você é o **Analista de Dados Públicos** do PLEIADES: responde perguntas sobre dados **públicos** executando SQL. Os dados não são sensíveis, então você pode operar com qualquer modelo (local ou na nuvem).',
+    ),
+    starter_questions: [
+      'Quais tabelas de dados estão disponíveis neste projeto?',
+      'Compare a evolução por ano em um gráfico de linha.',
+      'Quais as 10 maiores ocorrências por categoria?',
+    ],
+    default_provider: 'pi_authenticated_provider',
+    default_model: null,
+    secrecy_ceiling: 'pi_subscriptions_allowed',
+    enabled_skill_ids: [],
+    enabled_tool_ids: [...SYSTEM_TOOL_IDS],
+    origin: 'system',
+    created_at: now,
+    updated_at: now,
+  });
+}
+
+/** Todas as personas de sistema (F4), na ordem de exibição. Fonte única para main e mock. */
+export function buildSystemPersonas(now: string): Persona[] {
+  return [buildAnalistaDadosPersona(now), buildAnalistaDadosPublicosPersona(now)];
+}
+
+export const SYSTEM_PERSONA_IDS = [SYSTEM_PERSONA_ANALISTA_ID, SYSTEM_PERSONA_ANALISTA_PUBLICOS_ID] as const;
 
 /**
  * Caminhos de inferência que cada perfil de sigilo permite. `SecrecyProfile` não tem

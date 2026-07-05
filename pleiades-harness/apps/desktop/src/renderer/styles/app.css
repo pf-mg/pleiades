@@ -960,6 +960,151 @@ select {
   color: var(--blue);
 }
 
+/* ── F4: artefatos de dados (tabela + gráfico) ──────────────────────────────── */
+.data-artifact {
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--blue);
+  border-radius: var(--r-md);
+  background: var(--panel);
+  overflow: hidden;
+}
+.data-table-scroll {
+  max-height: 340px;
+  overflow: auto;
+}
+table.data-table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 12px;
+}
+table.data-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: color-mix(in srgb, var(--panel-2) 80%, var(--paper));
+  border-bottom: 1px solid var(--line);
+  padding: 7px 10px;
+  text-align: left;
+  font-weight: 600;
+  color: var(--ink-soft);
+  cursor: pointer;
+  white-space: nowrap;
+  user-select: none;
+}
+table.data-table thead th .dth {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+table.data-table tbody td {
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line-soft);
+  white-space: nowrap;
+  color: var(--muted);
+}
+table.data-table tbody td.num {
+  text-align: right;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+table.data-table tbody tr:hover td {
+  background: color-mix(in srgb, var(--ink) 4%, transparent);
+}
+.data-table-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 12px;
+  border-top: 1px solid var(--line-soft);
+}
+.data-pager {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.sql-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  background: transparent;
+  color: var(--faint);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.sql-toggle:hover {
+  color: var(--ink-soft);
+}
+pre.data-sql {
+  margin: 0;
+  padding: 9px 13px;
+  border-top: 1px solid var(--line-soft);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--muted);
+  background: color-mix(in srgb, var(--ink) 4%, transparent);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+/* Gráfico Vega + menu revelado no hover (padrão do "Copiar mensagem"). */
+.chart-figure {
+  position: relative;
+}
+.chart-embed {
+  padding: 10px 12px;
+  display: flex;
+  justify-content: center;
+}
+.chart-embed canvas,
+.chart-embed svg {
+  max-width: 100%;
+  height: auto;
+}
+.chart-actions {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--r-xs);
+  background: color-mix(in srgb, var(--panel) 85%, transparent);
+  backdrop-filter: blur(3px);
+  opacity: 0;
+  transition: opacity var(--dur) var(--ease);
+  z-index: 2;
+}
+.chart-figure:hover .chart-actions,
+.chart-actions:focus-within {
+  opacity: 1;
+}
+/* Seletor de arquivo na aba "Dados". */
+.ds-pick {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.ds-pick:hover {
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+  color: var(--ink-soft);
+}
+
 .spinner {
   width: 13px;
   height: 13px;

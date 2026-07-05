@@ -18,8 +18,7 @@ import {
   PromptTemplate,
   type SavePersonaInput,
   type SavePromptTemplateInput,
-  buildAnalistaDadosPersona,
-  SYSTEM_PERSONA_ANALISTA_ID,
+  buildSystemPersonas,
   type DataSource,
   effectiveAllowedPaths,
   parsePromptTemplatesExport,
@@ -694,8 +693,9 @@ export class ProjectStore {
         created_at: iso(-40 * DAY),
         updated_at: iso(-6 * DAY),
       }),
-      // F4 — persona de sistema "Analista de Dados" (também semeada no store real).
-      buildAnalistaDadosPersona(iso(-30 * DAY)),
+      // F4 — personas de sistema (também semeadas no store real): "Analista de Dados"
+      // (local_strict) e "Analista de Dados Públicos" (pode usar nuvem).
+      ...buildSystemPersonas(iso(-30 * DAY)),
     ];
 
     // F4 — uma fonte de dados de exemplo para exercitar a aba "Dados" e os artefatos na :5181.

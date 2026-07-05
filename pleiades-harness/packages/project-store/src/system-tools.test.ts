@@ -20,13 +20,21 @@ describe('systemToolRegistryEntries', () => {
   });
 });
 
-describe('ProjectStore — persona de sistema (F4)', () => {
-  it('semeia a persona "Analista de Dados" com origin system', () => {
+describe('ProjectStore — personas de sistema (F4)', () => {
+  it('semeia "Analista de Dados" (local_strict) com origin system e as ferramentas', () => {
     const store = new ProjectStore();
     const analista = store.listPersonas().find((p) => p.persona_id === 'psn_system_analista');
-    expect(analista).toBeDefined();
     expect(analista?.origin).toBe('system');
+    expect(analista?.secrecy_ceiling).toBe('local_strict');
     expect(analista?.enabled_tool_ids).toEqual(expect.arrayContaining([...SYSTEM_TOOL_IDS]));
+  });
+
+  it('semeia "Analista de Dados Públicos" com teto que permite nuvem (pi_subscriptions_allowed)', () => {
+    const store = new ProjectStore();
+    const publicos = store.listPersonas().find((p) => p.persona_id === 'psn_system_analista_publicos');
+    expect(publicos?.origin).toBe('system');
+    expect(publicos?.secrecy_ceiling).toBe('pi_subscriptions_allowed');
+    expect(publicos?.enabled_tool_ids).toEqual(expect.arrayContaining([...SYSTEM_TOOL_IDS]));
   });
 });
 
