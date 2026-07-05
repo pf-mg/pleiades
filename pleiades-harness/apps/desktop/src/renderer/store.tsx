@@ -491,12 +491,21 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
     async (messageId: string) => {
       const sid = activeSessionId;
       if (!sid) return;
-      const remaining = await client.deleteMessagesFrom(sid, messageId);
+      const current = messages[sid] ?? [];
+      const idx = current.findIndex((m) => m.message_id === messageId);
+      let targetId = messageId;
+
+      if (messageId.startsWith('local_') && idx >= 0) {
+        const persisted = await client.getMessages(sid);
+        targetId = persisted[idx]?.message_id ?? messageId;
+      }
+
+      const remaining = await client.deleteMessagesFrom(sid, targetId);
       setMessages((all) => ({ ...all, [sid]: remaining.map(toUi) }));
       void client.listSessions().then(setSessions);
       void client.listAuditEvents().then(setAudit);
     },
-    [activeSessionId, client],
+    [activeSessionId, client, messages],
   );
 
   const patchSession = useCallback(
