@@ -4,7 +4,7 @@ import type { ApprovalScope } from '@pleiades/contracts';
 import { useActiveSession, useApp, type UiMessage } from '../store';
 import { durationBetween, fullTimestamp, messageTimestamp, personaColorVar } from '../util';
 import { Md, PathPill, type FileReferenceContext } from './common';
-import { DiffCard, PermissionCard, ToolCallCard } from './artifacts';
+import { ChartCard, DataTableCard, DiffCard, PermissionCard, ToolCallCard } from './artifacts';
 
 function CopyButton({ text }: { text: string }): JSX.Element {
   const [copied, setCopied] = useState(false);
@@ -91,6 +91,7 @@ export function Message({
 }): JSX.Element {
   const {
     toolCalls,
+    artifacts,
     perms,
     diffs,
     showAgentSteps,
@@ -246,6 +247,21 @@ export function Message({
               onResolve={(decisions) => void resolveDiff(m.diff_proposal_id!, decisions)}
             />
           )}
+        </div>
+      )}
+
+      {/* F4 — artefatos de dados (tabela/gráfico): saída PRIMÁRIA, sempre visível (não sob showAgentSteps) */}
+      {!isUser && m.artifact_ids.length > 0 && (
+        <div style={{ display: 'grid', gap: 10, marginTop: 8 }}>
+          {m.artifact_ids.map((id) => {
+            const a = artifacts[id];
+            if (!a) return null;
+            return a.kind === 'data_table' ? (
+              <DataTableCard key={id} artifact={a} />
+            ) : (
+              <ChartCard key={id} artifact={a} />
+            );
+          })}
         </div>
       )}
     </div>

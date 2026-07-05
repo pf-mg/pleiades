@@ -1,18 +1,233 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowDown,
+  ArrowUp,
+  BarChart3,
   Check,
+  ChevronRight,
+  Download,
   FileDiff as FileDiffIcon,
   Globe,
   KeyRound,
   ShieldQuestion,
+  Table as TableIcon,
   Terminal,
   Upload,
   Wrench,
   X,
 } from 'lucide-react';
-import type { ApprovalScope, DiffProposal, PermissionRequest } from '@pleiades/contracts';
+import type { ApprovalScope, ChartArtifact, DataTableArtifact, DiffProposal, PermissionRequest } from '@pleiades/contracts';
 import type { PermView, ToolCallView } from '../store';
 import { Spinner } from './common';
+
+/** Artefato de gráfico Vega-Lite (F4 fase 2): render via vega-embed, export PNG, fallback tabela. */
+export function ChartCard({ artifact }: { artifact: ChartArtifact }): JSX.Element {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const viewRef = useRef<{ toImageURL: (t: string) => Promise<string>; finalize: () => void } | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [showSql, setShowSql] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      if (!ref.current) return;
+      try {
+        const [{ default: embed }, { expressionInterpreter }] = await Promise.all([
+          import('vega-embed'),
+          import('vega-interpreter'),
+        ]);
+        if (cancelled || !ref.current) return;
+        // A CSP do app bloqueia `unsafe-eval`; o Vega compila expressões via new Function().
+        // `ast: true` + expressionInterpreter usa um interpretador de AST em vez de eval (CSP-safe).
+        const result = await embed(ref.current, artifact.vega_lite_spec as Record<string, unknown>, {
+          actions: false,
+          renderer: 'canvas',
+          ast: true,
+          expr: expressionInterpreter,
+        });
+        viewRef.current = result.view as unknown as typeof viewRef.current;
+      } catch {
+        if (!cancelled) setFailed(true);
+      }
+    })();
+    return () => {
+      cancelled = true;
+      viewRef.current?.finalize?.();
+      viewRef.current = null;
+    };
+  }, [artifact.vega_lite_spec]);
+
+  const exportPng = async (): Promise<void> => {
+    if (!viewRef.current) return;
+    const url = await viewRef.current.toImageURL('png');
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'grafico.png';
+    a.click();
+  };
+
+  // Fallback: se a spec for inválida, mostra os dados embutidos como tabela.
+  if (failed) {
+    const values = (artifact.vega_lite_spec as { data?: { values?: Record<string, unknown>[] } })?.data?.values ?? [];
+    const columns = values[0] ? Object.keys(values[0]).map((name) => ({ name, type: '' })) : [];
+    const rows = values.map((v) => columns.map((c) => v[c.name]));
+    return (
+      <div className="data-artifact">
+        <div className="tool-head" style={{ borderBottom: '1px solid var(--line)' }}>
+          <BarChart3 size={15} color="var(--amber)" />
+          <span className="tn">Gráfico (spec inválida — mostrando dados)</span>
+        </div>
+        {columns.length > 0 && (
+          <DataTableCard
+            artifact={{
+              kind: 'data_table',
+              artifact_id: `${artifact.artifact_id}_fb`,
+              columns,
+              rows,
+              total_rows: rows.length,
+              truncated: false,
+              sql: artifact.sql,
+              source_ids: [],
+            }}
+          />
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="data-artifact">
+      <div className="tool-head" style={{ borderBottom: '1px solid var(--line)' }}>
+        <BarChart3 size={15} color="var(--blue)" />
+        <span className="tn">Gráfico</span>
+        <button className="btn ghost sm" style={{ marginLeft: 'auto' }} onClick={() => void exportPng()}>
+          <Download size={13} /> PNG
+        </button>
+      </div>
+      <div ref={ref} className="chart-embed" />
+      <div className="data-table-foot">
+        <button className="sql-toggle" onClick={() => setShowSql((v) => !v)} aria-expanded={showSql}>
+          <ChevronRight size={12} style={{ transform: showSql ? 'rotate(90deg)' : 'none', transition: 'transform .2s' }} />
+          SQL
+        </button>
+      </div>
+      {showSql && <pre className="tool-log data-sql">{artifact.sql}</pre>}
+    </div>
+  );
+}
+
+const PAGE_SIZE = 50;
+
+/** Artefato de tabela (F4): colunas tipadas, paginação e ordenação client-side, export CSV. */
+export function DataTableCard({ artifact }: { artifact: DataTableArtifact }): JSX.Element {
+  const [page, setPage] = useState(0);
+  const [sort, setSort] = useState<{ col: number; dir: 'asc' | 'desc' } | null>(null);
+  const [showSql, setShowSql] = useState(false);
+
+  const sorted = useMemo(() => {
+    if (!sort) return artifact.rows;
+    const { col, dir } = sort;
+    const factor = dir === 'asc' ? 1 : -1;
+    return [...artifact.rows].sort((a, b) => {
+      const x = a[col];
+      const y = b[col];
+      if (x == null && y == null) return 0;
+      if (x == null) return 1;
+      if (y == null) return -1;
+      if (typeof x === 'number' && typeof y === 'number') return (x - y) * factor;
+      return String(x).localeCompare(String(y), 'pt-BR', { numeric: true }) * factor;
+    });
+  }, [artifact.rows, sort]);
+
+  const pageCount = Math.max(1, Math.ceil(sorted.length / PAGE_SIZE));
+  const clampedPage = Math.min(page, pageCount - 1);
+  const pageRows = sorted.slice(clampedPage * PAGE_SIZE, clampedPage * PAGE_SIZE + PAGE_SIZE);
+
+  const toggleSort = (col: number): void =>
+    setSort((s) => (s?.col === col ? { col, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { col, dir: 'asc' }));
+
+  const exportCsv = (): void => {
+    const esc = (v: unknown): string => {
+      const s = v == null ? '' : String(v);
+      return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+    const header = artifact.columns.map((c) => esc(c.name)).join(',');
+    const body = artifact.rows.map((r) => r.map(esc).join(',')).join('\n');
+    const blob = new Blob([`${header}\n${body}\n`], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'resultado.csv';
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  return (
+    <div className="data-artifact">
+      <div className="tool-head" style={{ borderBottom: '1px solid var(--line)' }}>
+        <TableIcon size={15} color="var(--blue)" />
+        <span className="tn">Tabela</span>
+        <span className="targs">
+          {artifact.total_rows.toLocaleString('pt-BR')} linha(s){artifact.truncated ? ' (truncado)' : ''} ·{' '}
+          {artifact.columns.length} coluna(s)
+        </span>
+        <button className="btn ghost sm" style={{ marginLeft: 'auto' }} onClick={exportCsv}>
+          <Download size={13} /> CSV
+        </button>
+      </div>
+
+      <div className="data-table-scroll">
+        <table className="data-table">
+          <thead>
+            <tr>
+              {artifact.columns.map((c, i) => (
+                <th key={c.name} onClick={() => toggleSort(i)} title={`${c.name} (${c.type})`}>
+                  <span className="dth">
+                    {c.name}
+                    {sort?.col === i &&
+                      (sort.dir === 'asc' ? <ArrowUp size={11} /> : <ArrowDown size={11} />)}
+                  </span>
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {pageRows.map((row, ri) => (
+              <tr key={ri}>
+                {row.map((cell, ci) => (
+                  <td key={ci} className={typeof cell === 'number' ? 'num' : undefined}>
+                    {cell == null ? '' : String(cell)}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="data-table-foot">
+        {pageCount > 1 && (
+          <div className="data-pager">
+            <button className="btn ghost sm" disabled={clampedPage === 0} onClick={() => setPage(clampedPage - 1)}>
+              Anterior
+            </button>
+            <span>
+              {clampedPage + 1} / {pageCount}
+            </span>
+            <button className="btn ghost sm" disabled={clampedPage >= pageCount - 1} onClick={() => setPage(clampedPage + 1)}>
+              Próxima
+            </button>
+          </div>
+        )}
+        <button className="sql-toggle" onClick={() => setShowSql((v) => !v)} aria-expanded={showSql}>
+          <ChevronRight size={12} style={{ transform: showSql ? 'rotate(90deg)' : 'none', transition: 'transform .2s' }} />
+          SQL
+        </button>
+      </div>
+      {showSql && <pre className="tool-log data-sql">{artifact.sql}</pre>}
+    </div>
+  );
+}
 
 export function ToolCallCard({ tc }: { tc: ToolCallView }): JSX.Element {
   const args = Object.entries(tc.arguments_payload)
