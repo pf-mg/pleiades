@@ -1,219 +1,274 @@
-# F6 — Automações locais (RF-018 antecipado)
+# F6 — Rotinas em batch (RF-018 recortado)
 
-**Status:** Proposta para detalhamento — **inclui seção de fundamentos para amadurecer o tema**
-**Data:** 2026-07-03
+**Status:** Especificação revisada após discussão de requisitos (2026-07-06)
+**Data:** 2026-07-06 (v2 — substitui a proposta de 2026-07-03)
 **Ordem de implementação:** 7 de 7
 **Requisitos relacionados:** RF-018 (automações), RF-013 (gates), RF-019 (observabilidade)
 **Documentos relacionados:** `features-overview.md`, `feature-f1-personas.md`, `feature-f2-biblioteca-de-prompts.md`, `feature-f7-ferramentas.md`
 
 ---
 
-## 1. Motivação
+## 1. Decisões de recorte (registro da discussão)
 
-- **Aula 13:** a sequência final (n8n, monitoramento, C2A3) mostra o destino natural das
-  personas: parar de *conversar* com a IA e deixá-la *trabalhar* — com supervisão. No
-  contexto pericial: triagem de pasta de entrada, classificação de documentos recebidos,
-  relatórios periódicos, atualização de wiki (F3).
-- **RF-018** já define os princípios: "Automações têm dono, agenda, escopo, logs e
-  pausa. Tarefas agendadas não ampliam permissão sem nova aprovação."
-- Deixada por último **de propósito**: depende de F1/F2/F7 para ter *o que* executar, e
-  é onde os riscos operacionais são maiores.
+A proposta original (v1) tratava o disparo manual como "Fase 0 de treino" rumo a
+agenda recorrente e watch de pasta. A discussão de requisitos inverteu essa ênfase:
 
-## 2. Fundamentos (seção de estudo — para amadurecer o desenho juntos)
+1. **O harness é um cliente, acima de tudo.** Sem webhooks, sem API local, sem
+   execução headless — para APIs existe o PLEIADES SERVER. A menção anterior a
+   `pleiades-node` como runner headless foi removida do escopo: se essa demanda
+   surgir, pertence ao servidor, não ao cliente.
+2. **Interação com o usuário é privilegiada.** O modelo mental é **"Rotinas"**:
+   algo que *o usuário roda*, não algo que *roda sozinho*. Isso resolve a antiga
+   questão aberta de nomenclatura e elimina a maior parte do aparato de automação
+   não assistida (kill switch global, "nasce desabilitada", política de agenda
+   perdida recorrente).
+3. **O caso de uso central é batch sobre arquivos:** aplicar uma tarefa a um
+   conjunto de arquivos (ex.: classificar 30 PDFs de uma pasta de entrada). O
+   conjunto de entradas é parâmetro do *disparo*, não da definição da rotina —
+   a rotina diz *o quê*; o disparo diz *sobre o quê*.
+4. **Agendamento pontual entra no escopo.** É comum pedir uma tarefa grande para
+   rodar de madrugada, quando a carga sobre os servidores diminui. Portanto o
+   disparo pode ser **imediato** ("Rodar agora") ou **agendado para um horário**
+   ("Rodar às 02:00"). Agenda *recorrente* (diária/semanal) fica como fase
+   condicional a demanda real. Watch de pasta sai do plano (ver Apêndice A).
 
-O espaço de decisão de qualquer sistema de automação se organiza em quatro eixos:
+Consequência importante do item 4: execução agendada roda sem humano presente,
+então a **fila de pendências** (gates encontrados durante a madrugada) continua
+necessária — em versão mínima (ver §5).
 
-### 2.1 Gatilhos (o que dispara)
-| Gatilho | Exemplo pericial | Complexidade | Risco |
-|---|---|---|---|
-| **Manual** ("rodar agora") | "Triar os documentos da pasta de entrada" | Baixa | Baixo — humano presente |
-| **Agenda** (cron) | Relatório semanal de atividade do setor | Média | Médio — roda sem ninguém olhando |
-| **Watch de pasta** (filesystem) | Novo PDF chega → classificar + extrair | Média-alta | Médio-alto — volume imprevisível |
-| **Webhook/fila externa** | Sistema institucional notifica caso novo | Alta | Alto — abre superfície de rede |
+## 2. Motivação
 
-*(MVP: manual → agenda → watch. Webhook fica fora até haver demanda concreta.)*
-
-### 2.2 Ações (o que executa)
-- **Template (F2) com mapeamento de entrada:** determinístico no prompt, variável nos
-  dados. Ex.: template "Classificar documento" com `{{arquivo}}` ← arquivo do evento.
-- **Tarefa de persona (F1):** objetivo em linguagem natural executado agenticamente pela
-  persona (herda teto de sigilo e ferramentas). Mais poderoso, menos previsível.
-- **Pipeline de ferramentas (F7) sem LLM:** OCR em lote, hashes. Determinístico —
-  às vezes a melhor automação nem usa modelo.
-
-### 2.3 Saídas (onde chega o resultado)
-- Sessão auditável (sempre — toda execução É uma sessão);
-- Arquivo(s) no workspace (via gate/política de escrita do projeto);
-- Notificação na UI (view Atividade; badge no Rail).
-
-### 2.4 Postura frente a falhas e pendências (a decisão mais importante)
-Quando uma automação encontra um permission gate sem humano presente, ela **pausa e
-enfileira** — nunca decide sozinha. Isso define o caráter do sistema: as automações do
-harness são "agentes de rascunho": preparam trabalho para revisão humana, não publicam
-resultado final sem aprovação. É o que as diferencia de RPA cega e o que as torna
-defensáveis institucionalmente (Aula 09, governança).
-
-### 2.5 Comparação com n8n (referência da aula)
-| | n8n | Automações do harness |
-|---|---|---|
-| Natureza | Integrador visual genérico | Execuções agênticas governadas |
-| Fluxo | Grafo de nós explícito | Template/persona + política |
-| Integrações | Centenas de apps | Workspace + ferramentas F7 |
-| Governança | Por conta do operador | Herdada do projeto, auditada |
-| Nicho | Conectar sistemas | Trabalho cognitivo local sobre arquivos |
-
-Não competimos com n8n; para orquestração entre sistemas, n8n continua sendo a
-ferramenta. O harness automatiza **trabalho cognitivo sobre dados locais governados**.
+- **Aula 13:** o destino natural das personas é parar de *conversar* com a IA e
+  deixá-la *trabalhar* — com supervisão. No contexto pericial: triagem de pasta de
+  entrada, classificação de documentos recebidos, relatórios sobre conjuntos de
+  arquivos.
+- **RF-018:** "Automações têm dono, agenda, escopo, logs e pausa. Tarefas
+  agendadas não ampliam permissão sem nova aprovação." O recorte "Rotinas"
+  preserva todos esses princípios com superfície menor.
+- Depende de F1/F2/F7 para ter *o que* executar; por isso permanece por último.
 
 ## 3. Escopo
 
 ### Objetivos
-1. Contrato `Automation` + execuções (`AutomationRun`) auditáveis como sessões.
-2. **Fase 0 deliberadamente manual:** "Rotinas" disparadas por um clique — constrói
-   confiança e maturidade sem risco de agendamento.
-3. Agenda (cron simplificado) e watch de pasta nas fases seguintes.
-4. Fila de pendências: gates encontrados durante execução aparecem para aprovação
-   posterior; automação pausada até resolução.
-5. Kill switch global ("pausar todas as automações") sempre visível.
+1. Contrato `Routine` (definição reutilizável) + `BatchRun` (execução sobre um
+   conjunto de entradas) com **uma sessão auditável por item**.
+2. **Disparo imediato:** selecionar rotina → apontar entradas (pasta/glob ou
+   seleção de arquivos) → confirmar → acompanhar progresso ao vivo.
+3. **Disparo agendado pontual:** mesmo fluxo, com "iniciar às HH:MM" (hoje ou
+   amanhã). Requer app aberto; se o app não estiver aberto no horário, política
+   "executar na próxima abertura" (opt-in por run, padrão: perguntar ao abrir).
+4. Tela de confirmação com estimativa antes de qualquer batch: N arquivos ×
+   ação × rota/modelo — o usuário vê o custo/alcance antes do clique final.
+5. Controle do run: progresso (7/32), **Parar** (reutilizando o padrão do botão
+   "Parar processamento" já existente), pular item com erro e seguir, resumo
+   agregado ao final.
+6. Fila de pendências mínima para runs agendados: gate encontrado sem humano
+   presente → item pausa em `waiting_approval`; demais itens continuam; pendências
+   aparecem na view Atividade com badge no Rail.
+7. Idempotência simples: ao rodar de novo sobre o mesmo conjunto, pular itens já
+   processados com sucesso (ou perguntar).
 
 ### Não objetivos
-- Webhooks/gatilhos de rede; execução com app fechado (ver §6); orquestração multi-etapa
-  com grafo (se a demanda surgir, é outra feature); retries automáticos sofisticados
-  (MVP: falhou → notifica; humano decide).
+- Webhooks, API local, gatilhos de rede — **fora, por definição de produto**;
+- Execução com app fechado / headless;
+- Watch de pasta (Apêndice A);
+- Agenda recorrente no MVP (fase condicional, §8);
+- Orquestração multi-etapa com grafo; retries automáticos sofisticados
+  (falhou → marca o item, notifica, humano decide).
 
 ## 4. Contratos (esboço)
 
 ```ts
-export const AutomationTrigger = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('manual') }),
+/** Definição reutilizável: diz O QUÊ fazer. Não referencia entradas. */
+export const RoutineAction = z.discriminatedUnion('kind', [
   z.object({
-    kind: z.literal('schedule'),
-    /** MVP: presets legíveis, não cron cru: diária/semanal/mensal + horário. */
-    preset: z.enum(['daily', 'weekly', 'monthly']),
-    time: z.string(),                       // "08:30"
-    weekday: z.number().int().min(0).max(6).optional(),
-    day_of_month: z.number().int().min(1).max(28).optional(),
-  }),
-  z.object({
-    kind: z.literal('watch_folder'),
-    relative_path: z.string(),              // dentro do workspace
-    glob: z.string().default('*'),
-    debounce_seconds: z.number().int().default(30),
-  }),
-]);
-
-export const AutomationAction = z.discriminatedUnion('kind', [
-  z.object({
-    kind: z.literal('prompt_template'),     // F2
+    kind: z.literal('prompt_template'),       // F2
     template_id: z.string(),
-    /** Mapeia campos do template a dados do evento: {"arquivo": "$event.file"} */
+    /** Mapeia campos do template ao item do batch: {"arquivo": "$item.file"} */
     input_mapping: z.record(z.string()),
   }),
   z.object({
-    kind: z.literal('persona_task'),        // F1
+    kind: z.literal('persona_task'),          // F1
     persona_id: z.string(),
-    task_prompt: z.string(),                // pode conter $event.*
+    task_prompt: z.string(),                  // pode conter $item.*
   }),
 ]);
 
-export const Automation = z.object({
-  automation_id: z.string(),
+export const Routine = z.object({
+  routine_id: z.string(),
   name: z.string(),
   description: z.string().default(''),
-  project_id: z.string(),                   // automação SEMPRE pertence a um projeto
-  trigger: AutomationTrigger,
-  action: AutomationAction,
+  project_id: z.string(),                     // rotina SEMPRE pertence a um projeto
+  action: RoutineAction,
   /** Config de execução — nunca amplia o que o projeto/persona permitem. */
-  model: z.string().nullable().default(null),      // null = padrão do projeto/persona
-  max_runtime_seconds: z.number().int().default(600),
-  enabled: z.boolean().default(false),      // nasce desabilitada — ativação é ato explícito
+  model: z.string().nullable().default(null), // null = padrão do projeto/persona
+  /** Rota de inferência travada na criação (invariante §5.2). */
+  inference_route: z.string(),
+  max_runtime_seconds_per_item: z.number().int().default(600),
   created_at: z.string(),
   updated_at: z.string(),
   last_run_at: z.string().nullable().default(null),
 });
 
-export const AutomationRun = z.object({
+/** O disparo diz SOBRE O QUÊ e QUANDO. */
+export const BatchInput = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('folder'),
+    relative_path: z.string(),                // dentro do workspace
+    glob: z.string().default('*'),
+  }),
+  z.object({
+    kind: z.literal('files'),
+    relative_paths: z.array(z.string()).min(1),
+  }),
+]);
+
+export const BatchSchedule = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('now') }),
+  z.object({
+    kind: z.literal('at'),
+    /** ISO local, resolvido na criação do run (hoje ou amanhã). */
+    start_at: z.string(),
+    /** App fechado no horário: rodar na próxima abertura? */
+    run_on_next_launch: z.enum(['ask', 'run', 'skip']).default('ask'),
+  }),
+]);
+
+export const BatchRun = z.object({
   run_id: z.string(),
-  automation_id: z.string(),
-  trigger_detail: z.string(),               // "manual", "agenda 08:30", "arquivo X.pdf"
-  session_id: z.string(),                   // TODA execução é uma sessão auditável
-  status: z.enum(['running', 'succeeded', 'failed', 'waiting_approval', 'cancelled']),
-  started_at: z.string(),
+  routine_id: z.string(),
+  input: BatchInput,
+  schedule: BatchSchedule,
+  /** Snapshot resolvido na confirmação: lista concreta de itens. */
+  items_total: z.number().int(),
+  status: z.enum([
+    'scheduled',        // aguardando horário
+    'running',
+    'paused',           // usuário clicou Parar (retomável)
+    'waiting_approval', // ≥1 item pendente de gate e nenhum item executável restante
+    'succeeded',        // todos os itens ok
+    'completed_with_errors',
+    'cancelled',
+  ]),
+  started_at: z.string().nullable(),
   finished_at: z.string().nullable(),
-  summary: z.string().default(''),          // uma linha de resultado p/ a lista
+  summary: z.string().default(''),            // uma linha agregada p/ a lista
+});
+
+export const BatchRunItem = z.object({
+  item_id: z.string(),
+  run_id: z.string(),
+  input_ref: z.string(),                      // ex.: caminho do arquivo
+  session_id: z.string().nullable(),          // TODA execução de item é uma sessão
+  status: z.enum(['pending', 'running', 'succeeded', 'failed',
+                  'waiting_approval', 'skipped', 'cancelled']),
   error: z.string().nullable().default(null),
+  summary: z.string().default(''),            // uma linha por item
 });
 ```
 
 ## 5. Regras de segurança (invariantes — não negociáveis)
 
-1. **Nunca amplia permissão:** a execução roda com a política efetiva do projeto (e teto
-   da persona, se houver). Gate necessário → `waiting_approval` + item na fila; sem
-   auto-aprovação, sem "aprovar tudo desta automação" no MVP.
-2. **Rota de inferência travada na criação:** trocar a rota exige editar a automação
-   (ato auditado). Automação criada com `local_only` jamais envia dado para fora por
-   mudança ambiental.
-3. **Toda execução é uma sessão** — inspecionável na íntegra (mensagens, tool calls,
-   diffs propostos) na UI normal de conversas.
-4. **Watch de pasta:** debounce; ignora arquivos parciais (tamanho estável por N s);
-   concorrência 1 por automação (fila FIFO das demais); limite diário de execuções
-   configurável (proteção contra tempestade de eventos).
-5. **Kill switch global** no Rail/Atividade; pausa imediata preservando estado.
-6. Automação **nasce desabilitada**; ativar exibe resumo do que ela poderá fazer
-   (pasta observada, ação, rota, modelo) para confirmação única.
+1. **Nunca amplia permissão:** cada item roda com a política efetiva do projeto
+   (e teto da persona, se houver). Sem auto-aprovação, sem "aprovar tudo desta
+   rotina" no MVP.
+   - Run **imediato** (humano presente): gate aparece na UI normal, na hora.
+   - Run **agendado**: gate → item em `waiting_approval` e vai para a fila de
+     pendências; os demais itens do batch continuam. Ao abrir o app, o usuário
+     resolve a fila (aprovar retoma o item; negar cancela o item com auditoria).
+2. **Rota de inferência travada na criação da rotina:** trocar a rota exige
+   editar a rotina (ato auditado). Rotina criada com `local_only` jamais envia
+   dado para fora por mudança ambiental — mesmo num run de madrugada.
+3. **Toda execução de item é uma sessão** — inspecionável na íntegra (mensagens,
+   tool calls, diffs propostos) na UI normal de conversas.
+4. **Confirmação com estimativa é obrigatória** antes de criar qualquer run
+   (imediato ou agendado): N itens, ação, rota, modelo, projeto. É o momento em
+   que o usuário autoriza o alcance do batch — não há disparo "silencioso".
+5. **Concorrência 1 item por run; 1 run em execução por projeto** (demais em
+   fila FIFO). Botão **Parar** interrompe em < 1 s preservando estado
+   (`paused`, retomável do próximo item).
+6. Entradas restritas ao workspace do projeto no MVP (pastas externas: Apêndice A).
 
-## 6. Runner e limitação de MVP
+## 6. Runner
 
-- Runner no processo main do Electron (agenda via timer + `chokidar` para watch),
-  reaproveitando `PiHarness`/fluxo de sessão existentes.
-- **Limitação honesta do MVP: automações só executam com o app aberto.** Agenda perdida
-  → política "executar na próxima abertura" (opt-in por automação). Execução headless é
-  épico futuro (candidato natural: `pleiades-node`, que já existe no monorepo como
-  processo separado).
+- No processo main do Electron, reaproveitando `PiHarness`/fluxo de sessão
+  existentes. Agendamento pontual via timer simples; ao iniciar o app, runs
+  `scheduled` vencidos são tratados conforme `run_on_next_launch`.
+- **Limitação honesta:** runs só executam com o app aberto. Isso é aceitável
+  para o caso "deixar rodando de madrugada" (máquina ligada, app aberto) e é
+  comunicado na tela de agendamento ("mantenha o PLEIADES aberto").
 
 ## 7. UI
 
-- **Nova view "Automações" no Rail** (ou aba na view Atividade — decidir): lista com
-  nome, projeto, gatilho, última execução (status colorido), toggle, "Rodar agora".
-- **Editor:** wizard em 3 passos — Gatilho → Ação (escolhe template/persona + mapeia
-  campos) → Revisão (resumo de segurança) — espelhando §2.
-- **Histórico:** lista de `AutomationRun` → clique abre a sessão correspondente.
-- **Fila de pendências:** itens `waiting_approval` no topo da view Atividade + badge no
-  Rail (mesmo padrão do contador de aprovações existente).
+- **View "Rotinas" no Rail:** lista com nome, projeto, ação, último run (status
+  colorido + summary de uma linha), botão "Rodar…".
+- **Editor de rotina (2 passos):** Ação (template/persona + mapeamento de
+  campos) → Revisão (resumo de segurança: rota, modelo, projeto).
+- **Fluxo de disparo (3 passos):** Entradas (pasta/glob ou seleção de arquivos,
+  com preview da lista resolvida) → Quando (agora / às HH:MM) → Confirmação com
+  estimativa.
+- **Acompanhamento do run:** progresso N/M com lista de itens (status por item;
+  clique abre a sessão do item), botão Parar, resumo agregado ao final.
+- **Fila de pendências:** itens `waiting_approval` no topo da view Atividade +
+  badge no Rail (mesmo padrão do contador de aprovações existente).
+- **Telemetria de confiança na lista:** summary de uma linha por run (gerado
+  pelo modelo ao final) + contadores (ok / erro / pendente) — para o usuário
+  confiar sem abrir cada sessão.
 
 ## 8. Plano de implementação (fases)
 
-1. **Fase 0 — Rotinas manuais:** contrato + editor + "Rodar agora" + histórico + sessão
-   por execução. *(Todo o valor de padronização, zero risco de agendamento. Esta fase
-   também serve de laboratório para amadurecer §2 com uso real.)*
-2. **Fase 1 — Agenda:** presets de agenda + política de agenda perdida + kill switch.
-3. **Fase 2 — Watch de pasta:** chokidar + invariantes do §5.4 + limite diário.
-4. **Fase 3 — Qualidade de vida:** fila de pendências consolidada, notificações do SO,
-   relatório de execuções da semana (que pode, ele próprio, ser uma automação).
+1. **Fase 0 — Rotinas com disparo imediato:** contratos, editor, fluxo de
+   disparo com entradas + confirmação, execução serial com sessão por item,
+   progresso/Parar, histórico, idempotência simples.
+2. **Fase 1 — Agendamento pontual:** `schedule: at`, timer, política
+   `run_on_next_launch`, fila de pendências mínima para gates sem humano
+   presente.
+3. **Fase 2 (condicional a demanda real) — Agenda recorrente:** presets
+   legíveis (diária/semanal + horário). Só entra se o uso das fases 0–1 mostrar
+   necessidade; herda toda a infraestrutura da Fase 1.
+4. **Fase 3 — Qualidade de vida:** notificações do SO ao concluir run agendado,
+   relatório de execuções da semana.
 
 ## 9. Critérios de aceite
 
-- Rotina manual "classificar pasta de entrada" (template F2 + `{{arquivo}}`) processa
-  3 PDFs e gera 3 sessões auditáveis com resultado correto.
-- Automação agendada com projeto `local_strict` → jamais usa rota não local, mesmo se o
-  modelo padrão do app mudar.
-- Execução que tenta escrever fora da política → para em `waiting_approval`; aprovar na
-  fila retoma e conclui; negar cancela com auditoria.
-- Tempestade de 50 arquivos na pasta observada → execuções serializadas, limite diário
-  respeitado, app permanece responsivo.
-- Kill switch pausa tudo em < 1 s e o estado fica visível.
+- Rotina "classificar documento" (template F2 + `{{arquivo}}`) disparada sobre
+  pasta com 3 PDFs → 3 sessões auditáveis com resultado correto e summary
+  agregado.
+- Tela de confirmação exibe contagem correta de itens, rota e modelo antes de
+  qualquer execução; cancelar na confirmação não cria run.
+- Run agendado para 02:00 com projeto `local_strict` → jamais usa rota não
+  local, mesmo se o modelo padrão do app mudar entre a criação e o horário.
+- Item que exige gate durante run agendado → `waiting_approval`; demais itens
+  concluem; ao abrir o app, aprovar retoma e conclui o item; negar cancela com
+  auditoria.
+- Batch de 50 arquivos: execução serial, app responsivo, Parar interrompe em
+  < 1 s e o run fica retomável.
+- Re-disparo sobre a mesma pasta pula os itens já processados com sucesso
+  (ou pergunta, conforme configuração).
 
-## 10. Questões em aberto (para amadurecer — discussão explícita solicitada)
+## 10. Questões em aberto
 
-1. **Modelo mental para o usuário:** "Rotinas" (nome amigável) vs "Automações"? Como
-   apresentar sem parecer RPA nem prometer autonomia total?
-2. Gate pendente por muito tempo: expira? Notifica de novo? Cancela após N dias?
-3. Relatórios com saída em arquivo: template de saída (docx/md) é responsabilidade da
-   automação (F2) ou de uma ferramenta F7 de "gerar relatório"?
-4. Watch de pasta **fora** do workspace (ex.: pasta de rede de recebimento): permitir
-   com aprovação tipo `external_approved` (F3) ou exigir que a pasta esteja no workspace?
-5. Limites globais: máximo de automações ativas? Orçamento de tokens/tempo por dia para
-   rotas pagas (quando aplicável)?
-6. Telemetria mínima para confiança: o que a lista precisa mostrar para o usuário
-   "confiar sem abrir cada sessão"? (proposta: summary de uma linha gerada pelo próprio
-   modelo ao fim da execução + contadores de gates/erros.)
+1. Relatórios com saída em arquivo: template de saída — posição atual: F2 gera
+   markdown; conversão docx é ferramenta F7 separada. Confirmar ao implementar.
+2. Pendência de gate antiga (run agendado de dias atrás): expira? Notifica de
+   novo? Proposta: nunca expira sozinha, mas a fila mostra idade e permite
+   cancelar em lote.
+3. Orçamento por run para rotas pagas (limite de tokens/custo estimado com
+   aborto automático ao exceder): incluir já na Fase 0 ou aguardar telemetria?
+
+---
+
+## Apêndice A — Fora do plano atual (registro para o futuro)
+
+Itens deliberadamente removidos do plano; se a demanda surgir, exigem nova
+discussão de requisitos:
+
+- **Watch de pasta** (filesystem trigger): transforma o cliente num daemon;
+  traz debounce, arquivos parciais, tempestade de eventos, limite diário.
+  A versão v1 deste documento (git history, 2026-07-03) contém o desenho.
+- **Pastas fora do workspace** como entrada de batch (ex.: pasta de rede de
+  recebimento): exigiria aprovação tipo `external_approved` (F3).
+- **Execução headless / com app fechado:** pertence ao PLEIADES SERVER, não ao
+  harness.
+- **Webhooks / API local:** fora por definição de produto — o harness é um
+  cliente.
