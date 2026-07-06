@@ -1,0 +1,722 @@
+/**
+ * F6 — Rotinas em batch (fase 0: disparo imediato).
+ *
+ * A rotina define O QUÊ (template F2 ou tarefa de persona F1); o disparo define
+ * SOBRE O QUÊ (pasta/glob do workspace) e passa por uma confirmação com estimativa
+ * antes de qualquer execução (invariante §5.4 da spec). Cada item vira uma sessão
+ * auditável, aberta pela lista de execuções.
+ */
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  CircleCheck,
+  CircleSlash,
+  CircleX,
+  Loader2,
+  ListChecks,
+  Pause,
+  Pencil,
+  Play,
+  Plus,
+  Trash2,
+  X,
+} from 'lucide-react';
+import {
+  BATCH_ITEM_FILE_TOKEN,
+  type BatchInput,
+  type BatchRun,
+  type BatchRunItem,
+  type Routine,
+  type RoutineAction,
+  type SaveRoutineInput,
+} from '@pleiades/contracts';
+import { getClient } from '../client';
+import { useApp } from '../store';
+import { relativeTime } from '../util';
+import { APP_EYEBROW } from '@shared/brand';
+
+const client = getClient();
+
+const RUN_STATUS_LABEL: Record<BatchRun['status'], string> = {
+  scheduled: 'Agendada',
+  running: 'Em execução',
+  paused: 'Pausada',
+  waiting_approval: 'Aguardando aprovação',
+  succeeded: 'Concluída',
+  completed_with_errors: 'Concluída com erros',
+  cancelled: 'Cancelada',
+};
+
+const ITEM_STATUS_LABEL: Record<BatchRunItem['status'], string> = {
+  pending: 'na fila',
+  running: 'executando…',
+  succeeded: 'ok',
+  failed: 'erro',
+  waiting_approval: 'aguardando aprovação',
+  skipped: 'pulado',
+  cancelled: 'cancelado',
+};
+
+const ROUTE_LABEL: Record<Routine['inference_route'], string> = {
+  local_only: 'somente local',
+  pleiades_server_allowed: 'PLEIADES Server',
+  openshift_ai_allowed: 'OpenShift AI',
+  pi_authenticated_providers_allowed: 'provedores Pi (externo)',
+};
+
+function runStatusTone(status: BatchRun['status']): string {
+  switch (status) {
+    case 'succeeded':
+      return 'var(--green)';
+    case 'completed_with_errors':
+    case 'waiting_approval':
+    case 'paused':
+      return 'var(--amber)';
+    case 'cancelled':
+      return 'var(--muted)';
+    default:
+      return 'var(--blue)';
+  }
+}
+
+export function RoutinesPanel(): JSX.Element {
+  const { projects, templates, personas, sessions, selectSession, refreshSessions, showToast } = useApp();
+  const [routines, setRoutines] = useState<Routine[]>([]);
+  const [runs, setRuns] = useState<BatchRun[]>([]);
+  const [editing, setEditing] = useState<SaveRoutineInput | null>(null);
+  const [launching, setLaunching] = useState<Routine | null>(null);
+  const [openRunId, setOpenRunId] = useState<string | null>(null);
+
+  const reload = useCallback(async () => {
+    const [r, br] = await Promise.all([client.listRoutines(), client.listBatchRuns()]);
+    setRoutines(r);
+    setRuns(br);
+  }, []);
+
+  useEffect(() => {
+    void reload();
+  }, [reload]);
+
+  // Enquanto houver run em execução, atualiza a lista periodicamente (progresso vivo).
+  const hasActive = runs.some((r) => r.status === 'running');
+  useEffect(() => {
+    if (!hasActive) return;
+    const t = window.setInterval(() => void reload(), 1500);
+    return () => window.clearInterval(t);
+  }, [hasActive, reload]);
+
+  const routineName = (id: string): string => routines.find((r) => r.routine_id === id)?.name ?? id;
+  const projectName = (id: string): string => projects.find((p) => p.project_id === id)?.name ?? id;
+
+  const actionSummary = (action: RoutineAction): string =>
+    action.kind === 'prompt_template'
+      ? `Template: ${templates.find((t) => t.template_id === action.template_id)?.title ?? action.template_id}`
+      : `Persona: ${personas.find((p) => p.persona_id === action.persona_id)?.name ?? action.persona_id}`;
+
+  return (
+    <div className="panel-view">
+      <div className="pv-inner">
+        <div className="pv-head">
+          <span className="eyebrow">{APP_EYEBROW}</span>
+          <h2>Rotinas</h2>
+          <p>
+            Tarefas padronizadas aplicadas a um conjunto de arquivos do projeto — cada arquivo gera uma
+            conversa auditável. Você confirma o alcance (quantos arquivos, qual rota) antes de cada disparo.
+          </p>
+        </div>
+
+        <div className="row-between" style={{ marginBottom: 12 }}>
+          <h3 style={{ margin: 0 }}>Minhas rotinas</h3>
+          <button className="btn" onClick={() => setEditing(emptyRoutineDraft(projects[0]?.project_id ?? ''))}>
+            <Plus size={15} /> Nova rotina
+          </button>
+        </div>
+
+        {routines.length === 0 && (
+          <div className="card">
+            <ListChecks size={18} />
+            <p style={{ margin: '6px 0 0' }}>
+              Nenhuma rotina ainda. Crie uma a partir de um template da biblioteca de prompts (ex.:
+              &quot;Classificar documento&quot;) e aplique-a a uma pasta inteira de uma vez.
+            </p>
+          </div>
+        )}
+
+        <div className="stack">
+          {routines.map((r) => (
+            <div key={r.routine_id} className="card raise row-between">
+              <div style={{ minWidth: 0 }}>
+                <strong>{r.name}</strong>
+                {r.description && <p style={{ margin: '2px 0' }}>{r.description}</p>}
+                <p style={{ margin: '2px 0', opacity: 0.75, fontSize: 12 }}>
+                  {projectName(r.project_id)} · {actionSummary(r.action)} · rota: {ROUTE_LABEL[r.inference_route]}
+                  {r.model ? ` · modelo: ${r.model}` : ''}
+                  {r.last_run_at ? ` · última execução ${relativeTime(r.last_run_at)}` : ''}
+                </p>
+              </div>
+              <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                <button className="btn" onClick={() => setLaunching(r)}>
+                  <Play size={14} /> Rodar…
+                </button>
+                <button className="icon-btn" title="Editar" onClick={() => setEditing({ ...r })}>
+                  <Pencil size={15} />
+                </button>
+                <button
+                  className="icon-btn danger"
+                  title="Excluir"
+                  onClick={() => {
+                    if (!window.confirm(`Excluir a rotina "${r.name}"? O histórico de execuções é preservado.`)) return;
+                    void client.deleteRoutine(r.routine_id).then(reload);
+                  }}
+                >
+                  <Trash2 size={15} />
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <h3 style={{ marginTop: 28 }}>Execuções</h3>
+        {runs.length === 0 && <p style={{ opacity: 0.7 }}>Nenhuma execução ainda.</p>}
+        <div className="stack">
+          {runs.map((run) => (
+            <button
+              key={run.run_id}
+              className="card raise row-between"
+              style={{ textAlign: 'left', cursor: 'pointer', width: '100%' }}
+              onClick={() => setOpenRunId(run.run_id)}
+            >
+              <div style={{ minWidth: 0 }}>
+                <strong>{routineName(run.routine_id)}</strong>
+                <p style={{ margin: '2px 0', opacity: 0.75, fontSize: 12 }}>
+                  {run.items_total} item(ns) · {relativeTime(run.created_at)}
+                  {run.summary ? ` · ${run.summary}` : ''}
+                </p>
+              </div>
+              <span className="tag" style={{ color: runStatusTone(run.status), flexShrink: 0 }}>
+                {run.status === 'running' && <Loader2 size={12} className="spin" style={{ marginRight: 4 }} />}
+                {RUN_STATUS_LABEL[run.status]}
+              </span>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {editing && (
+        <RoutineEditor
+          draft={editing}
+          onClose={() => setEditing(null)}
+          onSaved={() => {
+            setEditing(null);
+            showToast('Rotina salva ✓');
+            void reload();
+          }}
+        />
+      )}
+      {launching && (
+        <RunWizard
+          routine={launching}
+          onClose={() => setLaunching(null)}
+          onStarted={(run) => {
+            setLaunching(null);
+            setOpenRunId(run.run_id);
+            void reload();
+          }}
+        />
+      )}
+      {openRunId && (
+        <RunDetail
+          runId={openRunId}
+          routineName={routineName}
+          onClose={() => {
+            setOpenRunId(null);
+            void reload();
+          }}
+          openSession={(sid) => {
+            // A sessão foi criada pelo runner e pode ainda não estar na lista do renderer.
+            void refreshSessions().then(() => selectSession(sid));
+          }}
+          hasSession={(sid) => sessions.some((s) => s.session_id === sid)}
+        />
+      )}
+    </div>
+  );
+}
+
+function emptyRoutineDraft(projectId: string): SaveRoutineInput {
+  return {
+    name: '',
+    description: '',
+    project_id: projectId,
+    action: { kind: 'prompt_template', template_id: '', input_mapping: {} },
+    model: null,
+  };
+}
+
+/* ── Editor de rotina (Ação → Revisão implícita no rodapé) ──────────────────── */
+
+function RoutineEditor({
+  draft,
+  onClose,
+  onSaved,
+}: {
+  draft: SaveRoutineInput;
+  onClose: () => void;
+  onSaved: () => void;
+}): JSX.Element {
+  const { projects, templates, personas } = useApp();
+  const [form, setForm] = useState<SaveRoutineInput>(draft);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const activeProjects = projects.filter((p) => !p.archived);
+  const action = form.action;
+  const template =
+    action.kind === 'prompt_template' ? templates.find((t) => t.template_id === action.template_id) ?? null : null;
+
+  const setAction = (a: RoutineAction): void => setForm((f) => ({ ...f, action: a }));
+
+  const save = async (): Promise<void> => {
+    setError(null);
+    if (!form.name.trim()) return setError('Informe um nome para a rotina.');
+    if (!form.project_id) return setError('Escolha o projeto da rotina.');
+    if (action.kind === 'prompt_template' && !action.template_id) return setError('Escolha o template da rotina.');
+    if (action.kind === 'persona_task') {
+      if (!action.persona_id) return setError('Escolha a persona da rotina.');
+      if (!action.task_prompt.trim()) return setError('Descreva a tarefa da persona.');
+    }
+    setBusy(true);
+    try {
+      await client.saveRoutine(form);
+      onSaved();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="scrim" onClick={onClose}>
+      <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-head">
+          <h3>{form.routine_id ? 'Editar rotina' : 'Nova rotina'}</h3>
+          <button className="icon-btn" onClick={onClose} aria-label="Fechar">
+            <X size={16} />
+          </button>
+        </div>
+        <div className="modal-body stack">
+          <label className="form-field">
+            Nome
+            <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Ex.: Triagem da pasta de entrada" />
+          </label>
+          <label className="form-field">
+            Descrição (opcional)
+            <input value={form.description ?? ''} onChange={(e) => setForm({ ...form, description: e.target.value })} />
+          </label>
+          <label className="form-field">
+            Projeto
+            <select
+              value={form.project_id}
+              disabled={!!form.routine_id}
+              onChange={(e) => setForm({ ...form, project_id: e.target.value })}
+            >
+              <option value="">— escolha —</option>
+              {activeProjects.map((p) => (
+                <option key={p.project_id} value={p.project_id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="form-field">
+            Tipo de ação
+            <select
+              value={action.kind}
+              onChange={(e) =>
+                setAction(
+                  e.target.value === 'persona_task'
+                    ? { kind: 'persona_task', persona_id: '', task_prompt: '' }
+                    : { kind: 'prompt_template', template_id: '', input_mapping: {} },
+                )
+              }
+            >
+              <option value="prompt_template">Template da biblioteca de prompts (F2)</option>
+              <option value="persona_task">Tarefa de persona (F1)</option>
+            </select>
+          </label>
+
+          {action.kind === 'prompt_template' && (
+            <>
+              <label className="form-field">
+                Template
+                <select
+                  value={action.template_id}
+                  onChange={(e) => {
+                    const tpl = templates.find((t) => t.template_id === e.target.value);
+                    // Pré-mapeia: primeiro campo workspace_file ← arquivo do lote; demais ← default.
+                    const mapping: Record<string, string> = {};
+                    let fileMapped = false;
+                    for (const f of tpl?.fields ?? []) {
+                      if (!fileMapped && f.type === 'workspace_file') {
+                        mapping[f.name] = BATCH_ITEM_FILE_TOKEN;
+                        fileMapped = true;
+                      } else if (f.default_value !== undefined) {
+                        mapping[f.name] = f.default_value;
+                      }
+                    }
+                    setAction({ kind: 'prompt_template', template_id: e.target.value, input_mapping: mapping });
+                  }}
+                >
+                  <option value="">— escolha —</option>
+                  {templates.map((t) => (
+                    <option key={t.template_id} value={t.template_id}>
+                      {t.title}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {template && template.fields.length > 0 && (
+                <div className="card">
+                  <strong style={{ fontSize: 13 }}>Campos do template</strong>
+                  {template.fields.map((f) => {
+                    const value = action.input_mapping[f.name] ?? '';
+                    const isItem = value === BATCH_ITEM_FILE_TOKEN;
+                    return (
+                      <div key={f.name} className="form-field" style={{ marginTop: 8 }}>
+                        {f.label}
+                        <div style={{ display: 'flex', gap: 6 }}>
+                          <select
+                            value={isItem ? 'item' : 'fixed'}
+                            onChange={(e) =>
+                              setAction({
+                                ...action,
+                                input_mapping: {
+                                  ...action.input_mapping,
+                                  [f.name]: e.target.value === 'item' ? BATCH_ITEM_FILE_TOKEN : f.default_value ?? '',
+                                },
+                              })
+                            }
+                          >
+                            <option value="item">Arquivo do lote</option>
+                            <option value="fixed">Valor fixo</option>
+                          </select>
+                          {!isItem && (
+                            <input
+                              style={{ flex: 1 }}
+                              value={value}
+                              placeholder={f.placeholder ?? ''}
+                              onChange={(e) =>
+                                setAction({
+                                  ...action,
+                                  input_mapping: { ...action.input_mapping, [f.name]: e.target.value },
+                                })
+                              }
+                            />
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </>
+          )}
+
+          {action.kind === 'persona_task' && (
+            <>
+              <label className="form-field">
+                Persona
+                <select value={action.persona_id} onChange={(e) => setAction({ ...action, persona_id: e.target.value })}>
+                  <option value="">— escolha —</option>
+                  {personas.map((p) => (
+                    <option key={p.persona_id} value={p.persona_id}>
+                      {p.icon} {p.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="form-field">
+                Tarefa (use {BATCH_ITEM_FILE_TOKEN} para referenciar o arquivo do lote)
+                <textarea
+                  rows={4}
+                  value={action.task_prompt}
+                  placeholder={`Ex.: Classifique o documento ${BATCH_ITEM_FILE_TOKEN} nas categorias padrão e liste as entidades citadas.`}
+                  onChange={(e) => setAction({ ...action, task_prompt: e.target.value })}
+                />
+              </label>
+            </>
+          )}
+
+          <p style={{ fontSize: 12, opacity: 0.7, margin: 0 }}>
+            A rotina roda com a política do projeto — a rota de inferência fica travada na criação e cada
+            arquivo do lote gera uma conversa auditável.
+          </p>
+          {error && <p style={{ color: 'var(--red)', margin: 0 }}>{error}</p>}
+        </div>
+        <div className="modal-foot">
+          <button className="btn ghost" onClick={onClose}>
+            Cancelar
+          </button>
+          <button className="btn" disabled={busy} onClick={() => void save()}>
+            Salvar rotina
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ── Disparo: Entradas → Confirmação com estimativa (§5.4) ──────────────────── */
+
+function RunWizard({
+  routine,
+  onClose,
+  onStarted,
+}: {
+  routine: Routine;
+  onClose: () => void;
+  onStarted: (run: BatchRun) => void;
+}): JSX.Element {
+  const { projects, templates, personas } = useApp();
+  const [folder, setFolder] = useState('');
+  const [glob, setGlob] = useState('*');
+  const [skipProcessed, setSkipProcessed] = useState(true);
+  const [files, setFiles] = useState<string[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const debounce = useRef<number | null>(null);
+
+  const project = projects.find((p) => p.project_id === routine.project_id);
+  const input: BatchInput = useMemo(
+    () => ({ kind: 'folder', relative_path: folder.trim(), glob: glob.trim() || '*' }),
+    [folder, glob],
+  );
+
+  // Preview vivo do conjunto: reconta os arquivos a cada mudança de pasta/glob.
+  useEffect(() => {
+    if (debounce.current !== null) window.clearTimeout(debounce.current);
+    debounce.current = window.setTimeout(() => {
+      client
+        .previewBatchInput(routine.project_id, input)
+        .then((f) => {
+          setFiles(f);
+          setError(null);
+        })
+        .catch((err) => setError((err as Error).message));
+    }, 300);
+    return () => {
+      if (debounce.current !== null) window.clearTimeout(debounce.current);
+    };
+  }, [routine.project_id, input]);
+
+  const actionLabel =
+    routine.action.kind === 'prompt_template'
+      ? `template "${templates.find((t) => t.template_id === (routine.action as { template_id: string }).template_id)?.title ?? '?'}"`
+      : `persona "${personas.find((p) => p.persona_id === (routine.action as { persona_id: string }).persona_id)?.name ?? '?'}"`;
+
+  const start = async (): Promise<void> => {
+    setBusy(true);
+    setError(null);
+    try {
+      const run = await client.startBatchRun(routine.routine_id, input, { skip_processed: skipProcessed });
+      onStarted(run);
+    } catch (err) {
+      setError((err as Error).message);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="scrim" onClick={onClose}>
+      <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-head">
+          <h3>Rodar &quot;{routine.name}&quot;</h3>
+          <button className="icon-btn" onClick={onClose} aria-label="Fechar">
+            <X size={16} />
+          </button>
+        </div>
+        <div className="modal-body stack">
+          <label className="form-field">
+            Pasta do workspace (vazio = raiz do projeto)
+            <input value={folder} onChange={(e) => setFolder(e.target.value)} placeholder="Ex.: documentos" />
+          </label>
+          <label className="form-field">
+            Filtro de arquivos (glob)
+            <input value={glob} onChange={(e) => setGlob(e.target.value)} placeholder="Ex.: *.pdf" />
+          </label>
+          <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13 }}>
+            <input type="checkbox" checked={skipProcessed} onChange={(e) => setSkipProcessed(e.target.checked)} />
+            Pular arquivos já processados com sucesso por esta rotina
+          </label>
+
+          <div className="card">
+            <strong style={{ fontSize: 13 }}>Confirmação</strong>
+            {files === null && !error && <p style={{ margin: '6px 0 0' }}>Contando arquivos…</p>}
+            {files !== null && (
+              <p style={{ margin: '6px 0 0' }}>
+                <strong>{files.length} arquivo(s)</strong> × {actionLabel} · projeto {project?.name ?? '?'} · rota{' '}
+                <strong>{ROUTE_LABEL[routine.inference_route]}</strong>
+                {routine.model ? ` · modelo ${routine.model}` : ' · modelo padrão do projeto'}
+              </p>
+            )}
+            {files && files.length > 0 && (
+              <p style={{ margin: '6px 0 0', fontSize: 12, opacity: 0.7 }}>
+                {files.slice(0, 5).join(' · ')}
+                {files.length > 5 ? ` · +${files.length - 5}…` : ''}
+              </p>
+            )}
+            <p style={{ margin: '6px 0 0', fontSize: 12, opacity: 0.7 }}>
+              Cada arquivo gera uma conversa auditável. Você pode parar o processamento a qualquer momento.
+            </p>
+          </div>
+          {error && <p style={{ color: 'var(--red)', margin: 0 }}>{error}</p>}
+        </div>
+        <div className="modal-foot">
+          <button className="btn ghost" onClick={onClose}>
+            Cancelar
+          </button>
+          <button className="btn" disabled={busy || !files || files.length === 0} onClick={() => void start()}>
+            <Play size={14} /> Iniciar agora
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ── Detalhe de execução: progresso, Parar/Retomar, sessão por item ─────────── */
+
+function RunDetail({
+  runId,
+  routineName,
+  onClose,
+  openSession,
+  hasSession,
+}: {
+  runId: string;
+  routineName: (id: string) => string;
+  onClose: () => void;
+  openSession: (sessionId: string) => void;
+  hasSession: (sessionId: string) => boolean;
+}): JSX.Element {
+  const { showToast } = useApp();
+  const [run, setRun] = useState<BatchRun | null>(null);
+  const [items, setItems] = useState<BatchRunItem[]>([]);
+
+  const reload = useCallback(async () => {
+    const [r, it] = await Promise.all([client.getBatchRun(runId), client.listBatchRunItems(runId)]);
+    setRun(r);
+    setItems(it);
+  }, [runId]);
+
+  useEffect(() => {
+    void reload();
+  }, [reload]);
+
+  useEffect(() => {
+    if (run?.status !== 'running') return;
+    const t = window.setInterval(() => void reload(), 1200);
+    return () => window.clearInterval(t);
+  }, [run?.status, reload]);
+
+  const done = items.filter((i) => i.status !== 'pending' && i.status !== 'running').length;
+
+  const itemIcon = (status: BatchRunItem['status']): JSX.Element => {
+    switch (status) {
+      case 'succeeded':
+        return <CircleCheck size={15} style={{ color: 'var(--green)' }} />;
+      case 'failed':
+        return <CircleX size={15} style={{ color: 'var(--red)' }} />;
+      case 'running':
+        return <Loader2 size={15} className="spin" />;
+      case 'skipped':
+      case 'cancelled':
+        return <CircleSlash size={15} style={{ opacity: 0.5 }} />;
+      default:
+        return <CircleSlash size={15} style={{ opacity: 0.25 }} />;
+    }
+  };
+
+  return (
+    <div className="scrim" onClick={onClose}>
+      <div className="modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 640 }}>
+        <div className="modal-head">
+          <h3>{run ? routineName(run.routine_id) : 'Execução'}</h3>
+          <button className="icon-btn" onClick={onClose} aria-label="Fechar">
+            <X size={16} />
+          </button>
+        </div>
+        <div className="modal-body stack">
+          {run && (
+            <div className="row-between">
+              <span className="tag" style={{ color: runStatusTone(run.status) }}>
+                {RUN_STATUS_LABEL[run.status]}
+              </span>
+              <span style={{ fontSize: 13, opacity: 0.8 }}>
+                {done}/{run.items_total} item(ns){run.summary ? ` · ${run.summary}` : ''}
+              </span>
+              <span style={{ display: 'flex', gap: 6 }}>
+                {run.status === 'running' && (
+                  <button
+                    className="btn ghost"
+                    onClick={() => {
+                      void client.stopBatchRun(runId).then(() => {
+                        showToast('Parada solicitada — o item atual será interrompido.');
+                        void reload();
+                      });
+                    }}
+                  >
+                    <Pause size={14} /> Parar
+                  </button>
+                )}
+                {run.status === 'paused' && (
+                  <button
+                    className="btn"
+                    onClick={() => {
+                      void client.resumeBatchRun(runId).then(() => void reload());
+                    }}
+                  >
+                    <Play size={14} /> Retomar
+                  </button>
+                )}
+              </span>
+            </div>
+          )}
+          <div className="stack" style={{ maxHeight: 380, overflowY: 'auto' }}>
+            {items.map((item) => (
+              <div key={item.item_id} className="card row-between">
+                <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start', minWidth: 0 }}>
+                  {itemIcon(item.status)}
+                  <div style={{ minWidth: 0 }}>
+                    <strong style={{ fontSize: 13 }}>{item.input_ref}</strong>
+                    <p style={{ margin: '2px 0 0', fontSize: 12, opacity: 0.75 }}>
+                      {ITEM_STATUS_LABEL[item.status]}
+                      {item.summary ? ` — ${item.summary}` : ''}
+                      {item.error && item.status === 'failed' ? ` — ${item.error}` : ''}
+                    </p>
+                  </div>
+                </div>
+                {item.session_id && (
+                  <button
+                    className="btn ghost"
+                    style={{ flexShrink: 0 }}
+                    onClick={() => {
+                      if (item.session_id) {
+                        onClose();
+                        openSession(item.session_id);
+                        if (!hasSession(item.session_id)) showToast('Abrindo conversa do item…');
+                      }
+                    }}
+                  >
+                    Abrir conversa
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

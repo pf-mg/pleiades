@@ -1,4 +1,4 @@
-import { Activity, BookOpen, Bot, Boxes, MessagesSquare, Moon, Puzzle, Server, Settings, Sun } from 'lucide-react';
+import { Activity, BookOpen, Bot, Boxes, ListChecks, MessagesSquare, Moon, Puzzle, Server, Settings, Sun } from 'lucide-react';
 import { useApp, type View } from '../store';
 import { APP_EYEBROW } from '@shared/brand';
 
@@ -7,6 +7,7 @@ const NAV_TOP: { view: View; label: string; Icon: typeof MessagesSquare }[] = [
   { view: 'conversa', label: 'Conversas', Icon: MessagesSquare },
   { view: 'assistentes', label: 'Assistentes', Icon: Bot },
   { view: 'prompts', label: 'Prompts', Icon: BookOpen },
+  { view: 'rotinas', label: 'Rotinas', Icon: ListChecks },
   { view: 'modelos', label: 'Modelos', Icon: Boxes },
   { view: 'skills', label: 'Skills', Icon: Puzzle },
 ];

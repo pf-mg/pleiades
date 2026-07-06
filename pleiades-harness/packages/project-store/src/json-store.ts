@@ -36,6 +36,10 @@ import {
   type ToolPackage,
   type ToolRegistryEntry,
   parseToolManifest,
+  Routine,
+  type BatchRun,
+  type BatchRunItem,
+  type SaveRoutineInput,
 } from '@pleiades/contracts';
 
 const iso = (): string => new Date().toISOString();
@@ -102,6 +106,9 @@ interface Persisted {
   promptTemplates?: PromptTemplate[];
   personas?: Persona[];
   dataSources?: DataSource[];
+  routines?: Routine[];
+  batchRuns?: BatchRun[];
+  batchRunItems?: Record<string, BatchRunItem[]>;
 }
 
 const DEFAULT_PI_MODEL = 'openai-codex/gpt-5.5';
@@ -762,6 +769,87 @@ export class JsonStore {
     return [...userTools, ...systemEntries];
   }
 
+  /* ── rotinas em batch (F6) ──────────────────────────────────────────────────── */
+  listRoutines(): Routine[] {
+    return structuredClone(this.state.routines ?? []).sort(
+      (a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at),
+    );
+  }
+  getRoutine(id: string): Routine | undefined {
+    return (this.state.routines ?? []).find((r) => r.routine_id === id);
+  }
+  saveRoutine(input: SaveRoutineInput, inferenceRoute: Routine['inference_route']): Routine {
+    if (!input.name.trim()) throw new Error('Informe um nome para a rotina.');
+    const list = (this.state.routines ??= []);
+    const existing = input.routine_id ? list.find((r) => r.routine_id === input.routine_id) : undefined;
+    // Rota travada na criação (spec §5.2): edição preserva a rota gravada, a menos que o
+    // patch a troque explicitamente — ato auditado pelo chamador.
+    const routine = Routine.parse({
+      ...(existing ?? {}),
+      ...input,
+      routine_id: existing?.routine_id ?? uid('rtn'),
+      inference_route: input.inference_route ?? existing?.inference_route ?? inferenceRoute,
+      last_run_at: existing?.last_run_at ?? null,
+      created_at: existing?.created_at ?? iso(),
+      updated_at: iso(),
+    });
+    if (existing) Object.assign(existing, routine);
+    else list.unshift(routine);
+    this.persist();
+    return structuredClone(routine);
+  }
+  deleteRoutine(id: string): void {
+    this.state.routines = (this.state.routines ?? []).filter((r) => r.routine_id !== id);
+    this.persist();
+  }
+  touchRoutineRun(id: string): void {
+    const r = (this.state.routines ?? []).find((x) => x.routine_id === id);
+    if (r) r.last_run_at = iso();
+    this.persist();
+  }
+
+  listBatchRuns(): BatchRun[] {
+    return structuredClone(this.state.batchRuns ?? []).sort(
+      (a, b) => Date.parse(b.created_at) - Date.parse(a.created_at),
+    );
+  }
+  getBatchRun(runId: string): BatchRun | null {
+    return structuredClone((this.state.batchRuns ?? []).find((r) => r.run_id === runId) ?? null);
+  }
+  createBatchRun(run: BatchRun, items: BatchRunItem[]): BatchRun {
+    (this.state.batchRuns ??= []).unshift(run);
+    (this.state.batchRunItems ??= {})[run.run_id] = items;
+    this.persist();
+    return structuredClone(run);
+  }
+  updateBatchRun(runId: string, patch: Partial<BatchRun>): BatchRun {
+    const run = (this.state.batchRuns ?? []).find((r) => r.run_id === runId);
+    if (!run) throw new Error('Execução não encontrada.');
+    Object.assign(run, patch);
+    this.persist();
+    return structuredClone(run);
+  }
+  listBatchRunItems(runId: string): BatchRunItem[] {
+    return structuredClone(this.state.batchRunItems?.[runId] ?? []);
+  }
+  updateBatchRunItem(runId: string, itemId: string, patch: Partial<BatchRunItem>): void {
+    const item = (this.state.batchRunItems?.[runId] ?? []).find((i) => i.item_id === itemId);
+    if (!item) throw new Error('Item da execução não encontrado.');
+    Object.assign(item, patch);
+    this.persist();
+  }
+  /** Arquivos já processados com sucesso por runs anteriores da rotina (idempotência). */
+  succeededItemRefs(routineId: string): Set<string> {
+    const refs = new Set<string>();
+    for (const run of this.state.batchRuns ?? []) {
+      if (run.routine_id !== routineId) continue;
+      for (const item of this.state.batchRunItems?.[run.run_id] ?? []) {
+        if (item.status === 'succeeded') refs.add(item.input_ref);
+      }
+    }
+    return refs;
+  }
+
   listAuditEvents(): AuditEvent[] {
     return structuredClone(this.state.audit).sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp));
   }
@@ -799,6 +887,15 @@ function normalizePersisted(state: Persisted): Persisted {
     // Sessões gravadas antes da F5 não têm os campos de vínculo de continuação.
     session.continued_from_session_id ??= null;
     session.continued_to_session_id ??= null;
+  }
+
+  // F6 — o app fechou no meio de um batch: o run volta como 'paused' (retomável), e
+  // itens que ficaram 'running' voltam a 'pending' para reexecução limpa.
+  for (const run of state.batchRuns ?? []) {
+    if (run.status === 'running') run.status = 'paused';
+    for (const item of state.batchRunItems?.[run.run_id] ?? []) {
+      if (item.status === 'running') item.status = 'pending';
+    }
   }
   return state;
 }

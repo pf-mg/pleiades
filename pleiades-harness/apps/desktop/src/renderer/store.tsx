@@ -36,7 +36,7 @@ import type {
 } from '@pleiades/contracts';
 import { getClient } from './client';
 
-export type View = 'conversa' | 'assistentes' | 'prompts' | 'modelos' | 'nodo' | 'skills' | 'atividade' | 'config';
+export type View = 'conversa' | 'assistentes' | 'prompts' | 'rotinas' | 'modelos' | 'nodo' | 'skills' | 'atividade' | 'config';
 
 /** Texto (+ menções) que um template pediu para inserir na composer da conversa ativa. */
 export interface ComposerInsert {
@@ -111,6 +111,8 @@ interface AppState {
   patchSession(patch: Partial<Session>): Promise<void>;
   deleteSession(id: string): Promise<void>;
   refreshStatus(): Promise<void>;
+  /** Recarrega a lista de sessões (ex.: sessões criadas pelo runner de rotinas F6). */
+  refreshSessions(): Promise<void>;
   refreshModels(): Promise<void>;
   installSkill(source: SkillInstallSource): Promise<SkillInstallResult>;
   setSkillEnabled(packageId: string, enabled: boolean): Promise<void>;
@@ -599,6 +601,10 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
     setStatus(await client.getSystemStatus());
   }, [client]);
 
+  const refreshSessions = useCallback(async () => {
+    setSessions(await client.listSessions());
+  }, [client]);
+
   const refreshModels = useCallback(async () => {
     setModels(await client.refreshModels());
   }, [client]);
@@ -829,6 +835,7 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
     patchSession,
     deleteSession,
     refreshStatus,
+    refreshSessions,
     refreshModels,
     installSkill,
     setSkillEnabled,

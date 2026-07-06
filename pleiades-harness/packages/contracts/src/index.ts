@@ -955,6 +955,197 @@ export function parsePromptTemplatesExport(json: string): PromptTemplate[] {
 }
 
 /* ────────────────────────────────────────────────────────────────────────────
+ * Rotinas em batch (F6, RF-018 recortado)
+ * Spec: docs/feature-f6-automacoes.md — a rotina define O QUÊ; o disparo define
+ * SOBRE O QUÊ (BatchInput) e QUANDO (BatchSchedule). Uma sessão auditável por item.
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+export const RoutineAction = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('prompt_template'), // F2
+    template_id: z.string(),
+    /**
+     * Mapeia campos do template a valores fixos ou ao item do batch:
+     * {"arquivo": "$item.file", "categorias": "ofício, contrato, laudo"}.
+     */
+    input_mapping: z.record(z.string()).default({}),
+  }),
+  z.object({
+    kind: z.literal('persona_task'), // F1
+    persona_id: z.string(),
+    /** Objetivo em linguagem natural; pode conter $item.file. */
+    task_prompt: z.string(),
+  }),
+]);
+export type RoutineAction = z.infer<typeof RoutineAction>;
+
+export const Routine = z.object({
+  routine_id: z.string(),
+  name: z.string(),
+  description: z.string().default(''),
+  project_id: z.string(), // rotina SEMPRE pertence a um projeto
+  action: RoutineAction,
+  /** Config de execução — nunca amplia o que o projeto/persona permitem. */
+  model: z.string().nullable().default(null), // null = padrão do projeto/persona
+  /** Rota de inferência travada na criação (invariante §5.2 da spec). */
+  inference_route: InferenceMode,
+  created_at: z.string(),
+  updated_at: z.string(),
+  last_run_at: z.string().nullable().default(null),
+});
+export type Routine = z.infer<typeof Routine>;
+
+/** Patch de criação/edição: nome, projeto e ação são obrigatórios; o resto tem default. */
+export type SaveRoutineInput = Partial<Routine> & {
+  name: string;
+  project_id: string;
+  action: RoutineAction;
+};
+
+/** O disparo diz SOBRE O QUÊ: pasta (com glob) ou seleção explícita de arquivos. */
+export const BatchInput = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('folder'),
+    relative_path: z.string(), // dentro do workspace ('' = raiz)
+    glob: z.string().default('*'),
+  }),
+  z.object({
+    kind: z.literal('files'),
+    relative_paths: z.array(z.string()).min(1),
+  }),
+]);
+export type BatchInput = z.infer<typeof BatchInput>;
+
+/** QUANDO: imediato (Fase 0) ou agendado pontual (Fase 1). */
+export const BatchSchedule = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('now') }),
+  z.object({
+    kind: z.literal('at'),
+    start_at: z.string(), // ISO, resolvido na criação do run
+    /** App fechado no horário: rodar na próxima abertura? */
+    run_on_next_launch: z.enum(['ask', 'run', 'skip']).default('ask'),
+  }),
+]);
+export type BatchSchedule = z.infer<typeof BatchSchedule>;
+
+export const BatchRunStatus = z.enum([
+  'scheduled', // aguardando horário (Fase 1)
+  'running',
+  'paused', // usuário parou (retomável)
+  'waiting_approval', // ≥1 item pendente de gate e nenhum item executável restante
+  'succeeded',
+  'completed_with_errors',
+  'cancelled',
+]);
+export type BatchRunStatus = z.infer<typeof BatchRunStatus>;
+
+export const BatchRun = z.object({
+  run_id: z.string(),
+  routine_id: z.string(),
+  project_id: z.string(),
+  input: BatchInput,
+  schedule: BatchSchedule,
+  /** Snapshot resolvido na confirmação: total de itens do lote. */
+  items_total: z.number().int(),
+  status: BatchRunStatus,
+  created_at: z.string(),
+  started_at: z.string().nullable().default(null),
+  finished_at: z.string().nullable().default(null),
+  /** Uma linha agregada p/ a lista (ex.: "12 ok · 1 erro · 2 pulados"). */
+  summary: z.string().default(''),
+});
+export type BatchRun = z.infer<typeof BatchRun>;
+
+export const BatchRunItem = z.object({
+  item_id: z.string(),
+  run_id: z.string(),
+  input_ref: z.string(), // caminho relativo do arquivo
+  session_id: z.string().nullable().default(null), // TODA execução de item é uma sessão
+  status: z.enum(['pending', 'running', 'succeeded', 'failed', 'waiting_approval', 'skipped', 'cancelled']),
+  error: z.string().nullable().default(null),
+  summary: z.string().default(''), // uma linha por item
+});
+export type BatchRunItem = z.infer<typeof BatchRunItem>;
+
+/** Token que referencia o arquivo do item em task_prompt/input_mapping. */
+export const BATCH_ITEM_FILE_TOKEN = '$item.file';
+
+/**
+ * Monta o conteúdo do turno de um item do batch: renderiza o template (com o token
+ * $item.file resolvido para uma menção @) ou o task_prompt da persona. O arquivo do
+ * item entra como menção anexada (attach: true) — mesmo mecanismo do "+" da Composer —
+ * para que seu conteúdo acompanhe o turno.
+ */
+export function buildBatchItemPrompt(
+  action: RoutineAction,
+  template: PromptTemplate | null,
+  filePath: string,
+): { content: string; mentions: FileMention[] } {
+  const name = filePath.split(/[/\\]/).pop() ?? filePath;
+  const mention: FileMention = {
+    file_id: `bf_${name}`,
+    label: `@${name}`,
+    relative_path: filePath,
+    hash: null,
+    size_bytes: null,
+    attach: true,
+  };
+  if (action.kind === 'persona_task') {
+    const content = action.task_prompt.split(BATCH_ITEM_FILE_TOKEN).join(`@${filePath}`);
+    return { content, mentions: [mention] };
+  }
+  if (!template) throw new Error('Template da rotina não encontrado.');
+  const values: Record<string, string> = {};
+  for (const [field, raw] of Object.entries(action.input_mapping)) {
+    values[field] = raw === BATCH_ITEM_FILE_TOKEN ? `@${filePath}` : raw;
+  }
+  // Campos sem mapeamento caem no default_value do template (se houver).
+  for (const field of template.fields) {
+    if (values[field.name] === undefined && field.default_value !== undefined) {
+      values[field.name] = field.default_value;
+    }
+  }
+  return { content: renderPromptBody(template.body, values), mentions: [mention] };
+}
+
+/** Converte um glob simples (* e ?) em RegExp sobre o nome do arquivo. */
+export function globToRegExp(glob: string): RegExp {
+  const escaped = glob
+    .trim()
+    .replace(/[.+^${}()|[\]\\]/g, '\\$&')
+    .replace(/\*/g, '[^/]*')
+    .replace(/\?/g, '[^/]');
+  return new RegExp(`^${escaped || '[^/]*'}$`, 'i');
+}
+
+/**
+ * Resolve um BatchInput contra a árvore do workspace: lista os caminhos relativos dos
+ * arquivos do lote, na ordem da árvore. Compartilhado entre backend real e mock (a UI
+ * usa o resultado na tela de confirmação com estimativa — invariante §5.4).
+ */
+export function resolveBatchInputFiles(tree: WorkspaceFile[], input: BatchInput, limit = 500): string[] {
+  if (input.kind === 'files') return input.relative_paths.slice(0, limit);
+  const base = input.relative_path.replace(/^[/\\]+|[/\\]+$/g, '');
+  const re = globToRegExp(input.glob);
+  const out: string[] = [];
+  const walk = (nodes: WorkspaceFile[]): void => {
+    for (const n of nodes) {
+      if (out.length >= limit) return;
+      if (n.kind === 'file') {
+        const rel = n.relative_path.replace(/^[/\\]+/, '');
+        const dir = rel.split(/[/\\]/).slice(0, -1).join('/');
+        const name = rel.split(/[/\\]/).pop() ?? rel;
+        if (dir === base && re.test(name)) out.push(rel);
+      } else if (n.children) {
+        walk(n.children);
+      }
+    }
+  };
+  walk(tree);
+  return out;
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
  * Gestão de foco — resumo de transição e medidor de contexto (F5, §12A.4)
  * Spec: docs/feature-f5-resumo-de-transicao.md
  * ──────────────────────────────────────────────────────────────────────────── */
@@ -1181,6 +1372,27 @@ export interface PleiadesClient {
   removeToolPackage(toolId: string): Promise<ToolPackage[]>;
   /** Diagnóstico: verifica requirements (binários, pacotes python) com resultado acionável (RF-020). */
   checkToolRequirements(toolId: string): Promise<ToolRequirementsResult>;
+
+  /** Rotinas em batch (F6) — a rotina define o quê; o disparo define sobre o quê. */
+  listRoutines(): Promise<Routine[]>;
+  /** Cria (sem routine_id) ou atualiza (com routine_id) uma rotina. */
+  saveRoutine(input: SaveRoutineInput): Promise<Routine>;
+  deleteRoutine(routineId: string): Promise<void>;
+  /** Resolve o conjunto de entradas para a tela de confirmação (contagem/lista de itens). */
+  previewBatchInput(projectId: string, input: BatchInput): Promise<string[]>;
+  /** Cria o run (após a confirmação com estimativa) e inicia a execução serial. */
+  startBatchRun(
+    routineId: string,
+    input: BatchInput,
+    options?: { skip_processed?: boolean },
+  ): Promise<BatchRun>;
+  listBatchRuns(): Promise<BatchRun[]>;
+  getBatchRun(runId: string): Promise<BatchRun | null>;
+  listBatchRunItems(runId: string): Promise<BatchRunItem[]>;
+  /** Para o run em < 1 s preservando estado (status 'paused', retomável). */
+  stopBatchRun(runId: string): Promise<void>;
+  /** Retoma um run pausado do próximo item pendente. */
+  resumeBatchRun(runId: string): Promise<BatchRun>;
 
   /** Análise de dados (F4) — fontes tabulares registradas como views no DuckDB do projeto. */
   listDataSources(projectId: string): Promise<DataSource[]>;

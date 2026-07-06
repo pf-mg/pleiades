@@ -246,15 +246,16 @@ export const BatchRunItem = z.object({
 - Re-disparo sobre a mesma pasta pula os itens já processados com sucesso
   (ou pergunta, conforme configuração).
 
-## 10. Questões em aberto
+## 10. Questões decididas (2026-07-06)
 
-1. Relatórios com saída em arquivo: template de saída — posição atual: F2 gera
-   markdown; conversão docx é ferramenta F7 separada. Confirmar ao implementar.
-2. Pendência de gate antiga (run agendado de dias atrás): expira? Notifica de
-   novo? Proposta: nunca expira sozinha, mas a fila mostra idade e permite
-   cancelar em lote.
-3. Orçamento por run para rotas pagas (limite de tokens/custo estimado com
-   aborto automático ao exceder): incluir já na Fase 0 ou aguardar telemetria?
+1. **Saída de relatórios em arquivo:** F2/rotina gera markdown no workspace;
+   conversão para docx é ferramenta F7 separada, aplicada depois.
+2. **Pendências de gate antigas:** nunca expiram sozinhas — nenhuma decisão
+   automática. A fila mostra a idade de cada pendência e oferece cancelamento
+   em lote.
+3. **Orçamento de custo por run:** adiado. Fase 0 mostra apenas a estimativa na
+   confirmação (+ botão Parar). Limite com aborto automático entra depois, com
+   telemetria real de custos.
 
 ---
 

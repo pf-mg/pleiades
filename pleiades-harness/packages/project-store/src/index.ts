@@ -31,6 +31,10 @@ import {
   type ToolPackage,
   type ToolRequirementsResult,
   type WorkspaceFile,
+  Routine,
+  type BatchRun,
+  type BatchRunItem,
+  type SaveRoutineInput,
 } from '@pleiades/contracts';
 
 let idSeq = 0;
@@ -101,6 +105,9 @@ export class ProjectStore {
   private promptTemplates: PromptTemplate[] = [];
   private personas: Persona[] = [];
   private dataSources: DataSource[] = [];
+  private routines: Routine[] = [];
+  private batchRuns: BatchRun[] = [];
+  private batchRunItems = new Map<string, BatchRunItem[]>();
 
   constructor() {
     this.seed();
@@ -489,6 +496,76 @@ export class ProjectStore {
     return structuredClone(src);
   }
 
+  /* ── rotinas em batch (F6 — mock em memória, mesma superfície do JsonStore) ── */
+  listRoutines(): Routine[] {
+    return structuredClone(this.routines).sort(
+      (a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at),
+    );
+  }
+  getRoutine(id: string): Routine | undefined {
+    return this.routines.find((r) => r.routine_id === id);
+  }
+  saveRoutine(input: SaveRoutineInput, inferenceRoute: Routine['inference_route']): Routine {
+    if (!input.name.trim()) throw new Error('Informe um nome para a rotina.');
+    const existing = input.routine_id ? this.getRoutine(input.routine_id) : undefined;
+    const routine = Routine.parse({
+      ...(existing ?? {}),
+      ...input,
+      routine_id: existing?.routine_id ?? uid('rtn'),
+      inference_route: input.inference_route ?? existing?.inference_route ?? inferenceRoute,
+      last_run_at: existing?.last_run_at ?? null,
+      created_at: existing?.created_at ?? iso(),
+      updated_at: iso(),
+    });
+    if (existing) Object.assign(existing, routine);
+    else this.routines.unshift(routine);
+    return structuredClone(routine);
+  }
+  deleteRoutine(id: string): void {
+    this.routines = this.routines.filter((r) => r.routine_id !== id);
+  }
+  touchRoutineRun(id: string): void {
+    const r = this.routines.find((x) => x.routine_id === id);
+    if (r) r.last_run_at = iso();
+  }
+  listBatchRuns(): BatchRun[] {
+    return structuredClone(this.batchRuns).sort(
+      (a, b) => Date.parse(b.created_at) - Date.parse(a.created_at),
+    );
+  }
+  getBatchRun(runId: string): BatchRun | null {
+    return structuredClone(this.batchRuns.find((r) => r.run_id === runId) ?? null);
+  }
+  createBatchRun(run: BatchRun, items: BatchRunItem[]): BatchRun {
+    this.batchRuns.unshift(run);
+    this.batchRunItems.set(run.run_id, items);
+    return structuredClone(run);
+  }
+  updateBatchRun(runId: string, patch: Partial<BatchRun>): BatchRun {
+    const run = this.batchRuns.find((r) => r.run_id === runId);
+    if (!run) throw new Error('Execução não encontrada.');
+    Object.assign(run, patch);
+    return structuredClone(run);
+  }
+  listBatchRunItems(runId: string): BatchRunItem[] {
+    return structuredClone(this.batchRunItems.get(runId) ?? []);
+  }
+  updateBatchRunItem(runId: string, itemId: string, patch: Partial<BatchRunItem>): void {
+    const item = (this.batchRunItems.get(runId) ?? []).find((i) => i.item_id === itemId);
+    if (!item) throw new Error('Item da execução não encontrado.');
+    Object.assign(item, patch);
+  }
+  succeededItemRefs(routineId: string): Set<string> {
+    const refs = new Set<string>();
+    for (const run of this.batchRuns) {
+      if (run.routine_id !== routineId) continue;
+      for (const item of this.batchRunItems.get(run.run_id) ?? []) {
+        if (item.status === 'succeeded') refs.add(item.input_ref);
+      }
+    }
+    return refs;
+  }
+
   listAuditEvents(): AuditEvent[] {
     return structuredClone(this.audit).sort(
       (a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp),
@@ -662,6 +739,26 @@ export class ProjectStore {
         created_at: iso(-30 * DAY),
         updated_at: iso(-10 * DAY),
         usage_count: 31,
+      }),
+    ];
+
+    // F6 — rotina de exemplo ligada ao template de classificação (preview:web).
+    this.routines = [
+      Routine.parse({
+        routine_id: 'rtn_triagem',
+        name: 'Triagem da pasta de entrada',
+        description: 'Classifica cada documento recebido nas categorias periciais padrão.',
+        project_id: 'proj_marola',
+        action: {
+          kind: 'prompt_template',
+          template_id: 'tpl_classificacao',
+          input_mapping: { arquivo: '$item.file', categorias: 'ofício, contrato, laudo, mídia, outros' },
+        },
+        model: null,
+        inference_route: 'local_only',
+        created_at: iso(-8 * DAY),
+        updated_at: iso(-2 * DAY),
+        last_run_at: null,
       }),
     ];
 

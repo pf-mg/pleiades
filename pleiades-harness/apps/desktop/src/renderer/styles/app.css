@@ -2803,3 +2803,8 @@ pre.data-sql {
     display: none;
   }
 }
+
+/* ── Rotinas (F6) ────────────────────────────────────────────────────────── */
+.spin {
+  animation: spin 0.9s linear infinite;
+}
