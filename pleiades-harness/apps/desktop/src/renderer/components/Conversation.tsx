@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { Bot, ChevronDown, Folder, Forward, Pencil, Trash2 } from 'lucide-react';
+import { AlertTriangle, Bot, ChevronDown, Folder, Forward, Pencil, Trash2 } from 'lucide-react';
 import {
   effectiveAllowedPaths,
+  SYSTEM_PERSONA_ANALISTA_ID,
+  SYSTEM_PERSONA_ANALISTA_PUBLICOS_ID,
   type Persona,
   type Session,
   type WorkspaceFile,
 } from '@pleiades/contracts';
 import { useActiveProject, useActiveSession, useApp } from '../store';
 import { getClient } from '../client';
-import { MODE_BY_PROVIDER, SECRECY_LABEL, personaColorVar } from '../util';
+import { MODE_BY_PROVIDER, SECRECY_LABEL, isSmallModelForAnalysis, personaColorVar } from '../util';
 import { PathPill } from './common';
 import { Message } from './Message';
 import { Composer } from './Composer';
@@ -23,7 +25,8 @@ const SUGGESTIONS = [
 ];
 
 export function Conversation(): JSX.Element {
-  const { messages, activeSessionId, status, deleteSession, insertToComposer, patchSession, toolCalls, personas } = useApp();
+  const { messages, activeSessionId, status, deleteSession, insertToComposer, patchSession, toolCalls, personas, models } =
+    useApp();
   const session = useActiveSession();
   const project = useActiveProject();
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -38,11 +41,40 @@ export function Conversation(): JSX.Element {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [showHandoff, setShowHandoff] = useState(false);
   const [workspaceFiles, setWorkspaceFiles] = useState<WorkspaceFile[]>([]);
+  const [hasDataSources, setHasDataSources] = useState(false);
 
   const list = activeSessionId ? messages[activeSessionId] ?? [] : [];
   const activePersona = session?.persona_id
     ? personas.find((p) => p.persona_id === session.persona_id) ?? null
     : null;
+
+  // F4 §3.4 — "modo de análise" ativo: persona de sistema "Analista de Dados" (qualquer
+  // teto) ou projeto já com fontes de dados registradas (análise ad-hoc, RF-020).
+  const analysisModeActive =
+    activePersona?.persona_id === SYSTEM_PERSONA_ANALISTA_ID ||
+    activePersona?.persona_id === SYSTEM_PERSONA_ANALISTA_PUBLICOS_ID ||
+    hasDataSources;
+  const activeModel = session ? models.find((m) => m.model_id === session.model) : undefined;
+  const showSmallModelWarning = analysisModeActive && isSmallModelForAnalysis(activeModel);
+
+  useEffect(() => {
+    if (!project) {
+      setHasDataSources(false);
+      return;
+    }
+    let alive = true;
+    void getClient()
+      .listDataSources(project.project_id)
+      .then((sources) => {
+        if (alive) setHasDataSources(sources.length > 0);
+      })
+      .catch(() => {
+        if (alive) setHasDataSources(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [project?.project_id]);
   const latestCompletedAssistantId = latestCompletedAssistantMessageId(list);
   const fileContext = useMemo(
     () => (project ? { rootPath: project.root_path, files: workspaceFiles } : undefined),
@@ -282,6 +314,16 @@ export function Conversation(): JSX.Element {
               </button>
             </div>
           </header>
+
+          {showSmallModelWarning && (
+            <div className="banner" style={{ margin: '0 20px 10px' }}>
+              <AlertTriangle size={16} />
+              <span>
+                <b>{activeModel?.display_name ?? session.model}</b> é um modelo pequeno e pode gerar SQL incorreto
+                para análise de dados — confira os resultados ou troque de modelo no seletor abaixo.
+              </span>
+            </div>
+          )}
 
           <div className="messages" ref={scrollRef}>
             {list.length === 0 ? (

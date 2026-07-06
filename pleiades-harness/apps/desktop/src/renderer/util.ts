@@ -1,4 +1,4 @@
-import type { InferenceMode, InferencePath, ModelProvider, SecrecyProfile } from '@pleiades/contracts';
+import type { InferenceMode, InferencePath, ModelEndpoint, ModelProvider, SecrecyProfile } from '@pleiades/contracts';
 
 /** Compact pt-BR relative time, right-aligned in the sidebar (§12.3). */
 export function relativeTime(iso: string): string {
@@ -97,6 +97,22 @@ export const SECRECY_LABEL: Record<SecrecyProfile, string> = {
   pi_subscriptions_allowed: 'Assinaturas externas permitidas',
   mixed_controlled: 'Misto controlado',
 };
+
+/**
+ * F4 §3.4 — heurística de "modelo fraco para SQL": < 20b de parâmetros (detectado no
+ * model_id/display_name, ex. "qwen2.5:14b") ou contexto pequeno (< 8192 tokens). Cloud
+ * models tipicamente não batem nenhum dos dois padrões e não disparam o aviso.
+ */
+export function isSmallModelForAnalysis(model: ModelEndpoint | null | undefined): boolean {
+  if (!model) return false;
+  const sizeMatch = `${model.model_id} ${model.display_name}`.match(/(\d+(?:\.\d+)?)\s*b\b/i);
+  if (sizeMatch) {
+    const billions = Number(sizeMatch[1]);
+    if (Number.isFinite(billions) && billions < 20) return true;
+  }
+  if (model.context_window != null && model.context_window < 8192) return true;
+  return false;
+}
 
 /** Cor da persona (F1) → var do tema. Nomes fora da paleta caem no violeta. */
 export function personaColorVar(color: string): string {

@@ -33,15 +33,25 @@ import {
   type SystemStatus,
   type ToolPackage,
   type WorkspaceFile,
+  type WorkspaceFileContent,
 } from '@pleiades/contracts';
 import { OllamaClient, type ChatTurn } from '@pleiades/core/ollama';
 import { JsonStore } from '@pleiades/project-store/json-store';
 import { listWorkspaceFiles, readMention } from '@pleiades/project-store/fs-workspace';
 import { getGitState } from '@pleiades/project-store/git';
 import {
+  DEFAULT_ANALYSIS_ROW_LIMIT,
+  DEFAULT_ANALYSIS_SAMPLE_LIMIT,
+  DEFAULT_ANALYSIS_TIMEOUT_SECONDS,
   DEFAULT_PI_TIMEOUT_SECONDS,
   type HarnessSettings,
+  MAX_ANALYSIS_ROW_LIMIT,
+  MAX_ANALYSIS_SAMPLE_LIMIT,
+  MAX_ANALYSIS_TIMEOUT_SECONDS,
   MAX_PI_TIMEOUT_SECONDS,
+  MIN_ANALYSIS_ROW_LIMIT,
+  MIN_ANALYSIS_SAMPLE_LIMIT,
+  MIN_ANALYSIS_TIMEOUT_SECONDS,
   MIN_PI_TIMEOUT_SECONDS,
   loadSettings,
   saveSettings,
@@ -71,11 +81,17 @@ export function createRealBackend(): Backend {
   pruneToolRegistries();
 
   /** Build the UI-facing settings snapshot (status-only fields, never secrets). */
-  const appSettings = (): AppSettings => ({
-    piTimeoutSeconds: loadSettings().piTimeoutSeconds ?? DEFAULT_PI_TIMEOUT_SECONDS,
-    openRouterKeyConfigured: isOpenRouterKeyConfigured(),
-    providerKeysConfigured: configuredProviderKeys(PROVIDER_KEY_IDS),
-  });
+  const appSettings = (): AppSettings => {
+    const s = loadSettings();
+    return {
+      piTimeoutSeconds: s.piTimeoutSeconds ?? DEFAULT_PI_TIMEOUT_SECONDS,
+      openRouterKeyConfigured: isOpenRouterKeyConfigured(),
+      providerKeysConfigured: configuredProviderKeys(PROVIDER_KEY_IDS),
+      analysisRowLimit: s.analysisRowLimit ?? DEFAULT_ANALYSIS_ROW_LIMIT,
+      analysisSampleLimit: s.analysisSampleLimit ?? DEFAULT_ANALYSIS_SAMPLE_LIMIT,
+      analysisTimeoutSeconds: s.analysisTimeoutSeconds ?? DEFAULT_ANALYSIS_TIMEOUT_SECONDS,
+    };
+  };
 
   let models: ModelEndpoint[] = [];
   let serverKicked = false;
@@ -157,7 +173,11 @@ export function createRealBackend(): Backend {
    * projeto já tem fontes de dados registradas (análise ad-hoc sem trocar de persona).
    */
   function resolveToolsForSession(session: Session, projectId: string): ReturnType<typeof store.resolveSessionTools> {
-    const allSystem = systemToolRegistryEntries(process.execPath, dataToolsDir());
+    const allSystem = systemToolRegistryEntries(
+      process.execPath,
+      dataToolsDir(),
+      loadSettings().analysisTimeoutSeconds ?? DEFAULT_ANALYSIS_TIMEOUT_SECONDS,
+    );
     const hasData = store.listDataSources(projectId).length > 0;
     const systemEntries = allSystem.filter(
       (e) => hasData || session.enabled_tool_ids.includes(e.tool_package_id),
@@ -165,7 +185,7 @@ export function createRealBackend(): Backend {
     return store.resolveSessionTools(session, systemEntries);
   }
 
-  const TABULAR_EXTS = ['.csv', '.tsv', '.parquet', '.pq'];
+  const TABULAR_EXTS = ['.csv', '.tsv', '.parquet', '.pq', '.xlsx', '.xls'];
   const AUTO_REGISTER_LIMIT = 25;
 
   /** Aplaina a árvore do workspace nos caminhos relativos de arquivos tabulares. */
@@ -429,6 +449,24 @@ export function createRealBackend(): Backend {
           Math.max(MIN_PI_TIMEOUT_SECONDS, Math.round(patch.piTimeoutSeconds)),
         );
       }
+      if (patch.analysisRowLimit !== undefined) {
+        next.analysisRowLimit = Math.min(
+          MAX_ANALYSIS_ROW_LIMIT,
+          Math.max(MIN_ANALYSIS_ROW_LIMIT, Math.round(patch.analysisRowLimit)),
+        );
+      }
+      if (patch.analysisSampleLimit !== undefined) {
+        next.analysisSampleLimit = Math.min(
+          MAX_ANALYSIS_SAMPLE_LIMIT,
+          Math.max(MIN_ANALYSIS_SAMPLE_LIMIT, Math.round(patch.analysisSampleLimit)),
+        );
+      }
+      if (patch.analysisTimeoutSeconds !== undefined) {
+        next.analysisTimeoutSeconds = Math.min(
+          MAX_ANALYSIS_TIMEOUT_SECONDS,
+          Math.max(MIN_ANALYSIS_TIMEOUT_SECONDS, Math.round(patch.analysisTimeoutSeconds)),
+        );
+      }
       const merged = saveSettings(next);
       store.pushAudit('settings.update', `Timeout do Pi: ${merged.piTimeoutSeconds ?? DEFAULT_PI_TIMEOUT_SECONDS}s`, 'info');
       return appSettings();
@@ -478,6 +516,11 @@ export function createRealBackend(): Backend {
       } catch {
         return [];
       }
+    },
+    async readWorkspaceFile(projectId: string, relativePath: string): Promise<WorkspaceFileContent> {
+      const project = store.getProject(projectId);
+      if (!project) return { relative_path: relativePath, ok: false, text: '', truncated: false, reason: 'Projeto não encontrado.' };
+      return readMention(project.root_path, relativePath);
     },
 
     async listSessions(): Promise<Session[]> {

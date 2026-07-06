@@ -6,6 +6,7 @@ import {
   FolderOpen,
   GitBranch,
   GitCommitHorizontal,
+  MessageSquarePlus,
   Plus,
   Puzzle,
   RefreshCw,
@@ -22,6 +23,7 @@ import { WorkspaceFileActions } from './common';
 type Tab = 'arquivos' | 'git' | 'dados' | 'skills' | 'tools';
 
 const DATA_EXTS = ['.csv', '.tsv', '.parquet', '.pq', '.xlsx', '.xls', '.sqlite', '.db'];
+const PROMPT_EXTS = ['.md', '.txt'];
 
 export function ContextPanel({
   project,
@@ -134,6 +136,17 @@ function TreeNode({
   project: Project;
 }): JSX.Element {
   const [open, setOpen] = useState(depth < 1);
+  const { insertToComposer } = useApp();
+
+  const loadPrompt = async (): Promise<void> => {
+    const res = await getClient().readWorkspaceFile(project.project_id, node.relative_path);
+    if (!res.ok) {
+      window.alert(`Não foi possível carregar "${node.name}": ${res.reason ?? 'erro desconhecido'}`);
+      return;
+    }
+    insertToComposer(res.text);
+  };
+
   if (node.kind === 'more') {
     return (
       <div className="tree-node tree-more" aria-hidden="true">
@@ -183,17 +196,32 @@ function TreeNode({
       </div>
     );
   }
+  const isPrompt = PROMPT_EXTS.some((ext) => node.name.toLowerCase().endsWith(ext));
+
   return (
     <div className="tree-node tree-file" title={node.relative_path}>
       <span style={{ width: 13, flex: '0 0 auto' }} />
       <FileIcon size={14} color="var(--muted)" />
       <span className="fname">{node.name}</span>
       <span className="fsize">{fileSize(node.size_bytes)}</span>
-      <WorkspaceFileActions
-        className="tree-node-actions"
-        rootPath={project.root_path}
-        relativePath={node.relative_path}
-      />
+      <span className="tree-node-actions">
+        {isPrompt && (
+          <button
+            type="button"
+            className="file-ref-action"
+            title="Carregar como prompt no compositor"
+            aria-label={`Carregar ${node.name} como prompt`}
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              void loadPrompt();
+            }}
+          >
+            <MessageSquarePlus size={13} />
+          </button>
+        )}
+        <WorkspaceFileActions className="tree-node-actions-inner" rootPath={project.root_path} relativePath={node.relative_path} />
+      </span>
     </div>
   );
 }

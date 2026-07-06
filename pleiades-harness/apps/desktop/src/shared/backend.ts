@@ -27,6 +27,7 @@ import {
   type SkillPackage,
   type SystemStatus,
   type WorkspaceFile,
+  type WorkspaceFileContent,
 } from '@pleiades/contracts';
 import { ModelInventory, seedSystemStatus } from '@pleiades/core';
 import { HarnessAdapter } from '@pleiades/harness-adapter';
@@ -42,7 +43,14 @@ export function createBackend(): Backend {
   const inventory = new ModelInventory();
   const adapter = new HarnessAdapter();
   const status: SystemStatus = seedSystemStatus();
-  const mockSettings: AppSettings = { piTimeoutSeconds: 300, openRouterKeyConfigured: false, providerKeysConfigured: {} };
+  const mockSettings: AppSettings = {
+    piTimeoutSeconds: 300,
+    openRouterKeyConfigured: false,
+    providerKeysConfigured: {},
+    analysisRowLimit: 10_000,
+    analysisSampleLimit: 200,
+    analysisTimeoutSeconds: 30,
+  };
 
   // Accumulate assistant text from the event stream so it can be persisted on `done`.
   const drafts = new Map<string, { content: string; started_at: string }>();
@@ -134,6 +142,18 @@ export function createBackend(): Backend {
     },
     async listWorkspaceFiles(projectId: string): Promise<WorkspaceFile[]> {
       return store.listWorkspaceFiles(projectId);
+    },
+    async readWorkspaceFile(_projectId: string, relativePath: string): Promise<WorkspaceFileContent> {
+      const isPrompt = /\.(md|txt)$/i.test(relativePath);
+      if (!isPrompt) {
+        return { relative_path: relativePath, ok: false, text: '', truncated: false, reason: 'Formato não suportado.' };
+      }
+      return {
+        relative_path: relativePath,
+        ok: true,
+        truncated: false,
+        text: `Conteúdo simulado de "${relativePath}" (preview:web não lê o disco real).`,
+      };
     },
 
     async listSessions(): Promise<Session[]> {
