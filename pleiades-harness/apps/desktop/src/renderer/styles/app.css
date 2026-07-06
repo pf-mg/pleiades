@@ -166,6 +166,20 @@ select {
 .sidebar-scroll {
   overflow-y: auto;
   padding: 2px var(--space-2) 16px;
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+/* empurra o dock para o rodapé do painel de navegação quando a lista é curta,
+   e gruda no fundo da área visível (scroll) quando a lista é longa */
+.show-archived-dock {
+  margin-top: auto;
+  position: sticky;
+  bottom: 4px;
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 12px;
+  pointer-events: none;
 }
 .group-label {
   display: flex;
@@ -333,6 +347,15 @@ select {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.project[data-archived] .project-head .pname {
+  opacity: 0.6;
+  font-style: italic;
+}
+.project-head .archived-tag {
+  font-weight: 400;
+  font-style: normal;
+  opacity: 0.8;
 }
 .project-head .secrecy-dot {
   width: 7px;
@@ -2178,6 +2201,26 @@ pre.data-sql {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.show-archived-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--muted);
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+  background: color-mix(in srgb, var(--paper) 88%, transparent);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 5px 10px;
+  pointer-events: auto;
+}
+.show-archived-toggle input {
+  cursor: pointer;
+  flex: 0 0 auto;
 }
 
 /* ── Empty state ─────────────────────────────────────────────────────────── */

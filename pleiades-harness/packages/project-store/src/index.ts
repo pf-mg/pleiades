@@ -137,6 +137,7 @@ export class ProjectStore {
       git_policy: input.git_policy,
       permission_profile: input.permission_profile,
       allowed_tools: ['ler', 'buscar', 'aplicar_patch', 'rodar_comando'],
+      archived: false,
     };
     this.projects.push(project);
     this.files.set(project.project_id, []);
@@ -518,6 +519,7 @@ export class ProjectStore {
       git_policy: 'manual',
       permission_profile: 'trusted_workspace',
       allowed_tools: ['ler', 'buscar', 'aplicar_patch', 'rodar_comando'],
+      archived: false,
     };
     const acervo: Project = {
       project_id: 'proj_acervo',
@@ -538,6 +540,7 @@ export class ProjectStore {
       git_policy: 'auto_on_approval',
       permission_profile: 'conservative',
       allowed_tools: ['ler', 'buscar'],
+      archived: false,
     };
     this.projects = [marola, acervo];
 
