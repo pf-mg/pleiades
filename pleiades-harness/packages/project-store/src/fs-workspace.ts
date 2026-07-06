@@ -78,6 +78,49 @@ export function listWorkspaceFiles(root: string): WorkspaceFile[] {
   return walk(base, '', 0);
 }
 
+/**
+ * Full-tree substring search for the @-mention/attach picker (RF-011). Unlike `listWorkspaceFiles`
+ * (capped at `MAX_PER_DIR` per folder for the Files tab display), this walks every directory so a
+ * file past that display cutoff can still be found and mentioned/attached — it just never shows
+ * up in the Files tab tree itself. Still bounded by `MAX_ENTRIES`/`MAX_DEPTH` for pathological repos.
+ */
+export function searchWorkspaceFiles(root: string, query: string, limit = 30): WorkspaceFile[] {
+  const base = resolveRoot(root);
+  const q = query.trim().toLowerCase();
+  const results: WorkspaceFile[] = [];
+  let count = 0;
+
+  const walk = (dir: string, rel: string, depth: number): void => {
+    if (results.length >= limit || depth > MAX_DEPTH || count > MAX_ENTRIES) return;
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      if (results.length >= limit || ++count > MAX_ENTRIES) return;
+      if (IGNORE.has(e.name) || e.name.startsWith('.')) continue;
+      const childRel = rel ? `${rel}/${e.name}` : e.name;
+      const abs = path.join(dir, e.name);
+      if (e.isDirectory()) {
+        walk(abs, childRel, depth + 1);
+      } else if (e.isFile() && (!q || childRel.toLowerCase().includes(q))) {
+        let size: number | null = null;
+        try {
+          size = fs.statSync(abs).size;
+        } catch {
+          /* ignore */
+        }
+        results.push({ file_id: childRel, name: e.name, relative_path: childRel, kind: 'file', size_bytes: size });
+      }
+    }
+  };
+
+  walk(base, '', 0);
+  return results;
+}
+
 export interface MentionContent {
   relative_path: string;
   ok: boolean;

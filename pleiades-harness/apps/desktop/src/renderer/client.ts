@@ -56,6 +56,7 @@ function ipcClient(bridge: PleiadesBridge): PleiadesClient {
     deleteProject: (id) => inv('deleteProject', id),
     getGitState: (id) => inv('getGitState', id),
     listWorkspaceFiles: (id) => inv('listWorkspaceFiles', id),
+    searchWorkspaceFiles: (id, query) => inv('searchWorkspaceFiles', id, query),
     readWorkspaceFile: (projectId, relativePath) => inv('readWorkspaceFile', projectId, relativePath),
     listSessions: () => inv('listSessions'),
     getSession: (id) => inv('getSession', id),

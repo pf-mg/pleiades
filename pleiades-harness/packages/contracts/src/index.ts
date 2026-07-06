@@ -497,6 +497,10 @@ export const FileMention = z.object({
   relative_path: z.string(),
   hash: z.string().nullable().default(null),
   size_bytes: z.number().int().nonnegative().nullable().default(null),
+  /** True only when added via the dedicated "+" attach action: its content is sent with the
+   *  turn. A plain "@" reference (typed or autocompleted) defaults to false — text only, no
+   *  content read or transmitted. */
+  attach: z.boolean().default(false),
 });
 export type FileMention = z.infer<typeof FileMention>;
 
@@ -1113,6 +1117,11 @@ export interface PleiadesClient {
   deleteProject(id: string): Promise<void>;
   getGitState(projectId: string): Promise<GitProjectState | null>;
   listWorkspaceFiles(projectId: string): Promise<WorkspaceFile[]>;
+  /**
+   * Full-tree substring search for the @-mention/attach picker — unlike `listWorkspaceFiles`
+   * (capped per folder for the Files tab display), this can find files past that cutoff.
+   */
+  searchWorkspaceFiles(projectId: string, query: string): Promise<WorkspaceFile[]>;
   /** Lê o texto de um arquivo do workspace (ex.: "Carregar prompt" a partir de .md/.txt). */
   readWorkspaceFile(projectId: string, relativePath: string): Promise<WorkspaceFileContent>;
 

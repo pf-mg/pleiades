@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { BookOpen, Check, Copy, FileText, Trash2 } from 'lucide-react';
+import { BookOpen, Check, Copy, FileText, Paperclip, Trash2 } from 'lucide-react';
 import type { ApprovalScope } from '@pleiades/contracts';
 import { useActiveSession, useApp, type UiMessage } from '../store';
 import { durationBetween, fullTimestamp, messageTimestamp, personaColorVar } from '../util';
@@ -214,8 +214,13 @@ export function Message({
       {isUser && m.mentions.length > 0 && (
         <div className="mention-chips" style={{ marginBottom: 0 }}>
           {m.mentions.map((mn) => (
-            <span className="chip" key={mn.file_id} style={{ cursor: 'default' }}>
-              <FileText size={12} /> {mn.relative_path}
+            <span
+              className="chip"
+              key={mn.file_id}
+              style={{ cursor: 'default' }}
+              title={mn.attach ? 'Conteúdo foi anexado a esta mensagem' : 'Só referência — conteúdo não foi enviado'}
+            >
+              {mn.attach ? <Paperclip size={12} /> : <FileText size={12} />} {mn.relative_path}
             </span>
           ))}
         </div>

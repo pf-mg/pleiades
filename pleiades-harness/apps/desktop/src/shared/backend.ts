@@ -181,6 +181,18 @@ export function createBackend(): Backend {
     async listWorkspaceFiles(projectId: string): Promise<WorkspaceFile[]> {
       return store.listWorkspaceFiles(projectId);
     },
+    async searchWorkspaceFiles(projectId: string, query: string): Promise<WorkspaceFile[]> {
+      const q = query.trim().toLowerCase();
+      const flat: WorkspaceFile[] = [];
+      const walk = (nodes: WorkspaceFile[]): void => {
+        for (const n of nodes) {
+          if (n.kind === 'file' && (!q || n.relative_path.toLowerCase().includes(q))) flat.push(n);
+          if (n.children) walk(n.children);
+        }
+      };
+      walk(store.listWorkspaceFiles(projectId));
+      return flat.slice(0, 30);
+    },
     async readWorkspaceFile(_projectId: string, relativePath: string): Promise<WorkspaceFileContent> {
       const isPrompt = /\.(md|txt)$/i.test(relativePath);
       if (!isPrompt) {

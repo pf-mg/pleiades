@@ -37,7 +37,7 @@ import {
 } from '@pleiades/contracts';
 import { OllamaClient, type ChatTurn } from '@pleiades/core/ollama';
 import { JsonStore } from '@pleiades/project-store/json-store';
-import { listWorkspaceFiles, readMention } from '@pleiades/project-store/fs-workspace';
+import { listWorkspaceFiles, searchWorkspaceFiles, readMention } from '@pleiades/project-store/fs-workspace';
 import { getGitState } from '@pleiades/project-store/git';
 import {
   DEFAULT_ANALYSIS_ROW_LIMIT,
@@ -158,9 +158,12 @@ export function createRealBackend(): Backend {
       }
     }
     let content = input.content;
-    if (project && input.mentions.length > 0) {
+    // Só menções anexadas explicitamente (botão "+") entram como conteúdo; um "@" digitado/
+    // autocompletado é só referência textual — já está em input.content, sem leitura de arquivo.
+    const attached = input.mentions.filter((m) => m.attach);
+    if (project && attached.length > 0) {
       const blocks: string[] = [];
-      for (const mention of input.mentions) {
+      for (const mention of attached) {
         const res = readMention(project.root_path, mention.relative_path);
         if (res.ok) {
           blocks.push(`### ${mention.relative_path}${res.truncated ? ' (truncado)' : ''}\n\`\`\`\n${res.text}\n\`\`\``);
@@ -575,6 +578,15 @@ export function createRealBackend(): Backend {
       if (!project) return [];
       try {
         return listWorkspaceFiles(project.root_path);
+      } catch {
+        return [];
+      }
+    },
+    async searchWorkspaceFiles(projectId: string, query: string): Promise<WorkspaceFile[]> {
+      const project = store.getProject(projectId);
+      if (!project) return [];
+      try {
+        return searchWorkspaceFiles(project.root_path, query);
       } catch {
         return [];
       }
