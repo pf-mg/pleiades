@@ -46,11 +46,48 @@ function safeRows(rows) {
   return rows.map((row) => row.map(jsonSafe));
 }
 
+/**
+ * Reanexa os schemas SQLite registrados pelo analysisEngine (o ATTACH não sobrevive a uma
+ * reconexão — este subprocess reabre `PLEIADES_ANALYSIS_DB` do zero a cada chamada de ferramenta).
+ * Lê o metadado gravado em `__pleiades_sqlite_sources__` e reexecuta o mesmo ATTACH.
+ */
+async function attachRegisteredSqliteSources(connection) {
+  try {
+    const check = await connection.runAndReadAll(
+      "SELECT 1 FROM information_schema.tables WHERE table_name = '__pleiades_sqlite_sources__'",
+    );
+    if (check.getRowsJS().length === 0) return new Map();
+  } catch {
+    return new Map();
+  }
+  try {
+    await connection.run('INSTALL sqlite_scanner;');
+    await connection.run('LOAD sqlite_scanner;');
+  } catch {
+    return new Map(); // offline sem cache local da extensão — segue sem os schemas SQLite anexados
+  }
+  const reader = await connection.runAndReadAll(
+    'SELECT schema_name, file_path, attach_clause FROM __pleiades_sqlite_sources__',
+  );
+  const rows = reader.getRowsJS();
+  for (const [schemaName, filePath, clause] of rows) {
+    try {
+      await connection.run(
+        `ATTACH '${String(filePath).replace(/'/g, "''")}' AS "${String(schemaName).replace(/"/g, '""')}" ${clause}`,
+      );
+    } catch {
+      /* arquivo pode ter sumido do disco — ignora e segue sem essa fonte */
+    }
+  }
+  return new Map(rows.map(([schemaName, filePath]) => [String(schemaName), String(filePath)]));
+}
+
 async function openReadOnly() {
   const { DuckDBInstance } = await loadDuckDB();
   const instance = await DuckDBInstance.create(dbPath(), { access_mode: 'READ_ONLY' });
   const connection = await instance.connect();
-  return { instance, connection };
+  const sqliteSourceFiles = await attachRegisteredSqliteSources(connection);
+  return { instance, connection, sqliteSourceFiles };
 }
 
 /** Corrida com timeout: a promessa da consulta contra um relógio. */
@@ -73,42 +110,75 @@ function withTimeout(promise, ms, onTimeout) {
   });
 }
 
-/** Lista tabelas/views com colunas, tipos e nº de linhas. Retorna texto compacto para o modelo. */
+/**
+ * Lista tabelas/views com colunas, tipos e nº de linhas. Retorna texto compacto para o modelo.
+ * Fontes SQLite entram como um catálogo à parte (uma por arquivo anexado via ATTACH) — os nomes
+ * aparecem qualificados (`schema.tabela`) e, quando disponível, o DDL original do SQLite
+ * (`CREATE TABLE ...`) é incluído para o modelo identificar chaves estrangeiras e montar JOINs
+ * entre tabelas relacionadas sem inventar relação por nome de coluna.
+ */
+const INTERNAL_TABLE = '__pleiades_sqlite_sources__';
+
 export async function describeSchema() {
-  const { connection } = await openReadOnly();
+  const { connection, sqliteSourceFiles } = await openReadOnly();
+  const mainReader = await connection.runAndReadAll('SELECT current_database()');
+  const mainCatalog = String(mainReader.getRowsJS()[0][0]);
+
   const tablesReader = await connection.runAndReadAll(
-    "SELECT table_name FROM information_schema.tables WHERE table_schema NOT IN ('information_schema','pg_catalog') ORDER BY table_name",
+    "SELECT database_name, table_name FROM duckdb_tables() WHERE database_name != 'system' ORDER BY database_name, table_name",
   );
-  const tableNames = tablesReader.getRowsJS().map((r) => String(r[0]));
+  const entries = tablesReader
+    .getRowsJS()
+    .map((r) => ({ db: String(r[0]), table: String(r[1]) }))
+    .filter((e) => !(e.db === mainCatalog && e.table === INTERNAL_TABLE));
+
   const lines = [];
-  for (const name of tableNames) {
+  for (const { db, table } of entries) {
+    const qualifiedIdent = db === mainCatalog ? `"${table}"` : `"${db}"."${table}"`;
+    const displayName = db === mainCatalog ? table : `${db}.${table}`;
     const colReader = await connection.runAndReadAll(
-      `SELECT column_name, data_type FROM information_schema.columns WHERE table_name = '${name.replace(/'/g, "''")}' ORDER BY ordinal_position`,
+      `SELECT column_name, data_type FROM information_schema.columns WHERE table_catalog = '${db.replace(/'/g, "''")}' AND table_name = '${table.replace(/'/g, "''")}' ORDER BY ordinal_position`,
     );
     const cols = colReader.getRowsJS().map((r) => `${r[0]} ${r[1]}`);
     let count = null;
     try {
-      const cReader = await connection.runAndReadAll(`SELECT count(*) FROM "${name.replace(/"/g, '""')}"`);
+      const cReader = await connection.runAndReadAll(`SELECT count(*) FROM ${qualifiedIdent}`);
       count = jsonSafe(cReader.getRowsJS()[0][0]);
     } catch {
       /* view pode falhar se a fonte sumiu */
     }
-    lines.push(`- ${name}${count != null ? ` (${count} linhas)` : ''}: ${cols.join(', ')}`);
+    let ddl = null;
+    const sqliteFile = sqliteSourceFiles?.get(db);
+    if (sqliteFile) {
+      try {
+        const ddlReader = await connection.runAndReadAll(
+          `SELECT sql FROM sqlite_scan('${sqliteFile.replace(/'/g, "''")}', 'sqlite_master') WHERE type = 'table' AND name = '${table.replace(/'/g, "''")}'`,
+        );
+        ddl = ddlReader.getRowsJS()[0]?.[0] ?? null;
+      } catch {
+        /* best-effort — segue sem o DDL se a leitura de sqlite_master falhar */
+      }
+    }
+    lines.push(
+      `- ${displayName}${count != null ? ` (${count} linhas)` : ''}: ${cols.join(', ')}` +
+        (ddl ? `\n  DDL original (chaves estrangeiras): ${String(ddl).replace(/\s+/g, ' ').trim()}` : ''),
+    );
   }
-  const text = tableNames.length
-    ? `Tabelas/views disponíveis:\n${lines.join('\n')}`
+  const text = entries.length
+    ? `Tabelas/views disponíveis (fontes SQLite usam nome qualificado "schema.tabela" — use-o em JOINs entre tabelas relacionadas):\n${lines.join('\n')}`
     : 'Nenhuma fonte de dados registrada neste projeto. Registre um arquivo na aba "Dados".';
   return { model_text: text, artifact: null };
 }
 
 /** Primeiras N linhas de uma tabela (N ≤ 50). */
 export async function sampleRows(table, n) {
-  if (typeof table !== 'string' || !/^[A-Za-z0-9_]+$/.test(table)) {
+  if (typeof table !== 'string' || !/^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)?$/.test(table)) {
     throw new Error(`Nome de tabela inválido: ${table}`);
   }
   const limit = Math.min(Math.max(1, Number(n) || 10), 50);
+  const ident = table.split('.').map((p) => `"${p}"`).join('.');
   const { connection } = await openReadOnly();
-  const reader = await connection.runAndReadAll(`SELECT * FROM "${table}" LIMIT ${limit}`);
+  const reader = await connection.runAndReadAll(`SELECT * FROM ${ident} LIMIT ${limit}`);
   const columns = reader.columnNames().map((name, i) => ({ name, type: String(reader.columnTypes()[i]) }));
   const rows = safeRows(reader.getRowsJS());
   const text = markdownTable(columns.map((c) => c.name), rows);
