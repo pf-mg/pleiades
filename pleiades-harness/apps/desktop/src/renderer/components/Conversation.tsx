@@ -1,16 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { AlertTriangle, Bot, ChevronDown, Folder, Forward, Pencil, Trash2 } from 'lucide-react';
+import { AlertTriangle, Bot, ChevronDown, ClipboardCopy, Folder, Forward, Pencil, Trash2 } from 'lucide-react';
 import {
   effectiveAllowedPaths,
   SYSTEM_PERSONA_ANALISTA_ID,
   SYSTEM_PERSONA_ANALISTA_PUBLICOS_ID,
+  type ChatMessage,
   type Persona,
   type Session,
   type WorkspaceFile,
 } from '@pleiades/contracts';
 import { useActiveProject, useActiveSession, useApp } from '../store';
 import { getClient } from '../client';
-import { MODE_BY_PROVIDER, SECRECY_LABEL, isSmallModelForAnalysis, personaColorVar } from '../util';
+import { MODE_BY_PROVIDER, SECRECY_LABEL, fullTimestamp, isSmallModelForAnalysis, personaColorVar } from '../util';
 import { PathPill } from './common';
 import { Message } from './Message';
 import { Composer } from './Composer';
@@ -24,9 +25,33 @@ const SUGGESTIONS = [
   'Rascunhe um parecer técnico',
 ];
 
+const ROLE_LABEL: Record<ChatMessage['role'], string> = {
+  user: 'Você',
+  assistant: 'PLEIADES',
+  system: 'Sistema',
+};
+
+/** Exportação simples da conversa para Markdown — título + uma seção por turno. */
+function conversationToMarkdown(title: string, list: ChatMessage[]): string {
+  const turns = list
+    .filter((m) => m.content.trim())
+    .map((m) => `## ${ROLE_LABEL[m.role]} — ${fullTimestamp(m.created_at)}\n\n${m.content.trim()}`);
+  return `# ${title}\n\n${turns.join('\n\n')}\n`;
+}
+
 export function Conversation(): JSX.Element {
-  const { messages, activeSessionId, status, deleteSession, insertToComposer, patchSession, toolCalls, personas, models } =
-    useApp();
+  const {
+    messages,
+    activeSessionId,
+    status,
+    deleteSession,
+    insertToComposer,
+    patchSession,
+    toolCalls,
+    personas,
+    models,
+    showToast,
+  } = useApp();
   const session = useActiveSession();
   const project = useActiveProject();
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -44,6 +69,17 @@ export function Conversation(): JSX.Element {
   const [hasDataSources, setHasDataSources] = useState(false);
 
   const list = activeSessionId ? messages[activeSessionId] ?? [] : [];
+
+  const copyAsMarkdown = async (): Promise<void> => {
+    if (!session) return;
+    try {
+      await navigator.clipboard.writeText(conversationToMarkdown(session.title, list));
+      showToast('Conversa copiada como Markdown ✓');
+    } catch (err) {
+      showToast(`Falha ao copiar: ${(err as Error).message}`);
+    }
+  };
+
   const activePersona = session?.persona_id
     ? personas.find((p) => p.persona_id === session.persona_id) ?? null
     : null;
@@ -296,6 +332,11 @@ export function Conversation(): JSX.Element {
               </div>
             </div>
             <div className="convo-actions no-drag">
+              {list.length > 0 && (
+                <button className="icon-btn" title="Copiar conversa como Markdown" onClick={() => void copyAsMarkdown()}>
+                  <ClipboardCopy size={16} />
+                </button>
+              )}
               {/* Handoff manual sempre disponível (F5 §9.2), mesmo com o medidor baixo. */}
               {list.length > 0 && (
                 <button

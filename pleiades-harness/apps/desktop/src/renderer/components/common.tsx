@@ -55,6 +55,17 @@ export function Spinner(): JSX.Element {
   return <span className="spinner" aria-hidden />;
 }
 
+/** Toast global fixo no rodapé — só renderiza algo quando `message` está presente. */
+export function Toast({ message }: { message: string | null }): JSX.Element | null {
+  if (!message) return null;
+  return (
+    <div className="toast" role="status">
+      <Check size={14} />
+      {message}
+    </div>
+  );
+}
+
 export interface FileReferenceContext {
   rootPath: string;
   files: WorkspaceFile[];

@@ -18,6 +18,7 @@ import {
 } from '@pleiades/contracts';
 import { useApp } from '../store';
 import { SECRECY_LABEL, personaColorVar, relativeTime } from '../util';
+import { APP_EYEBROW } from '@shared/brand';
 
 const COLOR_LABEL: Record<(typeof PERSONA_COLORS)[number], string> = {
   violet: 'Violeta',
@@ -65,7 +66,7 @@ export function AssistantsPanel(): JSX.Element {
       <div className="pv-inner">
         <div className="row-between">
           <div className="pv-head">
-            <span className="eyebrow">PLEIADES Harness</span>
+            <span className="eyebrow">{APP_EYEBROW}</span>
             <h2>Assistentes</h2>
             <p>
               Personas são assistentes restritos: instruções próprias, teto de sigilo e skills
