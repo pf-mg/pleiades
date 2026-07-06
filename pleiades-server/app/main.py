@@ -1,8 +1,10 @@
 from datetime import datetime
+import json
 import secrets
 from uuid import uuid4
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 from .api_keys import create_api_key, revoke_key
 from .auth import AuthContext, authenticate, require_admin, require_application, require_node
@@ -103,8 +105,7 @@ async def chat(request: Request, x_pleiades_async: str | None = Header(None), x_
 @app.post("/v1/chat/completions")
 async def openai_chat(request: Request, x_pleiades_async: str | None = Header(None), x_pleiades_timeout_seconds: int | None = Header(None), ctx: AuthContext = Depends(require_application("chat:write")), db: Session = Depends(get_db)):
     body = await request.json()
-    if body.get("stream"):
-        raise HTTPException(400, detail={"error": "streaming_not_supported"})
+    stream = bool(body.get("stream"))
     prompt = "\n".join(f"{m.get('role','user')}: {m.get('content','')}" for m in body.get("messages", []))
     row = create_job(db, ctx, body["model"], prompt, body.get("session_id"), body)
     if str(x_pleiades_async).lower() == "true":
@@ -113,7 +114,7 @@ async def openai_chat(request: Request, x_pleiades_async: str | None = Header(No
     if row.status == "timed_out":
         raise HTTPException(504, detail={"error": "job_timed_out"})
     content = job_view(row)["response"]
-    return {
+    completion = {
         "id": row.job_id,
         "object": "chat.completion",
         "created": int(row.created_at.timestamp()),
@@ -122,6 +123,29 @@ async def openai_chat(request: Request, x_pleiades_async: str | None = Header(No
         "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
         "pleiades": {"job_id": row.job_id, "node_id": row.node_id, "duration_ms": row.duration_ms, "application_id": row.application_id, "redacted": content == REDACTED},
     }
+    if stream:
+        return StreamingResponse(openai_completion_sse(completion), media_type="text/event-stream")
+    return completion
+
+
+def openai_completion_sse(completion: dict):
+    choice = completion["choices"][0]
+    content = choice["message"]["content"]
+    yield "data: " + json.dumps({
+        "id": completion["id"],
+        "object": "chat.completion.chunk",
+        "created": completion["created"],
+        "model": completion["model"],
+        "choices": [{"index": 0, "delta": {"role": "assistant", "content": content}, "finish_reason": None}],
+    }) + "\n\n"
+    yield "data: " + json.dumps({
+        "id": completion["id"],
+        "object": "chat.completion.chunk",
+        "created": completion["created"],
+        "model": completion["model"],
+        "choices": [{"index": 0, "delta": {}, "finish_reason": choice["finish_reason"]}],
+    }) + "\n\n"
+    yield "data: [DONE]\n\n"
 
 
 @app.post("/register")
