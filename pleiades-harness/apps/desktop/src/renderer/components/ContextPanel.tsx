@@ -87,6 +87,7 @@ function FilesTab({
   onRefresh?: () => void | Promise<void>;
 }): JSX.Element {
   const [refreshing, setRefreshing] = useState(false);
+  const canOpenNative = typeof window !== 'undefined' && !!window.pleiades?.openProjectFolder;
 
   const refresh = async (): Promise<void> => {
     if (!onRefresh || refreshing) return;
@@ -98,14 +99,36 @@ function FilesTab({
     }
   };
 
+  const openInFileManager = async (): Promise<void> => {
+    if (!canOpenNative) return;
+    try {
+      const result = await window.pleiades?.openProjectFolder(project.root_path);
+      if (result && !result.ok) {
+        console.warn(`Falha ao abrir pasta do projeto: ${result.error ?? 'erro desconhecido'}`);
+      }
+    } catch (err) {
+      console.warn(`Falha ao abrir pasta do projeto: ${(err as Error).message}`);
+    }
+  };
+
   return (
     <div>
       <div className="ctx-section-title eyebrow ctx-files-head">
         <span className="ctx-files-path">{project.root_path}</span>
+        <button
+          type="button"
+          className="ctx-files-refresh ctx-files-refresh--always"
+          onClick={openInFileManager}
+          disabled={!canOpenNative}
+          title={canOpenNative ? 'Abrir pasta do projeto no navegador de arquivos' : 'Disponível no app desktop'}
+          aria-label="Abrir pasta do projeto no navegador de arquivos"
+        >
+          <FolderOpen size={13} />
+        </button>
         {onRefresh && (
           <button
             type="button"
-            className="ctx-files-refresh"
+            className="ctx-files-refresh ctx-files-refresh--always"
             onClick={refresh}
             disabled={refreshing}
             title="Recarregar lista de arquivos"
