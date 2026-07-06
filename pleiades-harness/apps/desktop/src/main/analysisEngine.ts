@@ -106,9 +106,8 @@ function viewSelect(format: DataSource['format'], absFile: string): string {
     case 'parquet':
       return `SELECT * FROM read_parquet('${lit}')`;
     case 'sqlite':
-      // ATTACH exige nome de schema; aqui expomos a primeira tabela como view exige passos —
-      // mantemos simples no MVP: o usuário registra por tabela via caminho "arquivo.sqlite".
-      throw new Error('SQLite ainda não é suportado nesta fase — exporte a tabela para CSV/Parquet.');
+      // SQLite não usa view (múltiplas tabelas por arquivo) — ver registerSqliteSource().
+      throw new Error('SQLite é anexado como schema, não como view — chamada inesperada.');
     case 'xlsx':
       // F4 Fase 3 — extensão nativa `excel` do DuckDB (spike confirmou read_xlsx/write_xlsx em
       // 1.5.4, sem dependência de libs Node). Primeira planilha do arquivo; nomes de coluna
@@ -116,6 +115,89 @@ function viewSelect(format: DataSource['format'], absFile: string): string {
       return `SELECT * FROM read_xlsx('${lit}', header=true, normalize_names=true, ignore_errors=true)`;
     default:
       throw new Error(`Formato não suportado: ${format}`);
+  }
+}
+
+/** Cláusula ATTACH: SQLite via `sqlite_scanner`; `.duckdb` usa o tipo nativo (sem TYPE). */
+function attachClause(ext: string): string {
+  return ext === '.duckdb' ? '(READ_ONLY)' : '(TYPE sqlite, READ_ONLY)';
+}
+
+/**
+ * Garante a extensão `sqlite_scanner` do DuckDB carregada (necessária para `ATTACH ... (TYPE sqlite)`).
+ * Mesmo racional de `ensureXlsxExtension`: `INSTALL` baixa uma vez, cache local depois.
+ */
+async function ensureSqliteExtension(
+  conn: Awaited<ReturnType<Awaited<ReturnType<typeof DuckDBInstance.create>>['connect']>>,
+): Promise<void> {
+  try {
+    await conn.run('INSTALL sqlite_scanner;');
+    await conn.run('LOAD sqlite_scanner;');
+  } catch (err) {
+    throw new Error(
+      `Não foi possível carregar o suporte a SQLite (extensão "sqlite_scanner" do DuckDB). Isso exige rede na ` +
+        `primeira vez que um SQLite é registrado nesta máquina; depois fica em cache local. ` +
+        `Detalhe: ${(err as Error).message}`,
+    );
+  }
+}
+
+/**
+ * Tabela de metadados que lembra quais arquivos SQLite anexar a cada conexão nova — o `ATTACH`
+ * não é persistido pelo DuckDB entre reconexões (cada subprocess read-only reabre o arquivo
+ * `.duckdb` do zero), então `_lib.mjs` lê esta tabela e reanexa a cada consulta.
+ */
+async function ensureAttachmentsTable(
+  conn: Awaited<ReturnType<Awaited<ReturnType<typeof DuckDBInstance.create>>['connect']>>,
+): Promise<void> {
+  await conn.run(
+    'CREATE TABLE IF NOT EXISTS __pleiades_sqlite_sources__ (schema_name VARCHAR PRIMARY KEY, file_path VARCHAR NOT NULL, attach_clause VARCHAR NOT NULL)',
+  );
+}
+
+async function attachSqlite(
+  conn: Awaited<ReturnType<Awaited<ReturnType<typeof DuckDBInstance.create>>['connect']>>,
+  schemaName: string,
+  absFile: string,
+  ext: string,
+): Promise<void> {
+  await conn.run(
+    `ATTACH '${sqlLiteral(absFile)}' AS "${schemaName.replace(/"/g, '""')}" ${attachClause(ext)}`,
+  );
+}
+
+async function detachSqlite(
+  conn: Awaited<ReturnType<Awaited<ReturnType<typeof DuckDBInstance.create>>['connect']>>,
+  schemaName: string,
+): Promise<void> {
+  try {
+    await conn.run(`DETACH "${schemaName.replace(/"/g, '""')}"`);
+  } catch {
+    /* best-effort */
+  }
+}
+
+/** Soma as linhas de todas as tabelas do schema anexado (metadado de `DataSource.row_count`). */
+async function countSqliteRows(
+  conn: Awaited<ReturnType<Awaited<ReturnType<typeof DuckDBInstance.create>>['connect']>>,
+  schemaName: string,
+): Promise<number | null> {
+  try {
+    const reader = await conn.runAndReadAll(
+      `SELECT table_name FROM information_schema.tables WHERE table_catalog = '${sqlLiteral(schemaName)}'`,
+    );
+    const tables = reader.getRowsJS().map((r) => String(r[0]));
+    let total = 0;
+    for (const t of tables) {
+      const cReader = await conn.runAndReadAll(
+        `SELECT count(*) FROM "${schemaName.replace(/"/g, '""')}"."${t.replace(/"/g, '""')}"`,
+      );
+      const v = cReader.getRowsJS()[0]?.[0];
+      total += typeof v === 'bigint' ? Number(v) : Number(v);
+    }
+    return total;
+  } catch {
+    return null;
   }
 }
 
@@ -146,6 +228,14 @@ async function withWriteConnection<T>(projectId: string, fn: (conn: Awaited<Retu
   try {
     return await fn(conn);
   } finally {
+    // `closeSync()` sozinho não garante que o WAL foi persistido antes do processo continuar —
+    // reproduzido: duas chamadas `withWriteConnection` em sequência (ex.: registrar fonte SQLite
+    // e depois contar linhas) perdiam a escrita da primeira sem o CHECKPOINT explícito aqui.
+    try {
+      await conn.run('CHECKPOINT');
+    } catch {
+      /* best-effort — conexão pode já estar inválida se fn() lançou */
+    }
     try {
       instance.closeSync?.();
     } catch {
@@ -159,7 +249,15 @@ async function existingViewNames(projectId: string): Promise<Set<string>> {
     const reader = await conn.runAndReadAll(
       "SELECT table_name FROM information_schema.tables WHERE table_schema NOT IN ('information_schema','pg_catalog')",
     );
-    return new Set(reader.getRowsJS().map((r) => String(r[0])));
+    const names = new Set(reader.getRowsJS().map((r) => String(r[0])));
+    try {
+      await ensureAttachmentsTable(conn);
+      const sReader = await conn.runAndReadAll('SELECT schema_name FROM __pleiades_sqlite_sources__');
+      for (const r of sReader.getRowsJS()) names.add(String(r[0]));
+    } catch {
+      /* best-effort */
+    }
+    return names;
   });
 }
 
@@ -183,16 +281,45 @@ export interface RegisterInput {
   sourceId: string;
 }
 
-/** Cria/atualiza a view no DuckDB do projeto e devolve os metadados da fonte. */
+/**
+ * Anexa o arquivo SQLite como schema (todas as tabelas de uma vez, FKs preservadas para JOINs)
+ * e grava o metadado em `__pleiades_sqlite_sources__` para os subprocessos read-only reanexarem.
+ * Devolve a soma de linhas de todas as tabelas do schema.
+ */
+async function registerSqliteSource(projectId: string, schemaName: string, absFile: string, ext: string): Promise<number | null> {
+  return withWriteConnection(projectId, async (conn) => {
+    await ensureSqliteExtension(conn);
+    await ensureAttachmentsTable(conn);
+    await attachSqlite(conn, schemaName, absFile, ext);
+    try {
+      const count = await countSqliteRows(conn, schemaName);
+      await conn.run(
+        `INSERT OR REPLACE INTO __pleiades_sqlite_sources__ VALUES ('${sqlLiteral(schemaName)}', '${sqlLiteral(absFile)}', '${sqlLiteral(attachClause(ext))}')`,
+      );
+      return count;
+    } finally {
+      await detachSqlite(conn, schemaName);
+    }
+  });
+}
+
+/** Cria/atualiza a view (ou schema anexado, para SQLite) e devolve os metadados da fonte. */
 export async function registerView(input: RegisterInput): Promise<DataSource> {
   const format = detectFormat(input.relativePath);
   const absFile = resolveInsideWorkspace(input.rootPath, input.relativePath);
-  const viewName = input.viewName ?? sanitizeViewName(input.relativePath, await existingViewNames(input.projectId));
+  const ext = path.extname(input.relativePath).toLowerCase();
+  const name = input.viewName ?? sanitizeViewName(input.relativePath, await existingViewNames(input.projectId));
 
-  await withWriteConnection(input.projectId, async (conn) => {
-    if (format === 'xlsx') await ensureXlsxExtension(conn);
-    await conn.run(`CREATE OR REPLACE VIEW "${viewName.replace(/"/g, '""')}" AS ${viewSelect(format, absFile)}`);
-  });
+  const rowCount =
+    format === 'sqlite'
+      ? await registerSqliteSource(input.projectId, name, absFile, ext)
+      : await (async () => {
+          await withWriteConnection(input.projectId, async (conn) => {
+            if (format === 'xlsx') await ensureXlsxExtension(conn);
+            await conn.run(`CREATE OR REPLACE VIEW "${name.replace(/"/g, '""')}" AS ${viewSelect(format, absFile)}`);
+          });
+          return countRows(input.projectId, name);
+        })();
 
   const now = new Date().toISOString();
   return {
@@ -200,31 +327,45 @@ export async function registerView(input: RegisterInput): Promise<DataSource> {
     project_id: input.projectId,
     relative_path: input.relativePath,
     format,
-    view_name: viewName,
+    view_name: name,
     registered_at: now,
     last_refreshed_at: now,
-    row_count: await countRows(input.projectId, viewName),
+    row_count: rowCount,
   };
 }
 
-/** Recria a view (re-inferindo o esquema) e atualiza row_count/last_refreshed_at. */
+/** Recria a view/schema (re-inferindo o esquema) e atualiza row_count/last_refreshed_at. */
 export async function refreshView(source: DataSource, rootPath: string): Promise<DataSource> {
   const absFile = resolveInsideWorkspace(rootPath, source.relative_path);
-  await withWriteConnection(source.project_id, async (conn) => {
-    if (source.format === 'xlsx') await ensureXlsxExtension(conn);
-    await conn.run(
-      `CREATE OR REPLACE VIEW "${source.view_name.replace(/"/g, '""')}" AS ${viewSelect(source.format, absFile)}`,
-    );
-  });
+  const ext = path.extname(source.relative_path).toLowerCase();
+
+  const rowCount =
+    source.format === 'sqlite'
+      ? await registerSqliteSource(source.project_id, source.view_name, absFile, ext)
+      : await (async () => {
+          await withWriteConnection(source.project_id, async (conn) => {
+            if (source.format === 'xlsx') await ensureXlsxExtension(conn);
+            await conn.run(
+              `CREATE OR REPLACE VIEW "${source.view_name.replace(/"/g, '""')}" AS ${viewSelect(source.format, absFile)}`,
+            );
+          });
+          return countRows(source.project_id, source.view_name);
+        })();
+
   return {
     ...source,
     last_refreshed_at: new Date().toISOString(),
-    row_count: await countRows(source.project_id, source.view_name),
+    row_count: rowCount,
   };
 }
 
-export async function dropView(projectId: string, viewName: string): Promise<void> {
+export async function dropView(projectId: string, viewName: string, format: DataSource['format']): Promise<void> {
   await withWriteConnection(projectId, async (conn) => {
-    await conn.run(`DROP VIEW IF EXISTS "${viewName.replace(/"/g, '""')}"`);
+    if (format === 'sqlite') {
+      await ensureAttachmentsTable(conn);
+      await conn.run(`DELETE FROM __pleiades_sqlite_sources__ WHERE schema_name = '${sqlLiteral(viewName)}'`);
+    } else {
+      await conn.run(`DROP VIEW IF EXISTS "${viewName.replace(/"/g, '""')}"`);
+    }
   });
 }

@@ -198,7 +198,7 @@ export function createRealBackend(): Backend {
     return store.resolveSessionTools(session, systemEntries);
   }
 
-  const TABULAR_EXTS = ['.csv', '.tsv', '.parquet', '.pq', '.xlsx', '.xls'];
+  const TABULAR_EXTS = ['.csv', '.tsv', '.parquet', '.pq', '.xlsx', '.xls', '.sqlite', '.db'];
   const AUTO_REGISTER_LIMIT = 25;
 
   /** Aplaina a árvore do workspace nos caminhos relativos de arquivos tabulares. */
@@ -879,7 +879,7 @@ export function createRealBackend(): Backend {
       const source = store.getDataSource(sourceId);
       if (!source) return;
       try {
-        await dropView(source.project_id, source.view_name);
+        await dropView(source.project_id, source.view_name, source.format);
       } catch {
         /* view pode já não existir */
       }
