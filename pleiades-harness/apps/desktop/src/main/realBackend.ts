@@ -419,6 +419,8 @@ export function createRealBackend(): Backend {
           state: !srv.configured ? 'unconfigured' : srv.connected ? 'active' : 'disconnected',
           url: srv.url,
           detail: srv.detail,
+          node_token_configured: srv.node_token_configured,
+          admin_token_configured: srv.admin_token_configured,
         },
         openshift_ai: { state: 'unavailable', detail: 'Endpoint institucional não configurado' },
         ollama: { state: sec.safe_to_use ? 'active' : 'degraded', secure: sec.safe_to_use, detail: sec.safe_to_use ? `${sec.ollama_url} · ${localModelIds().length} modelos · origem verificada` : `Inseguro: ${sec.warnings.join(', ') || 'verifique o runtime'}` },
@@ -437,6 +439,17 @@ export function createRealBackend(): Backend {
       await ensureServer();
       const local = await ensureModels();
       await server.refreshCatalog();
+      if (server.isConfigured()) {
+        const count = server.serverModels().length;
+        const catalogErr = server.catalogStatus();
+        store.pushAudit(
+          'model.inventory',
+          count > 0
+            ? `PLEIADES Server: ${count} modelo(s) no catálogo`
+            : `PLEIADES Server: catálogo vazio${catalogErr ? ` — ${catalogErr}` : ` (${server.status().detail})`}`,
+          count > 0 ? 'info' : 'warning',
+        );
+      }
       const piModels = await pi.listProviderModels(true);
       return [...local, ...server.serverModels(), ...piModels];
     },
@@ -501,6 +514,8 @@ export function createRealBackend(): Backend {
     async reconnectServer(): Promise<void> {
       serverKicked = false;
       await ensureServer();
+      const st = server.status();
+      store.pushAudit('settings.update', `Reconexão ao PLEIADES Server: ${st.detail}`, st.connected ? 'info' : 'warning');
     },
 
     async listProjects(): Promise<Project[]> {

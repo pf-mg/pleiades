@@ -108,7 +108,13 @@ function m(
 export function seedSystemStatus(): SystemStatus {
   return {
     node: { state: 'active', node_id: 'nd_7f3a', detail: 'Registrado e enviando heartbeat' },
-    server: { state: 'active', url: 'https://pleiades.interno:8443', detail: 'Conectado · whitelist sincronizada' },
+    server: {
+      state: 'active',
+      url: 'https://pleiades.interno:8443',
+      detail: 'Conectado · whitelist sincronizada',
+      node_token_configured: true,
+      admin_token_configured: true,
+    },
     openshift_ai: { state: 'unavailable', detail: 'Endpoint institucional não configurado' },
     ollama: { state: 'active', secure: true, detail: 'localhost:11434 · 6 modelos · origem verificada' },
     pi: { state: 'active', detail: 'Harness Pi ativo (RPC JSONL)' },
