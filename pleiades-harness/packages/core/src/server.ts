@@ -131,8 +131,11 @@ export class PleiadesServerClient {
     });
   }
 
-  listModels(appKey: string): Promise<{ data: { model: string; display_name?: string; context_window_hint?: number }[] }> {
-    return this.json('GET', '/models', appKey);
+  /** Tolerant of either `{ data: [...] }` or a bare `[...]` response shape. */
+  async listModels(appKey: string): Promise<{ data: { model: string; display_name?: string; context_window_hint?: number }[] }> {
+    const res = await this.json<unknown>('GET', '/models', appKey);
+    if (Array.isArray(res)) return { data: res as { model: string }[] };
+    return res as { data: { model: string; display_name?: string; context_window_hint?: number }[] };
   }
 
   /** Non-streaming governed inference (§10A): blocks until the node returns the job result. */

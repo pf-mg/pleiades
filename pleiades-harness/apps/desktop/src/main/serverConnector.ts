@@ -14,6 +14,8 @@ export interface ConnectorStatus {
   url: string | null;
   node_id: string | null;
   detail: string;
+  node_token_configured: boolean;
+  admin_token_configured: boolean;
 }
 
 interface CatalogModel {
@@ -29,6 +31,7 @@ export class ServerConnector {
   private nodeId: string | null = null;
   private allowedModels: string[] = [];
   private catalog: CatalogModel[] = [];
+  private catalogError: string | null = null;
   private connected = false;
   private lastError: string | null = null;
   private hbTimer: ReturnType<typeof setInterval> | null = null;
@@ -73,19 +76,30 @@ export class ServerConnector {
     this.nodeId = null;
     this.allowedModels = [];
     this.catalog = [];
+    this.catalogError = null;
     this.connected = false;
     this.lastError = null;
   }
 
   /** Refreshes the full governed model catalog via `GET /models` (admin-token auth). */
   async refreshCatalog(): Promise<void> {
-    if (!this.client || !this.settings.adminToken) return;
+    this.catalogError = null;
+    if (!this.client) return;
+    if (!this.settings.adminToken) {
+      this.catalogError = 'Admin Token não configurado (Configurações → Servidor PLEIADES)';
+      return;
+    }
     try {
       const res = await this.client.listModels(this.settings.adminToken);
       this.catalog = res.data ?? [];
     } catch (err) {
-      this.lastError = (err as Error).message;
+      this.catalogError = (err as Error).message;
     }
+  }
+
+  /** Last `/models` fetch error (or null if the last attempt succeeded), independent of connect()'s lastError. */
+  catalogStatus(): string | null {
+    return this.catalogError;
   }
 
   /** Register the node and obtain (or reuse) the Application API Key. Idempotent. */
@@ -146,6 +160,8 @@ export class ServerConnector {
           : this.lastError
             ? `Sem conexão: ${this.lastError}`
             : 'Conectando…',
+      node_token_configured: !!this.settings.nodeToken,
+      admin_token_configured: !!this.settings.adminToken,
     };
   }
 
