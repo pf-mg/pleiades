@@ -951,7 +951,11 @@ export function SettingsPanel(): JSX.Element {
             <h3 className="eyebrow" style={{ marginBottom: 8 }}>
               Servidor PLEIADES
             </h3>
-            <ServerConfigForm serverUrl={status?.server.url ?? null} />
+            <ServerConfigForm
+              serverUrl={status?.server.url ?? null}
+              nodeTokenConfigured={status?.server.node_token_configured ?? false}
+              adminTokenConfigured={status?.server.admin_token_configured ?? false}
+            />
             <p style={{ color: 'var(--faint)', fontSize: 12, marginTop: 10 }}>
               Configurado pela UI (sem terminal). Segredos vão para o cofre do SO; Node Token só registra e
               envia heartbeat.
@@ -1232,11 +1236,22 @@ function LoginOAuthRow(): JSX.Element | null {
 }
 
 /**
- * URL + Node Token editor for the PLEIADES Server connection. The token is write-only (never
- * read back), so the field starts empty with a placeholder rather than a fake masked value —
- * leaving it blank on save keeps the previously stored token.
+ * URL + Node Token + Admin Token editor for the PLEIADES Server connection. Both tokens are
+ * write-only (never read back), so each field starts empty. The placeholder only claims "leave
+ * blank to keep the current one" when a token is actually already saved (`*TokenConfigured`) —
+ * otherwise it says so explicitly, so a first-time setup can't be mistaken for an already-saved
+ * token (this caused a real connection failure: the user believed a Node Token was on file when
+ * the field had in fact never been filled in).
  */
-function ServerConfigForm({ serverUrl }: { serverUrl: string | null }): JSX.Element {
+function ServerConfigForm({
+  serverUrl,
+  nodeTokenConfigured,
+  adminTokenConfigured,
+}: {
+  serverUrl: string | null;
+  nodeTokenConfigured: boolean;
+  adminTokenConfigured: boolean;
+}): JSX.Element {
   const { refreshStatus } = useApp();
   const [url, setUrl] = useState(serverUrl ?? '');
   const [token, setToken] = useState('');
@@ -1300,7 +1315,7 @@ function ServerConfigForm({ serverUrl }: { serverUrl: string | null }): JSX.Elem
         <label>Node Token</label>
         <input
           type="password"
-          placeholder="•••• (deixe em branco para manter)"
+          placeholder={nodeTokenConfigured ? '•••• (deixe em branco para manter)' : 'obrigatório — ainda não configurado'}
           value={token}
           autoComplete="off"
           disabled={busy}
@@ -1314,7 +1329,11 @@ function ServerConfigForm({ serverUrl }: { serverUrl: string | null }): JSX.Elem
         <label>Admin Token</label>
         <input
           type="password"
-          placeholder="•••• (deixe em branco para manter) — usado em GET /models"
+          placeholder={
+            adminTokenConfigured
+              ? '•••• (deixe em branco para manter) — usado em GET /models'
+              : 'usado em GET /models — ainda não configurado'
+          }
           value={adminToken}
           autoComplete="off"
           disabled={busy}

@@ -231,7 +231,12 @@ export function Sidebar(): JSX.Element {
         )}
       </div>
 
-      {showNew && <NewProjectModal onClose={() => setShowNew(false)} />}
+      {showNew && (
+        <NewProjectModal
+          onClose={() => setShowNew(false)}
+          onCreated={(projectId) => setOpen((o) => ({ ...o, [projectId]: true }))}
+        />
+      )}
       {editingProject && <EditProjectModal project={editingProject} onClose={() => setEditingProject(null)} />}
       {deletingProject && (
         <div className="scrim" onMouseDown={() => setDeletingProject(null)}>
