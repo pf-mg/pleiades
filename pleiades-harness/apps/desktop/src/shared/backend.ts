@@ -128,8 +128,8 @@ export function createBackend(): Backend {
       status.server.url = apiUrl.trim() || null;
       status.server.state = apiUrl.trim() ? 'active' : 'unconfigured';
       status.server.detail = apiUrl.trim() ? `Conectado · ${apiUrl.trim()}` : 'Não configurado';
-      void nodeToken;
-      void adminToken;
+      if (nodeToken.trim()) status.server.node_token_configured = true;
+      if (adminToken.trim()) status.server.admin_token_configured = true;
     },
     async testServerConnection(apiUrl: string): Promise<{ ok: boolean; detail: string }> {
       // Browser-preview fallback: real `fetch` against the given URL (subject to CORS —
