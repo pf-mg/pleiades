@@ -11,6 +11,7 @@
  */
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { appendFileSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { promisify } from 'node:util';
@@ -40,6 +41,9 @@ const BASE_PATHS = [
 ];
 const PI_MODEL_LIST_TIMEOUT_MS = 8000;
 const FALLBACK_PI_MODELS = ['openai-codex/gpt-5.5', 'openai-codex/gpt-5.4', 'openai-codex/gpt-5.4-mini'];
+const PLEIADES_SERVER_PI_PROVIDER = 'pleiades-server';
+let pleiadesBridgeServer: Server | null = null;
+let pleiadesBridgeUrl: string | null = null;
 
 type Emit = (session_id: string, type: HarnessEventType, payload: unknown) => void;
 type JsonRecord = Record<string, unknown>;
@@ -155,6 +159,7 @@ export class PiHarness {
    */
   async generateQuiet(session: Session, prompt: string): Promise<string> {
     if (!(await this.available())) throw new Error('Runtime do Pi indisponível');
+    await ensurePleiadesServerProvider(session);
     const args = ['--print', '--no-tools', '--no-context-files'];
     const model = modelForPi(session);
     if (model) args.push('--model', model);
@@ -176,6 +181,7 @@ export class PiHarness {
     tools: ToolRegistryEntry[] | null = null,
   ): Promise<void> {
     if (!(await this.available())) throw new Error('Runtime do Pi indisponível');
+    await ensurePleiadesServerProvider(session);
 
     const command = this.commandLabel();
     const args = piArgs(session, input, !!project, persona);
@@ -449,7 +455,8 @@ function piArgs(session: Session, input: SendMessageInput, projectScoped: boolea
 
 function modelForPi(session: Session): string | null {
   if (session.provider === 'local') return `ollama/${session.model}`;
-  if (session.provider === 'pleiades_server' || session.provider === 'openshift_ai') return `ollama/${session.model}`;
+  if (session.provider === 'pleiades_server') return `${PLEIADES_SERVER_PI_PROVIDER}/${session.model}`;
+  if (session.provider === 'openshift_ai') return session.model;
   if (session.provider === 'pi_authenticated_provider') return session.model;
   return null;
 }
@@ -461,9 +468,13 @@ function standaloneCwd(): string {
 }
 
 function piSessionDir(session: Session): string {
-  const dir = join(homedir(), '.pleiades', 'pi-sessions', session.session_id);
+  const dir = join(homedir(), '.pleiades', 'pi-sessions', session.session_id, piSessionRouteKey(session));
   mkdirSync(dir, { recursive: true });
   return dir;
+}
+
+function piSessionRouteKey(session: Session): string {
+  return `${session.provider}-${session.model}`.replace(/[^a-z0-9._-]+/gi, '_').slice(0, 96);
 }
 
 function hasExistingPiSession(dir: string): boolean {
@@ -517,6 +528,200 @@ async function ensureOllamaProvider(): Promise<void> {
   if (current === next) return; /* nothing changed — avoid needless writes */
   mkdirSync(dir, { recursive: true });
   writeFileSync(path, `${next}\n`, 'utf8');
+}
+
+/**
+ * Project sessions are executed by Pi so workspace tools stay available. When the selected
+ * model is governed by PLEIADES Server, Pi must call the server's OpenAI-compatible endpoint
+ * instead of treating the model as a local Ollama model.
+ */
+async function ensurePleiadesServerProvider(session: Session): Promise<void> {
+  if (session.provider !== 'pleiades_server') return;
+  const settings = loadSettings();
+  if (!settings.apiUrl || !settings.applicationApiKey) {
+    throw new Error('PLEIADES Server conectado sem Application API Key disponível para o Pi.');
+  }
+  const bridgeUrl = await ensurePleiadesServerBridge();
+
+  const dir = piConfigDir();
+  const path = join(dir, 'models.json');
+  const config = readModelsJson(path);
+  const providers = (config.providers ??= {} as Record<string, JsonRecord>) as Record<string, JsonRecord>;
+  const existing = (providers[PLEIADES_SERVER_PI_PROVIDER] ?? {}) as JsonRecord;
+  const existingModels = Array.isArray(existing.models) ? existing.models : [];
+  const ids = new Set(
+    existingModels
+      .map((model) => (model && typeof model === 'object' ? (model as JsonRecord).id : null))
+      .filter((id): id is string => typeof id === 'string' && id.length > 0),
+  );
+  ids.add(session.model);
+
+  providers[PLEIADES_SERVER_PI_PROVIDER] = {
+    ...existing,
+    baseUrl: `${bridgeUrl}/v1`,
+    api: existing.api ?? 'openai-completions',
+    apiKey: 'pleiades-local-bridge',
+    authHeader: true,
+    compat: {
+      ...((existing.compat && typeof existing.compat === 'object' ? existing.compat : {}) as JsonRecord),
+      supportsDeveloperRole: false,
+      supportsReasoningEffort: false,
+      supportsUsageInStreaming: false,
+    },
+    models: Array.from(ids).map((id) => ({ id })),
+  };
+
+  const next = JSON.stringify(config, null, 2);
+  let current: string | null = null;
+  try {
+    current = readFileSync(path, 'utf8');
+  } catch {
+    /* file may not exist yet */
+  }
+  if (current === next) return;
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(path, `${next}\n`, 'utf8');
+}
+
+async function ensurePleiadesServerBridge(): Promise<string> {
+  if (pleiadesBridgeServer && pleiadesBridgeUrl) return pleiadesBridgeUrl;
+  pleiadesBridgeServer = createServer((req, res) => {
+    void handlePleiadesBridgeRequest(req, res);
+  });
+  await new Promise<void>((resolve, reject) => {
+    const server = pleiadesBridgeServer!;
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      server.off('error', reject);
+      const addr = server.address();
+      if (!addr || typeof addr === 'string') {
+        reject(new Error('não foi possível iniciar a ponte local do PLEIADES Server'));
+        return;
+      }
+      pleiadesBridgeUrl = `http://127.0.0.1:${addr.port}`;
+      resolve();
+    });
+  });
+  writePiDebug(`pleiades bridge listening at ${pleiadesBridgeUrl}`);
+  return pleiadesBridgeUrl!;
+}
+
+async function handlePleiadesBridgeRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  try {
+    if (req.method !== 'POST' || req.url !== '/v1/chat/completions') {
+      res.writeHead(404, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: 'not_found' }));
+      return;
+    }
+    const settings = loadSettings();
+    if (!settings.apiUrl || !settings.applicationApiKey) {
+      res.writeHead(503, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: 'pleiades_server_not_configured' }));
+      return;
+    }
+
+    const input = JSON.parse(await readRequestBody(req)) as JsonRecord;
+    const wantsStream = input.stream === true;
+    const upstreamBody = { ...input, stream: false };
+    const messages = Array.isArray(input.messages) ? input.messages : [];
+    const approxChars = JSON.stringify(messages).length;
+    writePiDebug(
+      `pleiades bridge request model=${String(input.model ?? '')} stream=${wantsStream} messages=${messages.length} approxMessageChars=${approxChars}`,
+    );
+    const upstream = await fetch(`${settings.apiUrl.replace(/\/$/, '')}/v1/chat/completions`, {
+      method: 'POST',
+      headers: {
+        accept: 'application/json',
+        authorization: `Bearer ${settings.applicationApiKey}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify(upstreamBody),
+    });
+    const text = await upstream.text();
+    if (!upstream.ok) {
+      writePiDebug(`pleiades bridge upstream ${upstream.status}: ${text.slice(0, 1200) || '(empty body)'}`);
+      if (wantsStream) {
+        const detail = describePleiadesUpstreamError(upstream.status, text);
+        writeOpenAiSse(res, String(input.model ?? ''), `⚠️ PLEIADES Server recusou a chamada: ${detail}`);
+        return;
+      }
+      res.writeHead(upstream.status, { 'content-type': upstream.headers.get('content-type') ?? 'application/json' });
+      res.end(text);
+      return;
+    }
+    const completion = JSON.parse(text) as JsonRecord;
+    if (!wantsStream) {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(completion));
+      return;
+    }
+
+    res.writeHead(200, {
+      'content-type': 'text/event-stream; charset=utf-8',
+      'cache-control': 'no-cache',
+      connection: 'keep-alive',
+    });
+    const choice = asRecord(Array.isArray(completion.choices) ? completion.choices[0] : null);
+    const message = asRecord(choice?.message);
+    const content = typeof message?.content === 'string' ? message.content : '';
+    writeOpenAiSse(res, String(completion.model ?? input.model ?? ''), content, String(completion.id ?? ''), Number(completion.created));
+  } catch (err) {
+    writePiDebug(`pleiades bridge error: ${(err as Error).message}`);
+    if (!res.headersSent) res.writeHead(500, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ error: 'pleiades_bridge_error', message: (err as Error).message }));
+  }
+}
+
+function writeOpenAiSse(
+  res: ServerResponse,
+  model: string,
+  content: string,
+  id = '',
+  created = Math.floor(Date.now() / 1000),
+): void {
+  if (!res.headersSent) {
+    res.writeHead(200, {
+      'content-type': 'text/event-stream; charset=utf-8',
+      'cache-control': 'no-cache',
+      connection: 'keep-alive',
+    });
+  }
+  const base = {
+    id: id || `pleiades-${Date.now().toString(36)}`,
+    object: 'chat.completion.chunk',
+    created: Number.isFinite(created) ? created : Math.floor(Date.now() / 1000),
+    model,
+  };
+  res.write(`data: ${JSON.stringify({ ...base, choices: [{ index: 0, delta: { role: 'assistant', content }, finish_reason: null }] })}\n\n`);
+  res.write(`data: ${JSON.stringify({ ...base, choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] })}\n\n`);
+  res.end('data: [DONE]\n\n');
+}
+
+function describePleiadesUpstreamError(status: number, body: string): string {
+  if (!body.trim()) return `HTTP ${status} sem corpo`;
+  try {
+    const parsed = JSON.parse(body) as { detail?: unknown; error?: unknown; message?: unknown };
+    const detail = parsed.detail;
+    if (detail && typeof detail === 'object') {
+      const record = detail as { error?: unknown; message?: unknown };
+      return `HTTP ${status} ${String(record.error ?? '')}${record.message ? ` — ${String(record.message)}` : ''}`.trim();
+    }
+    return `HTTP ${status} ${String(detail ?? parsed.error ?? parsed.message ?? body)}`;
+  } catch {
+    return `HTTP ${status} ${body.slice(0, 400)}`;
+  }
+}
+
+function readRequestBody(req: IncomingMessage): Promise<string> {
+  return new Promise((resolve, reject) => {
+    let body = '';
+    req.setEncoding('utf8');
+    req.on('data', (chunk) => {
+      body += chunk;
+    });
+    req.on('end', () => resolve(body || '{}'));
+    req.on('error', reject);
+  });
 }
 
 function readModelsJson(path: string): JsonRecord {
@@ -649,6 +854,8 @@ function handlePiJsonLine(
       return true;
     case 'message_update':
       return handlePiMessageUpdate(event, ctx);
+    case 'message_end':
+      return handlePiMessageEnd(event, ctx);
     case 'tool_execution_start':
       emitPiToolStart(event, ctx);
       return true;
@@ -664,6 +871,25 @@ function handlePiJsonLine(
     default:
       return true;
   }
+}
+
+function handlePiMessageEnd(
+  event: JsonRecord,
+  ctx: {
+    appendText: (delta: string) => void;
+    updateProcessLog: (line: string) => void;
+  },
+): boolean {
+  const message = asRecord(event.message);
+  if (!message || message.role !== 'assistant') return true;
+  const stopReason = typeof message.stopReason === 'string' ? message.stopReason : '';
+  const errorMessage = typeof message.errorMessage === 'string' ? message.errorMessage : '';
+  if (stopReason !== 'error' && !errorMessage) return true;
+
+  const detail = errorMessage || 'erro sem detalhe informado pelo provider';
+  ctx.updateProcessLog(`erro do modelo: ${detail}`);
+  ctx.appendText(`⚠️ Falha no provider do Pi: ${detail}`);
+  return true;
 }
 
 function handlePiMessageUpdate(
