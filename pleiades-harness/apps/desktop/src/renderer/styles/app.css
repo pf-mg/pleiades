@@ -673,6 +673,19 @@ select {
   gap: 4px;
   flex: 0 0 auto;
 }
+.convo-top {
+  min-width: 0;
+}
+.small-model-warning {
+  align-items: flex-start;
+  margin: 0 20px 10px;
+  padding: 10px 15px;
+  line-height: 1.35;
+}
+.small-model-warning svg {
+  flex: 0 0 auto;
+  margin-top: 1px;
+}
 
 /* messages */
 .messages {

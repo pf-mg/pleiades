@@ -293,78 +293,80 @@ export function Conversation(): JSX.Element {
     <div className="main">
       <div className="convo" data-haspanel={!!project}>
         <div className="thread">
-          <header className="convo-head drag">
-            <div className="ct no-drag">
-              {editingTitle ? (
-                <input
-                  ref={titleInputRef}
-                  className="title-editor"
-                  value={draftTitle}
-                  onChange={(event) => setDraftTitle(event.target.value)}
-                  onKeyDown={onInlineTitleKeyDown}
-                  aria-label="Renomear conversa"
-                />
-              ) : (
-                <button
-                  className="convo-title"
-                  type="button"
-                  title="Clique para renomear"
-                  onClick={startInlineRename}
-                >
-                  {session.title}
-                </button>
-              )}
-              <div className="meta">
-                {project && (
-                  <span style={{ display: 'inline-flex', gap: 5, alignItems: 'center' }}>
-                    <Folder size={13} /> {project.name}
-                  </span>
+          <div className="convo-top">
+            <header className="convo-head drag">
+              <div className="ct no-drag">
+                {editingTitle ? (
+                  <input
+                    ref={titleInputRef}
+                    className="title-editor"
+                    value={draftTitle}
+                    onChange={(event) => setDraftTitle(event.target.value)}
+                    onKeyDown={onInlineTitleKeyDown}
+                    aria-label="Renomear conversa"
+                  />
+                ) : (
+                  <button
+                    className="convo-title"
+                    type="button"
+                    title="Clique para renomear"
+                    onClick={startInlineRename}
+                  >
+                    {session.title}
+                  </button>
                 )}
-                <PersonaHeaderChip
-                  session={session}
-                  persona={activePersona}
-                  locked={list.length > 0}
-                />
-                <PathPill path={session.inference_path} xs />
-                <span className="tag" style={{ fontSize: 10 }}>
-                  armazenamento: {session.storage_policy === 'clear' ? 'claro' : session.storage_policy}
+                <div className="meta">
+                  {project && (
+                    <span style={{ display: 'inline-flex', gap: 5, alignItems: 'center' }}>
+                      <Folder size={13} /> {project.name}
+                    </span>
+                  )}
+                  <PersonaHeaderChip
+                    session={session}
+                    persona={activePersona}
+                    locked={list.length > 0}
+                  />
+                  <PathPill path={session.inference_path} xs />
+                  <span className="tag" style={{ fontSize: 10 }}>
+                    armazenamento: {session.storage_policy === 'clear' ? 'claro' : session.storage_policy}
+                  </span>
+                </div>
+              </div>
+              <div className="convo-actions no-drag">
+                {list.length > 0 && (
+                  <button className="icon-btn" title="Copiar conversa como Markdown" onClick={() => void copyAsMarkdown()}>
+                    <ClipboardCopy size={16} />
+                  </button>
+                )}
+                {/* Handoff manual sempre disponível (F5 §9.2), mesmo com o medidor baixo. */}
+                {list.length > 0 && (
+                  <button
+                    className="icon-btn"
+                    title="Resumir e continuar em nova conversa"
+                    onClick={() => setShowHandoff(true)}
+                  >
+                    <Forward size={16} />
+                  </button>
+                )}
+                <button className="icon-btn" title="Renomear conversa" onClick={openRenameDialog}>
+                  <Pencil size={16} />
+                </button>
+                <button className="icon-btn danger" title="Excluir conversa" onClick={() => setConfirmDelete(true)}>
+                  <Trash2 size={16} />
+                </button>
+              </div>
+            </header>
+
+            {showSmallModelWarning && (
+              <div className="banner small-model-warning">
+                <AlertTriangle size={16} />
+                <span>
+                  <b>{activeModel?.display_name ?? session.model}</b> é um modelo pequeno e pode gerar SQL incorreto
+                  para análise de dados — confira os resultados ou troque de modelo no seletor abaixo.
                 </span>
               </div>
-            </div>
-            <div className="convo-actions no-drag">
-              {list.length > 0 && (
-                <button className="icon-btn" title="Copiar conversa como Markdown" onClick={() => void copyAsMarkdown()}>
-                  <ClipboardCopy size={16} />
-                </button>
-              )}
-              {/* Handoff manual sempre disponível (F5 §9.2), mesmo com o medidor baixo. */}
-              {list.length > 0 && (
-                <button
-                  className="icon-btn"
-                  title="Resumir e continuar em nova conversa"
-                  onClick={() => setShowHandoff(true)}
-                >
-                  <Forward size={16} />
-                </button>
-              )}
-              <button className="icon-btn" title="Renomear conversa" onClick={openRenameDialog}>
-                <Pencil size={16} />
-              </button>
-              <button className="icon-btn danger" title="Excluir conversa" onClick={() => setConfirmDelete(true)}>
-                <Trash2 size={16} />
-              </button>
-            </div>
-          </header>
-
-          {showSmallModelWarning && (
-            <div className="banner" style={{ margin: '0 20px 10px' }}>
-              <AlertTriangle size={16} />
-              <span>
-                <b>{activeModel?.display_name ?? session.model}</b> é um modelo pequeno e pode gerar SQL incorreto
-                para análise de dados — confira os resultados ou troque de modelo no seletor abaixo.
-              </span>
-            </div>
-          )}
+            )}
+          </div>
 
           <div className="messages" ref={scrollRef}>
             {list.length === 0 ? (
