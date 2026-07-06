@@ -416,8 +416,11 @@ function piArgs(session: Session, input: SendMessageInput, projectScoped: boolea
   const model = modelForPi(session);
   if (model) args.push('--model', model);
 
+  // Só menções anexadas (botão "+") viram argumento `@arquivo` (Pi lê o conteúdo de fato).
+  // Um "@" digitado/autocompletado sem anexar é só texto em input.content — referência, sem
+  // leitura de arquivo pelo Pi.
   for (const mention of input.mentions) {
-    args.push(`@${mention.relative_path}`);
+    if (mention.attach) args.push(`@${mention.relative_path}`);
   }
   args.push(input.content);
   return args;

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AtSign, BookOpen, CornerDownLeft, FileText, ShieldCheck, X } from 'lucide-react';
+import { AtSign, BookOpen, CornerDownLeft, FileText, Paperclip, Plus, ShieldCheck, X } from 'lucide-react';
 import type { FileMention, PromptTemplate, WorkspaceFile } from '@pleiades/contracts';
 import { getClient } from '../client';
 import { useActiveProject, useActiveSession, useApp } from '../store';
@@ -8,25 +8,23 @@ import { ContextMeter } from './Handoff';
 import { ModelSelector } from './ModelSelector';
 import { TemplateFormModal, effectiveFields } from './TemplateForm';
 
-function flatten(nodes: WorkspaceFile[], acc: WorkspaceFile[] = []): WorkspaceFile[] {
-  for (const n of nodes) {
-    if (n.kind === 'file') acc.push(n);
-    if (n.children) flatten(n.children, acc);
-  }
-  return acc;
-}
-
 export function Composer(): JSX.Element {
   const { sendMessage, templates, pendingInsert, clearPendingInsert, useTemplate } = useApp();
   const session = useActiveSession();
   const project = useActiveProject();
   const [text, setText] = useState('');
   const [mentions, setMentions] = useState<FileMention[]>([]);
-  const [files, setFiles] = useState<WorkspaceFile[]>([]);
-  const [ac, setAc] = useState<{ open: boolean; query: string; index: number }>({
+  // Candidatos do dropdown @/+ vêm de uma busca no backend (searchWorkspaceFiles), não de uma
+  // lista pré-carregada: listWorkspaceFiles trunca a exibição por pasta (Files tab), então um
+  // arquivo além desse limite não apareceria para citar/anexar se dependêssemos dela aqui.
+  const [candidates, setCandidates] = useState<WorkspaceFile[]>([]);
+  // "reference": @ digitado/autocompletado — só texto, sem ler o arquivo.
+  // "attach": botão "+" — anexa o conteúdo do arquivo, além do texto "@nome".
+  const [ac, setAc] = useState<{ open: boolean; query: string; index: number; mode: 'reference' | 'attach' }>({
     open: false,
     query: '',
     index: 0,
+    mode: 'reference',
   });
   const [tplPicker, setTplPicker] = useState<{ open: boolean; query: string; index: number }>({
     open: false,
@@ -91,22 +89,26 @@ export function Composer(): JSX.Element {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingInsert, session?.session_id, text]);
 
+  // Busca (com debounce) toda vez que o dropdown está aberto e a consulta muda — cobre o
+  // projeto inteiro no backend, não só a fatia truncada que a aba Arquivos mostra.
   useEffect(() => {
-    if (!project) {
-      setFiles([]);
+    if (!ac.open || !project) {
+      setCandidates([]);
       return;
     }
-    void getClient()
-      .listWorkspaceFiles(project.project_id)
-      .then((tree) => setFiles(flatten(tree)));
-  }, [project?.project_id]);
-
-  const candidates = useMemo(() => {
-    const q = ac.query.toLowerCase();
-    return files
-      .filter((f) => !q || f.name.toLowerCase().includes(q) || f.relative_path.toLowerCase().includes(q))
-      .slice(0, 6);
-  }, [files, ac.query]);
+    let alive = true;
+    const timer = window.setTimeout(() => {
+      void getClient()
+        .searchWorkspaceFiles(project.project_id, ac.query)
+        .then((results) => {
+          if (alive) setCandidates(results);
+        });
+    }, 150);
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+    };
+  }, [ac.open, ac.query, project?.project_id]);
 
   const tplCandidates = useMemo(() => {
     const q = tplPicker.query.toLowerCase();
@@ -142,12 +144,30 @@ export function Composer(): JSX.Element {
     const caret = taRef.current?.selectionStart ?? v.length;
     const before = v.slice(0, caret);
     const match = /(?:^|\s)@([\wÀ-ú.\-/]*)$/.exec(before);
-    if (match && files.length > 0) {
-      setAc({ open: true, query: match[1] ?? '', index: 0 });
+    if (match && project) {
+      // Preserva o modo (attach/reference) enquanto o dropdown já estava aberto — é assim que
+      // continuar digitando após clicar "+" filtra a lista sem perder o modo "attach". Um "@"
+      // digitado do zero (dropdown ainda fechado) começa sempre em modo "reference".
+      setAc((a) => ({ open: true, query: match[1] ?? '', index: 0, mode: a.open ? a.mode : 'reference' }));
     } else {
       setAc((a) => ({ ...a, open: false }));
     }
     requestAnimationFrame(autosize);
+  };
+
+  /** Insere "@" no fim do texto e abre o dropdown de busca de arquivos no modo dado. */
+  const triggerPicker = (mode: 'reference' | 'attach'): void => {
+    setText((t) => {
+      const next = t + (t.endsWith(' ') || t === '' ? '@' : ' @');
+      requestAnimationFrame(() => {
+        const ta = taRef.current;
+        if (!ta) return;
+        ta.focus();
+        ta.setSelectionRange(next.length, next.length);
+      });
+      return next;
+    });
+    setAc({ open: true, query: '', index: 0, mode });
   };
 
   const chooseTemplate = (tpl: PromptTemplate): void => {
@@ -161,6 +181,7 @@ export function Composer(): JSX.Element {
   };
 
   const choose = (f: WorkspaceFile): void => {
+    const attach = ac.mode === 'attach';
     setText((prev) => {
       const caret = taRef.current?.selectionStart ?? prev.length;
       const before = prev.slice(0, caret);
@@ -168,21 +189,24 @@ export function Composer(): JSX.Element {
       const replaced = before.replace(/@([\wÀ-ú.\-/]*)$/, `@${f.name} `);
       return replaced + after;
     });
-    setMentions((prev) =>
-      prev.some((m) => m.file_id === f.file_id)
-        ? prev
-        : [
-            ...prev,
-            {
-              file_id: f.file_id,
-              label: `@${f.name}`,
-              relative_path: f.relative_path,
-              hash: null,
-              size_bytes: f.size_bytes,
-            },
-          ],
-    );
-    setAc({ open: false, query: '', index: 0 });
+    setMentions((prev) => {
+      const existing = prev.findIndex((m) => m.file_id === f.file_id);
+      const next: FileMention = {
+        file_id: f.file_id,
+        label: `@${f.name}`,
+        relative_path: f.relative_path,
+        hash: null,
+        size_bytes: f.size_bytes,
+        attach,
+      };
+      if (existing === -1) return [...prev, next];
+      // Já mencionado: se desta vez veio pelo "+", promove a referência existente a anexo.
+      const prior = prev[existing]!;
+      const copy = [...prev];
+      copy[existing] = { ...prior, attach: prior.attach || attach };
+      return copy;
+    });
+    setAc({ open: false, query: '', index: 0, mode: 'reference' });
     requestAnimationFrame(() => {
       taRef.current?.focus();
       autosize();
@@ -194,9 +218,10 @@ export function Composer(): JSX.Element {
   const submit = (): void => {
     const t = text.trim();
     if (!t) return;
-    if (nonLocal && mentions.length > 0) {
+    const attachedCount = mentions.filter((m) => m.attach).length;
+    if (nonLocal && attachedCount > 0) {
       const ok = window.confirm(
-        `Enviar conteúdo de ${mentions.length} arquivo(s) para ${labelFor(path)} usando ${session?.model ?? 'modelo atual'}?`,
+        `Enviar conteúdo de ${attachedCount} arquivo(s) para ${labelFor(path)} usando ${session?.model ?? 'modelo atual'}?`,
       );
       if (!ok) return;
     }
@@ -245,8 +270,8 @@ export function Composer(): JSX.Element {
         {mentions.length > 0 && (
           <div className="mention-chips">
             {mentions.map((m) => (
-              <span className="chip" key={m.file_id}>
-                <FileText size={12} />
+              <span className="chip" key={m.file_id} title={m.attach ? 'Conteúdo anexado' : 'Só referência — conteúdo não enviado'}>
+                {m.attach ? <Paperclip size={12} /> : <FileText size={12} />}
                 {m.relative_path}
                 <button onClick={() => removeMention(m.file_id)} aria-label={`Remover ${m.label}`}>
                   <X size={12} />
@@ -256,11 +281,11 @@ export function Composer(): JSX.Element {
           </div>
         )}
 
-        {nonLocal && mentions.length > 0 && (
+        {nonLocal && mentions.some((m) => m.attach) && (
           <div className="banner" style={{ marginBottom: 8 }}>
             <ShieldCheck size={16} />
-            Conteúdo de {mentions.length} arquivo(s) será enviado a <b>{labelFor(path)}</b> — destino não local.
-            Confirme ao enviar.
+            Conteúdo de {mentions.filter((m) => m.attach).length} arquivo(s) será enviado a <b>{labelFor(path)}</b> —
+            destino não local. Confirme ao enviar.
           </div>
         )}
 
@@ -361,12 +386,17 @@ export function Composer(): JSX.Element {
               {project && (
                 <button
                   className="icon-btn"
-                  title="Mencionar arquivo (@)"
-                  onClick={() => {
-                    setText((t) => t + (t.endsWith(' ') || t === '' ? '@' : ' @'));
-                    setAc({ open: true, query: '', index: 0 });
-                    taRef.current?.focus();
-                  }}
+                  title="Anexar arquivo (envia o conteúdo)"
+                  onClick={() => triggerPicker('attach')}
+                >
+                  <Plus size={16} />
+                </button>
+              )}
+              {project && (
+                <button
+                  className="icon-btn"
+                  title="Mencionar arquivo (@) — só referência, sem enviar o conteúdo"
+                  onClick={() => triggerPicker('reference')}
                 >
                   <AtSign size={16} />
                 </button>
@@ -381,7 +411,7 @@ export function Composer(): JSX.Element {
           </div>
         </div>
         <ContextMeter
-          draftChars={text.length + mentions.reduce((acc, m) => acc + (m.size_bytes ?? 0), 0)}
+          draftChars={text.length + mentions.filter((m) => m.attach).reduce((acc, m) => acc + (m.size_bytes ?? 0), 0)}
         />
       </div>
       {formTpl && (

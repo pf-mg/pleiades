@@ -103,6 +103,8 @@ export function TemplateFormModal({
           relative_path: file.relative_path,
           hash: null,
           size_bytes: file.size_bytes,
+          // Campo de template = escolha explícita do autor do template; equivale ao "+" (anexa).
+          attach: true,
         });
       }
     }
