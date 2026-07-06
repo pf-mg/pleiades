@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Archive,
+  ArchiveRestore,
   ChevronRight,
   ChevronsDownUp,
   ChevronsUpDown,
@@ -19,8 +21,16 @@ import { EditProjectModal } from './EditProjectModal';
 import { BRAND_NAME } from '@shared/brand';
 
 export function Sidebar(): JSX.Element {
-  const { projects, sessions, activeSessionId, selectSession, newSession, deleteProject, status } = useApp();
+  const { projects, sessions, activeSessionId, selectSession, newSession, deleteProject, updateProject, status } =
+    useApp();
   const [query, setQuery] = useState('');
+  const [showArchived, setShowArchived] = useState(() => {
+    try {
+      return localStorage.getItem('pleiades.show_archived') === '1';
+    } catch {
+      return false;
+    }
+  });
   // Grupos começam COLAPSADOS por padrão; o estado persiste em localStorage porque o
   // Sidebar é desmontado ao trocar de view (senão a preferência resetaria a cada aba).
   const [open, setOpenState] = useState<Record<string, boolean>>(() => {
@@ -42,6 +52,18 @@ export function Sidebar(): JSX.Element {
   const [showNew, setShowNew] = useState(false);
   const [editingProject, setEditingProject] = useState<Project | null>(null);
   const [deletingProject, setDeletingProject] = useState<Project | null>(null);
+  const [archivingProject, setArchivingProject] = useState<Project | null>(null);
+
+  const toggleShowArchived = (): void => {
+    setShowArchived((v) => {
+      try {
+        localStorage.setItem('pleiades.show_archived', v ? '0' : '1');
+      } catch {
+        /* preferência não crítica */
+      }
+      return !v;
+    });
+  };
 
   const setOpen = (update: (prev: Record<string, boolean>) => Record<string, boolean>): void => {
     setOpenState((prev) => {
@@ -78,6 +100,11 @@ export function Sidebar(): JSX.Element {
     for (const s of sessions) if (s.project_id && match(s)) (map[s.project_id] ??= []).push(s);
     return map;
   }, [sessions, q]);
+  const archivedCount = useMemo(() => projects.filter((p) => p.archived).length, [projects]);
+  const visibleProjects = useMemo(
+    () => (showArchived ? projects : projects.filter((p) => !p.archived)),
+    [projects, showArchived],
+  );
 
   return (
     <aside className="sidebar">
@@ -145,7 +172,7 @@ export function Sidebar(): JSX.Element {
             className="group-action"
             title="Colapsar todos"
             aria-label="Colapsar todos os projetos"
-            onClick={() => setOpen(() => Object.fromEntries(projects.map((p) => [p.project_id, false])))}
+            onClick={() => setOpen(() => Object.fromEntries(visibleProjects.map((p) => [p.project_id, false])))}
           >
             <ChevronsDownUp size={15} />
           </button>
@@ -153,7 +180,7 @@ export function Sidebar(): JSX.Element {
             className="group-action"
             title="Expandir todos"
             aria-label="Expandir todos os projetos"
-            onClick={() => setOpen(() => Object.fromEntries(projects.map((p) => [p.project_id, true])))}
+            onClick={() => setOpen(() => Object.fromEntries(visibleProjects.map((p) => [p.project_id, true])))}
           >
             <ChevronsUpDown size={15} />
           </button>
@@ -167,13 +194,13 @@ export function Sidebar(): JSX.Element {
           </button>
         </div>
 
-        {projects.map((p) => {
+        {visibleProjects.map((p) => {
           // padrão colapsado; busca ativa força a abertura para não esconder resultados
           const isOpen = (open[p.project_id] ?? false) || !!q;
           const items = byProject[p.project_id] ?? [];
           if (q && items.length === 0 && !p.name.toLowerCase().includes(q)) return null;
           return (
-            <div className="project" key={p.project_id}>
+            <div className="project" key={p.project_id} data-archived={p.archived || undefined}>
               <div className="project-row">
                 <button
                   className="project-head"
@@ -184,12 +211,14 @@ export function Sidebar(): JSX.Element {
                   <SecrecyDot profile={p.secrecy_profile} />
                   <span className="pname" title={p.root_path}>
                     {p.name}
+                    {p.archived && <span className="archived-tag"> (arquivado)</span>}
                   </span>
                   <span className="count">{items.length}</span>
                 </button>
                 <ProjectMenuButton
                   project={p}
                   onEdit={() => setEditingProject(p)}
+                  onArchive={() => setArchivingProject(p)}
                   onDelete={() => setDeletingProject(p)}
                 />
                 <button
@@ -219,6 +248,15 @@ export function Sidebar(): JSX.Element {
             </div>
           );
         })}
+
+        {archivedCount > 0 && (
+          <div className="show-archived-dock">
+            <label className="show-archived-toggle">
+              <input type="checkbox" checked={showArchived} onChange={toggleShowArchived} />
+              Mostrar projetos arquivados ({archivedCount})
+            </label>
+          </div>
+        )}
       </div>
 
       <div className="sidebar-foot">
@@ -270,18 +308,58 @@ export function Sidebar(): JSX.Element {
           </div>
         </div>
       )}
+      {archivingProject && (
+        <div className="scrim" onMouseDown={() => setArchivingProject(null)}>
+          <div
+            className="modal compact"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="archive-project-title"
+            onMouseDown={(event) => event.stopPropagation()}
+          >
+            <div className="modal-head">
+              <h3 id="archive-project-title">
+                {archivingProject.archived ? 'Desarquivar projeto?' : 'Arquivar projeto?'}
+              </h3>
+              <p>
+                {archivingProject.archived
+                  ? `"${archivingProject.name}" volta a aparecer na lista de projetos.`
+                  : `"${archivingProject.name}" fica oculto da lista de projetos (as conversas são preservadas). Você pode mostrá-lo de novo a qualquer momento.`}
+              </p>
+            </div>
+            <div className="modal-foot">
+              <button className="btn ghost" onClick={() => setArchivingProject(null)}>
+                Cancelar
+              </button>
+              <button
+                className="btn primary"
+                onClick={() => {
+                  const id = archivingProject.project_id;
+                  const archived = !archivingProject.archived;
+                  setArchivingProject(null);
+                  void updateProject(id, { archived });
+                }}
+              >
+                {archivingProject.archived ? 'Desarquivar projeto' : 'Arquivar projeto'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </aside>
   );
 }
 
-/** Menu flutuante (⋮) com "Editar"/"Excluir" — some por padrão, aparece no hover da linha. */
+/** Menu flutuante (⋮) com "Editar"/"Arquivar"/"Excluir" — some por padrão, aparece no hover da linha. */
 function ProjectMenuButton({
   project,
   onEdit,
+  onArchive,
   onDelete,
 }: {
   project: Project;
   onEdit: () => void;
+  onArchive: () => void;
   onDelete: () => void;
 }): JSX.Element {
   const [open, setOpen] = useState(false);
@@ -316,6 +394,16 @@ function ProjectMenuButton({
             }}
           >
             <Pencil size={13} /> Editar projeto
+          </button>
+          <button
+            className="model-opt"
+            onClick={() => {
+              setOpen(false);
+              onArchive();
+            }}
+          >
+            {project.archived ? <ArchiveRestore size={13} /> : <Archive size={13} />}
+            {project.archived ? 'Desarquivar projeto' : 'Arquivar projeto'}
           </button>
           <button
             className="model-opt danger"

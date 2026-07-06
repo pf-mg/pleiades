@@ -229,6 +229,7 @@ export class JsonStore {
       git_policy: input.git_policy,
       permission_profile: input.permission_profile,
       allowed_tools: ['ler', 'buscar', 'aplicar_patch', 'rodar_comando'],
+      archived: false,
     };
     this.state.projects.push(project);
     this.pushAudit('project.create', `Projeto "${project.name}" adicionado (${input.secrecy_profile})`, 'notice');
@@ -778,6 +779,8 @@ function normalizePersisted(state: Persisted): Persisted {
       project.default_inference_policy = 'pi_authenticated_providers_allowed';
       if (!project.default_model) project.default_model = DEFAULT_PI_MODEL;
     }
+    // Projetos persistidos antes do suporte a arquivamento não têm este campo.
+    if (project.archived === undefined) project.archived = false;
   }
 
   const projects = new Map(state.projects.map((p) => [p.project_id, p]));

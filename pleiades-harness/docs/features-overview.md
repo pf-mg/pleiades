@@ -29,8 +29,8 @@ constroem essa camada sobre os contratos existentes, sem retrabalho estrutural.
 | 3 | **F5 — Resumo de transição** | [feature-f5-resumo-de-transicao.md](feature-f5-resumo-de-transicao.md) | Médio | Muito baixo | — |
 | 4 | **F7 — Ferramentas** | [feature-f7-ferramentas.md](feature-f7-ferramentas.md) | Alto | Médio | Spike na API de extensões do Pi |
 | 5 | **F4 — Análise de dados** | [feature-f4-analise-de-dados.md](feature-f4-analise-de-dados.md) | Muito alto | Alto | F7 (ferramentas SQL) |
-| 6 | **F3 — Conhecimento local (OKF)** | [feature-f3-conhecimento-local-okf.md](feature-f3-conhecimento-local-okf.md) | Muito alto | Alto | Repensado sobre o padrão OKF do Google |
-| 7 | **F6 — Automações** | [feature-f6-automacoes.md](feature-f6-automacoes.md) | Alto | Alto | F1, F2, F7 |
+| 6 | **F6 — Automações** | [feature-f6-automacoes.md](feature-f6-automacoes.md) | Alto | Alto | F1, F2, F7 |
+| 7 | **F3 — Conhecimento local (OKF)** | [feature-f3-conhecimento-local-okf.md](feature-f3-conhecimento-local-okf.md) | Muito alto | Alto | Repensado sobre o padrão OKF do Google |
 
 ## Sinergias entre as features
 

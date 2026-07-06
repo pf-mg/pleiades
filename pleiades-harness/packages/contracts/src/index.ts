@@ -172,6 +172,8 @@ export const Project = z.object({
   git_policy: z.enum(['manual', 'auto_on_approval', 'off']).default('manual'),
   permission_profile: PermissionProfile,
   allowed_tools: z.array(z.string()).default([]),
+  /** Projetos arquivados ficam ocultos da Sidebar por padrão (checkbox "Mostrar arquivados"). */
+  archived: z.boolean().default(false),
 });
 export type Project = z.infer<typeof Project>;
 
