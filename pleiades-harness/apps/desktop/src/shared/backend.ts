@@ -124,6 +124,30 @@ export function createBackend(): Backend {
       if (providerId === 'openrouter') mockSettings.openRouterKeyConfigured = configured;
       return { ...mockSettings };
     },
+    async saveServerConfig(apiUrl: string, nodeToken: string, adminToken: string): Promise<void> {
+      status.server.url = apiUrl.trim() || null;
+      status.server.state = apiUrl.trim() ? 'active' : 'unconfigured';
+      status.server.detail = apiUrl.trim() ? `Conectado · ${apiUrl.trim()}` : 'Não configurado';
+      void nodeToken;
+      void adminToken;
+    },
+    async testServerConnection(apiUrl: string): Promise<{ ok: boolean; detail: string }> {
+      // Browser-preview fallback: real `fetch` against the given URL (subject to CORS —
+      // the real Electron backend does a raw Node request with no such restriction).
+      try {
+        const res = await fetch(`${apiUrl.trim().replace(/\/$/, '')}/health`, { method: 'GET' });
+        if (!res.ok) return { ok: false, detail: `HTTP ${res.status}` };
+        const body = (await res.json()) as { ok?: boolean; component?: string; version?: string };
+        return body.ok === true
+          ? { ok: true, detail: `${body.component ?? 'servidor'} · v${body.version ?? '?'}` }
+          : { ok: false, detail: 'Resposta inesperada' };
+      } catch (err) {
+        return { ok: false, detail: (err as Error).message };
+      }
+    },
+    async reconnectServer(): Promise<void> {
+      // Nothing to reconnect in the browser-preview mock — status is static/in-memory.
+    },
 
     async listProjects(): Promise<Project[]> {
       return store.listProjects();

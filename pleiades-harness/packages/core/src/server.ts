@@ -41,6 +41,53 @@ export interface ServerChatResult {
   duration_ms: number | null;
 }
 
+export interface HealthCheckResult {
+  ok: boolean;
+  detail: string;
+}
+
+/**
+ * Standalone `/health` probe, independent of `PleiadesServerClient` — used by the Settings UI's
+ * "Testar" button, which must work before a Node Token is saved (health has no auth).
+ */
+export function pingHealth(apiUrl: string, timeoutMs = 8_000): Promise<HealthCheckResult> {
+  return new Promise((resolve) => {
+    let url: URL;
+    try {
+      url = new URL(apiUrl.replace(/\/$/, '') + '/health');
+    } catch {
+      resolve({ ok: false, detail: 'URL inválida' });
+      return;
+    }
+    const lib = url.protocol === 'https:' ? https : http;
+    const req = lib.request(url, { method: 'GET', headers: { Accept: 'application/json' } }, (res) => {
+      let data = '';
+      res.setEncoding('utf8');
+      res.on('data', (c) => (data += c));
+      res.on('end', () => {
+        if (res.statusCode !== 200) {
+          resolve({ ok: false, detail: `HTTP ${res.statusCode ?? 0}: ${data.slice(0, 200)}` });
+          return;
+        }
+        try {
+          const body = JSON.parse(data) as { ok?: boolean; component?: string; version?: string };
+          resolve({
+            ok: body.ok === true,
+            detail: body.ok === true
+              ? `${body.component ?? 'servidor'} · v${body.version ?? '?'}`
+              : `Resposta inesperada: ${data.slice(0, 200)}`,
+          });
+        } catch {
+          resolve({ ok: false, detail: `Resposta não é JSON: ${data.slice(0, 200)}` });
+        }
+      });
+    });
+    req.setTimeout(timeoutMs, () => req.destroy(new Error('timeout')));
+    req.on('error', (err) => resolve({ ok: false, detail: err.message }));
+    req.end();
+  });
+}
+
 export class PleiadesServerClient {
   private base: string;
   private nodeToken: string;

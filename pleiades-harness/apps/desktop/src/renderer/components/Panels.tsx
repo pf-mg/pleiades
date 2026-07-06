@@ -214,16 +214,35 @@ const STATE_TEXT: Record<ServiceStatus, string> = {
 
 export function NodePanel(): JSX.Element {
   const { status, refreshStatus } = useApp();
+  const [reconnecting, setReconnecting] = useState(false);
   useEffect(() => {
     void refreshStatus();
   }, [refreshStatus]);
   if (!status) return <div className="panel-view" />;
-  const items: { key: keyof SystemStatus; label: string; Icon: typeof Server; detail: string; state: ServiceStatus; recovery?: string }[] = [
+  const reconnectServer = async (): Promise<void> => {
+    if (reconnecting) return;
+    setReconnecting(true);
+    try {
+      await getClient().reconnectServer();
+      await refreshStatus();
+    } finally {
+      setReconnecting(false);
+    }
+  };
+  const items: { key: keyof SystemStatus; label: string; Icon: typeof Server; detail: string; state: ServiceStatus; recovery?: string; onRecover?: () => void }[] = [
     { key: 'node', label: 'Nodo PLEIADES', Icon: Cpu, detail: status.node.detail, state: status.node.state },
-    { key: 'server', label: 'PLEIADES Server', Icon: Server, detail: status.server.detail, state: status.server.state, recovery: 'Tentar reconectar' },
-    { key: 'openshift_ai', label: 'Red Hat OpenShift AI', Icon: Server, detail: status.openshift_ai.detail, state: status.openshift_ai.state, recovery: 'Ver endpoint' },
-    { key: 'ollama', label: 'Runtime local · Ollama', Icon: Cpu, detail: status.ollama.detail, state: status.ollama.state, recovery: 'Ver diagnóstico' },
-    { key: 'pi', label: 'Harness Pi (RPC JSONL)', Icon: Cpu, detail: status.pi.detail, state: status.pi.state, recovery: 'Reiniciar harness' },
+    {
+      key: 'server',
+      label: 'PLEIADES Server',
+      Icon: Server,
+      detail: status.server.detail,
+      state: status.server.state,
+      recovery: reconnecting ? 'Reconectando…' : 'Tentar reconectar',
+      onRecover: () => void reconnectServer(),
+    },
+    { key: 'openshift_ai', label: 'Red Hat OpenShift AI', Icon: Server, detail: status.openshift_ai.detail, state: status.openshift_ai.state },
+    { key: 'ollama', label: 'Runtime local · Ollama', Icon: Cpu, detail: status.ollama.detail, state: status.ollama.state },
+    { key: 'pi', label: 'Harness Pi (RPC JSONL)', Icon: Cpu, detail: status.pi.detail, state: status.pi.state },
   ];
   return (
     <div className="panel-view">
@@ -240,8 +259,10 @@ export function NodePanel(): JSX.Element {
                 </div>
               </div>
               <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
-                {it.recovery && it.state !== 'active' && (
-                  <button className="btn ghost sm">{it.recovery}</button>
+                {it.recovery && it.onRecover && it.state !== 'active' && (
+                  <button className="btn ghost sm" onClick={it.onRecover} disabled={reconnecting}>
+                    {it.recovery}
+                  </button>
                 )}
                 <span style={{ display: 'inline-flex', gap: 7, alignItems: 'center', fontSize: 12.5 }}>
                   <StatusDot state={it.state} /> {STATE_TEXT[it.state]}
@@ -930,14 +951,7 @@ export function SettingsPanel(): JSX.Element {
             <h3 className="eyebrow" style={{ marginBottom: 8 }}>
               Servidor PLEIADES
             </h3>
-            <div className="form-field">
-              <label>PLEIADES_API_URL</label>
-              <input type="text" defaultValue={status?.server.url ?? ''} />
-            </div>
-            <div className="form-field" style={{ marginTop: 12 }}>
-              <label>Node Token</label>
-              <input type="text" defaultValue="••••••••••••••••" />
-            </div>
+            <ServerConfigForm serverUrl={status?.server.url ?? null} />
             <p style={{ color: 'var(--faint)', fontSize: 12, marginTop: 10 }}>
               Configurado pela UI (sem terminal). Segredos vão para o cofre do SO; Node Token só registra e
               envia heartbeat.
@@ -1214,6 +1228,120 @@ function LoginOAuthRow(): JSX.Element | null {
       </button>
       {open && <LoginTerminal onClose={() => setOpen(false)} />}
     </SetRow>
+  );
+}
+
+/**
+ * URL + Node Token editor for the PLEIADES Server connection. The token is write-only (never
+ * read back), so the field starts empty with a placeholder rather than a fake masked value —
+ * leaving it blank on save keeps the previously stored token.
+ */
+function ServerConfigForm({ serverUrl }: { serverUrl: string | null }): JSX.Element {
+  const { refreshStatus } = useApp();
+  const [url, setUrl] = useState(serverUrl ?? '');
+  const [token, setToken] = useState('');
+  const [adminToken, setAdminToken] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState<{ ok: boolean; detail: string } | null>(null);
+
+  useEffect(() => {
+    setUrl(serverUrl ?? '');
+  }, [serverUrl]);
+
+  const save = (): void => {
+    if (busy || !url.trim()) return;
+    setBusy(true);
+    setError(null);
+    void getClient()
+      .saveServerConfig(url.trim(), token, adminToken)
+      .then(async () => {
+        setToken('');
+        setAdminToken('');
+        setSaved(true);
+        setTimeout(() => setSaved(false), 1500);
+        await refreshStatus();
+      })
+      .catch((err: Error) => setError(err.message))
+      .finally(() => setBusy(false));
+  };
+
+  const test = (): void => {
+    if (testing || !url.trim()) return;
+    setTesting(true);
+    setTestResult(null);
+    void getClient()
+      .testServerConnection(url.trim())
+      .then(setTestResult)
+      .catch((err: Error) => setTestResult({ ok: false, detail: err.message }))
+      .finally(() => setTesting(false));
+  };
+
+  return (
+    <>
+      <div className="form-field">
+        <label>PLEIADES_API_URL</label>
+        <input
+          type="text"
+          value={url}
+          disabled={busy}
+          onChange={(e) => {
+            setUrl(e.target.value);
+            setTestResult(null);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') save();
+          }}
+        />
+      </div>
+      <div className="form-field" style={{ marginTop: 12 }}>
+        <label>Node Token</label>
+        <input
+          type="password"
+          placeholder="•••• (deixe em branco para manter)"
+          value={token}
+          autoComplete="off"
+          disabled={busy}
+          onChange={(e) => setToken(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') save();
+          }}
+        />
+      </div>
+      <div className="form-field" style={{ marginTop: 12 }}>
+        <label>Admin Token</label>
+        <input
+          type="password"
+          placeholder="•••• (deixe em branco para manter) — usado em GET /models"
+          value={adminToken}
+          autoComplete="off"
+          disabled={busy}
+          onChange={(e) => setAdminToken(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') save();
+          }}
+        />
+      </div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
+        <button className="btn" disabled={busy || !url.trim()} onClick={save}>
+          Salvar
+        </button>
+        <button className="btn ghost" disabled={testing || !url.trim()} onClick={test}>
+          {testing ? 'Testando…' : 'Testar'}
+        </button>
+        {error ? (
+          <span style={{ color: 'var(--red-ink)', fontSize: 12 }}>{error}</span>
+        ) : saved ? (
+          <span style={{ color: 'var(--faint)', fontSize: 12 }}>salvo ✓</span>
+        ) : testResult ? (
+          <span style={{ color: testResult.ok ? 'var(--green-ink)' : 'var(--red-ink)', fontSize: 12 }}>
+            {testResult.ok ? `conectado · ${testResult.detail}` : `falhou · ${testResult.detail}`}
+          </span>
+        ) : null}
+      </div>
+    </>
   );
 }
 
