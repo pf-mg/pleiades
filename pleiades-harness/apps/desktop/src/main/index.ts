@@ -103,6 +103,25 @@ function registerIpc(backend: Backend): void {
     },
   );
 
+  // Abre a raiz de um projeto no gerenciador de arquivos do SO (Finder/Explorer/etc).
+  ipcMain.handle('pleiades:open-project-folder', async (_e, rootPath: unknown) => {
+    try {
+      if (typeof rootPath !== 'string' || !rootPath.trim() || rootPath.includes('\0')) {
+        throw new Error('caminho inválido');
+      }
+      const expanded = rootPath.startsWith('~') ? join(homedir(), rootPath.slice(1)) : rootPath;
+      const target = resolve(expanded);
+      if (!existsSync(target)) {
+        throw new Error('pasta não encontrada');
+      }
+      const error = await shell.openPath(target);
+      if (error) throw new Error(error);
+      return { ok: true, error: null };
+    } catch (err) {
+      return { ok: false, error: (err as Error).message };
+    }
+  });
+
   // Abre a pasta de uma skill ou ferramenta instalada no gerenciador de arquivos do SO,
   // para edição externa. Só aceita caminhos dentro dos dirs gerenciados do Pi embutido.
   ipcMain.handle('pleiades:open-skill-folder', async (_e, installPath: unknown) => {

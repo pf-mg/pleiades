@@ -344,7 +344,8 @@ select {
   display: grid;
   grid-template-rows: 1fr;
   transition: grid-template-rows var(--dur) var(--ease);
-  padding-left: 12px;
+  /* aligns child text with the parent title text (chev + gap + head padding above it) */
+  padding-left: 35px;
 }
 .project-children[data-open='false'] {
   grid-template-rows: 0fr;
@@ -1874,7 +1875,8 @@ pre.data-sql {
   transition: opacity 0.12s ease, background 0.12s ease, color 0.12s ease;
 }
 .ctx-files-head:hover .ctx-files-refresh,
-.ctx-files-refresh:focus-visible {
+.ctx-files-refresh:focus-visible,
+.ctx-files-refresh--always {
   opacity: 1;
 }
 .ctx-files-refresh:hover {
