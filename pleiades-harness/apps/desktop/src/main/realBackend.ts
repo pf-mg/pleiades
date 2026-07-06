@@ -65,6 +65,7 @@ import { dataToolsDir, dropView, refreshView, registerView } from './analysisEng
 import { configuredProviderKeys, isOpenRouterKeyConfigured, isProviderKeyConfigured, setProviderKey } from './piRuntime';
 import { ServerConnector } from './serverConnector';
 import { pingHealth } from '@pleiades/core/server';
+import { readGlobalInstructions, writeGlobalInstructions, readProjectInstructions, writeProjectInstructions } from './instructions';
 import { SYSTEM_TOOL_IDS } from '@pleiades/contracts';
 
 let n = 0;
@@ -138,9 +139,14 @@ export function createRealBackend(): Backend {
 
   /** Compose the prompt sent to the model: history + @-mention file contents (RF-011). */
   function buildTurns(session: Session, history: ChatMessage[], input: SendMessageInput, project?: Project, persona?: Persona): ChatTurn[] {
-    // Persona entra no system prompt (identidade primeiro), espelhando o caminho Pi,
-    // onde --append-system-prompt precede os context files do projeto (F1 §4.3).
-    const system = persona ? `${BASE_SYSTEM_PROMPT}\n\n${persona.system_prompt}` : BASE_SYSTEM_PROMPT;
+    // Instruções globais (e do projeto, se houver) vêm primeiro — mesmo espírito de
+    // AGENTS.md/CLAUDE.md — seguidas da persona, espelhando o caminho Pi, onde
+    // --append-system-prompt também precede os context files do projeto (F1 §4.3).
+    const globalInstructions = readGlobalInstructions().trim();
+    const projectInstructions = project ? readProjectInstructions(project.root_path).trim() : '';
+    const system = [globalInstructions, projectInstructions, BASE_SYSTEM_PROMPT, persona?.system_prompt]
+      .filter((p): p is string => !!p)
+      .join('\n\n');
     const turns: ChatTurn[] = [{ role: 'system', content: system }];
     for (const m of history) {
       if (m.role === 'user' || m.role === 'assistant') {
@@ -255,7 +261,13 @@ export function createRealBackend(): Backend {
     const handoff = session.continued_from_session_id
       ? history.find((m) => m.role === 'system')?.content ?? null
       : null;
+    // Instruções globais e (se houver projeto) do projeto vêm primeiro — mesmo espírito de
+    // AGENTS.md/CLAUDE.md: convenções e contexto do lugar de trabalho antes de tudo mais.
+    const globalInstructions = readGlobalInstructions().trim();
+    const projectInstructions = project ? readProjectInstructions(project.root_path).trim() : '';
     const piSystemExtras = [
+      globalInstructions || null,
+      projectInstructions || null,
       handoff ? `Resumo de transição da conversa anterior:\n\n${handoff}` : null,
       persona?.system_prompt ?? null,
     ].filter((p): p is string => !!p);
@@ -516,6 +528,25 @@ export function createRealBackend(): Backend {
       await ensureServer();
       const st = server.status();
       store.pushAudit('settings.update', `Reconexão ao PLEIADES Server: ${st.detail}`, st.connected ? 'info' : 'warning');
+    },
+
+    async getGlobalInstructions(): Promise<string> {
+      return readGlobalInstructions();
+    },
+    async saveGlobalInstructions(text: string): Promise<void> {
+      writeGlobalInstructions(text);
+      store.pushAudit('settings.update', 'Instruções globais (AGENTS.md) atualizadas', 'info');
+    },
+    async getProjectInstructions(projectId: string): Promise<string> {
+      const project = store.getProject(projectId);
+      if (!project) throw new Error('Projeto não encontrado');
+      return readProjectInstructions(project.root_path);
+    },
+    async saveProjectInstructions(projectId: string, text: string): Promise<void> {
+      const project = store.getProject(projectId);
+      if (!project) throw new Error('Projeto não encontrado');
+      writeProjectInstructions(project.root_path, text);
+      store.pushAudit('settings.update', `Instruções do projeto "${project.name}" atualizadas`, 'info');
     },
 
     async listProjects(): Promise<Project[]> {

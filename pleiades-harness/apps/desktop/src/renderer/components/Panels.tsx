@@ -964,6 +964,13 @@ export function SettingsPanel(): JSX.Element {
 
           <div className="card">
             <h3 className="eyebrow" style={{ marginBottom: 8 }}>
+              Instruções globais (AGENTS.md)
+            </h3>
+            <GlobalInstructionsForm />
+          </div>
+
+          <div className="card">
+            <h3 className="eyebrow" style={{ marginBottom: 8 }}>
               Provedores de IA — chaves de API
             </h3>
             <p style={{ color: 'var(--faint)', fontSize: 12, marginBottom: 8 }}>
@@ -1232,6 +1239,68 @@ function LoginOAuthRow(): JSX.Element | null {
       </button>
       {open && <LoginTerminal onClose={() => setOpen(false)} />}
     </SetRow>
+  );
+}
+
+/**
+ * Global instructions (AGENTS.md-style), prepended to every prompt regardless of project.
+ * Loaded once on mount and saved on demand — unlike the tokens above, this is plain text read
+ * back from disk, not a secret.
+ */
+function GlobalInstructionsForm(): JSX.Element {
+  const [text, setText] = useState('');
+  const [loaded, setLoaded] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    void getClient()
+      .getGlobalInstructions()
+      .then((t) => {
+        if (alive) {
+          setText(t);
+          setLoaded(true);
+        }
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const save = (): void => {
+    if (busy) return;
+    setBusy(true);
+    void getClient()
+      .saveGlobalInstructions(text)
+      .then(() => {
+        setSaved(true);
+        setTimeout(() => setSaved(false), 1500);
+      })
+      .finally(() => setBusy(false));
+  };
+
+  return (
+    <>
+      <p style={{ color: 'var(--faint)', fontSize: 12, marginBottom: 8 }}>
+        Adicionadas ao início de toda conversa (com projeto ou avulsa). Mantenha ao mínimo necessário — texto
+        demais aqui consome contexto e atenção do modelo em toda mensagem.
+      </p>
+      <textarea
+        rows={6}
+        style={{ width: '100%', fontFamily: 'var(--font-mono, monospace)', fontSize: 12.5 }}
+        value={text}
+        disabled={!loaded || busy}
+        placeholder="ex.: responda sempre em português; nunca exponha dados de clientes em texto claro…"
+        onChange={(e) => setText(e.target.value)}
+      />
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8 }}>
+        <button className="btn" disabled={!loaded || busy} onClick={save}>
+          Salvar
+        </button>
+        {saved && <span style={{ color: 'var(--faint)', fontSize: 12 }}>salvo ✓</span>}
+      </div>
+    </>
   );
 }
 
