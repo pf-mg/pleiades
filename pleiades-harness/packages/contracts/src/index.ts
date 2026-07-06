@@ -1100,6 +1100,13 @@ export interface PleiadesClient {
   /** Forces a fresh registration/heartbeat attempt against the configured PLEIADES Server. */
   reconnectServer(): Promise<void>;
 
+  /** Global instructions (AGENTS.md-style) prepended to every prompt, project or standalone. */
+  getGlobalInstructions(): Promise<string>;
+  saveGlobalInstructions(text: string): Promise<void>;
+  /** Per-project instructions (hidden `.AGENTS.md` in the project root), prepended after the global ones. */
+  getProjectInstructions(projectId: string): Promise<string>;
+  saveProjectInstructions(projectId: string, text: string): Promise<void>;
+
   listProjects(): Promise<Project[]>;
   createProject(input: CreateProjectInput): Promise<Project>;
   updateProject(id: string, patch: Partial<Project>): Promise<Project>;

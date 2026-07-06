@@ -1,13 +1,31 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { Project, SecrecyProfile } from '@pleiades/contracts';
 import { useApp } from '../store';
+import { getClient } from '../client';
 import { SECRECY } from './NewProjectModal';
 
 export function EditProjectModal({ project, onClose }: { project: Project; onClose: () => void }): JSX.Element {
   const { updateProject } = useApp();
   const [name, setName] = useState(project.name);
   const [secrecy, setSecrecy] = useState<SecrecyProfile>(project.secrecy_profile);
+  const [instructions, setInstructions] = useState('');
+  const [instructionsLoaded, setInstructionsLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    void getClient()
+      .getProjectInstructions(project.project_id)
+      .then((t) => {
+        if (alive) {
+          setInstructions(t);
+          setInstructionsLoaded(true);
+        }
+      });
+    return () => {
+      alive = false;
+    };
+  }, [project.project_id]);
 
   const submit = async (): Promise<void> => {
     setSaving(true);
@@ -16,6 +34,7 @@ export function EditProjectModal({ project, onClose }: { project: Project; onClo
         name: name.trim() || project.name,
         secrecy_profile: secrecy,
       });
+      await getClient().saveProjectInstructions(project.project_id, instructions);
       onClose();
     } finally {
       setSaving(false);
@@ -48,6 +67,22 @@ export function EditProjectModal({ project, onClose }: { project: Project; onClo
                 </button>
               ))}
             </div>
+          </div>
+
+          <div className="form-field">
+            <label>Instruções do projeto (opcional)</label>
+            <p style={{ color: 'var(--faint)', fontSize: 12, margin: '2px 0 6px' }}>
+              Adicionadas ao início de toda conversa deste projeto, depois das instruções globais. Guardadas como
+              <span className="mono"> .AGENTS.md</span> oculto na pasta raiz — não aparece na aba Arquivos.
+            </p>
+            <textarea
+              rows={4}
+              style={{ width: '100%', fontFamily: 'var(--font-mono, monospace)', fontSize: 12.5 }}
+              value={instructions}
+              disabled={!instructionsLoaded}
+              onChange={(e) => setInstructions(e.target.value)}
+              placeholder="ex.: este caso trata de documentos do Cartório X; sempre cite página e trecho ao citar um documento…"
+            />
           </div>
         </div>
         <div className="modal-foot">

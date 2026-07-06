@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { FolderOpen } from 'lucide-react';
 import type { PermissionProfile, SecrecyProfile } from '@pleiades/contracts';
 import { useApp } from '../store';
+import { getClient } from '../client';
 
 export const SECRECY: { id: SecrecyProfile; title: string; desc: string }[] = [
   { id: 'local_strict', title: 'Local estrito', desc: 'Apenas local_only; conteúdo de arquivos nunca sai da máquina.' },
@@ -29,6 +30,7 @@ export function NewProjectModal({
   const [secrecy, setSecrecy] = useState<SecrecyProfile>('local_strict');
   const [perm, setPerm] = useState<PermissionProfile>('trusted_workspace');
   const [autoCommit, setAutoCommit] = useState(false);
+  const [instructions, setInstructions] = useState('');
 
   const chooseFolder = async (): Promise<void> => {
     const selected = await window.pleiades?.selectDirectory?.();
@@ -49,6 +51,9 @@ export function NewProjectModal({
       git_policy: autoCommit ? 'auto_on_approval' : 'manual',
     });
     await newSession(project.project_id);
+    if (instructions.trim()) {
+      await getClient().saveProjectInstructions(project.project_id, instructions);
+    }
     onCreated?.(project.project_id);
     onClose();
   };
@@ -117,6 +122,21 @@ export function NewProjectModal({
               <p>push, rebase e reset sempre exigem confirmação explícita.</p>
             </div>
             <span className="toggle" data-on={autoCommit} onClick={() => setAutoCommit((v) => !v)} role="switch" />
+          </div>
+
+          <div className="form-field">
+            <label>Instruções do projeto (opcional)</label>
+            <p style={{ color: 'var(--faint)', fontSize: 12, margin: '2px 0 6px' }}>
+              Adicionadas ao início de toda conversa deste projeto, depois das instruções globais. Guardadas como
+              <span className="mono"> .AGENTS.md</span> oculto na pasta raiz — não aparece na aba Arquivos.
+            </p>
+            <textarea
+              rows={4}
+              style={{ width: '100%', fontFamily: 'var(--font-mono, monospace)', fontSize: 12.5 }}
+              value={instructions}
+              onChange={(e) => setInstructions(e.target.value)}
+              placeholder="ex.: este caso trata de documentos do Cartório X; sempre cite página e trecho ao citar um documento…"
+            />
           </div>
         </div>
         <div className="modal-foot">

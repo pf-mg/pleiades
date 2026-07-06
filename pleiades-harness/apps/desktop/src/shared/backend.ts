@@ -51,6 +51,8 @@ export function createBackend(): Backend {
     analysisSampleLimit: 200,
     analysisTimeoutSeconds: 30,
   };
+  let mockGlobalInstructions = '';
+  const mockProjectInstructions = new Map<string, string>();
 
   // Accumulate assistant text from the event stream so it can be persisted on `done`.
   const drafts = new Map<string, { content: string; started_at: string }>();
@@ -147,6 +149,18 @@ export function createBackend(): Backend {
     },
     async reconnectServer(): Promise<void> {
       // Nothing to reconnect in the browser-preview mock — status is static/in-memory.
+    },
+    async getGlobalInstructions(): Promise<string> {
+      return mockGlobalInstructions;
+    },
+    async saveGlobalInstructions(text: string): Promise<void> {
+      mockGlobalInstructions = text;
+    },
+    async getProjectInstructions(projectId: string): Promise<string> {
+      return mockProjectInstructions.get(projectId) ?? '';
+    },
+    async saveProjectInstructions(projectId: string, text: string): Promise<void> {
+      mockProjectInstructions.set(projectId, text);
     },
 
     async listProjects(): Promise<Project[]> {
