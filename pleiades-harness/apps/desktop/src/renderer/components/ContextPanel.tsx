@@ -412,6 +412,10 @@ function DadosTab({ project, files }: { project: Project; files: WorkspaceFile[]
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
+  const [pickQuery, setPickQuery] = useState('');
+  // Busca no backend (fora de `files`, que a aba Arquivos trunca por pasta) — projetos com
+  // centenas/milhares de arquivos podem ter fontes de dados fora dessa fatia truncada.
+  const [pickResults, setPickResults] = useState<WorkspaceFile[] | null>(null);
 
   const load = (): void => {
     void getClient()
@@ -421,7 +425,26 @@ function DadosTab({ project, files }: { project: Project; files: WorkspaceFile[]
   };
   useEffect(load, [project.project_id]);
 
-  const candidates = collectDataFiles(files).filter(
+  useEffect(() => {
+    if (!picking) {
+      setPickResults(null);
+      return;
+    }
+    let alive = true;
+    const timer = window.setTimeout(() => {
+      void getClient()
+        .searchWorkspaceFiles(project.project_id, pickQuery)
+        .then((results) => {
+          if (alive) setPickResults(results);
+        });
+    }, 150);
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+    };
+  }, [picking, pickQuery, project.project_id]);
+
+  const candidates = collectDataFiles(pickResults ?? files).filter(
     (f) => !(sources ?? []).some((s) => s.relative_path === f.relative_path),
   );
 
@@ -472,9 +495,19 @@ function DadosTab({ project, files }: { project: Project; files: WorkspaceFile[]
 
       {picking && (
         <div className="card" style={{ marginBottom: 8 }}>
+          <input
+            type="text"
+            autoFocus
+            value={pickQuery}
+            onChange={(e) => setPickQuery(e.target.value)}
+            placeholder="Buscar por nome ou caminho…"
+            style={{ width: '100%', marginBottom: 8 }}
+          />
           {candidates.length === 0 ? (
             <p style={{ color: 'var(--faint)', fontSize: 11.5, margin: 0 }}>
-              Nenhum arquivo CSV/Parquet/XLSX/SQLite disponível no workspace (ou já registrado).
+              {pickQuery.trim()
+                ? 'Nenhum arquivo tabular encontrado com esse termo.'
+                : 'Nenhum arquivo CSV/Parquet/XLSX/SQLite disponível no workspace (ou já registrado).'}
             </p>
           ) : (
             candidates.map((f) => (
@@ -505,13 +538,29 @@ function DadosTab({ project, files }: { project: Project; files: WorkspaceFile[]
         <div className="skill-row" key={s.source_id}>
           <div className="si">
             <b className="mono" style={{ fontSize: 12.5 }}>{s.view_name}</b>
-            <div className="sm">
-              <span className="tag" style={{ fontSize: 10 }}>{s.format}</span>
-              <span style={{ color: 'var(--muted)' }}>{s.relative_path}</span>
-              {s.row_count != null && <span style={{ color: 'var(--faint)' }}>{s.row_count.toLocaleString('pt-BR')} linhas</span>}
+            <div className="sm" style={{ minWidth: 0 }}>
+              <span className="tag" style={{ fontSize: 10, flex: '0 0 auto' }}>{s.format}</span>
+              <span
+                title={s.relative_path}
+                style={{
+                  color: 'var(--muted)',
+                  flex: '1 1 auto',
+                  minWidth: 0,
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {s.relative_path}
+              </span>
+              {s.row_count != null && (
+                <span style={{ color: 'var(--faint)', flex: '0 0 auto' }}>
+                  {s.row_count.toLocaleString('pt-BR')} linhas
+                </span>
+              )}
             </div>
           </div>
-          <div style={{ display: 'flex', gap: 6 }}>
+          <div style={{ display: 'flex', gap: 6, alignSelf: 'flex-end' }}>
             <button className="icon-btn" title="Reindexar" onClick={() => void refresh(s.source_id)} disabled={busy}>
               <RefreshCw size={14} />
             </button>
