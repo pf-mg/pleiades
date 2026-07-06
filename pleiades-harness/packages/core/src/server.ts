@@ -139,12 +139,18 @@ export class PleiadesServerClient {
   }
 
   /** Non-streaming governed inference (§10A): blocks until the node returns the job result. */
-  chat(appKey: string, model: string, messages: { role: string; content: string }[], sessionId?: string): Promise<ServerChatResult> {
-    return this.json<ServerChatResult>('POST', '/chat', appKey, { model, messages, session_id: sessionId }, 180_000);
+  chat(
+    appKey: string,
+    model: string,
+    messages: { role: string; content: string }[],
+    sessionId?: string,
+    signal?: AbortSignal,
+  ): Promise<ServerChatResult> {
+    return this.json<ServerChatResult>('POST', '/chat', appKey, { model, messages, session_id: sessionId }, 180_000, signal);
   }
 
-  private json<T>(method: string, path: string, token: string, body?: unknown, timeoutMs = 15_000): Promise<T> {
-    return this.request(method, path, token, body, timeoutMs).then((r) => {
+  private json<T>(method: string, path: string, token: string, body?: unknown, timeoutMs = 15_000, signal?: AbortSignal): Promise<T> {
+    return this.request(method, path, token, body, timeoutMs, signal).then((r) => {
       if (r.status >= 400) {
         let detail = r.text;
         try {
@@ -164,6 +170,7 @@ export class PleiadesServerClient {
     token?: string,
     body?: unknown,
     timeoutMs = 15_000,
+    signal?: AbortSignal,
   ): Promise<{ status: number; text: string }> {
     const url = new URL(this.base + path);
     const isHttps = url.protocol === 'https:';
@@ -184,6 +191,10 @@ export class PleiadesServerClient {
       });
       req.setTimeout(timeoutMs, () => req.destroy(new Error('timeout')));
       req.on('error', reject);
+      if (signal) {
+        if (signal.aborted) req.destroy(new Error('aborted'));
+        signal.addEventListener('abort', () => req.destroy(new Error('aborted')), { once: true });
+      }
       if (payload) req.write(payload);
       req.end();
     });

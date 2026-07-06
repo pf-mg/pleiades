@@ -9,7 +9,7 @@
  * streaming chat. Until the local provider wiring (Pi → Ollama) is validated end-to-end, this
  * stays conservative so we never ship a half-working agentic path — honest degradation (§5).
  */
-import { execFile, spawn } from 'node:child_process';
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { appendFileSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
@@ -50,6 +50,10 @@ export class PiHarness {
   private runtime: PiRuntime = resolvePiRuntime();
   private cachedModels: ModelEndpoint[] | null = null;
   private pendingPermissions = new Map<string, (d: 'approved' | 'denied') => void>();
+  /** Child process currently running a turn, keyed by session — lets `stopGeneration` reach it. */
+  private runningProcesses = new Map<string, ChildProcess>();
+  /** Sessions whose process was killed by an explicit user Stop (vs. a real crash/timeout). */
+  private stoppedByUser = new Set<string>();
 
   constructor(emit: Emit) {
     this.emit = emit;
@@ -129,6 +133,19 @@ export class PiHarness {
   resolvePermission(requestId: string, decision: 'approved' | 'denied'): void {
     this.pendingPermissions.get(requestId)?.(decision);
     this.pendingPermissions.delete(requestId);
+  }
+
+  /**
+   * Stops the turn running for a session — kills the Pi subprocess. `run()`'s `close` handler
+   * checks `stoppedByUser` and treats this as a clean finish (persists whatever streamed so
+   * far) instead of a failure. Returns false if no turn is running for that session.
+   */
+  stopGeneration(sessionId: string): boolean {
+    const child = this.runningProcesses.get(sessionId);
+    if (!child) return false;
+    this.stoppedByUser.add(sessionId);
+    child.kill();
+    return true;
   }
 
   /**
@@ -223,6 +240,7 @@ export class PiHarness {
 
     await new Promise<void>((resolve, reject) => {
       const child = this.spawnPi(args, cwd, extraEnv);
+      this.runningProcesses.set(session.session_id, child);
       writePiDebug(`spawned pid=${child.pid ?? 'unknown'}`);
       const startedAt = Date.now();
       let timedOut = false;
@@ -297,6 +315,7 @@ export class PiHarness {
         });
       });
       child.on('error', (err) => {
+        this.runningProcesses.delete(session.session_id);
         clearTimeout(timeout);
         clearInterval(heartbeat);
         writePiDebug(`child error: ${err.message}`);
@@ -308,6 +327,8 @@ export class PiHarness {
         reject(err);
       });
       child.on('close', (code) => {
+        this.runningProcesses.delete(session.session_id);
+        const stoppedByUser = this.stoppedByUser.delete(session.session_id);
         if (timedOut) return;
         clearTimeout(timeout);
         clearInterval(heartbeat);
@@ -334,11 +355,11 @@ export class PiHarness {
           `linhas JSON recebidas: ${jsonLineCount}`,
           ...(stderr.trim() ? [`stderr: ${stderr.trim().slice(-2000)}`] : []),
         ];
-        if (code === 0) {
+        if (code === 0 || stoppedByUser) {
           this.emit(session.session_id, 'tool_call_end', {
           tool_call_id: toolCallId,
           status: 'succeeded',
-            log_lines: [...logLines, ...lines].slice(-16),
+            log_lines: stoppedByUser ? [...logLines, 'interrompido pelo usuário'] : [...logLines, ...lines].slice(-16),
           });
           resolve();
         } else {

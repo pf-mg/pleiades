@@ -464,6 +464,14 @@ select {
   filter: none;
   background: color-mix(in srgb, var(--green) 20%, transparent);
 }
+.btn.stop {
+  background: var(--ink);
+  color: var(--panel);
+}
+.btn.stop:hover {
+  filter: none;
+  background: color-mix(in srgb, var(--red) 70%, var(--ink));
+}
 .btn.danger {
   background: transparent;
   color: var(--red);
