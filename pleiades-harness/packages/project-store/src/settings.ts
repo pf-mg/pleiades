@@ -11,6 +11,8 @@ import { dataDir } from './json-store.js';
 export interface HarnessSettings {
   apiUrl?: string;
   nodeToken?: string;
+  /** Operator-level token for `GET /models` — distinct from nodeToken/applicationApiKey. */
+  adminToken?: string;
   applicationApiKey?: string;
   applicationId?: string;
   nodeId?: string;

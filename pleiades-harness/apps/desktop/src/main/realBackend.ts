@@ -64,6 +64,7 @@ import { ensureToolsExtension, pruneToolRegistries } from './piToolsShim';
 import { dataToolsDir, dropView, refreshView, registerView } from './analysisEngine';
 import { configuredProviderKeys, isOpenRouterKeyConfigured, isProviderKeyConfigured, setProviderKey } from './piRuntime';
 import { ServerConnector } from './serverConnector';
+import { pingHealth } from '@pleiades/core/server';
 import { SYSTEM_TOOL_IDS } from '@pleiades/contracts';
 
 let n = 0;
@@ -433,7 +434,9 @@ export function createRealBackend(): Backend {
     },
     async refreshModels(): Promise<ModelEndpoint[]> {
       store.pushAudit('model.inventory', 'Inventário atualizado', 'info');
+      await ensureServer();
       const local = await ensureModels();
+      await server.refreshCatalog();
       const piModels = await pi.listProviderModels(true);
       return [...local, ...server.serverModels(), ...piModels];
     },
@@ -485,6 +488,19 @@ export function createRealBackend(): Backend {
       void pi.listProviderModels(true).catch(() => undefined);
       store.pushAudit('settings.update', `Chave ${label} ${configured ? 'configurada' : 'removida'}.`, 'info');
       return appSettings();
+    },
+    async saveServerConfig(apiUrl: string, nodeToken: string, adminToken: string): Promise<void> {
+      server.configure(apiUrl.trim(), nodeToken.trim(), adminToken.trim());
+      serverKicked = false;
+      void ensureServer();
+      store.pushAudit('settings.update', `Servidor PLEIADES reconfigurado: ${apiUrl.trim()}`, 'info');
+    },
+    async testServerConnection(apiUrl: string): Promise<{ ok: boolean; detail: string }> {
+      return pingHealth(apiUrl.trim());
+    },
+    async reconnectServer(): Promise<void> {
+      serverKicked = false;
+      await ensureServer();
     },
 
     async listProjects(): Promise<Project[]> {

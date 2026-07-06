@@ -1087,6 +1087,12 @@ export interface PleiadesClient {
   setOpenRouterKey(key: string | null): Promise<AppSettings>;
   /** Write-only: set or clear the API key for any supported provider. Returns the merged settings. */
   setProviderKey(providerId: string, key: string | null): Promise<AppSettings>;
+  /** Reconfigures the PLEIADES Server URL, Node Token and admin token; re-registers the node on the next status poll. */
+  saveServerConfig(apiUrl: string, nodeToken: string, adminToken: string): Promise<void>;
+  /** Unauthenticated `GET /health` probe against a candidate URL — used by the Settings UI's "Testar" button. */
+  testServerConnection(apiUrl: string): Promise<{ ok: boolean; detail: string }>;
+  /** Forces a fresh registration/heartbeat attempt against the configured PLEIADES Server. */
+  reconnectServer(): Promise<void>;
 
   listProjects(): Promise<Project[]>;
   createProject(input: CreateProjectInput): Promise<Project>;

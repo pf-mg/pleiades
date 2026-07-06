@@ -16,12 +16,19 @@ export interface ConnectorStatus {
   detail: string;
 }
 
+interface CatalogModel {
+  model: string;
+  display_name?: string;
+  context_window_hint?: number;
+}
+
 export class ServerConnector {
   private settings: HarnessSettings;
   private client: PleiadesServerClient | null = null;
   private appKey: string | null = null;
   private nodeId: string | null = null;
   private allowedModels: string[] = [];
+  private catalog: CatalogModel[] = [];
   private connected = false;
   private lastError: string | null = null;
   private hbTimer: ReturnType<typeof setInterval> | null = null;
@@ -37,6 +44,48 @@ export class ServerConnector {
 
   isConfigured(): boolean {
     return !!(this.settings.apiUrl && this.settings.nodeToken);
+  }
+
+  /**
+   * Reconfigures the server URL, Node Token and/or admin token from the Settings UI. Empty
+   * `nodeToken`/`adminToken` keep the previously stored ones (both fields are write-only and
+   * left blank by default). Since the node registration and Application API Key are tied to the
+   * old server, they're cleared so the next `connect()` re-registers against the new one from
+   * scratch.
+   */
+  configure(apiUrl: string, nodeToken: string, adminToken: string): void {
+    if (this.hbTimer) {
+      clearInterval(this.hbTimer);
+      this.hbTimer = null;
+    }
+    this.settings = saveSettings({
+      apiUrl,
+      nodeToken: nodeToken || this.settings.nodeToken,
+      adminToken: adminToken || this.settings.adminToken,
+      nodeId: undefined,
+      applicationApiKey: undefined,
+      applicationId: undefined,
+    });
+    this.client = this.isConfigured()
+      ? new PleiadesServerClient({ apiUrl: this.settings.apiUrl!, nodeToken: this.settings.nodeToken! })
+      : null;
+    this.appKey = null;
+    this.nodeId = null;
+    this.allowedModels = [];
+    this.catalog = [];
+    this.connected = false;
+    this.lastError = null;
+  }
+
+  /** Refreshes the full governed model catalog via `GET /models` (admin-token auth). */
+  async refreshCatalog(): Promise<void> {
+    if (!this.client || !this.settings.adminToken) return;
+    try {
+      const res = await this.client.listModels(this.settings.adminToken);
+      this.catalog = res.data ?? [];
+    } catch (err) {
+      this.lastError = (err as Error).message;
+    }
   }
 
   /** Register the node and obtain (or reuse) the Application API Key. Idempotent. */
@@ -100,8 +149,28 @@ export class ServerConnector {
     };
   }
 
-  /** Governed models exposed as selectable endpoints (approved centrally by definition). */
+  /**
+   * Governed models exposed as selectable endpoints (approved centrally by definition). Prefers
+   * the `/models` catalog (richer: display names, context windows) when it's been fetched via
+   * `refreshCatalog()`; falls back to the heartbeat's bare model-name list otherwise.
+   */
   serverModels(): ModelEndpoint[] {
+    if (this.catalog.length > 0) {
+      return this.catalog.map((m) => ({
+        model_id: m.model,
+        display_name: m.display_name ?? m.model,
+        provider: 'pleiades_server',
+        runtime: 'pleiades',
+        inference_path: 'pleiades_server',
+        supports_streaming: false,
+        available: this.connected,
+        shared_locally: false,
+        approved_centrally: true,
+        blocked_reason: this.connected ? null : 'Servidor desconectado',
+        context_window: m.context_window_hint ?? null,
+        capabilities: ['chat'],
+      }));
+    }
     return this.allowedModels.map((name) => ({
       model_id: name,
       display_name: name,
