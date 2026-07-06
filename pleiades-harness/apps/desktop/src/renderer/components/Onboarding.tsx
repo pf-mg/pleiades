@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../store';
 import { pathClass } from '../util';
+import { APP_EYEBROW } from '@shared/brand';
 
 export function Onboarding(): JSX.Element {
   const { finishOnboarding, status } = useApp();
@@ -33,7 +34,7 @@ export function Onboarding(): JSX.Element {
       <div className="onboard-inner">
         <div className="brand-line">
           <div className="glyph">P</div>
-          <span className="eyebrow">PLEIADES Desktop Harness · v0.1</span>
+          <span className="eyebrow">{APP_EYEBROW} · v0.1</span>
         </div>
         <h1>Conversa, projetos e harness — com transparência de sigilo.</h1>
         <p className="lede">

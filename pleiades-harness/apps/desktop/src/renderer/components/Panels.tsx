@@ -38,12 +38,13 @@ import { getClient, isElectron } from '../client';
 import { useApp } from '../store';
 import { LoginTerminal } from './LoginTerminal';
 import { relativeTime } from '../util';
+import { APP_EYEBROW } from '@shared/brand';
 import { PathPill, StatusDot } from './common';
 
 function PanelHead({ title, desc }: { title: string; desc: string }): JSX.Element {
   return (
     <div className="pv-head">
-      <span className="eyebrow">PLEIADES Harness</span>
+      <span className="eyebrow">{APP_EYEBROW}</span>
       <h2>{title}</h2>
       <p>{desc}</p>
     </div>

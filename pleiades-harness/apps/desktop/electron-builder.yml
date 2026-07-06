@@ -1,9 +1,9 @@
-# electron-builder — empacotamento do PLEIADES Harness com o Pi embutido.
+# electron-builder — empacotamento do PLEIADES (parte do projeto LeIA Hub) com o Pi embutido.
 # Ver embedded-pi-spec.md §5. O Pi é um CLI Node/ESM auto-contido (dist + node_modules
 # próprios) e é copiado para fora do asar via extraResources, em `Resources/pi/…`.
 # Em runtime, piRuntime.ts resolve `process.resourcesPath/pi/dist/cli.js`.
 appId: dev.pleiades.harness
-productName: PLEIADES Harness
+productName: PLEIADES LeIA Hub
 copyright: PLEIADES
 
 # Electron está hoisted na raiz do workspace, então o electron-builder não consegue

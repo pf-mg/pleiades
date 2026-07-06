@@ -16,6 +16,7 @@ import { relativeTime, pathClass } from '../util';
 import { PathPill, SecrecyDot, StatusDot } from './common';
 import { NewProjectModal } from './NewProjectModal';
 import { EditProjectModal } from './EditProjectModal';
+import { BRAND_NAME } from '@shared/brand';
 
 export function Sidebar(): JSX.Element {
   const { projects, sessions, activeSessionId, selectSession, newSession, deleteProject, status } = useApp();
@@ -81,7 +82,7 @@ export function Sidebar(): JSX.Element {
   return (
     <aside className="sidebar">
       <div className="sidebar-head drag">
-        <span className="kicker eyebrow no-drag">Harness · Pi</span>
+        <span className="kicker eyebrow no-drag">{BRAND_NAME}</span>
         <h1 className="no-drag">PLEIADES</h1>
         <p className="sub no-drag">Conversa, projetos e harness agentico</p>
       </div>

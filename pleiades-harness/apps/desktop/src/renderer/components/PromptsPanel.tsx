@@ -26,6 +26,7 @@ import {
   type SavePromptTemplateInput,
 } from '@pleiades/contracts';
 import { useApp } from '../store';
+import { APP_EYEBROW } from '@shared/brand';
 import { relativeTime } from '../util';
 import { TemplateFormModal, effectiveFields } from './TemplateForm';
 
@@ -115,7 +116,7 @@ export function PromptsPanel(): JSX.Element {
       <div className="pv-inner">
         <div className="row-between">
           <div className="pv-head">
-            <span className="eyebrow">PLEIADES Harness</span>
+            <span className="eyebrow">{APP_EYEBROW}</span>
             <h2>Biblioteca de prompts</h2>
             <p>
               Templates reutilizáveis com campos {'{{...}}'} preenchidos por formulário. Globais,

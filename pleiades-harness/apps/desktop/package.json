@@ -2,7 +2,7 @@
   "name": "@pleiades/desktop",
   "version": "0.1.0",
   "private": true,
-  "description": "PLEIADES Desktop Harness — Electron + React + TypeScript shell.",
+  "description": "PLEIADES Desktop · LeIA Hub — Electron + React + TypeScript shell.",
   "author": "PLEIADES",
   "main": "out/main/index.js",
   "scripts": {

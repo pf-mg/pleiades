@@ -11,10 +11,11 @@ import {
 } from './components/Panels';
 import { PromptsPanel } from './components/PromptsPanel';
 import { AssistantsPanel } from './components/AssistantsPanel';
+import { Toast } from './components/common';
 import { useApp } from './store';
 
 export function App(): JSX.Element {
-  const { ready, onboarded, view } = useApp();
+  const { ready, onboarded, view, toast } = useApp();
 
   if (!ready) {
     return (
@@ -43,6 +44,7 @@ export function App(): JSX.Element {
       {view === 'skills' && <SkillsPanel />}
       {view === 'atividade' && <ActivityPanel />}
       {view === 'config' && <SettingsPanel />}
+      <Toast message={toast} />
     </div>
   );
 }

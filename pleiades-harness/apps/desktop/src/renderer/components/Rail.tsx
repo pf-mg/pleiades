@@ -1,5 +1,6 @@
 import { Activity, BookOpen, Bot, Boxes, MessagesSquare, Moon, Puzzle, Server, Settings, Sun } from 'lucide-react';
 import { useApp, type View } from '../store';
+import { APP_EYEBROW } from '@shared/brand';
 
 // Navegação principal (topo). Nodo e Atividade migraram para o rodapé (abaixo do tema).
 const NAV_TOP: { view: View; label: string; Icon: typeof MessagesSquare }[] = [
@@ -35,7 +36,7 @@ export function Rail(): JSX.Element {
 
   return (
     <nav className="rail drag" aria-label="Navegação principal">
-      <div className="glyph no-drag" title="PLEIADES Harness">
+      <div className="glyph no-drag" title={APP_EYEBROW}>
         P
       </div>
       {NAV_TOP.map(navButton)}

@@ -76,6 +76,8 @@ interface AppState {
   pendingInsert: ComposerInsert | null;
   /** Rascunho pré-preenchido para o editor de templates ("Salvar como template"). */
   templateDraft: SavePromptTemplateInput | null;
+  /** Mensagem do toast global (ex.: "Copiado ✓"), ou null se nenhum ativo. */
+  toast: string | null;
   activeSessionId: string | null;
   messages: Record<string, UiMessage[]>;
   toolCalls: Record<string, ToolCallView>;
@@ -128,6 +130,8 @@ interface AppState {
   openTemplateEditor(draft: SavePromptTemplateInput): void;
   clearTemplateDraft(): void;
   clearPendingInsert(): void;
+  /** Mostra o toast global por ~2.2s (ex.: confirmação de cópia). */
+  showToast(message: string): void;
 }
 
 const Ctx = createContext<AppState | null>(null);
@@ -188,6 +192,7 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
   const [personas, setPersonas] = useState<Persona[]>([]);
   const [pendingInsert, setPendingInsert] = useState<ComposerInsert | null>(null);
   const [templateDraft, setTemplateDraft] = useState<SavePromptTemplateInput | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
 
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Record<string, UiMessage[]>>({});
@@ -742,6 +747,16 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
   const clearTemplateDraft = useCallback(() => setTemplateDraft(null), []);
   const clearPendingInsert = useCallback(() => setPendingInsert(null), []);
 
+  const toastTimerRef = useRef<number | null>(null);
+  const showToast = useCallback((message: string) => {
+    setToast(message);
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null);
+      toastTimerRef.current = null;
+    }, 2200);
+  }, []);
+
   const pendingApprovals =
     Object.values(perms).filter((p) => !p.resolved).length +
     Object.values(diffs).filter((d) => d.files.some((f) => f.decision === 'pending')).length;
@@ -764,6 +779,7 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
     personas,
     pendingInsert,
     templateDraft,
+    toast,
     activeSessionId,
     messages,
     toolCalls,
@@ -811,6 +827,7 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
     openTemplateEditor,
     clearTemplateDraft,
     clearPendingInsert,
+    showToast,
   };
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
