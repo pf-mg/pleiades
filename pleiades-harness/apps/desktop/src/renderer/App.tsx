@@ -10,6 +10,7 @@ import {
   SkillsPanel,
 } from './components/Panels';
 import { PromptsPanel } from './components/PromptsPanel';
+import { RoutinesPanel } from './components/RoutinesPanel';
 import { AssistantsPanel } from './components/AssistantsPanel';
 import { Toast } from './components/common';
 import { useApp } from './store';
@@ -39,6 +40,7 @@ export function App(): JSX.Element {
       {view === 'conversa' && <Conversation />}
       {view === 'assistentes' && <AssistantsPanel />}
       {view === 'prompts' && <PromptsPanel />}
+      {view === 'rotinas' && <RoutinesPanel />}
       {view === 'modelos' && <ModelsPanel />}
       {view === 'nodo' && <NodePanel />}
       {view === 'skills' && <SkillsPanel />}

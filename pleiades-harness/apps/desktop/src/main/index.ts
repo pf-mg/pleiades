@@ -26,6 +26,8 @@ const INVOKABLE = [
   'listSkillPackages', 'installSkillPackage',
   'setSkillPackageEnabled', 'removeSkillPackage', 'listImportableSkills', 'importSkill',
   'listToolPackages', 'installToolPackage', 'setToolPackageEnabled', 'removeToolPackage', 'checkToolRequirements',
+  'listRoutines', 'saveRoutine', 'deleteRoutine', 'previewBatchInput', 'startBatchRun',
+  'listBatchRuns', 'getBatchRun', 'listBatchRunItems', 'stopBatchRun', 'resumeBatchRun',
   'listDataSources', 'registerDataSource', 'removeDataSource', 'refreshDataSource',
   'listAuditEvents',
   'resolvePermission', 'resolveDiff',

@@ -10,7 +10,16 @@
 import {
   type AppSettings,
   type AuditEvent,
+  type BatchInput,
+  type BatchRun,
+  type BatchRunItem,
+  buildBatchItemPrompt,
   buildHandoffPrompt,
+  type InferenceMode,
+  type InferencePath,
+  resolveBatchInputFiles,
+  type Routine,
+  type SaveRoutineInput,
   type ChatMessage,
   continuationTitle,
   type CreateProjectInput,
@@ -450,7 +459,149 @@ export function createRealBackend(): Backend {
     });
   }
 
-  return {
+  /* ── F6 — runner de rotinas em batch (execução serial; 1 sessão por item) ──── */
+
+  const batchStopRequests = new Set<string>();
+  const batchActiveSession = new Map<string, string>(); // run_id → sessão do item corrente
+
+  const pathForRoute = (mode: InferenceMode): InferencePath =>
+    mode === 'pleiades_server_allowed'
+      ? 'pleiades_server'
+      : mode === 'openshift_ai_allowed'
+        ? 'openshift_ai'
+        : mode === 'pi_authenticated_providers_allowed'
+          ? 'pi_provider'
+          : 'local_only';
+
+  const providerForRoute = (mode: InferenceMode): Session['provider'] =>
+    mode === 'pleiades_server_allowed'
+      ? 'pleiades_server'
+      : mode === 'openshift_ai_allowed'
+        ? 'openshift_ai'
+        : mode === 'pi_authenticated_providers_allowed'
+          ? 'pi_authenticated_provider'
+          : 'local';
+
+  const oneLine = (text: string, max = 160): string => {
+    const flat = text.replace(/\s+/g, ' ').trim();
+    return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
+  };
+
+  function resolveBatchFiles(projectId: string, input: BatchInput): string[] {
+    const project = store.getProject(projectId);
+    if (!project) throw new Error('Projeto não encontrado.');
+    let tree: WorkspaceFile[] = [];
+    try {
+      tree = listWorkspaceFiles(project.root_path);
+    } catch {
+      tree = [];
+    }
+    return resolveBatchInputFiles(tree, input);
+  }
+
+  async function executeBatchRun(runId: string): Promise<void> {
+    const run = store.getBatchRun(runId);
+    if (!run) return;
+    const routine = store.getRoutine(run.routine_id);
+    const project = store.getProject(run.project_id);
+    if (!routine || !project) {
+      store.updateBatchRun(runId, {
+        status: 'cancelled',
+        finished_at: new Date().toISOString(),
+        summary: 'Rotina ou projeto não existe mais.',
+      });
+      return;
+    }
+    const template =
+      routine.action.kind === 'prompt_template'
+        ? store.listPromptTemplates().find((t) => t.template_id === (routine.action as { template_id: string }).template_id) ?? null
+        : null;
+
+    for (const item of store.listBatchRunItems(runId)) {
+      if (item.status !== 'pending') continue;
+      if (batchStopRequests.has(runId)) break;
+
+      const fileName = item.input_ref.split(/[/\\]/).pop() ?? item.input_ref;
+      let session: Session;
+      try {
+        session = await backend.createSession({
+          title: `Rotina "${routine.name}" · ${fileName}`,
+          project_id: project.project_id,
+          persona_id: routine.action.kind === 'persona_task' ? routine.action.persona_id : null,
+          model: routine.model ?? undefined,
+          provider: providerForRoute(routine.inference_route),
+          inference_policy: routine.inference_route,
+          inference_path: pathForRoute(routine.inference_route),
+        });
+      } catch (err) {
+        store.updateBatchRunItem(runId, item.item_id, { status: 'failed', error: (err as Error).message });
+        continue;
+      }
+
+      store.updateBatchRunItem(runId, item.item_id, { status: 'running', session_id: session.session_id });
+      const { content, mentions } = buildBatchItemPrompt(routine.action, template, item.input_ref);
+      store.appendMessage({
+        message_id: uid('msg'),
+        session_id: session.session_id,
+        role: 'user',
+        content,
+        mentions,
+        streaming: false,
+        created_at: new Date().toISOString(),
+        tool_call_ids: [],
+        diff_proposal_id: null,
+      });
+      batchActiveSession.set(runId, session.session_id);
+      try {
+        await runInference(session, { session_id: session.session_id, content, mentions });
+        if (batchStopRequests.has(runId)) {
+          // Parada durante o item: volta a 'pending' para reexecução limpa na retomada
+          // (a sessão parcial permanece auditável no histórico de conversas).
+          store.updateBatchRunItem(runId, item.item_id, { status: 'pending', session_id: null, summary: '' });
+          break;
+        }
+        const last = [...store.getMessages(session.session_id)].reverse().find((m) => m.role === 'assistant');
+        const text = (last?.content ?? '').trim();
+        const failed = !text || text.startsWith('⚠️');
+        store.updateBatchRunItem(runId, item.item_id, {
+          status: failed ? 'failed' : 'succeeded',
+          summary: oneLine(text),
+          error: failed ? oneLine(text) || 'Sem resposta do modelo.' : null,
+        });
+      } catch (err) {
+        store.updateBatchRunItem(runId, item.item_id, { status: 'failed', error: oneLine((err as Error).message) });
+      } finally {
+        batchActiveSession.delete(runId);
+      }
+    }
+
+    if (batchStopRequests.has(runId)) {
+      batchStopRequests.delete(runId);
+      store.updateBatchRun(runId, { status: 'paused' });
+      store.pushAudit('routine.pause', `Execução da rotina "${routine.name}" pausada pelo usuário`, 'notice');
+      return;
+    }
+
+    const items = store.listBatchRunItems(runId);
+    const ok = items.filter((i) => i.status === 'succeeded').length;
+    const failed = items.filter((i) => i.status === 'failed').length;
+    const skipped = items.filter((i) => i.status === 'skipped').length;
+    const parts = [`${ok} ok`];
+    if (failed > 0) parts.push(`${failed} erro(s)`);
+    if (skipped > 0) parts.push(`${skipped} pulado(s)`);
+    store.updateBatchRun(runId, {
+      status: failed > 0 ? 'completed_with_errors' : 'succeeded',
+      finished_at: new Date().toISOString(),
+      summary: parts.join(' · '),
+    });
+    store.pushAudit(
+      'routine.finish',
+      `Rotina "${routine.name}" concluída: ${parts.join(' · ')} (${items.length} item(ns))`,
+      failed > 0 ? 'warning' : 'notice',
+    );
+  }
+
+  const backend: Backend = {
     async getSystemStatus(): Promise<SystemStatus> {
       void ensureServer();
       const sec = await ollama.validateSecurity();
@@ -897,6 +1048,111 @@ export function createRealBackend(): Backend {
       return updated;
     },
 
+    /* ── Rotinas em batch (F6) ─────────────────────────────────────────────── */
+    async listRoutines(): Promise<Routine[]> {
+      return store.listRoutines();
+    },
+    async saveRoutine(input: SaveRoutineInput): Promise<Routine> {
+      const project = store.getProject(input.project_id);
+      if (!project) throw new Error('Projeto não encontrado.');
+      const action = input.action;
+      if (action.kind === 'prompt_template') {
+        if (!store.listPromptTemplates().some((t) => t.template_id === action.template_id)) {
+          throw new Error('Template da rotina não encontrado.');
+        }
+      } else if (!store.getPersona(action.persona_id)) {
+        throw new Error('Persona da rotina não encontrada.');
+      }
+      const isUpdate = !!input.routine_id;
+      // Rota travada na criação (§5.2): nasce da política do projeto; trocar exige editar.
+      const routine = store.saveRoutine(input, project.default_inference_policy);
+      store.pushAudit(
+        'routine.save',
+        `Rotina "${routine.name}" ${isUpdate ? 'atualizada' : 'criada'} (rota: ${routine.inference_route})`,
+        'notice',
+      );
+      return routine;
+    },
+    async deleteRoutine(routineId: string): Promise<void> {
+      const routine = store.getRoutine(routineId);
+      store.deleteRoutine(routineId);
+      store.pushAudit('routine.delete', `Rotina ${routine ? `"${routine.name}"` : routineId} removida`, 'notice');
+    },
+    async previewBatchInput(projectId: string, input: BatchInput): Promise<string[]> {
+      return resolveBatchFiles(projectId, input);
+    },
+    async startBatchRun(routineId, input, options): Promise<BatchRun> {
+      const routine = store.getRoutine(routineId);
+      if (!routine) throw new Error('Rotina não encontrada.');
+      const files = resolveBatchFiles(routine.project_id, input);
+      if (files.length === 0) throw new Error('Nenhum arquivo corresponde ao conjunto de entradas.');
+      const processed = options?.skip_processed !== false ? store.succeededItemRefs(routineId) : new Set<string>();
+      const now = new Date().toISOString();
+      const runId = uid('brun');
+      const items: BatchRunItem[] = files.map((file) => ({
+        item_id: uid('bit'),
+        run_id: runId,
+        input_ref: file,
+        session_id: null,
+        status: processed.has(file) ? 'skipped' : 'pending',
+        error: null,
+        summary: processed.has(file) ? 'Já processado com sucesso em execução anterior.' : '',
+      }));
+      const run = store.createBatchRun(
+        {
+          run_id: runId,
+          routine_id: routineId,
+          project_id: routine.project_id,
+          input,
+          schedule: { kind: 'now' },
+          items_total: files.length,
+          status: 'running',
+          created_at: now,
+          started_at: now,
+          finished_at: null,
+          summary: '',
+        },
+        items,
+      );
+      store.touchRoutineRun(routineId);
+      store.pushAudit(
+        'routine.run',
+        `Rotina "${routine.name}" disparada sobre ${files.length} arquivo(s) (rota: ${routine.inference_route})`,
+        'notice',
+      );
+      void executeBatchRun(runId);
+      return run;
+    },
+    async listBatchRuns(): Promise<BatchRun[]> {
+      return store.listBatchRuns();
+    },
+    async getBatchRun(runId: string): Promise<BatchRun | null> {
+      return store.getBatchRun(runId);
+    },
+    async listBatchRunItems(runId: string): Promise<BatchRunItem[]> {
+      return store.listBatchRunItems(runId);
+    },
+    async stopBatchRun(runId: string): Promise<void> {
+      const run = store.getBatchRun(runId);
+      if (!run || (run.status !== 'running' && run.status !== 'scheduled')) return;
+      if (run.status === 'scheduled') {
+        store.updateBatchRun(runId, { status: 'cancelled', finished_at: new Date().toISOString() });
+        return;
+      }
+      batchStopRequests.add(runId);
+      // Interrompe também o item corrente (mata subprocesso Pi / aborta request).
+      const sid = batchActiveSession.get(runId);
+      if (sid) activeStops.get(sid)?.();
+    },
+    async resumeBatchRun(runId: string): Promise<BatchRun> {
+      const run = store.getBatchRun(runId);
+      if (!run) throw new Error('Execução não encontrada.');
+      if (run.status !== 'paused') throw new Error('Só execuções pausadas podem ser retomadas.');
+      const updated = store.updateBatchRun(runId, { status: 'running' });
+      void executeBatchRun(runId);
+      return updated;
+    },
+
     async listAuditEvents(): Promise<AuditEvent[]> {
       return store.listAuditEvents();
     },
@@ -920,6 +1176,7 @@ export function createRealBackend(): Backend {
       return () => listeners.delete(cb);
     },
   };
+  return backend;
 }
 
 function pathPlaceholder(path: Session['inference_path']): string {
