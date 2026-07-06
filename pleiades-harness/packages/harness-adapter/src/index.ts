@@ -45,6 +45,8 @@ export interface DonePayload {
 export class HarnessAdapter {
   private listeners = new Set<Listener>();
   private pendingPermissions = new Map<string, (decision: 'approved' | 'denied') => void>();
+  /** Sessions with a Stop requested — checked between simulated tokens in `stream()`. */
+  private stopped = new Set<string>();
 
   on(cb: Listener): () => void {
     this.listeners.add(cb);
@@ -54,6 +56,11 @@ export class HarnessAdapter {
   resolvePermission(requestId: string, decision: 'approved' | 'denied'): void {
     this.pendingPermissions.get(requestId)?.(decision);
     this.pendingPermissions.delete(requestId);
+  }
+
+  /** Browser-preview mock for stopGeneration — breaks the token loop in `stream()`. */
+  stop(sessionId: string): void {
+    this.stopped.add(sessionId);
   }
 
   private emit(session_id: string, type: HarnessEventType, payload: unknown): void {
@@ -319,6 +326,7 @@ export class HarnessAdapter {
   private async stream(sid: string, messageId: string, text: string): Promise<void> {
     const tokens = text.match(/\S+\s*|\s+/g) ?? [text];
     for (const t of tokens) {
+      if (this.stopped.delete(sid)) break;
       await sleep(18 + Math.random() * 34);
       this.emit(sid, 'token', { message_id: messageId, text: t } satisfies TokenPayload);
     }

@@ -207,9 +207,14 @@ export class ServerConnector {
     return this.connected && !!this.appKey;
   }
 
-  async chat(model: string, messages: { role: string; content: string }[], sessionId?: string): Promise<string> {
+  async chat(
+    model: string,
+    messages: { role: string; content: string }[],
+    sessionId?: string,
+    signal?: AbortSignal,
+  ): Promise<string> {
     if (!this.client || !this.appKey) throw new Error('servidor não conectado');
-    const res = await this.client.chat(this.appKey, model, messages, sessionId);
+    const res = await this.client.chat(this.appKey, model, messages, sessionId, signal);
     return res.response;
   }
 }

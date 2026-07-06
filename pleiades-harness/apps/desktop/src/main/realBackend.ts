@@ -97,6 +97,9 @@ export function createRealBackend(): Backend {
 
   let models: ModelEndpoint[] = [];
   let serverKicked = false;
+  // Turno em andamento por sessão — cada rota de inferência registra como pará-lo (matar o
+  // subprocesso Pi, abortar o request do Ollama/Server), e stopGeneration() só invoca.
+  const activeStops = new Map<string, () => void>();
 
   const localModelIds = (): string[] => models.filter((m) => m.provider === 'local').map((m) => m.model_id);
 
@@ -296,6 +299,7 @@ export function createRealBackend(): Backend {
       }
       try {
         await autoRegisterWorkspaceData(project, session);
+        activeStops.set(sid, () => pi.stopGeneration(sid));
         await pi.run(
           session,
           input,
@@ -311,6 +315,8 @@ export function createRealBackend(): Backend {
         emit(sid, 'message', { message_id: messageId, content: note });
         persistAssistant(sid, messageId, note, session, personaHash);
         emit(sid, 'done', { message_id: messageId });
+      } finally {
+        activeStops.delete(sid);
       }
       return;
     }
@@ -325,6 +331,7 @@ export function createRealBackend(): Backend {
         return;
       }
       try {
+        activeStops.set(sid, () => pi.stopGeneration(sid));
         await pi.run(session, input, null, messageId, (text) => persistAssistant(sid, messageId, text, session, personaHash), piPersona);
       } catch (err) {
         const note = `⚠️ Falha ao executar provedor autenticado do Pi: ${(err as Error).message}`;
@@ -332,6 +339,8 @@ export function createRealBackend(): Backend {
         emit(sid, 'message', { message_id: messageId, content: note });
         persistAssistant(sid, messageId, note, session, personaHash);
         emit(sid, 'done', { message_id: messageId });
+      } finally {
+        activeStops.delete(sid);
       }
       return;
     }
@@ -339,13 +348,30 @@ export function createRealBackend(): Backend {
     if (path === 'local_only') {
       emit(sid, 'message', { message_id: messageId, role: 'assistant', streaming: true, model: session.model, inference_path: path });
       const turns = buildTurns(session, history, input, project, persona);
+      const controller = new AbortController();
+      let accumulated = '';
+      activeStops.set(sid, () => controller.abort());
       try {
-        const full = await ollama.chatStream(session.model, turns, (delta) => emit(sid, 'token', { message_id: messageId, text: delta }));
+        const full = await ollama.chatStream(
+          session.model,
+          turns,
+          (delta) => {
+            accumulated += delta;
+            emit(sid, 'token', { message_id: messageId, text: delta });
+          },
+          controller.signal,
+        );
         persistAssistant(sid, messageId, full, session, personaHash);
       } catch (err) {
-        const msg = `⚠️ Falha ao chamar o Ollama: ${(err as Error).message}. Verifique se o modelo \`${session.model}\` está instalado (\`ollama pull\`).`;
-        emit(sid, 'token', { message_id: messageId, text: msg });
-        persistAssistant(sid, messageId, msg, session, personaHash);
+        if (controller.signal.aborted) {
+          persistAssistant(sid, messageId, accumulated, session, personaHash);
+        } else {
+          const msg = `⚠️ Falha ao chamar o Ollama: ${(err as Error).message}. Verifique se o modelo \`${session.model}\` está instalado (\`ollama pull\`).`;
+          emit(sid, 'token', { message_id: messageId, text: msg });
+          persistAssistant(sid, messageId, msg, session, personaHash);
+        }
+      } finally {
+        activeStops.delete(sid);
       }
       emit(sid, 'done', { message_id: messageId });
       return;
@@ -355,14 +381,20 @@ export function createRealBackend(): Backend {
     if (path === 'pleiades_server' && server.canServe()) {
       emit(sid, 'message', { message_id: messageId, role: 'assistant', streaming: false, model: session.model, inference_path: path });
       const turns = buildTurns(session, history, input, project, persona);
+      const controller = new AbortController();
+      activeStops.set(sid, () => controller.abort());
       try {
-        const text = await server.chat(session.model, turns, sid);
+        const text = await server.chat(session.model, turns, sid, controller.signal);
         emit(sid, 'message', { message_id: messageId, content: text });
         persistAssistant(sid, messageId, text, session, personaHash);
       } catch (err) {
-        const note = `⚠️ Falha no PLEIADES Server: ${(err as Error).message}.`;
+        const note = controller.signal.aborted
+          ? 'Resposta interrompida pelo usuário.'
+          : `⚠️ Falha no PLEIADES Server: ${(err as Error).message}.`;
         emit(sid, 'message', { message_id: messageId, content: note });
         persistAssistant(sid, messageId, note, session, personaHash);
+      } finally {
+        activeStops.delete(sid);
       }
       emit(sid, 'done', { message_id: messageId });
       return;
@@ -669,6 +701,10 @@ export function createRealBackend(): Backend {
         diff_proposal_id: null,
       });
       void runInference(session, input);
+    },
+
+    async stopGeneration(sessionId: string): Promise<void> {
+      activeStops.get(sessionId)?.();
     },
 
     // F5 — resumo de transição: gera o resumo pela rota da própria sessão, cria a nova

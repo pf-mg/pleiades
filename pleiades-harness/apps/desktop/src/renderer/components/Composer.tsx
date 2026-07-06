@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AtSign, BookOpen, CornerDownLeft, FileText, Paperclip, Plus, ShieldCheck, X } from 'lucide-react';
+import { AtSign, BookOpen, CornerDownLeft, FileText, Paperclip, Plus, ShieldCheck, Square, X } from 'lucide-react';
 import type { FileMention, PromptTemplate, WorkspaceFile } from '@pleiades/contracts';
 import { getClient } from '../client';
 import { useActiveProject, useActiveSession, useApp } from '../store';
@@ -9,7 +9,8 @@ import { ModelSelector } from './ModelSelector';
 import { TemplateFormModal, effectiveFields } from './TemplateForm';
 
 export function Composer(): JSX.Element {
-  const { sendMessage, templates, pendingInsert, clearPendingInsert, useTemplate } = useApp();
+  const { sendMessage, stopGeneration, generatingSessions, templates, pendingInsert, clearPendingInsert, useTemplate } =
+    useApp();
   const session = useActiveSession();
   const project = useActiveProject();
   const [text, setText] = useState('');
@@ -218,6 +219,11 @@ export function Composer(): JSX.Element {
 
   const removeMention = (id: string): void => setMentions((prev) => prev.filter((m) => m.file_id !== id));
 
+  const generating = !!session && generatingSessions.has(session.session_id);
+  const stop = (): void => {
+    if (session) void stopGeneration(session.session_id);
+  };
+
   const submit = (): void => {
     const t = text.trim();
     if (!t) return;
@@ -416,9 +422,15 @@ export function Composer(): JSX.Element {
             <span className="send-hint" title={PATH_IMPLICATION[path]}>
               {PATH_IMPLICATION[path]}
             </span>
-            <button className="btn" onClick={submit} disabled={!text.trim()}>
-              Enviar <CornerDownLeft size={14} />
-            </button>
+            {generating ? (
+              <button className="btn stop" onClick={stop} title="Parar geração">
+                <Square size={13} fill="currentColor" /> Parar
+              </button>
+            ) : (
+              <button className="btn" onClick={submit} disabled={!text.trim()}>
+                Enviar <CornerDownLeft size={14} />
+              </button>
+            )}
           </div>
         </div>
         <ContextMeter

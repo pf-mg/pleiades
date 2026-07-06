@@ -294,6 +294,10 @@ export function createBackend(): Backend {
       void adapter.run(session, input.content, input.mentions);
     },
 
+    async stopGeneration(sessionId: string): Promise<void> {
+      adapter.stop(sessionId);
+    },
+
     async listPersonas(): Promise<Persona[]> {
       return store.listPersonas();
     },

@@ -78,6 +78,8 @@ interface AppState {
   templateDraft: SavePromptTemplateInput | null;
   /** Mensagem do toast global (ex.: "Copiado ✓"), ou null se nenhum ativo. */
   toast: string | null;
+  /** IDs de sessão com um turno em andamento — liga o botão "Parar" (qualquer rota de inferência). */
+  generatingSessions: Set<string>;
   activeSessionId: string | null;
   messages: Record<string, UiMessage[]>;
   toolCalls: Record<string, ToolCallView>;
@@ -101,6 +103,8 @@ interface AppState {
   updateProject(id: string, patch: Partial<Project>): Promise<Project>;
   deleteProject(id: string): Promise<void>;
   sendMessage(content: string, mentions: FileMention[]): Promise<void>;
+  /** Interrompe o turno em andamento na sessão indicada (botão "Parar" da Composer). */
+  stopGeneration(sessionId: string): Promise<void>;
   deleteMessagesFrom(messageId: string): Promise<void>;
   /** F5 — gera o resumo de transição da conversa ativa e abre a sessão continuação. */
   summarizeAndContinue(): Promise<void>;
@@ -193,6 +197,9 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
   const [pendingInsert, setPendingInsert] = useState<ComposerInsert | null>(null);
   const [templateDraft, setTemplateDraft] = useState<SavePromptTemplateInput | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  /** Sessões com um turno em andamento — liga o botão "Parar" da Composer independente do
+   *  caminho de inferência (Pi/Ollama/Server têm semânticas de `streaming` diferentes). */
+  const [generatingSessions, setGeneratingSessions] = useState<Set<string>>(new Set());
 
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Record<string, UiMessage[]>>({});
@@ -385,6 +392,12 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
             return { ...all, [sid]: list };
           });
           delete currentMsg.current[sid];
+          setGeneratingSessions((prev) => {
+            if (!prev.has(sid)) return prev;
+            const next = new Set(prev);
+            next.delete(sid);
+            return next;
+          });
           // refresh sessions order (last_activity_at) + audit
           void client.listSessions().then(setSessions);
           break;
@@ -515,9 +528,17 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
         artifact_ids: [],
       };
       setMessages((all) => ({ ...all, [sid]: [...(all[sid] ?? []), userMsg] }));
+      setGeneratingSessions((prev) => new Set(prev).add(sid));
       await client.sendMessage({ session_id: sid, content, mentions });
     },
     [activeSessionId, client],
+  );
+
+  const stopGeneration = useCallback(
+    async (sessionId: string) => {
+      await client.stopGeneration(sessionId);
+    },
+    [client],
   );
 
   const summarizeAndContinue = useCallback(async () => {
@@ -780,6 +801,7 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
     pendingInsert,
     templateDraft,
     toast,
+    generatingSessions,
     activeSessionId,
     messages,
     toolCalls,
@@ -801,6 +823,7 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
     updateProject,
     deleteProject,
     sendMessage,
+    stopGeneration,
     deleteMessagesFrom,
     summarizeAndContinue,
     patchSession,

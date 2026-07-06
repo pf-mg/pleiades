@@ -1133,6 +1133,8 @@ export interface PleiadesClient {
 
   getMessages(sessionId: string): Promise<ChatMessage[]>;
   sendMessage(input: SendMessageInput): Promise<void>;
+  /** Interrompe o turno em andamento nesta sessão (mata o subprocesso Pi / aborta o request). */
+  stopGeneration(sessionId: string): Promise<void>;
   deleteMessagesFrom(sessionId: string, messageId: string): Promise<ChatMessage[]>;
 
   /**
