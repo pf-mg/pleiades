@@ -16,7 +16,13 @@ const PERMISSION: { id: PermissionProfile; title: string; desc: string }[] = [
   { id: 'free_read', title: 'Leitura livre', desc: 'Leitura/busca automáticas; qualquer escrita/comando pede aprovação.' },
 ];
 
-export function NewProjectModal({ onClose }: { onClose: () => void }): JSX.Element {
+export function NewProjectModal({
+  onClose,
+  onCreated,
+}: {
+  onClose: () => void;
+  onCreated?: (projectId: string) => void;
+}): JSX.Element {
   const { createProject, newSession } = useApp();
   const [name, setName] = useState('');
   const [rootPath, setRootPath] = useState('~/');
@@ -43,6 +49,7 @@ export function NewProjectModal({ onClose }: { onClose: () => void }): JSX.Eleme
       git_policy: autoCommit ? 'auto_on_approval' : 'manual',
     });
     await newSession(project.project_id);
+    onCreated?.(project.project_id);
     onClose();
   };
 
