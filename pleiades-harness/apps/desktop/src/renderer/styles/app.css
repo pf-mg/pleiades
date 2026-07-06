@@ -256,31 +256,47 @@ select {
   color: var(--green-ink);
   background: color-mix(in srgb, var(--green) 14%, transparent);
 }
-.project-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 4px;
-  padding: 2px 9px 6px;
+.project-menu {
+  position: relative;
+  flex: 0 0 auto;
 }
-.project-action {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
+.project-menu-trigger {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  margin-right: 2px;
   border: 0;
   border-radius: var(--r-xs);
   background: transparent;
   color: var(--faint);
-  font-size: 11px;
-  padding: 3px 6px;
   cursor: pointer;
-  transition: color var(--dur) var(--ease), background var(--dur) var(--ease);
+  opacity: 0;
+  transition: opacity var(--dur) var(--ease), color var(--dur) var(--ease), background var(--dur) var(--ease);
 }
-.project-action:hover {
+.project-row:hover .project-menu-trigger,
+.project-menu-trigger:focus-visible,
+.project-menu:has(.popover) .project-menu-trigger {
+  opacity: 1;
+}
+.project-menu-trigger:hover {
   color: var(--ink-soft);
   background: color-mix(in srgb, var(--ink) 8%, transparent);
 }
-.project-action.danger:hover {
+.popover.project-menu-popover {
+  right: 0;
+  left: auto;
+  width: 190px;
+}
+.project-menu-popover .model-opt {
+  grid-template-columns: auto 1fr;
+  padding: 8px 12px;
+  font-size: 13px;
+}
+.project-menu-popover .model-opt.danger {
   color: var(--red-ink);
+}
+.project-menu-popover .model-opt.danger:hover {
   background: color-mix(in srgb, var(--red) 12%, transparent);
 }
 .project-head {
@@ -1910,6 +1926,15 @@ pre.data-sql {
 .tree-file,
 .tree-dir {
   position: relative;
+}
+/* wrapper "invisível" — repassa os botões (nosso + os de WorkspaceFileActions) como itens
+   diretos do flex .tree-node-actions, sem herdar a posição absoluta do span interno. */
+.tree-node-actions-inner {
+  display: contents;
+}
+.tree-node-actions .file-ref-action[aria-label^='Carregar']:hover {
+  color: var(--blue-ink);
+  background: color-mix(in srgb, var(--blue) 14%, transparent);
 }
 .tree-more {
   cursor: default;

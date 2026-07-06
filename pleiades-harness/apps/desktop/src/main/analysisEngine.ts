@@ -110,9 +110,33 @@ function viewSelect(format: DataSource['format'], absFile: string): string {
       // mantemos simples no MVP: o usuário registra por tabela via caminho "arquivo.sqlite".
       throw new Error('SQLite ainda não é suportado nesta fase — exporte a tabela para CSV/Parquet.');
     case 'xlsx':
-      throw new Error('XLSX ainda não é suportado nesta fase — converta a planilha para CSV.');
+      // F4 Fase 3 — extensão nativa `excel` do DuckDB (spike confirmou read_xlsx/write_xlsx em
+      // 1.5.4, sem dependência de libs Node). Primeira planilha do arquivo; nomes de coluna
+      // normalizados (ex. "Nome Completo" → "nome_completo") para funcionar em SQL sem aspas.
+      return `SELECT * FROM read_xlsx('${lit}', header=true, normalize_names=true, ignore_errors=true)`;
     default:
       throw new Error(`Formato não suportado: ${format}`);
+  }
+}
+
+/**
+ * Garante a extensão `excel` do DuckDB carregada na conexão (necessária para `read_xlsx`).
+ * `INSTALL` baixa o binário uma única vez (fica em cache local, `~/.duckdb/extensions`); leituras
+ * seguintes — inclusive dos subprocessos read-only do F4 — reusam o cache sem rede. Se a máquina
+ * estiver offline na primeira vez, falha com uma mensagem acionável em vez do erro cru do DuckDB.
+ */
+async function ensureXlsxExtension(
+  conn: Awaited<ReturnType<Awaited<ReturnType<typeof DuckDBInstance.create>>['connect']>>,
+): Promise<void> {
+  try {
+    await conn.run('INSTALL excel;');
+    await conn.run('LOAD excel;');
+  } catch (err) {
+    throw new Error(
+      `Não foi possível carregar o suporte a XLSX (extensão "excel" do DuckDB). Isso exige rede na ` +
+        `primeira vez que um XLSX é registrado nesta máquina; depois fica em cache local. ` +
+        `Alternativa: converta a planilha para CSV. Detalhe: ${(err as Error).message}`,
+    );
   }
 }
 
@@ -166,6 +190,7 @@ export async function registerView(input: RegisterInput): Promise<DataSource> {
   const viewName = input.viewName ?? sanitizeViewName(input.relativePath, await existingViewNames(input.projectId));
 
   await withWriteConnection(input.projectId, async (conn) => {
+    if (format === 'xlsx') await ensureXlsxExtension(conn);
     await conn.run(`CREATE OR REPLACE VIEW "${viewName.replace(/"/g, '""')}" AS ${viewSelect(format, absFile)}`);
   });
 
@@ -186,6 +211,7 @@ export async function registerView(input: RegisterInput): Promise<DataSource> {
 export async function refreshView(source: DataSource, rootPath: string): Promise<DataSource> {
   const absFile = resolveInsideWorkspace(rootPath, source.relative_path);
   await withWriteConnection(source.project_id, async (conn) => {
+    if (source.format === 'xlsx') await ensureXlsxExtension(conn);
     await conn.run(
       `CREATE OR REPLACE VIEW "${source.view_name.replace(/"/g, '""')}" AS ${viewSelect(source.format, absFile)}`,
     );

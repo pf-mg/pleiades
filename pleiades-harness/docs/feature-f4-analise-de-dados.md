@@ -1,6 +1,8 @@
 # F4 — Análise de dados privados (arquivos → SQL → tabelas e gráficos)
 
-**Status:** Fases 1–2 implementadas (2026-07-05); ver §11. Falta o E2E do loop agêntico com modelo real e o smoke test da build empacotada.
+**Status:** Fases 1–3 implementadas (2026-07-05); ver §11–§12. Falta o E2E do loop agêntico
+com modelo real e o smoke test da build empacotada (§9) — inclui agora validar a extensão
+`excel` do DuckDB na build empacotada, além do binding nativo.
 **Data:** 2026-07-03
 **Ordem de implementação:** 5 de 7
 **Requisitos relacionados:** RF-012 (ferramentas), RF-013 (gates), RF-017 (política de inferência), §12A.4 (progresso)
@@ -154,8 +156,9 @@ refreshDataSource(sourceId: string): Promise<DataSource>;  // re-inferir esquema
    ferramentas do sistema + artefato `data_table`. *(Pergunta → SQL → tabela.)*
 2. **Fase 2 — gráficos:** artefato `chart` Vega-Lite + prompt de geração de spec +
    exportar PNG/CSV.
-3. **Fase 3 — qualidade:** aviso de faixa de modelo, refresh de fontes, XLSX definitivo,
-   limites configuráveis.
+3. **Fase 3 — qualidade:** ~~aviso de faixa de modelo~~, ~~refresh de fontes~~ (já existia desde
+   as Fases 1–2, só não estava registrado aqui), ~~XLSX definitivo~~, ~~limites configuráveis~~ —
+   os quatro itens prontos, ver §12.
 4. **Fase 4 (futuro):** análises salvas ("perguntas fixadas" re-executáveis — embrião de
    dashboard), extensão spatial/coropléticos, fontes externas com gates.
 
@@ -175,8 +178,9 @@ refreshDataSource(sourceId: string): Promise<DataSource>;  // re-inferir esquema
    subprocess `ELECTRON_RUN_AS_NODE` via caminho absoluto. Empacotamento nos 3 SOs é
    follow-up (asarUnpack + validação no afterPack já configurados). Plano B `duckdb-wasm`
    não foi necessário.
-2. ~~XLSX~~ → **adiado para a Fase 3**: hoje CSV/Parquet suportados; XLSX e SQLite emitem
-   erro acionável ("converta para CSV"). A extensão `excel`/`st_read` do DuckDB fica para depois.
+2. ~~XLSX~~ → **implementado na Fase 3** (2026-07-05) via extensão nativa `excel` do DuckDB
+   (`read_xlsx`, core desde 1.5.4 — não precisou de `spatial`/`st_read`). Ver §12. SQLite
+   continua emitindo erro acionável ("converta para CSV/Parquet") — fora do escopo da Fase 3.
 3. ~~Local do `.duckdb`~~ → **`~/.pleiades/analysis/<project_id>.duckdb`** (decidido com o usuário).
 4. ~~Artefatos persistidos~~ → **não persistidos nesta rodada** (Fase 3). `artifact_ids` vive só
    no `UiMessage` (renderer); o tool call com SQL continua auditável. Trade-off: reabrir sessão
@@ -238,3 +242,56 @@ gráfico falha e vira uma imagem markdown quebrada. Correções:
   isoladamente, falta o teste ligando todos ao vivo.
 - **Smoke test da build empacotada** (`npm run package`) para confirmar o binding nativo em
   `app.asar.unpacked` (critério §9).
+
+## 12. Notas de implementação (Fase 3 — 2026-07-05)
+
+Os quatro itens da Fase 3 (§8): aviso de faixa de modelo, limites configuráveis, XLSX
+definitivo e refresh de fontes (este último já existia desde as Fases 1–2 — `refreshDataSource`
+no `PleiadesClient`, `refreshView` em `analysisEngine.ts` e o botão "Reindexar" no `DadosTab`
+do `ContextPanel.tsx` já recriavam a view e recontavam linhas; só faltava marcar como concluído).
+
+- **Aviso de faixa de modelo** (§3.4): `isSmallModelForAnalysis` (`renderer/util.ts`) sinaliza
+  modelo < 20b (regex no `model_id`/`display_name`, ex. `qwen2.5:14b`) ou `context_window` <
+  8192. `Conversation.tsx` calcula o "modo de análise" (persona de sistema `psn_system_analista`/
+  `psn_system_analista_publicos` OU projeto com fontes de dados registradas — mesmo critério de
+  `resolveToolsForSession` no backend) e mostra um `.banner` (âmbar, padrão já usado no aviso de
+  conteúdo não-local do Composer) logo abaixo do cabeçalho da conversa quando as duas condições
+  batem, apontando para o seletor de modelo do Composer.
+- **Limites configuráveis** (§3.2): três novos campos em `AppSettings`/`HarnessSettings`
+  (`analysisRowLimit` 100–100.000/10k, `analysisSampleLimit` 10–2.000/200,
+  `analysisTimeoutSeconds` 5–300s/30s — mesmo padrão de clamp do `piTimeoutSeconds` existente).
+  Persistem em `~/.pleiades/settings.json`; UI em Configurações → novo card "Análise de dados"
+  (`Panels.tsx`). `piHarness.ts` repassa os três como env vars
+  (`PLEIADES_ANALYSIS_ROW_LIMIT`/`_SAMPLE_LIMIT`/`_TIMEOUT_MS`) a cada turno; `_lib.mjs` lê essas
+  env vars com fallback nos defaults históricos (nenhuma mudança de comportamento para quem não
+  configurar nada). O timeout do subprocesso da ferramenta (`systemToolRegistryEntries`,
+  antes fixo em 35s) agora acompanha `analysisTimeoutSeconds + 5s` de margem.
+- **XLSX definitivo** (§3.1, §10.2): spike confirmou que o DuckDB 1.5.4 já traz a extensão
+  `excel` **no repositório core** (não precisou de `spatial`/`st_read` nem de `FROM community`) —
+  `read_xlsx(caminho, header=true, normalize_names=true, ignore_errors=true)` lê a primeira
+  planilha e normaliza nomes de coluna (`"Nome Completo"` → `nome_completo`) para funcionar em SQL
+  sem aspas. `analysisEngine.ts`: `ensureXlsxExtension()` roda `INSTALL excel; LOAD excel;` na
+  conexão read-write antes de criar/atualizar a view (`registerView`/`refreshView`); erro de rede
+  na instalação vira mensagem acionável ("converta para CSV") em vez do erro cru do DuckDB. A
+  extensão baixada fica em cache local (`~/.duckdb/extensions`) — os subprocessos read-only do
+  `_lib.mjs` a carregam de lá automaticamente (`autoload_known_extensions`, padrão do DuckDB),
+  sem precisar de rede nem de `LOAD` explícito nas consultas do modelo. **Trade-off aceito**: a
+  primeira vez que um XLSX é registrado em cada máquina exige rede (mesma natureza do binding
+  nativo, já flagado como risco de empacotamento no §9/§11) — depois funciona 100% offline.
+  `TABULAR_EXTS` do auto-registro ad-hoc (`realBackend.ts`) passou a incluir `.xlsx`/`.xls`.
+
+### Verificação feita
+- vitest: suíte completa (36 testes, incluindo os 35 anteriores) segue verde.
+- QA :5181 (mock): banner de modelo pequeno aparece com `qwen2.5:14b` (projeto com fontes de
+  dados registradas) e some com modelos grandes/cloud; os três campos em Configurações →
+  Análise de dados carregam os defaults e persistem edição (testado com o timeout).
+- XLSX: E2E manual fora do harness com `@duckdb/node-api` real — gerou um `.xlsx` real via
+  `write_xlsx`, registrou a view (`INSTALL`/`LOAD` na conexão RW), consultou esquema e linhas por
+  uma conexão read-only separada (simulando o subprocess do `_lib.mjs`) sem precisar repetir o
+  `LOAD` — esquema e dados corretos, nomes de coluna normalizados.
+
+### Verificação pendente
+- Teste com modelo real pequeno gerando SQL de fato incorreto (o aviso hoje é heurístico/estático,
+  não observa o comportamento real do modelo).
+- XLSX na build empacotada + numa máquina genuinamente offline na primeira instalação da extensão
+  (confirmar que a mensagem de erro acionável aparece em vez de travar o turno).

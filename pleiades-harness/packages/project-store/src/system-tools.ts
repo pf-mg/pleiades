@@ -88,8 +88,18 @@ const DEFS: ToolDef[] = [
   },
 ];
 
-/** Entradas de registro das ferramentas do sistema. `command = [node, script]`. */
-export function systemToolRegistryEntries(nodeExecPath: string, dataToolsDir: string): ToolRegistryEntry[] {
+/**
+ * Entradas de registro das ferramentas do sistema. `command = [node, script]`.
+ *
+ * `queryTimeoutSeconds` é o timeout de consulta configurável (F4 Fase 3, `AppSettings.
+ * analysisTimeoutSeconds`); o timeout do subprocesso fica 5s acima para dar margem ao
+ * script encerrar a conexão DuckDB e serializar a resposta antes do harness matá-lo.
+ */
+export function systemToolRegistryEntries(
+  nodeExecPath: string,
+  dataToolsDir: string,
+  queryTimeoutSeconds = 30,
+): ToolRegistryEntry[] {
   const join = (dir: string, file: string): string => `${dir.replace(/\/+$/, '')}/${file}`;
   return DEFS.map((def) => ({
     tool_package_id: def.id,
@@ -100,7 +110,7 @@ export function systemToolRegistryEntries(nodeExecPath: string, dataToolsDir: st
     execution: {
       kind: 'subprocess',
       command: [nodeExecPath, join(dataToolsDir, def.script)],
-      timeout_seconds: 35,
+      timeout_seconds: queryTimeoutSeconds + 5,
       output: 'json',
       path_arguments: [],
     },

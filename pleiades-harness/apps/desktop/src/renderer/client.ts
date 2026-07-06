@@ -15,8 +15,26 @@ declare global {
   }
 }
 
+/**
+ * `ipcRenderer.invoke` rejeita com `Error: Error invoking remote method '<canal>': <mensagem
+ * original>` — o Electron sempre prefixa o erro do handler com esse texto de infraestrutura, que
+ * não interessa ao usuário (ex.: mensagens de validação como "SQLite ainda não é suportado...").
+ * Extrai só a mensagem original antes de propagar para a UI.
+ */
+function stripIpcErrorPrefix(message: string): string {
+  return message.replace(/^Error invoking remote method '[^']*':\s*(Error:\s*)?/, '');
+}
+
+async function invClean<T>(bridge: PleiadesBridge, method: string, ...args: unknown[]): Promise<T> {
+  try {
+    return await bridge.invoke<T>(method, ...args);
+  } catch (err) {
+    throw new Error(stripIpcErrorPrefix((err as Error).message));
+  }
+}
+
 function ipcClient(bridge: PleiadesBridge): PleiadesClient {
-  const inv = bridge.invoke.bind(bridge);
+  const inv = <T>(method: string, ...args: unknown[]): Promise<T> => invClean<T>(bridge, method, ...args);
   return {
     getSystemStatus: () => inv('getSystemStatus'),
     listModels: () => inv('listModels'),
@@ -31,6 +49,7 @@ function ipcClient(bridge: PleiadesBridge): PleiadesClient {
     deleteProject: (id) => inv('deleteProject', id),
     getGitState: (id) => inv('getGitState', id),
     listWorkspaceFiles: (id) => inv('listWorkspaceFiles', id),
+    readWorkspaceFile: (projectId, relativePath) => inv('readWorkspaceFile', projectId, relativePath),
     listSessions: () => inv('listSessions'),
     getSession: (id) => inv('getSession', id),
     createSession: (input) => inv('createSession', input),

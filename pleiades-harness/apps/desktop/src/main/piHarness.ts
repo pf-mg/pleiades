@@ -17,6 +17,9 @@ import { promisify } from 'node:util';
 import type { HarnessEventType, ModelEndpoint, Project, SendMessageInput, Session, ToolRegistryEntry } from '@pleiades/contracts';
 import { resolveRoot } from '@pleiades/project-store/fs-workspace';
 import {
+  DEFAULT_ANALYSIS_ROW_LIMIT,
+  DEFAULT_ANALYSIS_SAMPLE_LIMIT,
+  DEFAULT_ANALYSIS_TIMEOUT_SECONDS,
   DEFAULT_PI_TIMEOUT_SECONDS,
   MAX_PI_TIMEOUT_SECONDS,
   MIN_PI_TIMEOUT_SECONDS,
@@ -175,6 +178,16 @@ export class PiHarness {
       } catch (err) {
         writePiDebug(`duckdbModuleDir indisponível: ${(err as Error).message}`);
       }
+      // F4 Fase 3 — limites de análise configuráveis (settings.json); os scripts .mjs caem
+      // nos mesmos defaults se a env var não vier definida.
+      const analysisSettings = loadSettings();
+      extraEnv.PLEIADES_ANALYSIS_ROW_LIMIT = String(analysisSettings.analysisRowLimit ?? DEFAULT_ANALYSIS_ROW_LIMIT);
+      extraEnv.PLEIADES_ANALYSIS_SAMPLE_LIMIT = String(
+        analysisSettings.analysisSampleLimit ?? DEFAULT_ANALYSIS_SAMPLE_LIMIT,
+      );
+      extraEnv.PLEIADES_ANALYSIS_TIMEOUT_MS = String(
+        1000 * (analysisSettings.analysisTimeoutSeconds ?? DEFAULT_ANALYSIS_TIMEOUT_SECONDS),
+      );
     }
     const toolCallId = `pi_${Date.now().toString(36)}`;
     let full = '';

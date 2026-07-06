@@ -606,6 +606,15 @@ export type WorkspaceFile = {
   children?: WorkspaceFile[];
 };
 
+/** Resultado de `readWorkspaceFile` — mesmo formato usado internamente para menções `@`. */
+export interface WorkspaceFileContent {
+  relative_path: string;
+  ok: boolean;
+  text: string;
+  truncated: boolean;
+  reason?: string;
+}
+
 /* ────────────────────────────────────────────────────────────────────────────
  * Personas — assistentes restritos (F1, RF-016/RF-017)
  * Spec: docs/feature-f1-personas.md
@@ -1057,6 +1066,12 @@ export interface AppSettings {
   openRouterKeyConfigured: boolean;
   /** Per-provider flag: whether an API key is configured (status only — keys never exposed). */
   providerKeysConfigured: Record<string, boolean>;
+  /** F4 — teto de linhas do artefato (tabela) que vai à UI por consulta `executar_sql`/`gerar_grafico`. */
+  analysisRowLimit: number;
+  /** F4 — amostra de linhas retornada ao modelo (mantém o contexto compacto). */
+  analysisSampleLimit: number;
+  /** F4 — timeout, em segundos, de cada consulta SQL somente-leitura. */
+  analysisTimeoutSeconds: number;
 }
 
 export interface PleiadesClient {
@@ -1079,6 +1094,8 @@ export interface PleiadesClient {
   deleteProject(id: string): Promise<void>;
   getGitState(projectId: string): Promise<GitProjectState | null>;
   listWorkspaceFiles(projectId: string): Promise<WorkspaceFile[]>;
+  /** Lê o texto de um arquivo do workspace (ex.: "Carregar prompt" a partir de .md/.txt). */
+  readWorkspaceFile(projectId: string, relativePath: string): Promise<WorkspaceFileContent>;
 
   listSessions(): Promise<Session[]>;
   getSession(sessionId: string): Promise<Session | null>;

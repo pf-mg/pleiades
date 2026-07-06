@@ -1008,6 +1008,17 @@ export function SettingsPanel(): JSX.Element {
             </SetRow>
             <PiTimeoutRow />
           </div>
+
+          <div className="card">
+            <h3 className="eyebrow" style={{ marginBottom: 8 }}>
+              Análise de dados
+            </h3>
+            <p style={{ color: 'var(--faint)', fontSize: 12, marginBottom: 8 }}>
+              Limites das ferramentas de análise (DuckDB) — `descrever_esquema`, `executar_sql`,
+              `amostrar_linhas`, `gerar_grafico`.
+            </p>
+            <AnalysisLimitsRows />
+          </div>
         </div>
       </div>
     </div>
@@ -1066,6 +1077,121 @@ function PiTimeoutRow(): JSX.Element {
           style={{ width: 88, textAlign: 'right' }}
         />
         <span style={{ color: 'var(--faint)', fontSize: 12 }}>{saved ? 'salvo ✓' : 'segundos'}</span>
+      </span>
+    </SetRow>
+  );
+}
+
+type AnalysisLimitField = 'analysisRowLimit' | 'analysisSampleLimit' | 'analysisTimeoutSeconds';
+
+/** F4 Fase 3 — limites configuráveis da análise de dados. Persistem em ~/.pleiades/settings.json. */
+function AnalysisLimitsRows(): JSX.Element {
+  const [settings, setSettings] = useState<AppSettings | null>(null);
+  const [savedField, setSavedField] = useState<AnalysisLimitField | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    void getClient()
+      .getSettings()
+      .then((s) => {
+        if (alive) setSettings(s);
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const commit = (field: AnalysisLimitField, value: number): void => {
+    void getClient()
+      .saveSettings({ [field]: value })
+      .then((s) => {
+        setSettings(s);
+        setSavedField(field);
+        setTimeout(() => setSavedField((f) => (f === field ? null : f)), 1500);
+      });
+  };
+
+  return (
+    <>
+      <AnalysisNumberRow
+        title="Linhas no artefato (tabela/gráfico)"
+        desc="Teto de linhas que aparecem na tabela/gráfico da conversa por consulta. 100–100.000."
+        min={100}
+        max={100_000}
+        step={500}
+        value={settings?.analysisRowLimit ?? null}
+        saved={savedField === 'analysisRowLimit'}
+        onCommit={(v) => commit('analysisRowLimit', v)}
+      />
+      <AnalysisNumberRow
+        title="Amostra enviada ao modelo"
+        desc="Linhas incluídas no texto que volta ao modelo — mantém o contexto compacto. 10–2.000."
+        min={10}
+        max={2_000}
+        step={10}
+        value={settings?.analysisSampleLimit ?? null}
+        saved={savedField === 'analysisSampleLimit'}
+        onCommit={(v) => commit('analysisSampleLimit', v)}
+      />
+      <AnalysisNumberRow
+        title="Timeout de consulta SQL"
+        desc="Segundos antes de cancelar uma consulta somente-leitura. 5–300s."
+        unit="segundos"
+        min={5}
+        max={300}
+        step={5}
+        value={settings?.analysisTimeoutSeconds ?? null}
+        saved={savedField === 'analysisTimeoutSeconds'}
+        onCommit={(v) => commit('analysisTimeoutSeconds', v)}
+      />
+    </>
+  );
+}
+
+function AnalysisNumberRow({
+  title,
+  desc,
+  unit = 'linhas',
+  min,
+  max,
+  step,
+  value,
+  saved,
+  onCommit,
+}: {
+  title: string;
+  desc: string;
+  unit?: string;
+  min: number;
+  max: number;
+  step: number;
+  value: number | null;
+  saved: boolean;
+  onCommit: (value: number) => void;
+}): JSX.Element {
+  const [local, setLocal] = useState<number | null>(value);
+  useEffect(() => setLocal(value), [value]);
+
+  const clamp = (v: number): number => Math.min(max, Math.max(min, Math.round(v)));
+
+  return (
+    <SetRow title={title} desc={desc}>
+      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+        <input
+          type="number"
+          min={min}
+          max={max}
+          step={step}
+          value={local ?? ''}
+          disabled={local === null}
+          onChange={(e) => setLocal(Number(e.target.value))}
+          onBlur={(e) => onCommit(clamp(Number(e.target.value)))}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+          }}
+          style={{ width: 88, textAlign: 'right' }}
+        />
+        <span style={{ color: 'var(--faint)', fontSize: 12 }}>{saved ? 'salvo ✓' : unit}</span>
       </span>
     </SetRow>
   );

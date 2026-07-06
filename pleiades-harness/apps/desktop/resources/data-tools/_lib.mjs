@@ -7,9 +7,15 @@ import { assertReadOnlySql } from './sql-guard.mjs';
 
 export { assertReadOnlySql };
 
-const ROW_LIMIT = 10_000; // teto do artefato que vai à UI
-const SAMPLE_LIMIT = 200; // amostra que vai ao modelo
-const TIMEOUT_MS = 30_000;
+// F4 Fase 3 — limites configuráveis via settings.json (repassados como env vars pelo
+// piHarness); caem nos mesmos defaults históricos quando a env var não vier definida.
+function envInt(name, fallback) {
+  const raw = Number(process.env[name]);
+  return Number.isFinite(raw) && raw > 0 ? raw : fallback;
+}
+const ROW_LIMIT = envInt('PLEIADES_ANALYSIS_ROW_LIMIT', 10_000); // teto do artefato que vai à UI
+const SAMPLE_LIMIT = envInt('PLEIADES_ANALYSIS_SAMPLE_LIMIT', 200); // amostra que vai ao modelo
+const TIMEOUT_MS = envInt('PLEIADES_ANALYSIS_TIMEOUT_MS', 30_000);
 
 let duckdbModulePromise = null;
 function loadDuckDB() {

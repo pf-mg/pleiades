@@ -17,12 +17,31 @@ export interface HarnessSettings {
   ollamaUrl?: string;
   /** Max seconds to wait for a Pi turn before aborting (UI-editable). */
   piTimeoutSeconds?: number;
+  /** F4 — teto de linhas do artefato (tabela) por consulta (UI-editable). */
+  analysisRowLimit?: number;
+  /** F4 — amostra de linhas retornada ao modelo (UI-editable). */
+  analysisSampleLimit?: number;
+  /** F4 — timeout, em segundos, de cada consulta SQL (UI-editable). */
+  analysisTimeoutSeconds?: number;
 }
 
 /** Default Pi turn timeout in seconds, and the allowed range exposed to the UI. */
 export const DEFAULT_PI_TIMEOUT_SECONDS = 300;
 export const MIN_PI_TIMEOUT_SECONDS = 30;
 export const MAX_PI_TIMEOUT_SECONDS = 3600;
+
+/** F4 — defaults e faixas dos limites de análise de dados (§3.2, §8 Fase 3). */
+export const DEFAULT_ANALYSIS_ROW_LIMIT = 10_000;
+export const MIN_ANALYSIS_ROW_LIMIT = 100;
+export const MAX_ANALYSIS_ROW_LIMIT = 100_000;
+
+export const DEFAULT_ANALYSIS_SAMPLE_LIMIT = 200;
+export const MIN_ANALYSIS_SAMPLE_LIMIT = 10;
+export const MAX_ANALYSIS_SAMPLE_LIMIT = 2_000;
+
+export const DEFAULT_ANALYSIS_TIMEOUT_SECONDS = 30;
+export const MIN_ANALYSIS_TIMEOUT_SECONDS = 5;
+export const MAX_ANALYSIS_TIMEOUT_SECONDS = 300;
 
 function file(): string {
   return path.join(dataDir(), 'settings.json');

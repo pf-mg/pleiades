@@ -1,5 +1,15 @@
-import { useMemo, useState } from 'react';
-import { ChevronRight, ChevronsDownUp, ChevronsUpDown, FolderPlus, Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ChevronRight,
+  ChevronsDownUp,
+  ChevronsUpDown,
+  FolderPlus,
+  MoreVertical,
+  Pencil,
+  Plus,
+  Search,
+  Trash2,
+} from 'lucide-react';
 import type { Project, ServiceStatus, Session } from '@pleiades/contracts';
 import { useApp } from '../store';
 import { relativeTime, pathClass } from '../util';
@@ -176,6 +186,11 @@ export function Sidebar(): JSX.Element {
                   </span>
                   <span className="count">{items.length}</span>
                 </button>
+                <ProjectMenuButton
+                  project={p}
+                  onEdit={() => setEditingProject(p)}
+                  onDelete={() => setDeletingProject(p)}
+                />
                 <button
                   className="project-new"
                   title="Nova conversa neste projeto"
@@ -190,16 +205,6 @@ export function Sidebar(): JSX.Element {
               </div>
               <div className="project-children" data-open={isOpen}>
                 <div>
-                  {isOpen && (
-                    <div className="project-actions">
-                      <button className="project-action" onClick={() => setEditingProject(p)}>
-                        <Pencil size={12} /> Editar
-                      </button>
-                      <button className="project-action danger" onClick={() => setDeletingProject(p)}>
-                        <Trash2 size={12} /> Excluir
-                      </button>
-                    </div>
-                  )}
                   {items.map((s) => (
                     <SessionRow
                       key={s.session_id}
@@ -260,6 +265,64 @@ export function Sidebar(): JSX.Element {
         </div>
       )}
     </aside>
+  );
+}
+
+/** Menu flutuante (⋮) com "Editar"/"Excluir" — some por padrão, aparece no hover da linha. */
+function ProjectMenuButton({
+  project,
+  onEdit,
+  onDelete,
+}: {
+  project: Project;
+  onEdit: () => void;
+  onDelete: () => void;
+}): JSX.Element {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent): void => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, [open]);
+
+  return (
+    <div className="project-menu" ref={ref}>
+      <button
+        className="project-menu-trigger"
+        title="Mais ações"
+        aria-label={`Mais ações em ${project.name}`}
+        onClick={() => setOpen((o) => !o)}
+      >
+        <MoreVertical size={14} />
+      </button>
+      {open && (
+        <div className="popover project-menu-popover">
+          <button
+            className="model-opt"
+            onClick={() => {
+              setOpen(false);
+              onEdit();
+            }}
+          >
+            <Pencil size={13} /> Editar projeto
+          </button>
+          <button
+            className="model-opt danger"
+            onClick={() => {
+              setOpen(false);
+              onDelete();
+            }}
+          >
+            <Trash2 size={13} /> Excluir projeto
+          </button>
+        </div>
+      )}
+    </div>
   );
 }
 
