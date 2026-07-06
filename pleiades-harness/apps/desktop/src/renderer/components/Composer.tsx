@@ -143,7 +143,10 @@ export function Composer(): JSX.Element {
     setText(v);
     const caret = taRef.current?.selectionStart ?? v.length;
     const before = v.slice(0, caret);
-    const match = /(?:^|\s)@([\wÀ-ú.\-/]*)$/.exec(before);
+    // A consulta aceita espaço (muitos nomes de arquivo têm espaço) — só não cruza quebra de
+    // linha nem outro "@" (aí seria uma nova menção). O dropdown fecha sozinho quando a consulta
+    // cresce além de qualquer resultado (candidates.length chega a 0).
+    const match = /(?:^|\s)@([^\n@]*)$/.exec(before);
     if (match && project) {
       // Preserva o modo (attach/reference) enquanto o dropdown já estava aberto — é assim que
       // continuar digitando após clicar "+" filtra a lista sem perder o modo "attach". Um "@"
@@ -186,7 +189,7 @@ export function Composer(): JSX.Element {
       const caret = taRef.current?.selectionStart ?? prev.length;
       const before = prev.slice(0, caret);
       const after = prev.slice(caret);
-      const replaced = before.replace(/@([\wÀ-ú.\-/]*)$/, `@${f.name} `);
+      const replaced = before.replace(/@([^\n@]*)$/, `@${f.name} `);
       return replaced + after;
     });
     setMentions((prev) => {
@@ -321,42 +324,50 @@ export function Composer(): JSX.Element {
                   }
                 }}
               />
-              {tplCandidates.map((t, i) => (
-                <button
-                  key={t.template_id}
-                  className="ac-item"
-                  data-active={i === tplPicker.index}
-                  onMouseEnter={() => setTplPicker((p) => ({ ...p, index: i }))}
-                  onClick={() => chooseTemplate(t)}
-                >
-                  <BookOpen size={15} color="var(--blue)" />
-                  <span className="acn">{t.title}</span>
-                  <span className="acp">{t.area || t.description}</span>
-                </button>
-              ))}
-              {tplCandidates.length === 0 && (
-                <div style={{ padding: '8px 12px', fontSize: 12, color: 'var(--faint)' }}>
-                  Nenhum template encontrado.
-                </div>
-              )}
+              <div className="ac-list">
+                {tplCandidates.map((t, i) => (
+                  <button
+                    key={t.template_id}
+                    className="ac-item"
+                    data-active={i === tplPicker.index}
+                    onMouseEnter={() => setTplPicker((p) => ({ ...p, index: i }))}
+                    onClick={() => chooseTemplate(t)}
+                  >
+                    <span className="ac-row">
+                      <BookOpen size={15} color="var(--blue)" />
+                      <span className="acn">{t.title}</span>
+                    </span>
+                    <span className="acp">{t.area || t.description}</span>
+                  </button>
+                ))}
+                {tplCandidates.length === 0 && (
+                  <div style={{ padding: '8px 12px', fontSize: 12, color: 'var(--faint)' }}>
+                    Nenhum template encontrado.
+                  </div>
+                )}
+              </div>
             </div>
           )}
           {ac.open && candidates.length > 0 && (
             <div className="autocomplete">
               <div className="ac-head eyebrow">Arquivos do projeto · {project?.name}</div>
-              {candidates.map((f, i) => (
-                <button
-                  key={f.file_id}
-                  className="ac-item"
-                  data-active={i === ac.index}
-                  onMouseEnter={() => setAc((a) => ({ ...a, index: i }))}
-                  onClick={() => choose(f)}
-                >
-                  <FileText size={15} color="var(--blue)" />
-                  <span className="acn">{f.name}</span>
-                  <span className="acp">{f.relative_path}</span>
-                </button>
-              ))}
+              <div className="ac-list">
+                {candidates.map((f, i) => (
+                  <button
+                    key={f.file_id}
+                    className="ac-item"
+                    data-active={i === ac.index}
+                    onMouseEnter={() => setAc((a) => ({ ...a, index: i }))}
+                    onClick={() => choose(f)}
+                  >
+                    <span className="ac-row">
+                      <FileText size={15} color="var(--blue)" />
+                      <span className="acn">{f.name}</span>
+                    </span>
+                    <span className="acp">{f.relative_path}</span>
+                  </button>
+                ))}
+              </div>
             </div>
           )}
           <textarea
