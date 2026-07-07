@@ -121,6 +121,29 @@ export function searchWorkspaceFiles(root: string, query: string, limit = 30): W
   return results;
 }
 
+/**
+ * Lista os NOMES de todos os arquivos de UMA pasta do workspace (não recursivo), sem o corte
+ * de exibição `MAX_PER_DIR` — é a fonte do resolvedor de lotes (F6), onde um corte silencioso
+ * mentiria na tela de confirmação. Recusa pastas fora do workspace e ignora ocultos/artefatos.
+ */
+export function listFolderFileNames(root: string, relativeFolder: string): string[] {
+  const base = resolveRoot(root);
+  const dir = path.resolve(base, relativeFolder || '.');
+  if (dir !== base && !dir.startsWith(base + path.sep)) {
+    throw new Error('Pasta fora do workspace.');
+  }
+  let entries: fs.Dirent[];
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true });
+  } catch {
+    throw new Error(`Pasta não encontrada no workspace: ${relativeFolder || '(raiz)'}`);
+  }
+  return entries
+    .filter((e) => e.isFile() && !IGNORE.has(e.name) && !e.name.startsWith('.'))
+    .map((e) => e.name)
+    .sort((a, b) => a.localeCompare(b));
+}
+
 export interface MentionContent {
   relative_path: string;
   ok: boolean;
