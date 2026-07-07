@@ -7,14 +7,12 @@ import {
   GitBranch,
   GitCommitHorizontal,
   MessageSquarePlus,
-  Plus,
   Puzzle,
   RefreshCw,
   ShieldCheck,
-  Trash2,
   Wrench,
 } from 'lucide-react';
-import type { DataSource, GitProjectState, Project, Session, SkillPackage, ToolPackage, WorkspaceFile } from '@pleiades/contracts';
+import { TABULAR_DATA_EXTS, type DataFileSchema, type GitProjectState, type Project, type Session, type SkillPackage, type ToolPackage, type WorkspaceFile } from '@pleiades/contracts';
 import { getClient } from '../client';
 import { useApp, useActiveSession } from '../store';
 import { fileSize } from '../util';
@@ -22,7 +20,7 @@ import { WorkspaceFileActions } from './common';
 
 type Tab = 'arquivos' | 'git' | 'dados' | 'skills' | 'tools';
 
-const DATA_EXTS = ['.csv', '.tsv', '.parquet', '.pq', '.xlsx', '.xls', '.sqlite', '.db'];
+const DATA_EXTS = TABULAR_DATA_EXTS;
 const PROMPT_EXTS = ['.md', '.txt'];
 
 export function ContextPanel({
@@ -406,175 +404,137 @@ function collectDataFiles(nodes: WorkspaceFile[], acc: WorkspaceFile[] = []): Wo
   return acc;
 }
 
-/** F4 — fontes de dados registradas no DuckDB do projeto: registrar/atualizar/remover. */
-function DadosTab({ project, files }: { project: Project; files: WorkspaceFile[] }): JSX.Element {
-  const [sources, setSources] = useState<DataSource[] | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [picking, setPicking] = useState(false);
-  const [pickQuery, setPickQuery] = useState('');
-  // Busca no backend (fora de `files`, que a aba Arquivos trunca por pasta) — projetos com
-  // centenas/milhares de arquivos podem ter fontes de dados fora dessa fatia truncada.
-  const [pickResults, setPickResults] = useState<WorkspaceFile[] | null>(null);
+type SchemaState = { kind: 'loading' } | { kind: 'error'; message: string } | { kind: 'ok'; schema: DataFileSchema };
 
-  const load = (): void => {
-    void getClient()
-      .listDataSources(project.project_id)
-      .then(setSources)
-      .catch((e) => setError((e as Error).message));
-  };
-  useEffect(load, [project.project_id]);
+/**
+ * F4 — navegador de dados: lista os arquivos tabulares que o app enxerga no workspace e mostra
+ * a estrutura (colunas/tipos/linhas) sob demanda, ao expandir. Não existe "registro" manual:
+ * a view DuckDB é criada/atualizada automaticamente pelo backend (menção @ ou expansão aqui).
+ */
+function DadosTab({ project, files }: { project: Project; files: WorkspaceFile[] }): JSX.Element {
+  const [query, setQuery] = useState('');
+  // Busca no backend (fora de `files`, que a aba Arquivos trunca por pasta) — projetos com
+  // centenas/milhares de arquivos podem ter dados fora dessa fatia truncada.
+  const [searchResults, setSearchResults] = useState<WorkspaceFile[] | null>(null);
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const [schemas, setSchemas] = useState<Record<string, SchemaState>>({});
 
   useEffect(() => {
-    if (!picking) {
-      setPickResults(null);
+    if (!query.trim()) {
+      setSearchResults(null);
       return;
     }
     let alive = true;
     const timer = window.setTimeout(() => {
       void getClient()
-        .searchWorkspaceFiles(project.project_id, pickQuery)
+        .searchWorkspaceFiles(project.project_id, query)
         .then((results) => {
-          if (alive) setPickResults(results);
+          if (alive) setSearchResults(results);
         });
     }, 150);
     return () => {
       alive = false;
       window.clearTimeout(timer);
     };
-  }, [picking, pickQuery, project.project_id]);
+  }, [query, project.project_id]);
 
-  const candidates = collectDataFiles(pickResults ?? files).filter(
-    (f) => !(sources ?? []).some((s) => s.relative_path === f.relative_path),
-  );
+  const candidates = collectDataFiles(searchResults ?? files);
 
-  const register = async (relativePath: string): Promise<void> => {
-    setBusy(true);
-    setError(null);
-    try {
-      await getClient().registerDataSource(project.project_id, relativePath);
-      setPicking(false);
-      load();
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
+  const loadSchema = (relativePath: string): void => {
+    setSchemas((prev) => ({ ...prev, [relativePath]: { kind: 'loading' } }));
+    void getClient()
+      .describeDataFile(project.project_id, relativePath)
+      .then((schema) => setSchemas((prev) => ({ ...prev, [relativePath]: { kind: 'ok', schema } })))
+      .catch((e) =>
+        setSchemas((prev) => ({ ...prev, [relativePath]: { kind: 'error', message: (e as Error).message } })),
+      );
   };
 
-  const remove = async (sourceId: string): Promise<void> => {
-    setBusy(true);
-    try {
-      await getClient().removeDataSource(sourceId);
-      load();
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const refresh = async (sourceId: string): Promise<void> => {
-    setBusy(true);
-    try {
-      await getClient().refreshDataSource(sourceId);
-      load();
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
+  const toggle = (relativePath: string): void => {
+    const opening = !expanded[relativePath];
+    setExpanded((prev) => ({ ...prev, [relativePath]: opening }));
+    const state = schemas[relativePath];
+    if (opening && (!state || state.kind === 'error')) loadSchema(relativePath);
   };
 
   return (
     <div>
-      <div className="ctx-section-title eyebrow row-between" style={{ display: 'flex', alignItems: 'center' }}>
-        <span>Fontes de dados</span>
-        <button className="btn ghost sm" onClick={() => setPicking((v) => !v)} disabled={busy}>
-          <Plus size={13} /> Registrar
-        </button>
-      </div>
+      <div className="ctx-section-title eyebrow">Dados do workspace</div>
 
-      {picking && (
-        <div className="card" style={{ marginBottom: 8 }}>
-          <input
-            type="text"
-            autoFocus
-            value={pickQuery}
-            onChange={(e) => setPickQuery(e.target.value)}
-            placeholder="Buscar por nome ou caminho…"
-            style={{ width: '100%', marginBottom: 8 }}
-          />
-          {candidates.length === 0 ? (
-            <p style={{ color: 'var(--faint)', fontSize: 11.5, margin: 0 }}>
-              {pickQuery.trim()
-                ? 'Nenhum arquivo tabular encontrado com esse termo.'
-                : 'Nenhum arquivo CSV/Parquet/XLSX/SQLite disponível no workspace (ou já registrado).'}
-            </p>
-          ) : (
-            candidates.map((f) => (
-              <button
-                key={f.file_id}
-                className="ds-pick"
-                disabled={busy}
-                onClick={() => void register(f.relative_path)}
-                title={`Registrar ${f.relative_path}`}
-              >
-                <Database size={12} /> <span className="mono">{f.relative_path}</span>
-              </button>
-            ))
-          )}
-        </div>
-      )}
+      <input
+        type="text"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        placeholder="Buscar por nome ou caminho…"
+        style={{ width: '100%', marginBottom: 8 }}
+      />
 
-      {error && <div className="card" style={{ color: 'var(--red)', fontSize: 12 }}>{error}</div>}
-
-      {sources && sources.length === 0 && !picking && (
+      {candidates.length === 0 && (
         <p style={{ color: 'var(--faint)', fontSize: 11.5, lineHeight: 1.5 }}>
-          Nenhuma fonte registrada. Registre um arquivo tabular do workspace para consultá-lo em linguagem
-          natural — o modelo gera o SQL e o harness executa localmente.
+          {query.trim()
+            ? 'Nenhum arquivo tabular encontrado com esse termo.'
+            : 'Nenhum arquivo CSV/Parquet/XLSX/SQLite no workspace. Adicione um arquivo de dados à pasta do projeto para analisá-lo.'}
         </p>
       )}
 
-      {(sources ?? []).map((s) => (
-        <div className="skill-row" key={s.source_id}>
-          <div className="si">
-            <b className="mono" style={{ fontSize: 12.5 }}>{s.view_name}</b>
-            <div className="sm" style={{ minWidth: 0 }}>
-              <span className="tag" style={{ fontSize: 10, flex: '0 0 auto' }}>{s.format}</span>
-              <span
-                title={s.relative_path}
-                style={{
-                  color: 'var(--muted)',
-                  flex: '1 1 auto',
-                  minWidth: 0,
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                {s.relative_path}
+      {candidates.map((f) => {
+        const open = !!expanded[f.relative_path];
+        const state = schemas[f.relative_path];
+        return (
+          <div key={f.file_id} style={{ marginBottom: 4 }}>
+            <button
+              className="ds-pick"
+              onClick={() => toggle(f.relative_path)}
+              title={f.relative_path}
+              style={{ width: '100%' }}
+            >
+              <ChevronRight
+                size={12}
+                style={{ flexShrink: 0, transform: open ? 'rotate(90deg)' : 'none', transition: 'transform 0.12s' }}
+              />
+              <Database size={12} style={{ flexShrink: 0 }} />
+              <span className="mono" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {f.relative_path}
               </span>
-              {s.row_count != null && (
-                <span style={{ color: 'var(--faint)', flex: '0 0 auto' }}>
-                  {s.row_count.toLocaleString('pt-BR')} linhas
-                </span>
-              )}
-            </div>
-          </div>
-          <div style={{ display: 'flex', gap: 6, alignSelf: 'flex-end' }}>
-            <button className="icon-btn" title="Reindexar" onClick={() => void refresh(s.source_id)} disabled={busy}>
-              <RefreshCw size={14} />
             </button>
-            <button className="icon-btn danger" title="Remover" onClick={() => void remove(s.source_id)} disabled={busy}>
-              <Trash2 size={14} />
-            </button>
+            {open && (
+              <div className="card" style={{ margin: '4px 0 8px 18px', fontSize: 11.5 }}>
+                {(!state || state.kind === 'loading') && (
+                  <span style={{ color: 'var(--faint)' }}>Lendo estrutura…</span>
+                )}
+                {state?.kind === 'error' && (
+                  <span style={{ color: 'var(--red)' }}>Não foi possível ler a estrutura: {state.message}</span>
+                )}
+                {state?.kind === 'ok' &&
+                  state.schema.tables.map((t) => (
+                    <div key={t.name} style={{ marginBottom: 6 }}>
+                      <div style={{ display: 'flex', gap: 6, alignItems: 'baseline', flexWrap: 'wrap' }}>
+                        <b className="mono" style={{ fontSize: 12 }}>{t.name}</b>
+                        <span className="tag" style={{ fontSize: 10 }}>{state.schema.format}</span>
+                        {t.row_count != null && (
+                          <span style={{ color: 'var(--faint)' }}>{t.row_count.toLocaleString('pt-BR')} linhas</span>
+                        )}
+                      </div>
+                      <div style={{ color: 'var(--muted)', lineHeight: 1.6 }}>
+                        {t.columns.map((c) => (
+                          <span key={c.name} style={{ marginRight: 10, whiteSpace: 'nowrap', display: 'inline-block' }}>
+                            <span className="mono">{c.name}</span>{' '}
+                            <span style={{ color: 'var(--faint)' }}>{c.type.toLowerCase()}</span>
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+              </div>
+            )}
           </div>
-        </div>
-      ))}
+        );
+      })}
 
       <p style={{ color: 'var(--faint)', fontSize: 11.5, marginTop: 12, lineHeight: 1.5, display: 'flex', gap: 6 }}>
         <ShieldCheck size={14} style={{ flexShrink: 0, marginTop: 1 }} />
-        As consultas rodam em DuckDB local (somente leitura). Com fontes registradas, as ferramentas de
-        análise ficam disponíveis ao modelo mesmo sem a persona "Analista de Dados".
+        Cite um arquivo com @ na conversa para analisá-lo — o modelo gera SQL e o harness executa em
+        DuckDB local (somente leitura), sem passo de configuração.
       </p>
     </div>
   );

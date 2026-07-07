@@ -13,7 +13,7 @@ import { existsSync, mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { DataSource } from '@pleiades/contracts';
+import type { DataFileSchema, DataFileTable, DataSource } from '@pleiades/contracts';
 import { DuckDBInstance } from '@duckdb/node-api';
 import { resolveRoot } from '@pleiades/project-store/fs-workspace';
 
@@ -140,6 +140,30 @@ async function ensureSqliteExtension(
         `Detalhe: ${(err as Error).message}`,
     );
   }
+}
+
+/**
+ * Tabela de metadados view → arquivo de origem. O modelo (e a aba Dados) enxergam views com
+ * nomes sanitizados ("vendas-2024.csv" → "vendas_2024"); esta tabela permite que descrever_esquema
+ * mostre também o caminho do arquivo, conectando a menção @arquivo à view certa.
+ */
+async function ensureSourcesTable(
+  conn: Awaited<ReturnType<Awaited<ReturnType<typeof DuckDBInstance.create>>['connect']>>,
+): Promise<void> {
+  await conn.run(
+    'CREATE TABLE IF NOT EXISTS __pleiades_sources__ (view_name VARCHAR PRIMARY KEY, relative_path VARCHAR NOT NULL)',
+  );
+}
+
+async function recordSourcePath(
+  conn: Awaited<ReturnType<Awaited<ReturnType<typeof DuckDBInstance.create>>['connect']>>,
+  viewName: string,
+  relativePath: string,
+): Promise<void> {
+  await ensureSourcesTable(conn);
+  await conn.run(
+    `INSERT OR REPLACE INTO __pleiades_sources__ VALUES ('${sqlLiteral(viewName)}', '${sqlLiteral(relativePath)}')`,
+  );
 }
 
 /**
@@ -286,7 +310,13 @@ export interface RegisterInput {
  * e grava o metadado em `__pleiades_sqlite_sources__` para os subprocessos read-only reanexarem.
  * Devolve a soma de linhas de todas as tabelas do schema.
  */
-async function registerSqliteSource(projectId: string, schemaName: string, absFile: string, ext: string): Promise<number | null> {
+async function registerSqliteSource(
+  projectId: string,
+  schemaName: string,
+  absFile: string,
+  ext: string,
+  relativePath: string,
+): Promise<number | null> {
   return withWriteConnection(projectId, async (conn) => {
     await ensureSqliteExtension(conn);
     await ensureAttachmentsTable(conn);
@@ -296,6 +326,7 @@ async function registerSqliteSource(projectId: string, schemaName: string, absFi
       await conn.run(
         `INSERT OR REPLACE INTO __pleiades_sqlite_sources__ VALUES ('${sqlLiteral(schemaName)}', '${sqlLiteral(absFile)}', '${sqlLiteral(attachClause(ext))}')`,
       );
+      await recordSourcePath(conn, schemaName, relativePath);
       return count;
     } finally {
       await detachSqlite(conn, schemaName);
@@ -312,11 +343,12 @@ export async function registerView(input: RegisterInput): Promise<DataSource> {
 
   const rowCount =
     format === 'sqlite'
-      ? await registerSqliteSource(input.projectId, name, absFile, ext)
+      ? await registerSqliteSource(input.projectId, name, absFile, ext, input.relativePath)
       : await (async () => {
           await withWriteConnection(input.projectId, async (conn) => {
             if (format === 'xlsx') await ensureXlsxExtension(conn);
             await conn.run(`CREATE OR REPLACE VIEW "${name.replace(/"/g, '""')}" AS ${viewSelect(format, absFile)}`);
+            await recordSourcePath(conn, name, input.relativePath);
           });
           return countRows(input.projectId, name);
         })();
@@ -341,13 +373,14 @@ export async function refreshView(source: DataSource, rootPath: string): Promise
 
   const rowCount =
     source.format === 'sqlite'
-      ? await registerSqliteSource(source.project_id, source.view_name, absFile, ext)
+      ? await registerSqliteSource(source.project_id, source.view_name, absFile, ext, source.relative_path)
       : await (async () => {
           await withWriteConnection(source.project_id, async (conn) => {
             if (source.format === 'xlsx') await ensureXlsxExtension(conn);
             await conn.run(
               `CREATE OR REPLACE VIEW "${source.view_name.replace(/"/g, '""')}" AS ${viewSelect(source.format, absFile)}`,
             );
+            await recordSourcePath(conn, source.view_name, source.relative_path);
           });
           return countRows(source.project_id, source.view_name);
         })();
@@ -367,5 +400,69 @@ export async function dropView(projectId: string, viewName: string, format: Data
     } else {
       await conn.run(`DROP VIEW IF EXISTS "${viewName.replace(/"/g, '""')}"`);
     }
+    await ensureSourcesTable(conn);
+    await conn.run(`DELETE FROM __pleiades_sources__ WHERE view_name = '${sqlLiteral(viewName)}'`);
   });
+}
+
+/**
+ * Estrutura de um arquivo já registrado como view/schema — colunas, tipos e contagem de linhas
+ * por tabela. Alimenta o navegador lazy da aba Dados (a UI chama sob demanda ao expandir).
+ */
+export async function describeFile(source: DataSource, rootPath: string): Promise<DataFileSchema> {
+  const absFile = resolveInsideWorkspace(rootPath, source.relative_path);
+  const ext = path.extname(source.relative_path).toLowerCase();
+  const qname = source.view_name.replace(/"/g, '""');
+
+  const tables = await withWriteConnection(source.project_id, async (conn) => {
+    if (source.format === 'sqlite') {
+      await ensureSqliteExtension(conn);
+      await attachSqlite(conn, source.view_name, absFile, ext);
+      try {
+        const tReader = await conn.runAndReadAll(
+          `SELECT table_name FROM information_schema.tables WHERE table_catalog = '${sqlLiteral(source.view_name)}' ORDER BY table_name`,
+        );
+        const names = tReader.getRowsJS().map((r) => String(r[0]));
+        const out: DataFileTable[] = [];
+        for (const t of names) {
+          const cReader = await conn.runAndReadAll(
+            `SELECT column_name, data_type FROM information_schema.columns WHERE table_catalog = '${sqlLiteral(source.view_name)}' AND table_name = '${sqlLiteral(t)}' ORDER BY ordinal_position`,
+          );
+          const columns = cReader.getRowsJS().map((r) => ({ name: String(r[0]), type: String(r[1]) }));
+          let rowCount: number | null = null;
+          try {
+            const rReader = await conn.runAndReadAll(
+              `SELECT count(*) FROM "${qname}"."${t.replace(/"/g, '""')}"`,
+            );
+            rowCount = Number(rReader.getRowsJS()[0]?.[0]);
+          } catch {
+            /* tabela pode ser ilegível — segue sem contagem */
+          }
+          out.push({ name: `${source.view_name}.${t}`, row_count: rowCount, columns });
+        }
+        return out;
+      } finally {
+        await detachSqlite(conn, source.view_name);
+      }
+    }
+    const cReader = await conn.runAndReadAll(
+      `SELECT column_name, data_type FROM information_schema.columns WHERE table_name = '${sqlLiteral(source.view_name)}' AND table_schema NOT IN ('information_schema','pg_catalog') ORDER BY ordinal_position`,
+    );
+    const columns = cReader.getRowsJS().map((r) => ({ name: String(r[0]), type: String(r[1]) }));
+    let rowCount: number | null = null;
+    try {
+      const rReader = await conn.runAndReadAll(`SELECT count(*) FROM "${qname}"`);
+      rowCount = Number(rReader.getRowsJS()[0]?.[0]);
+    } catch {
+      /* arquivo pode ter sumido/ficado ilegível — devolve colunas sem contagem */
+    }
+    return [{ name: source.view_name, row_count: rowCount, columns }];
+  });
+
+  return {
+    relative_path: source.relative_path,
+    format: source.format,
+    view_name: source.view_name,
+    tables,
+  };
 }

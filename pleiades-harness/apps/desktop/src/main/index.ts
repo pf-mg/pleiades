@@ -28,7 +28,7 @@ const INVOKABLE = [
   'listToolPackages', 'installToolPackage', 'setToolPackageEnabled', 'removeToolPackage', 'checkToolRequirements',
   'listRoutines', 'saveRoutine', 'deleteRoutine', 'previewBatchInput', 'startBatchRun',
   'listBatchRuns', 'getBatchRun', 'listBatchRunItems', 'stopBatchRun', 'resumeBatchRun',
-  'listDataSources', 'registerDataSource', 'removeDataSource', 'refreshDataSource',
+  'describeDataFile',
   'listAuditEvents',
   'resolvePermission', 'resolveDiff',
 ] as const;

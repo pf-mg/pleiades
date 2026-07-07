@@ -4,6 +4,7 @@ import {
   effectiveAllowedPaths,
   SYSTEM_PERSONA_ANALISTA_ID,
   SYSTEM_PERSONA_ANALISTA_PUBLICOS_ID,
+  TABULAR_DATA_EXTS,
   type ChatMessage,
   type Persona,
   type Session,
@@ -66,7 +67,6 @@ export function Conversation(): JSX.Element {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [showHandoff, setShowHandoff] = useState(false);
   const [workspaceFiles, setWorkspaceFiles] = useState<WorkspaceFile[]>([]);
-  const [hasDataSources, setHasDataSources] = useState(false);
 
   const list = activeSessionId ? messages[activeSessionId] ?? [] : [];
 
@@ -85,32 +85,23 @@ export function Conversation(): JSX.Element {
     : null;
 
   // F4 §3.4 — "modo de análise" ativo: persona de sistema "Analista de Dados" (qualquer
-  // teto) ou projeto já com fontes de dados registradas (análise ad-hoc, RF-020).
+  // teto) ou workspace com arquivos tabulares (o registro de views é automático — citar
+  // @arquivo ou expandir na aba Dados já habilita a análise ad-hoc, RF-020).
+  const hasTabularFiles = useMemo(() => {
+    const walk = (nodes: WorkspaceFile[]): boolean =>
+      nodes.some(
+        (n) =>
+          (n.kind === 'file' && TABULAR_DATA_EXTS.some((ext) => n.relative_path.toLowerCase().endsWith(ext))) ||
+          (n.kind === 'dir' && !!n.children && walk(n.children)),
+      );
+    return walk(workspaceFiles);
+  }, [workspaceFiles]);
   const analysisModeActive =
     activePersona?.persona_id === SYSTEM_PERSONA_ANALISTA_ID ||
     activePersona?.persona_id === SYSTEM_PERSONA_ANALISTA_PUBLICOS_ID ||
-    hasDataSources;
+    hasTabularFiles;
   const activeModel = session ? models.find((m) => m.model_id === session.model) : undefined;
   const showSmallModelWarning = analysisModeActive && isSmallModelForAnalysis(activeModel);
-
-  useEffect(() => {
-    if (!project) {
-      setHasDataSources(false);
-      return;
-    }
-    let alive = true;
-    void getClient()
-      .listDataSources(project.project_id)
-      .then((sources) => {
-        if (alive) setHasDataSources(sources.length > 0);
-      })
-      .catch(() => {
-        if (alive) setHasDataSources(false);
-      });
-    return () => {
-      alive = false;
-    };
-  }, [project?.project_id]);
   const latestCompletedAssistantId = latestCompletedAssistantMessageId(list);
   const fileContext = useMemo(
     () => (project ? { rootPath: project.root_path, files: workspaceFiles } : undefined),

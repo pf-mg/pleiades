@@ -28,6 +28,7 @@ import {
   type CreateProjectInput,
   type GitProjectState,
   handoffTruncationNotice,
+  type FileMention,
   type HarnessEvent,
   type HarnessEventType,
   type ModelEndpoint,
@@ -80,12 +81,12 @@ import { systemToolRegistryEntries } from '@pleiades/project-store/system-tools'
 import type { Backend } from '@shared/backend';
 import { PiHarness, augmentedPath } from './piHarness';
 import { ensureToolsExtension, pruneToolRegistries } from './piToolsShim';
-import { dataToolsDir, dropView, refreshView, registerView } from './analysisEngine';
+import { dataToolsDir, describeFile, refreshView, registerView } from './analysisEngine';
 import { configuredProviderKeys, isOpenRouterKeyConfigured, isProviderKeyConfigured, setProviderKey } from './piRuntime';
 import { ServerConnector } from './serverConnector';
 import { pingHealth } from '@pleiades/core/server';
 import { readGlobalInstructions, writeGlobalInstructions, readProjectInstructions, writeProjectInstructions } from './instructions';
-import { SYSTEM_TOOL_IDS } from '@pleiades/contracts';
+import { SYSTEM_TOOL_IDS, TABULAR_DATA_EXTS } from '@pleiades/contracts';
 
 let n = 0;
 const uid = (p: string): string => `${p}_${Date.now().toString(36)}${(n++).toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -217,14 +218,13 @@ export function createRealBackend(): Backend {
     return store.resolveSessionTools(session, systemEntries);
   }
 
-  const TABULAR_EXTS = ['.csv', '.tsv', '.parquet', '.pq', '.xlsx', '.xls', '.sqlite', '.db'];
   const AUTO_REGISTER_LIMIT = 25;
 
   /** Aplaina a árvore do workspace nos caminhos relativos de arquivos tabulares. */
   function collectTabularFiles(nodes: WorkspaceFile[], acc: string[] = []): string[] {
     for (const n of nodes) {
       if (acc.length >= AUTO_REGISTER_LIMIT) break;
-      if (n.kind === 'file' && TABULAR_EXTS.some((ext) => n.relative_path.toLowerCase().endsWith(ext))) {
+      if (n.kind === 'file' && TABULAR_DATA_EXTS.some((ext) => n.relative_path.toLowerCase().endsWith(ext))) {
         acc.push(n.relative_path);
       } else if (n.kind === 'dir' && n.children) {
         collectTabularFiles(n.children, acc);
@@ -234,11 +234,43 @@ export function createRealBackend(): Backend {
   }
 
   /**
-   * F4 — auto-registro: quando a sessão usa análise de dados (persona "Analista…"), registra
-   * como views do DuckDB os CSV/Parquet do workspace ainda não registrados, para o modelo
-   * consultar sem passo manual na aba "Dados". Idempotente e best-effort (nunca derruba o turno).
+   * F4 — auto-registro transparente: o "registro" de fonte de dados é mecânica interna, nunca
+   * um passo do usuário. Dois gatilhos, ambos idempotentes e best-effort (nunca derrubam o turno):
+   *
+   * 1. Menção @arquivo tabular no turno — registra (ou atualiza, se já registrado) a view
+   *    daquele arquivo, independente de persona: citar o arquivo é sinal suficiente de intenção,
+   *    e as ferramentas de análise entram no mesmo turno via resolveToolsForSession (hasData).
+   * 2. Persona de dados ativa ("Analista…") — varre o workspace e registra os tabulares ainda
+   *    não registrados (até AUTO_REGISTER_LIMIT), para análise sem citar arquivos um a um.
    */
-  async function autoRegisterWorkspaceData(project: Project, session: Session): Promise<void> {
+  async function autoRegisterWorkspaceData(project: Project, session: Session, mentions: FileMention[]): Promise<void> {
+    const existing = new Map(store.listDataSources(project.project_id).map((d) => [d.relative_path, d]));
+
+    const mentioned = mentions
+      .map((m) => m.relative_path)
+      .filter((rel) => TABULAR_DATA_EXTS.some((ext) => rel.toLowerCase().endsWith(ext)));
+    for (const rel of mentioned) {
+      try {
+        const current = existing.get(rel);
+        if (current) {
+          // Re-menção atualiza a view (re-infere esquema/contagem) — substitui o antigo "Reindexar".
+          store.updateDataSource(await refreshView(current, project.root_path));
+        } else {
+          const source = await registerView({
+            projectId: project.project_id,
+            rootPath: project.root_path,
+            relativePath: rel,
+            sourceId: uid('src'),
+          });
+          store.addDataSource(source);
+          existing.set(rel, source);
+          store.pushAudit('data.auto_register', `Fonte "${source.view_name}" (${rel}) registrada automaticamente (menção @)`, 'info');
+        }
+      } catch {
+        /* arquivo ilegível/formato não suportado — ignora silenciosamente */
+      }
+    }
+
     const wantsData = SYSTEM_TOOL_IDS.some((id) => session.enabled_tool_ids.includes(id));
     if (!wantsData) return;
     let files: WorkspaceFile[];
@@ -247,7 +279,6 @@ export function createRealBackend(): Backend {
     } catch {
       return;
     }
-    const existing = new Set(store.listDataSources(project.project_id).map((d) => d.relative_path));
     for (const rel of collectTabularFiles(files)) {
       if (existing.has(rel)) continue;
       try {
@@ -317,7 +348,7 @@ export function createRealBackend(): Backend {
         return;
       }
       try {
-        await autoRegisterWorkspaceData(project, session);
+        await autoRegisterWorkspaceData(project, session, input.mentions);
         activeStops.set(sid, () => pi.stopGeneration(sid));
         await pi.run(
           session,
@@ -1139,42 +1170,23 @@ export function createRealBackend(): Backend {
       return checkToolRequirements(pkg.manifest, augmentedPath());
     },
 
-    async listDataSources(projectId) {
-      return store.listDataSources(projectId);
-    },
-    async registerDataSource(projectId, relativePath) {
+    async describeDataFile(projectId, relativePath) {
       const project = store.getProject(projectId);
       if (!project) throw new Error('Projeto não encontrado.');
-      const source = await registerView({
-        projectId,
-        rootPath: project.root_path,
-        relativePath,
-        sourceId: uid('src'),
-      });
-      store.addDataSource(source);
-      store.pushAudit('data.register', `Fonte de dados "${source.view_name}" (${relativePath}) registrada`, 'notice');
-      return source;
-    },
-    async removeDataSource(sourceId) {
-      const source = store.getDataSource(sourceId);
-      if (!source) return;
-      try {
-        await dropView(source.project_id, source.view_name, source.format);
-      } catch {
-        /* view pode já não existir */
+      // Registro é mecânica interna: garante a view (criando na primeira consulta) e devolve
+      // a estrutura. A aba Dados chama isto sob demanda (lazy), ao expandir um arquivo.
+      let source = store.listDataSources(projectId).find((d) => d.relative_path === relativePath);
+      if (!source) {
+        source = await registerView({
+          projectId,
+          rootPath: project.root_path,
+          relativePath,
+          sourceId: uid('src'),
+        });
+        store.addDataSource(source);
+        store.pushAudit('data.auto_register', `Fonte "${source.view_name}" (${relativePath}) registrada automaticamente (aba Dados)`, 'info');
       }
-      store.removeDataSourceRecord(sourceId);
-      store.pushAudit('data.remove', `Fonte de dados "${source.view_name}" removida`, 'notice');
-    },
-    async refreshDataSource(sourceId) {
-      const source = store.getDataSource(sourceId);
-      if (!source) throw new Error('Fonte de dados não encontrada.');
-      const project = store.getProject(source.project_id);
-      if (!project) throw new Error('Projeto não encontrado.');
-      const updated = await refreshView(source, project.root_path);
-      store.updateDataSource(updated);
-      store.pushAudit('data.refresh', `Fonte de dados "${updated.view_name}" atualizada`, 'info');
-      return updated;
+      return describeFile(source, project.root_path);
     },
 
     /* ── Rotinas em batch (F6) ─────────────────────────────────────────────── */

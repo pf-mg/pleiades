@@ -228,6 +228,22 @@ gráfico falha e vira uma imagem markdown quebrada. Correções:
   (persona com as ferramentas), o harness registra como views os CSV/Parquet do workspace ainda
   não registrados antes do turno — a análise ad-hoc funciona sem passo manual na aba "Dados".
 
+### Registro vira mecânica interna; aba "Dados" vira navegador (revisão de UX, jul/2026)
+O conceito de "registrar fonte de dados" saiu da UI — era detalhe de implementação (criar view no
+DuckDB) vazando para o usuário, que abria uma conversa de análise, citava `@arquivo.csv` e ouvia
+do modelo que "nenhuma fonte estava registrada". Mudanças:
+- **Menção `@arquivo` tabular registra/atualiza a view automaticamente** no turno, independente de
+  persona (`autoRegisterWorkspaceData` agora recebe as menções); as ferramentas de análise entram
+  no mesmo turno via `resolveToolsForSession` (hasData). Re-menção re-infere o esquema (substitui
+  o antigo botão "Reindexar").
+- **Aba "Dados" é um navegador de estrutura**: lista os arquivos tabulares do workspace (com
+  busca) e carrega colunas/tipos/linhas sob demanda ao expandir (`describeDataFile`, novo endpoint
+  que registra a view internamente na primeira consulta). Sem botões Registrar/Reindexar/Remover;
+  a API `registerDataSource`/`removeDataSource`/`refreshDataSource` foi removida do contrato.
+- **`descrever_esquema` mostra o arquivo de origem** de cada view (tabela de metadados
+  `__pleiades_sources__`, gravada pelo `analysisEngine`), para o modelo conectar a menção
+  `@arquivo` ao nome sanitizado da view.
+
 ### Verificação feita
 - vitest: guarda SQL (aceita/rejeita), `systemToolRegistryEntries`, seed idempotente da persona de
   sistema e não-remoção, CRUD de `DataSource` no mock — 35 testes verdes.
