@@ -1057,9 +1057,9 @@ export const Routine = z.object({
   inference_route: InferenceMode,
   /**
    * Granularidade do commit automático quando o projeto tem git_policy auto_on_approval:
-   * um commit único ao final da execução, ou um commit por arquivo processado.
+   * um commit único ao final da execução, um commit por arquivo processado, ou nenhum.
    */
-  git_granularity: z.enum(['end_of_run', 'per_file']).default('end_of_run'),
+  git_granularity: z.enum(['end_of_run', 'per_file', 'off']).default('end_of_run'),
   created_at: z.string(),
   updated_at: z.string(),
   last_run_at: z.string().nullable().default(null),

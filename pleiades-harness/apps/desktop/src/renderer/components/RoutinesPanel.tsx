@@ -553,11 +553,12 @@ function RoutineEditor({
               <select
                 value={form.git_granularity ?? 'end_of_run'}
                 onChange={(e) =>
-                  setForm({ ...form, git_granularity: e.target.value as 'end_of_run' | 'per_file' })
+                  setForm({ ...form, git_granularity: e.target.value as 'end_of_run' | 'per_file' | 'off' })
                 }
               >
                 <option value="end_of_run">Um commit único ao final da execução</option>
                 <option value="per_file">Um commit por arquivo processado</option>
+                <option value="off">Não commitar automaticamente</option>
               </select>
             </label>
           )}
