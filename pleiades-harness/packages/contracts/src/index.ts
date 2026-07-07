@@ -150,8 +150,18 @@ export const GitProjectState = z.object({
   commit_policy: z.enum(['manual', 'auto_on_approval']),
   last_commit_hash: z.string().nullable(),
   last_commit_at: z.string().nullable(),
+  /** Commits locais ainda não enviados ao upstream; null quando não há upstream configurado. */
+  ahead: z.number().int().nonnegative().nullable().default(null),
+  /** Commits do upstream ainda não integrados (pull recomendado); null sem upstream. */
+  behind: z.number().int().nonnegative().nullable().default(null),
 });
 export type GitProjectState = z.infer<typeof GitProjectState>;
+
+/** Resultado de um commit disparado pelo harness (manual ou automático). */
+export interface GitCommitResult {
+  hash: string;
+  files: number;
+}
 
 export const Project = z.object({
   project_id: z.string(),
@@ -1413,6 +1423,10 @@ export interface PleiadesClient {
   updateProject(id: string, patch: Partial<Project>): Promise<Project>;
   deleteProject(id: string): Promise<void>;
   getGitState(projectId: string): Promise<GitProjectState | null>;
+  /** `git init` na raiz do projeto (cria .gitignore inicial se ausente). */
+  gitInit(projectId: string): Promise<GitProjectState | null>;
+  /** Commit manual de todas as alterações da árvore ("Revisar e commitar" na aba Git). */
+  gitCommit(projectId: string, message?: string): Promise<GitCommitResult>;
   listWorkspaceFiles(projectId: string): Promise<WorkspaceFile[]>;
   /**
    * Full-tree substring search for the @-mention/attach picker — unlike `listWorkspaceFiles`

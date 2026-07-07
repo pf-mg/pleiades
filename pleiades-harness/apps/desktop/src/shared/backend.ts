@@ -20,6 +20,7 @@ import {
   resolveBatchInputFiles,
   type Routine,
   type SaveRoutineInput,
+  type GitCommitResult,
   type GitProjectState,
   HANDOFF_MAX_MESSAGES,
   handoffTruncationNotice,
@@ -357,6 +358,32 @@ export function createBackend(): Backend {
     },
     async getGitState(projectId: string): Promise<GitProjectState | null> {
       return store.getGitState(projectId);
+    },
+    // Mock do preview: muta o estado em memória para a UI refletir init/commit sem git real.
+    async gitInit(projectId: string): Promise<GitProjectState | null> {
+      const state = store.getGitState(projectId);
+      const project = store.listProjects().find((p) => p.project_id === projectId);
+      if (!state || !project) return state;
+      Object.assign(state, {
+        is_git_repo: true,
+        repo_root: project.root_path,
+        current_branch: 'main',
+        working_tree_status: { staged: 0, unstaged: 0, untracked: 1 },
+      });
+      return state;
+    },
+    async gitCommit(projectId: string, _message?: string): Promise<GitCommitResult> {
+      const state = store.getGitState(projectId);
+      if (!state?.is_git_repo) throw new Error('Sem repositório Git nesta pasta.');
+      const s = state.working_tree_status;
+      const files = s.staged + s.unstaged + s.untracked;
+      if (files === 0) throw new Error('Nada para commitar.');
+      Object.assign(state, {
+        working_tree_status: { staged: 0, unstaged: 0, untracked: 0 },
+        last_commit_hash: Math.random().toString(16).slice(2, 9),
+        last_commit_at: new Date().toISOString(),
+      });
+      return { hash: state.last_commit_hash!, files };
     },
     async listWorkspaceFiles(projectId: string): Promise<WorkspaceFile[]> {
       return store.listWorkspaceFiles(projectId);

@@ -27,6 +27,7 @@ import {
   continuationTitle,
   type CreateProjectInput,
   type DataArtifact,
+  type GitCommitResult,
   type GitProjectState,
   handoffTruncationNotice,
   type FileMention,
@@ -59,7 +60,7 @@ import {
   workspaceFileExists,
   writeWorkspaceFile,
 } from '@pleiades/project-store/fs-workspace';
-import { getGitState } from '@pleiades/project-store/git';
+import { commit as gitCommitTree, getGitState, hasChanges, initRepo } from '@pleiades/project-store/git';
 import {
   DEFAULT_ANALYSIS_ROW_LIMIT,
   DEFAULT_ANALYSIS_SAMPLE_LIMIT,
@@ -315,6 +316,45 @@ export function createRealBackend(): Backend {
       .filter((dir): dir is string => !!dir);
   }
 
+  /** Commits serializados por projeto — duas sessões terminando turnos juntas não colidem. */
+  const gitCommitQueue = new Map<string, Promise<unknown>>();
+  function commitProjectTree(project: Project, message: string): Promise<GitCommitResult> {
+    const prev = gitCommitQueue.get(project.project_id) ?? Promise.resolve();
+    const next = prev.catch(() => undefined).then(() => gitCommitTree(project.root_path, message));
+    gitCommitQueue.set(project.project_id, next);
+    return next;
+  }
+
+  /** Trunca a pergunta do usuário para servir de assunto do commit automático. */
+  function commitSubject(content: string): string {
+    const firstLine = content.trim().split('\n')[0] ?? '';
+    const clean = firstLine.replace(/\s+/g, ' ').trim();
+    return clean.length > 72 ? `${clean.slice(0, 69)}…` : clean || 'alterações do turno';
+  }
+
+  /**
+   * Auto-commit ao final do turno (git_policy = auto_on_approval): um commit por par
+   * pergunta/resposta que deixou a árvore suja. Erros nunca quebram o turno (§15.4A).
+   */
+  async function autoCommitTurn(project: Project, session: Session, input: SendMessageInput, messageId: string): Promise<void> {
+    if (project.git_policy !== 'auto_on_approval') return;
+    try {
+      const state = await getGitState(project.project_id, project.root_path, project.git_policy);
+      if (!state.is_git_repo) return;
+      if (!(await hasChanges(project.root_path))) return;
+      const message = [
+        `pleiades: ${commitSubject(input.content)}`,
+        '',
+        `Pleiades-Session: ${session.session_id}`,
+        `Pleiades-Message: ${messageId}`,
+      ].join('\n');
+      const result = await commitProjectTree(project, message);
+      store.pushAudit('git.commit', `Commit automático ${result.hash} (${result.files} arquivo(s)) em "${project.name}"`, 'info');
+    } catch (err) {
+      store.pushAudit('git.commit', `Falha no commit automático em "${project.name}": ${(err as Error).message}`, 'warning');
+    }
+  }
+
   async function runInference(session: Session, input: SendMessageInput): Promise<void> {
     const sid = session.session_id;
     const project = session.project_id ? store.getProject(session.project_id) : undefined;
@@ -371,6 +411,7 @@ export function createRealBackend(): Backend {
           piPersona,
           resolveToolsForSession(session, project.project_id),
         );
+        await autoCommitTurn(project, session, input, messageId);
       } catch (err) {
         const note = `⚠️ Falha ao executar esta conversa pelo Pi: ${(err as Error).message}`;
         emit(sid, 'message', { message_id: messageId, role: 'assistant', streaming: false, model: session.model, inference_path: path });
@@ -925,10 +966,25 @@ export function createRealBackend(): Backend {
       const project = store.getProject(projectId);
       if (!project) return null;
       try {
-        return await getGitState(projectId, project.root_path);
+        return await getGitState(projectId, project.root_path, project.git_policy);
       } catch {
         return null;
       }
+    },
+    async gitInit(projectId: string): Promise<GitProjectState | null> {
+      const project = store.getProject(projectId);
+      if (!project) throw new Error('Projeto não encontrado');
+      await initRepo(project.root_path);
+      store.pushAudit('git.init', `Repositório Git inicializado em "${project.name}"`, 'notice');
+      return getGitState(projectId, project.root_path, project.git_policy);
+    },
+    async gitCommit(projectId: string, message?: string): Promise<GitCommitResult> {
+      const project = store.getProject(projectId);
+      if (!project) throw new Error('Projeto não encontrado');
+      const msg = message?.trim() || `pleiades: alterações do projeto ${project.name}`;
+      const result = await commitProjectTree(project, msg);
+      store.pushAudit('git.commit', `Commit ${result.hash} (${result.files} arquivo(s)) em "${project.name}"`, 'notice');
+      return result;
     },
     async listWorkspaceFiles(projectId: string): Promise<WorkspaceFile[]> {
       const project = store.getProject(projectId);
