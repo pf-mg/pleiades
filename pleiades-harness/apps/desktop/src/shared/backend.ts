@@ -11,7 +11,9 @@ import {
   type BatchInput,
   type BatchRun,
   type BatchRunItem,
+  batchOutputPath,
   buildBatchItemPrompt,
+  buildBatchSummaryTexts,
   type ChatMessage,
   continuationTitle,
   resolveBatchInputFiles,
@@ -166,8 +168,22 @@ export function createBackend(): Backend {
           tool_call_ids: [],
           diff_proposal_id: null,
         });
-        const summary = reply.replace(/\s+/g, ' ').replace(/\*/g, '').trim().slice(0, 160);
-        store.updateBatchRunItem(runId, item.item_id, { status: 'succeeded', summary, error: null });
+        if (routine.output) {
+          // Modo saída em arquivo (mock): sem disco real no navegador — registra o
+          // caminho que o backend real gravaria e descarta a sessão do item.
+          const outPath = batchOutputPath(item.input_ref, routine.output);
+          store.deleteSession(session.session_id);
+          store.updateBatchRunItem(runId, item.item_id, {
+            status: 'succeeded',
+            session_id: null,
+            output_path: outPath,
+            summary: `Gravado em ${outPath}`,
+            error: null,
+          });
+        } else {
+          const summary = reply.replace(/\s+/g, ' ').replace(/\*/g, '').trim().slice(0, 160);
+          store.updateBatchRunItem(runId, item.item_id, { status: 'succeeded', summary, error: null });
+        }
       } catch (err) {
         store.updateBatchRunItem(runId, item.item_id, { status: 'failed', error: (err as Error).message });
       } finally {
@@ -187,10 +203,54 @@ export function createBackend(): Backend {
     const parts = [`${ok} ok`];
     if (failed > 0) parts.push(`${failed} erro(s)`);
     if (skipped > 0) parts.push(`${skipped} pulado(s)`);
+
+    // Modo saída em arquivo: sessão-resumo sintética (espelha o backend real).
+    let summarySessionId: string | null = null;
+    if (routine.output && (ok > 0 || failed > 0)) {
+      const actionLabel =
+        routine.action.kind === 'prompt_template'
+          ? `template "${template?.title ?? 'desconhecido'}"`
+          : 'tarefa de persona';
+      const texts = buildBatchSummaryTexts(routine.name, actionLabel, run.input, items, routine.output);
+      const summarySession = store.createSession({
+        title: `Rotina "${routine.name}" — resumo da execução`,
+        project_id: routine.project_id,
+        model: routine.model ?? undefined,
+      });
+      const now = (): string => new Date().toISOString();
+      store.appendMessage({
+        message_id: uid('msg'),
+        session_id: summarySession.session_id,
+        role: 'user',
+        content: texts.user,
+        mentions: [],
+        streaming: false,
+        created_at: now(),
+        tool_call_ids: [],
+        diff_proposal_id: null,
+      });
+      store.appendMessage({
+        message_id: uid('msg'),
+        session_id: summarySession.session_id,
+        role: 'assistant',
+        content: texts.assistant,
+        mentions: [],
+        model: summarySession.model,
+        inference_path: summarySession.inference_path,
+        streaming: false,
+        created_at: now(),
+        completed_at: now(),
+        tool_call_ids: [],
+        diff_proposal_id: null,
+      });
+      summarySessionId = summarySession.session_id;
+    }
+
     store.updateBatchRun(runId, {
       status: failed > 0 ? 'completed_with_errors' : 'succeeded',
       finished_at: new Date().toISOString(),
       summary: parts.join(' · '),
+      summary_session_id: summarySessionId,
     });
     store.pushAudit('routine.finish', `Rotina "${routine.name}" concluída: ${parts.join(' · ')}`, failed > 0 ? 'warning' : 'notice');
   }
@@ -551,6 +611,7 @@ export function createBackend(): Backend {
         status: processed.has(file) ? 'skipped' : 'pending',
         error: null,
         summary: processed.has(file) ? 'Já processado com sucesso em execução anterior.' : '',
+        output_path: null,
       }));
       const run = store.createBatchRun(
         {
@@ -565,6 +626,7 @@ export function createBackend(): Backend {
           started_at: now,
           finished_at: null,
           summary: '',
+          summary_session_id: null,
         },
         items,
       );

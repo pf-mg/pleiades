@@ -144,6 +144,32 @@ export function listFolderFileNames(root: string, relativeFolder: string): strin
     .sort((a, b) => a.localeCompare(b));
 }
 
+/**
+ * Grava texto (UTF-8) em um arquivo do workspace — usado pelo modo "saída em arquivo"
+ * das rotinas (F6). Recusa caminhos fora do workspace; cria a pasta de destino se preciso.
+ */
+export function writeWorkspaceFile(root: string, relativePath: string, text: string): void {
+  const base = resolveRoot(root);
+  const abs = path.resolve(base, relativePath);
+  if (abs === base || !abs.startsWith(base + path.sep)) {
+    throw new Error(`Destino fora do workspace: ${relativePath}`);
+  }
+  fs.mkdirSync(path.dirname(abs), { recursive: true });
+  fs.writeFileSync(abs, text, 'utf8');
+}
+
+/** Existe um arquivo neste caminho relativo do workspace? (fora do workspace = false) */
+export function workspaceFileExists(root: string, relativePath: string): boolean {
+  const base = resolveRoot(root);
+  const abs = path.resolve(base, relativePath);
+  if (!abs.startsWith(base + path.sep)) return false;
+  try {
+    return fs.statSync(abs).isFile();
+  } catch {
+    return false;
+  }
+}
+
 export interface MentionContent {
   relative_path: string;
   ok: boolean;

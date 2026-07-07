@@ -67,6 +67,15 @@ necessária — em versão mínima (ver §5).
    aparecem na view Atividade com badge no Rail.
 7. Idempotência simples: ao rodar de novo sobre o mesmo conjunto, pular itens já
    processados com sucesso (ou perguntar).
+8. **Modo "saída em arquivo"** (decisão de 2026-07-06): a rotina pode gravar o
+   resultado de cada item em `<arquivo><sufixo>` (ex.: `S38932.xml` →
+   `S38932.xml.txt`), em pasta configurável. Quem grava é o **harness** (nunca o
+   modelo — nome e escrita determinísticos). A confirmação declara o padrão de
+   escrita ("gravará N arquivos `*.xml.txt` em `resultados/`") e o clique em
+   Iniciar é a aprovação explícita daquele padrão, daquele run. Idempotência =
+   existência do arquivo de saída (`skip`/`overwrite`). Saída sempre dentro do
+   workspace; sufixo obrigatório (nunca sobrescreve a entrada); texto UTF-8
+   (docx é ferramenta F7, §10.1).
 
 ### Não objetivos
 - Webhooks, API local, gatilhos de rede — **fora, por definição de produto**;
@@ -179,8 +188,13 @@ export const BatchRunItem = z.object({
 2. **Rota de inferência travada na criação da rotina:** trocar a rota exige
    editar a rotina (ato auditado). Rotina criada com `local_only` jamais envia
    dado para fora por mudança ambiental — mesmo num run de madrugada.
-3. **Toda execução de item é uma sessão** — inspecionável na íntegra (mensagens,
-   tool calls, diffs propostos) na UI normal de conversas.
+3. **Toda execução de item é auditável.** No modo padrão, cada item é uma sessão
+   inspecionável na íntegra (mensagens, tool calls, diffs propostos). No modo
+   "saída em arquivo" (§3.8), a auditoria do sucesso migra para o par
+   entrada→saída no disco + o registro do item no run; **falhas mantêm a sessão
+   do item** para diagnóstico, e o run cria uma **sessão-resumo sintética**
+   (prompt ilustrativo + resposta listando os arquivos gerados, com erros sempre
+   por extenso — montada pelo runner, zero tokens).
 4. **Confirmação com estimativa é obrigatória** antes de criar qualquer run
    (imediato ou agendado): N itens, ação, rota, modelo, projeto. É o momento em
    que o usuário autoriza o alcance do batch — não há disparo "silencioso".

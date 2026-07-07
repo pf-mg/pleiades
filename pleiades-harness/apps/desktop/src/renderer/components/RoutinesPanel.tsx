@@ -157,6 +157,7 @@ export function RoutinesPanel(): JSX.Element {
                 {r.description && <p style={{ margin: '2px 0' }}>{r.description}</p>}
                 <p style={{ margin: '2px 0', opacity: 0.75, fontSize: 12 }}>
                   {projectName(r.project_id)} · {actionSummary(r.action)} · rota: {ROUTE_LABEL[r.inference_route]}
+                  {r.output ? ` · saída: *${r.output.suffix}` : ''}
                   {r.model ? ` · modelo: ${r.model}` : ''}
                   {r.last_run_at ? ` · última execução ${relativeTime(r.last_run_at)}` : ''}
                 </p>
@@ -256,6 +257,7 @@ function emptyRoutineDraft(projectId: string): SaveRoutineInput {
     description: '',
     project_id: projectId,
     action: { kind: 'prompt_template', template_id: '', input_mapping: {} },
+    output: null,
     model: null,
   };
 }
@@ -296,6 +298,9 @@ function RoutineEditor({
     if (action.kind === 'persona_task') {
       if (!action.persona_id) return setError('Escolha a persona da rotina.');
       if (!action.task_prompt.trim()) return setError('Descreva a tarefa da persona.');
+    }
+    if (form.output && !form.output.suffix.trim()) {
+      return setError('Informe o sufixo do arquivo de saída (ex.: .txt).');
     }
     setBusy(true);
     try {
@@ -462,6 +467,66 @@ function RoutineEditor({
           )}
 
           <label className="form-field">
+            Resultado
+            <select
+              value={form.output ? 'file' : 'chat'}
+              onChange={(e) =>
+                setForm({
+                  ...form,
+                  output:
+                    e.target.value === 'file'
+                      ? { kind: 'file', suffix: '.txt', folder: null, on_existing: 'skip' }
+                      : null,
+                })
+              }
+            >
+              <option value="chat">Uma conversa auditável por arquivo</option>
+              <option value="file">Gravar em arquivo (conversa-resumo única)</option>
+            </select>
+          </label>
+          {form.output && (
+            <div className="card">
+              <strong style={{ fontSize: 13 }}>Saída em arquivo</strong>
+              <div className="form-field" style={{ marginTop: 8 }}>
+                Sufixo do arquivo gerado (ex.: <code>.txt</code> → <code>S38932.xml.txt</code>)
+                <input
+                  value={form.output.suffix}
+                  onChange={(e) => setForm({ ...form, output: { ...form.output!, suffix: e.target.value } })}
+                />
+              </div>
+              <div className="form-field" style={{ marginTop: 8 }}>
+                Pasta de destino (vazio = ao lado do arquivo de entrada)
+                <input
+                  value={form.output.folder ?? ''}
+                  placeholder="Ex.: resultados"
+                  onChange={(e) =>
+                    setForm({ ...form, output: { ...form.output!, folder: e.target.value.trim() || null } })
+                  }
+                />
+              </div>
+              <div className="form-field" style={{ marginTop: 8 }}>
+                Se o arquivo de saída já existir
+                <select
+                  value={form.output.on_existing}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      output: { ...form.output!, on_existing: e.target.value as 'skip' | 'overwrite' },
+                    })
+                  }
+                >
+                  <option value="skip">Pular (idempotente)</option>
+                  <option value="overwrite">Sobrescrever</option>
+                </select>
+              </div>
+              <p style={{ margin: '8px 0 0', fontSize: 12, opacity: 0.7 }}>
+                O harness grava a resposta final de cada item no arquivo — determinístico, sem depender do
+                modelo. Sucessos não geram conversa; falhas mantêm a conversa do item para diagnóstico.
+              </p>
+            </div>
+          )}
+
+          <label className="form-field">
             Modelo (rota: {ROUTE_LABEL[route]})
             <select
               value={form.model ?? ''}
@@ -598,8 +663,21 @@ function RunWizard({
                 {files.length > 5 ? ` · +${files.length - 5}…` : ''}
               </p>
             )}
+            {files !== null && routine.output && (
+              <p style={{ margin: '6px 0 0' }}>
+                Gravará até <strong>{files.length} arquivo(s)</strong> <code>{`<arquivo>${routine.output.suffix}`}</code>{' '}
+                {routine.output.folder !== null
+                  ? `na pasta ${routine.output.folder || '(raiz)'}`
+                  : 'ao lado de cada arquivo de entrada'}
+                {routine.output.on_existing === 'skip' ? ' (existentes serão pulados)' : ' (existentes serão sobrescritos)'}
+                . Uma única conversa-resumo registrará a execução.
+              </p>
+            )}
             <p style={{ margin: '6px 0 0', fontSize: 12, opacity: 0.7 }}>
-              Cada arquivo gera uma conversa auditável. Você pode parar o processamento a qualquer momento.
+              {routine.output
+                ? 'Falhas mantêm a conversa do item para diagnóstico. '
+                : 'Cada arquivo gera uma conversa auditável. '}
+              Você pode parar o processamento a qualquer momento.
             </p>
           </div>
           {error && <p style={{ color: 'var(--red)', margin: 0 }}>{error}</p>}
@@ -689,6 +767,17 @@ function RunDetail({
                 {done}/{run.items_total} item(ns){run.summary ? ` · ${run.summary}` : ''}
               </span>
               <span style={{ display: 'flex', gap: 6 }}>
+                {run.summary_session_id && (
+                  <button
+                    className="btn ghost"
+                    onClick={() => {
+                      onClose();
+                      openSession(run.summary_session_id!);
+                    }}
+                  >
+                    Abrir resumo
+                  </button>
+                )}
                 {run.status === 'running' && (
                   <button
                     className="btn ghost"
