@@ -9,6 +9,7 @@
 **Referências externas:**
 - [How the Open Knowledge Format can improve data sharing — Google Cloud Blog](https://cloud.google.com/blog/products/data-analytics/how-the-open-knowledge-format-can-improve-data-sharing)
 - [Especificação e exemplos — GoogleCloudPlatform/knowledge-catalog (GitHub)](https://github.com/GoogleCloudPlatform/knowledge-catalog/tree/main/okf)
+- [llm-wiki-okf — pacote Pi de wiki OKF para memória de projeto](https://pi.dev/packages/llm-wiki-okf)
 
 ---
 
@@ -67,7 +68,8 @@ se/quando a navegação pura se mostrar insuficiente em acervos grandes.
 2. **Consumo:** turnos agênticos com instruções de navegação OKF + citação de fontes na
    resposta ("Fontes: arquivos lidos"). Chat simples recebe injeção do `index.md` raiz +
    conceitos relevantes.
-3. **Validação:** linter OKF (frontmatter, links quebrados, órfãos, `index.md` ausente).
+3. **Validação estrutural (fase futura):** linter OKF (frontmatter, links quebrados,
+   órfãos, `index.md` ausente). Útil, mas não imprescindível para o primeiro valor.
 4. **Produção (o diferencial):** "Gerar wiki desta pasta" — agente de enriquecimento
    local que transforma uma pasta de documentos (PDF/DOCX/MD) em bundle OKF revisável.
 5. **Fase opcional:** aceleração por embeddings locais para bundles grandes.
@@ -77,6 +79,329 @@ se/quando a navegação pura se mostrar insuficiente em acervos grandes.
 - Sincronização/distribuição central de bundles (pós-MVP; PLEIADES Server).
 - Editor visual de grafo (o visualizador HTML de referência do Google pode ser linkado;
   construir o nosso é fase futura).
+
+### 3.1 User stories — como a gestão do conhecimento agrega valor
+
+Estas stories descrevem a funcionalidade do ponto de vista de uso no **LeIA Hub
+Pleiades**. A interface sugerida parte da tela atual: conversa no centro, lista de
+projetos à esquerda e painel contextual do projeto à direita, hoje com abas
+`Arquivos`, `Git`, `Dados`, `Skills` e `Tools`. A nova aba **Conhecimento** deve fazer
+o usuário perceber a base como parte viva do projeto, não como uma configuração técnica.
+
+#### US-01 — Criar uma wiki de trabalho dentro de um projeto
+
+**Como** usuário que trabalha em uma pasta de projeto com códigos, documentos, dados ou
+análises, **quero** criar ou registrar uma wiki de conhecimento dentro dessa pasta,
+**para** que o assistente saiba onde estão os conceitos, decisões e referências que
+devem orientar as conversas daquele projeto.
+
+**Fluxo esperado**
+
+1. O usuário abre um projeto no LeIA Hub e entra na aba **Conhecimento**.
+2. Clica em **Adicionar wiki**.
+3. Escolhe uma pasta dentro do workspace, por exemplo `docs/`, `docs/wiki/`,
+   `conhecimento/`, `.llm-wiki/` ou `wiki/ambiental/`.
+4. O aplicativo verifica se existe `index.md` na raiz.
+5. A wiki aparece como card com nome, caminho, contagem aproximada de páginas e status
+   `Não validada`.
+
+**Critérios de aceite**
+
+- Só é possível registrar, no MVP, uma wiki dentro da pasta do projeto.
+- Se não houver `index.md`, o app explica o problema e oferece criar um esqueleto mínimo.
+- O card da wiki mostra caminho relativo, data de registro e ações `Abrir` e `Remover`;
+  `Validar` aparece quando a fase futura de linter existir.
+- A wiki registrada fica ativa automaticamente nas conversas daquele projeto.
+
+#### US-02 — Transformar uma pasta comum em wiki OKF
+
+**Como** usuário que já tem uma pasta com PDFs, DOCX, Markdown, planilhas explicativas
+ou normativos, **quero** pedir "Gerar wiki desta pasta", **para** converter um acervo
+solto em uma estrutura consultável pelo assistente sem abandonar meus arquivos originais.
+
+**Caso especial importante: vault Obsidian.** Um vault Obsidian já é uma wiki pessoal em
+Markdown, com links internos, tags e organização própria. Nesse caso, o objetivo não deve
+ser "converter" o vault para outro formato, mas **harmonizar** Obsidian e OKF para que a
+mesma pasta continue funcionando no Obsidian e também seja útil no LeIA Hub.
+
+Para isso, o harness deve tratar OKF como uma camada compatível e incremental:
+
+- preservar nomes de arquivos, pastas, wikilinks `[[...]]`, tags e demais convenções do
+  Obsidian sempre que possível;
+- aceitar frontmatter YAML adicional quando ele não quebrar o uso no Obsidian;
+- criar `index.md` e páginas de navegação sem exigir que todas as notas pessoais virem
+  páginas OKF completas;
+- quando for inadequado mexer no vault diretamente, gerar uma **wiki companheira**
+  dentro do projeto, por exemplo `docs/wiki/casa/`, com páginas OKF que apontam para as
+  notas originais como fonte;
+- tratar vaults pessoais ou familiares como conteúdo sensível: consumo local por padrão,
+  com aviso forte antes de qualquer modelo remoto.
+
+**Fluxo esperado**
+
+1. Na aba **Arquivos** ou **Conhecimento**, o usuário seleciona uma pasta de origem.
+2. Clica em **Gerar wiki desta pasta**.
+3. Se a pasta parecer um vault Obsidian, o app oferece dois modos: **usar o próprio
+   vault como wiki compatível** ou **gerar uma wiki companheira** sem modificar o vault.
+4. Escolhe a pasta de saída dentro do projeto quando houver geração de rascunho.
+5. O Pi executa um job visível na conversa: extrai texto, propõe páginas conceituais,
+   cria `index.md`, adiciona links internos e gera `log.md`.
+6. A saída fica como **rascunho**, nunca como fonte oficial automática.
+7. O usuário revisa o diff/Git e então registra a pasta como wiki do projeto.
+
+**Critérios de aceite**
+
+- Os arquivos originais são preservados como fontes brutas ou referenciados em `resource`.
+- As páginas geradas têm frontmatter com `type`, `title`, `description`, `tags` e
+  referência às fontes usadas.
+- O app não substitui páginas existentes sem mostrar diff e pedir confirmação.
+- O processo pode ser interrompido sem corromper uma wiki já registrada.
+- Em vault Obsidian, o app não renomeia arquivos, não reestrutura pastas e não remove
+  frontmatter, tags, links ou plugins metadata.
+- O modo "wiki companheira" permite usar conhecimento do vault no Pleiades sem alterar a
+  experiência cotidiana no Obsidian.
+
+#### US-03 — Ingerir um novo documento na wiki existente
+
+**Como** usuário que recebeu um documento novo relevante para o projeto, **quero**
+adicioná-lo à wiki existente, **para** manter o conhecimento do projeto atualizado sem
+reescrever tudo manualmente.
+
+**Fluxo esperado**
+
+1. O usuário arrasta ou seleciona um arquivo na pasta do projeto.
+2. Escolhe **Adicionar à wiki** em uma ação de arquivo ou no card da wiki.
+3. O agente copia ou referencia a fonte, gera ou atualiza páginas conceituais e propõe
+   links cruzados.
+4. O usuário revisa as mudanças antes de confirmar.
+5. `log.md` registra a atualização com data e resumo.
+
+**Critérios de aceite**
+
+- A ingestão incremental cria mudanças pequenas e revisáveis.
+- Quando o novo documento contradiz página existente, o app mostra a contradição e não
+  resolve silenciosamente.
+- Toda página factual mantém rastreabilidade até o documento de origem.
+- Quando a fase futura de validação existir, a wiki é marcada como pendente após a
+  atualização.
+
+#### US-04 — Consultar conhecimento em uma conversa de projeto
+
+**Como** usuário fazendo uma pergunta em uma conversa de projeto, **quero** que o
+assistente consulte automaticamente a wiki ativa quando a pergunta depender do acervo,
+**para** receber respostas fundamentadas sem precisar anexar os mesmos arquivos a cada
+turno.
+
+**Fluxo esperado**
+
+1. O usuário pergunta normalmente: "Quais normas sustentam esta conclusão?" ou "Como
+   decidimos modelar este dataset?".
+2. O harness injeta instruções de navegação OKF no turno.
+3. O agente começa pelo `index.md`, segue links relevantes e lê apenas os arquivos
+   necessários.
+4. A resposta inclui um bloco **Fontes** com os arquivos efetivamente lidos.
+
+**Critérios de aceite**
+
+- A resposta cita arquivos da wiki por caminho relativo.
+- Se a wiki não contiver a resposta, o assistente declara a ausência em vez de inventar.
+- O usuário consegue abrir cada fonte citada em um clique.
+- Os tool calls mostram o caminho de navegação usado pelo agente.
+
+#### US-05 — Usar uma wiki em conversa avulsa
+
+**Como** usuário em uma conversa que não pertence a um projeto, **quero** poder anexar
+temporariamente uma wiki aprovada, **para** usar conhecimento comum sem criar um projeto
+artificial.
+
+**Pré-requisito: cadastrar wiki global.** A existência de "wiki global" precisa de um
+fluxo próprio, provavelmente em **Configurações → Conhecimento** ou em uma futura visão
+global de conhecimento. Ali o usuário registra uma pasta OKF que não pertence a um
+projeto específico, como "Normas comuns", "Casa e família" ou "Glossário institucional".
+No contrato, isso corresponde a `project_id: null`.
+
+**Fluxo de cadastro global**
+
+1. O usuário abre a área global de **Conhecimento**.
+2. Clica em **Adicionar wiki global**.
+3. Escolhe uma pasta local ou um vault Obsidian aprovado explicitamente.
+4. Define nome, perfil de sigilo padrão e se a wiki pode aparecer em conversas avulsas.
+5. A wiki passa a existir no seletor de contexto de conversas avulsas e nas configurações
+   de personas.
+
+**Fluxo esperado**
+
+1. Na conversa avulsa, o usuário abre o seletor de contexto.
+2. Escolhe uma wiki global já cadastrada ou uma pasta aprovada explicitamente.
+3. A conversa passa a mostrar um indicador de wiki ativa.
+4. Ao encerrar a conversa, o vínculo temporário pode ser descartado.
+
+**Critérios de aceite**
+
+- No MVP, esta story pode ficar pós-fase 1 se bundles globais forem adiados.
+- O app diferencia claramente wiki de projeto, wiki global e wiki temporária.
+- Pastas externas exigem aprovação explícita e auditada.
+- O usuário pode remover a wiki da conversa sem excluir os arquivos.
+- A criação de wiki global não deve depender de haver um projeto aberto.
+
+#### US-06 — Combinar wiki, persona e prompt reutilizável
+
+**Como** usuário que realiza tarefas recorrentes, **quero** associar uma persona e um
+template de prompt a uma wiki, **para** criar fluxos especializados como "perito
+ambiental", "analista de dados fiscais" ou "revisor de conformidade" com conhecimento
+sempre disponível.
+
+**Fluxo esperado**
+
+1. O usuário configura uma persona com `knowledge_bundle_ids`.
+2. Em um projeto com wiki registrada, seleciona essa persona na conversa.
+3. Usa um prompt reutilizável, por exemplo "verificar aderência do relatório às normas
+   da wiki".
+4. O agente aplica instruções da persona, parâmetros do prompt e navegação OKF no mesmo
+   turno.
+
+**Critérios de aceite**
+
+- O teto de sigilo da persona e do projeto continua prevalecendo sobre qualquer wiki.
+- A UI mostra quais personas e wikis estão ativas no turno.
+- O bloco **Fontes** continua listando apenas arquivos realmente consultados.
+- O usuário consegue reproduzir o fluxo em outro projeto que tenha wiki equivalente.
+
+#### US-07 — Validar a saúde da wiki (fase futura)
+
+**Prioridade:** futura. Esta story melhora confiança e manutenção, mas não é requisito
+para o primeiro MVP de consumo de wiki.
+
+**Como** usuário responsável por manter uma base confiável, **quero** validar a wiki,
+**para** encontrar problemas estruturais antes que o assistente use informação
+desorganizada ou incompleta.
+
+**Fluxo esperado**
+
+1. O usuário clica em **Validar** no card da wiki.
+2. O linter OKF verifica frontmatter, `index.md`, links quebrados, órfãos e referências
+   às fontes.
+3. O card recebe selo `OK`, `Avisos` ou `Erros`.
+4. O usuário abre uma lista de problemas com caminho do arquivo e sugestão de correção.
+
+**Critérios de aceite**
+
+- Erros estruturais não impedem remoção da wiki, mas podem impedir marcá-la como
+  "validada".
+- Links quebrados e ausência de `type` são detectados sem IA.
+- A validação não altera arquivos; correções são ações separadas.
+- Eventos de validação entram em `AuditEvent`.
+
+#### US-08 — Responder com governança quando o modelo for remoto
+
+**Como** usuário em um projeto com perfil de sigilo, **quero** ser avisado antes de usar
+uma wiki com modelo remoto, **para** decidir conscientemente se trechos do acervo podem
+sair da máquina.
+
+**Fluxo esperado**
+
+1. O usuário seleciona modelo externo em uma conversa com wiki ativa.
+2. Antes do envio, o app informa que a resposta pode depender de leitura de arquivos da
+   wiki e transmissão de trechos ao provedor.
+3. O usuário confirma, troca para modelo local ou desativa a wiki naquele turno.
+
+**Critérios de aceite**
+
+- Em perfil `local_strict`, a transmissão externa é bloqueada.
+- A confirmação cita quais wikis estão ativas, não precisa listar arquivos ainda não
+  lidos.
+- A decisão fica auditável.
+- O comportamento é consistente com a política já existente de anexos e menções `@`.
+
+#### US-09 — Usar a wiki como memória de arquitetura de software
+
+**Como** desenvolvedor em um projeto de código, **quero** manter decisões, entidades,
+serviços e padrões em uma wiki versionada junto ao repositório, **para** que o agente
+responda perguntas de arquitetura com memória persistente e auditável entre sessões.
+
+**Fluxo esperado**
+
+1. O usuário inicializa uma wiki em `.llm-wiki/` ou `docs/wiki/`.
+2. Adiciona documentos como `README.md`, ADRs, diagramas explicativos e notas de
+   reunião.
+3. O agente cria páginas em categorias como `notes/`, `entities/` e `concepts/`.
+4. Em perguntas futuras, o agente consulta a wiki antes de abrir código aleatório.
+
+**Critérios de aceite**
+
+- A wiki é Git-friendly e pode ser revisada em pull request.
+- Decisões arquiteturais citam fontes ou documentos originais.
+- O agente respeita a disciplina "wiki primeiro" para perguntas de memória do projeto.
+- Quando a wiki estiver silenciosa, o agente pode recorrer aos arquivos do projeto e
+  sugerir registrar a descoberta.
+
+#### US-10 — Usar a wiki como caderno de análise de dados
+
+**Como** analista trabalhando com datasets, **quero** documentar significado de tabelas,
+campos, filtros, hipóteses e achados em uma wiki do projeto, **para** que análises
+posteriores reutilizem contexto validado em vez de redescobrir tudo a cada conversa.
+
+**Fluxo esperado**
+
+1. O usuário cria uma wiki no projeto de dados.
+2. Para cada dataset importante, registra páginas como `datasets/arrecadacao_estado.md`,
+   `concepts/receita_previdenciaria.md` e `notes/criterios_de_limpeza.md`.
+3. Ao pedir uma análise, o agente consulta a wiki para entender campos, unidades,
+   filtros e decisões anteriores.
+4. Novos achados podem ser propostos como atualização da wiki.
+
+**Critérios de aceite**
+
+- A wiki complementa, mas não substitui, as ferramentas de dados da F4.
+- Respostas analíticas distinguem fonte de dados, hipótese registrada e cálculo feito no
+  turno.
+- O bloco **Fontes** pode citar tanto páginas da wiki quanto arquivos/datasets usados.
+- Atualizações de achados entram como rascunho revisável.
+
+#### US-11 — Usar a wiki como base de normativos e procedimentos
+
+**Como** usuário que consulta normas, manuais e procedimentos recorrentes, **quero** uma
+wiki por domínio de conhecimento, **para** perguntar por requisitos, exceções e
+procedimentos sem procurar manualmente em dezenas de PDFs.
+
+**Fluxo esperado**
+
+1. O usuário gera uma wiki a partir de uma pasta de normativos.
+2. O agente cria páginas de conceitos, procedimentos e glossário, com links para os
+   documentos originais.
+3. Em uma conversa, o usuário pergunta "qual procedimento se aplica neste caso?".
+4. A resposta cita as páginas e os documentos de origem consultados.
+
+**Critérios de aceite**
+
+- A wiki explicita vigência, versão e data quando essas informações existirem na fonte.
+- O agente não mistura normas de domínios diferentes sem indicar a origem.
+- Quando houver conflito ou documento desatualizado, a resposta destaca a incerteza.
+- A validação futura consegue apontar páginas sem fonte ou sem metadados mínimos.
+
+#### US-12 — Promover aprendizado do projeto para conhecimento persistente (fase futura)
+
+**Prioridade:** futura. É uma boa evolução depois que o consumo e a ingestão básica
+estiverem sólidos, porque envolve escrita assistida e revisão humana de alterações.
+
+**Como** usuário após uma conversa produtiva, **quero** salvar uma conclusão, decisão ou
+explicação na wiki, **para** que o aprendizado não fique perdido no histórico do chat.
+
+**Fluxo esperado**
+
+1. Em uma resposta do assistente, o usuário escolhe **Salvar na wiki**.
+2. Seleciona wiki e tipo de página: decisão, conceito, procedimento, dataset, nota.
+3. O app cria uma proposta de alteração com fonte apontando para a conversa e/ou arquivos
+   usados.
+4. O usuário revisa e confirma a gravação.
+
+**Critérios de aceite**
+
+- Nada é gravado sem revisão humana.
+- A página criada inclui contexto suficiente para ser entendida fora da conversa.
+- A conversa fica referenciada como fonte auxiliar, mas fatos devem preferir documentos
+  canônicos quando existirem.
+- A ação gera `AuditEvent` e atualização de `log.md`.
 
 ## 4. Contratos e API (esboço)
 
@@ -101,7 +426,7 @@ export const KnowledgeBundle = z.object({
 listKnowledgeBundles(projectId?: string): Promise<KnowledgeBundle[]>;
 registerKnowledgeBundle(input: { project_id: string | null; root_path: string; name: string }): Promise<KnowledgeBundle>;
 removeKnowledgeBundle(bundleId: string): Promise<void>;
-validateKnowledgeBundle(bundleId: string): Promise<KnowledgeBundle>;  // roda o linter
+validateKnowledgeBundle(bundleId: string): Promise<KnowledgeBundle>;  // fase futura: roda o linter
 /** Dispara o agente de enriquecimento (fase 3): pasta de docs → rascunho de bundle. */
 generateKnowledgeBundle(input: { project_id: string; source_path: string; output_path: string }): Promise<void>;
 ```
@@ -128,9 +453,10 @@ associados os tem sempre disponíveis nas conversas.
   trabalho pericial exige, **de graça** (é só telemetria dos tool calls).
 
 ### 5.2 Chat simples (sem Pi)
-- Injeção do `index.md` raiz + arquivos cujos `title`/`description`/`tags` (frontmatter)
-  casem com a pergunta (matching lexical simples no MVP). Honesto sobre o limite: para
-  perguntas profundas, a UI sugere "usar modo agêntico para navegar a base completa".
+- MVP: injeção apenas do `index.md` raiz + sugestão de usar modo agêntico para navegar a
+  base completa quando a pergunta exigir aprofundamento.
+- Pós-MVP: arquivos cujos `title`/`description`/`tags` (frontmatter) casem com a pergunta
+  podem ser sugeridos como portas de entrada, com cuidado para não recriar RAG ingênuo.
 
 ### 5.3 Ferramenta opcional (F7)
 - `conhecimento_buscar { termo }`: grep estruturado sobre o bundle (frontmatter + corpo),
@@ -177,34 +503,43 @@ grandes (medir na prática — ver §9 fase 0):
   auditada no registro).
 - Rota não local + bundle ativo: a confirmação padrão de saída de conteúdo lista que
   trechos da base podem ser enviados ao provedor.
-- `AuditEvent`: registro/remoção/validação de bundle, execução do enriquecimento,
-  e (por turno) contagem de arquivos de bundle lidos.
+- `AuditEvent`: registro/remoção de bundle, execução do enriquecimento, decisões de
+  saída para modelo remoto e (por turno) contagem de arquivos de bundle lidos.
+  Validação entra nos eventos quando a fase futura de linter existir.
 
 ## 9. Plano de implementação (fases)
 
-0. **Spike de validação (antes de tudo):** montar à mão um bundle OKF pequeno
-   (ex.: 20 conceitos de legislação ambiental da aula), rodar com Pi + Qwen local e
-   medir: acha a resposta? quantos passos? qualidade das citações? Comparar
-   informalmente com colar os documentos no contexto. *(1–2 dias; decide calibragem das
-   instruções de navegação.)*
-1. **Fase 1 — consumo:** contrato + registro de bundles + instruções de navegação +
-   bloco "Fontes" + injeção de `index.md` no chat simples.
-2. **Fase 2 — validação:** linter OKF (determinístico, sem IA) + selo de status no card
-   do bundle.
-3. **Fase 3 — produção:** agente de enriquecimento local (pasta → rascunho de bundle) +
-   fluxo de revisão via diff/Git.
-4. **Fase 4 — aceleração (condicional):** embeddings locais como localizador de entrada,
-   se a métrica da fase 0/1 mostrar necessidade.
+0. **Spike de navegação (antes de tudo):** montar à mão um bundle OKF pequeno
+   (ex.: 20 conceitos de legislação ambiental da aula) e testar também um vault Obsidian
+   real em modo leitura/compatibilidade. Rodar com Pi + Qwen local e medir: acha a
+   resposta? quantos passos? qualidade das citações? O vault continua bom no Obsidian?
+   *(1–2 dias; decide calibragem das instruções de navegação.)*
+1. **Fase 1 — consumo de wiki de projeto:** contrato + registro de bundles dentro do
+   workspace + instruções de navegação + bloco "Fontes" + injeção de `index.md` no chat
+   simples. `docs/` e `docs/wiki/` devem funcionar como caminhos naturais.
+2. **Fase 2 — produção e Obsidian:** agente de enriquecimento local
+   (pasta → rascunho de bundle), ingestão incremental e modo Obsidian compatível/wiki
+   companheira.
+3. **Fase 3 — wikis globais e composição:** cadastro de wiki global (`project_id: null`),
+   uso em conversa avulsa e associação explícita com persona + prompt reutilizável.
+4. **Fase futura — qualidade e manutenção:** linter OKF, selo de status, validação
+   estrutural e "Salvar na wiki" a partir de uma conversa.
+5. **Fase opcional — aceleração:** embeddings locais como localizador de entrada, se a
+   métrica da fase 0/1 mostrar necessidade.
 
 ## 10. Critérios de aceite
 
 - Registrar bundle no workspace → pergunta respondida com navegação visível (tool calls
   mostram `index.md` → conceitos) e bloco "Fontes" correto e clicável.
+- Registrar bundle em `docs/` ou `docs/wiki/` funciona sem configuração especial.
 - Pergunta cuja resposta não está na base → modelo declara ausência (não alucina), por
   força das instruções de navegação.
-- Linter aponta link quebrado e frontmatter sem `type` em bundle defeituoso.
+- Vault Obsidian pode ser usado em modo compatível ou como fonte para uma wiki
+  companheira sem quebrar a experiência no Obsidian.
 - Enriquecimento sobre pasta com 10 PDFs → rascunho OKF navegável, revisável via diff,
-  com `resource` apontando os originais.
+  com `resource` apontando os originais. *(Fase 2.)*
+- Linter aponta link quebrado e frontmatter sem `type` em bundle defeituoso. *(Fase
+  futura.)*
 - Tudo funcional 100% offline com modelo local.
 
 ## 11. Questões em aberto (para o detalhamento)
@@ -313,10 +648,10 @@ mostrando de onde tirou cada afirmação.
 
 **Registro e gestão (UI).** Nova aba **"Conhecimento"** no painel de contexto do projeto,
 ao lado das existentes (`ContextPanel.tsx` hoje tem `arquivos | git | dados | skills |
-tools`). Um card por bundle com nome, caminho, contagem de conceitos, selo de validação
-(fase 2) e ações registrar/validar/remover. O fluxo de registro reutiliza o padrão da aba
-"Dados" (seletor sobre a árvore do workspace). Fase 3 adiciona o botão "Gerar wiki desta
-pasta".
+tools`). Um card por bundle com nome, caminho e contagem de conceitos. No MVP, as ações
+principais são registrar/abrir/remover; selo de validação e ação validar ficam para fase
+futura. O fluxo de registro reutiliza o padrão da aba "Dados" (seletor sobre a árvore do
+workspace). A fase de produção adiciona o botão "Gerar wiki desta pasta".
 
 **Persistência.** Contrato `KnowledgeBundle` em `packages/contracts/src/index.ts` (o
 esboço do §4 já está no formato da casa), métodos novos na interface `Backend`
@@ -345,8 +680,9 @@ instruções globais/do projeto/persona e injeta menções `@`. Injetar o `index
 é trivial; o matching lexical por frontmatter é um passo a mais (ver D5).
 
 **Governança.** Tudo já modelado: `AuditEvent` (contracts ~594) para
-registro/validação/remoção; `SecrecyProfile` + confirmação de saída não-local;
-boundary do workspace imposto em `fs-workspace.ts` (`readMention` recusa fora da raiz).
+registro/remoção, enriquecimento e decisões de saída não-local; validação entra depois,
+quando o linter existir. `SecrecyProfile` + confirmação de saída não-local; boundary do
+workspace imposto em `fs-workspace.ts` (`readMention` recusa fora da raiz).
 
 ### A.2 Decisões a tomar (com recomendação)
 
@@ -387,18 +723,27 @@ só se houver demanda real.
 **D6. Requisitos no ato do registro.**
 **Recomendo validação mínima síncrona** (pasta dentro do workspace + `index.md` presente
 na raiz → erro claro se ausente) com `validation.status = 'unvalidated'`; o linter
-completo é a fase 2. Registrar é barato e reversível.
+completo é fase futura. Registrar é barato e reversível.
 
 **D7. Bundles globais (`project_id: null`).**
-O contrato prevê, mas não há UI óbvia (a aba Conhecimento é por projeto) nem caso de uso
-imediato. **Recomendo manter no contrato e adiar a UI** até o primeiro bundle
-compartilhado real (ex.: legislação comum).
+O contrato prevê e agora há casos claros: normas comuns, glossário institucional e vaults
+pessoais/familiares usados em conversas avulsas ou por personas. **Recomendo manter no
+contrato desde o MVP**, mas deixar a UI de cadastro global para fase 3: uma área
+**Configurações → Conhecimento** ou visão global equivalente, independente de projeto.
 
-**D8. Parser de frontmatter/linter — pacote e dependência.**
-Não há dependência YAML no repo hoje. **Recomendo um pacote novo `packages/okf`**
-(parser de frontmatter + linter, puro e testável com vitest, zero Electron), adicionando
-a dep `yaml` (ou parser mínimo próprio — decidir ao implementar). Isso realiza o
+**D8. Parser de frontmatter — pacote e dependência.**
+Não há dependência YAML no repo hoje. **Recomendo um pacote novo `packages/okf`** para
+o parser de frontmatter e helpers de leitura OKF, puro e testável com vitest, zero
+Electron, adicionando a dep `yaml` (ou parser mínimo próprio — decidir ao implementar).
+O linter completo pode nascer nesse mesmo pacote em fase futura. Isso realiza o
 isolamento pedido no §11.1 (absorver evolução do spec OKF num lugar só).
+
+**D8A. Compatibilidade Obsidian.**
+Vault Obsidian deve ser tratado como caso de uso real, não como importação destrutiva. A
+recomendação é oferecer dois modos: (a) registrar o próprio vault como wiki compatível,
+preservando wikilinks, tags e frontmatter; (b) gerar uma wiki companheira OKF dentro do
+projeto, com `resource` apontando para notas do vault. Para vaults pessoais/familiares,
+o padrão deve ser modelo local e alerta forte antes de saída externa.
 
 **D9. Enriquecimento (fase 3) — forma de execução.**
 **Recomendo turno agêntico visível na conversa** (progresso e tool calls à vista, como
@@ -420,9 +765,12 @@ referência (Qwen?), e as 3 métricas (acha? nº de passos? qualidade da citaç�
    Conhecimento (registrar/listar/remover, validação mínima do D6) + `AuditEvent`.
 2. **PR 2 — consumo:** injeção das instruções de navegação quando há bundle ativo +
    coleta de fontes por turno + campo `bundle_sources` + bloco 📚 na UI.
-3. **PR 3 — linter:** `packages/okf` + `validateKnowledgeBundle` + selo no card.
-4. **PR 4+ — enriquecimento** (fase 3), depois embeddings **somente se** o spike/uso
-   real indicar (fase 4).
+3. **PR 3 — produção/Obsidian:** "Gerar wiki desta pasta", ingestão incremental e modo
+   Obsidian compatível/wiki companheira.
+4. **PR 4 — wikis globais/personas:** cadastro global (`project_id: null`), uso em
+   conversa avulsa e associação com persona + prompt.
+5. **PR futuro — qualidade:** `packages/okf` + `validateKnowledgeBundle` + selo no card
+   + "Salvar na wiki". Embeddings vêm **somente se** o spike/uso real indicar.
 
 Observação de dependência: nada de F3 fases 1–2 depende de F7 além do que já existe;
 a ferramenta opcional `conhecimento_buscar` (§5.3) e a extração de PDF (fase 3) são os
