@@ -624,7 +624,7 @@ select {
   overflow: hidden;
 }
 .convo[data-haspanel='true'] {
-  grid-template-columns: minmax(0, 1fr) 332px;
+  grid-template-columns: minmax(0, 1fr) 380px;
 }
 .thread {
   display: grid;
@@ -1914,11 +1914,12 @@ pre.data-sql {
 }
 .ctx-tab {
   flex: 1;
+  min-width: 0; /* deixa o rótulo truncar em vez de empurrar as últimas abas para fora */
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  padding: 8px 6px;
+  padding: 8px 4px;
   border: 0;
   border-bottom: 2px solid transparent;
   background: transparent;
@@ -1926,6 +1927,14 @@ pre.data-sql {
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
+}
+.ctx-tab svg {
+  flex: 0 0 auto; /* o ícone nunca some, mesmo em painel estreito */
+}
+.ctx-tab-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .ctx-tab[data-active='true'] {
   color: var(--ink);
@@ -1937,6 +1946,109 @@ pre.data-sql {
 }
 .ctx-section-title {
   margin: 4px 2px 8px;
+}
+
+/* Nota de rodapé das abas do painel de contexto: ícone + UM bloco de texto que quebra
+   normalmente (o texto vai num <span> único — filhos soltos virariam colunas no flex). */
+.ctx-footnote {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  margin-top: 14px;
+  color: var(--faint);
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+.ctx-footnote > svg {
+  flex: 0 0 auto;
+  margin-top: 1px;
+}
+
+/* ── Aba Wiki (F3 — base de conhecimento) ─────────────────────────────────── */
+.kb-empty {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  text-align: center;
+  padding: 18px 14px;
+  color: var(--muted);
+}
+.kb-empty svg {
+  color: var(--faint);
+}
+.kb-empty p {
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+.kb-card {
+  margin-bottom: 8px;
+  padding: 10px 12px;
+}
+.kb-card-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.kb-card-icon {
+  flex: 0 0 auto;
+  color: var(--green);
+}
+.kb-card-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 12.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kb-card-actions {
+  display: inline-flex;
+  gap: 2px;
+  flex: 0 0 auto;
+}
+.kb-card-path {
+  font-size: 11px;
+  color: var(--muted);
+  margin: 3px 0 0 21px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kb-card-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin: 5px 0 0 21px;
+  font-size: 11px;
+  color: var(--faint);
+}
+.kb-card-meta .tag {
+  font-size: 10px;
+}
+.kb-form {
+  display: grid;
+  gap: 6px;
+}
+.kb-form input {
+  width: 100%;
+}
+.kb-form .btn {
+  width: 100%;
+  margin-top: 2px;
+}
+.kb-form-hint {
+  color: var(--faint);
+  font-size: 11px;
+  line-height: 1.5;
+  margin: 0 2px;
+}
+.kb-form-error {
+  color: var(--red, #b3462f);
+  font-size: 12px;
+  line-height: 1.5;
+  margin: 2px 2px 0;
 }
 
 /* folder title row with a floating refresh button that only appears on hover */

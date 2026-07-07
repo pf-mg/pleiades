@@ -170,6 +170,89 @@ export function workspaceFileExists(root: string, relativePath: string): boolean
   }
 }
 
+/** Diagnóstico da pasta de uma wiki OKF candidata a registro (F3, validação mínima D6). */
+export interface KnowledgeDirInspection {
+  ok: boolean;
+  reason?: string;
+  /** `index.md` presente na raiz da pasta (sumário OKF). */
+  has_index: boolean;
+  /** Total (limitado) de páginas Markdown sob a pasta. */
+  doc_count: number;
+}
+
+/**
+ * Valida a pasta de uma wiki de conhecimento (F3): dentro do workspace, existente e
+ * diferente da raiz do projeto; informa se há `index.md` e quantas páginas `.md` existem.
+ * Aceita pastas ocultas como `.llm-wiki/` (a restrição a nomes ocultos vale só para o
+ * conteúdo interno, herdada do walker padrão).
+ */
+export function inspectKnowledgeDir(root: string, relativeFolder: string): KnowledgeDirInspection {
+  const base = resolveRoot(root);
+  const rel = relativeFolder.trim();
+  const dir = path.resolve(base, rel || '.');
+  if (!rel || dir === base) {
+    return { ok: false, reason: 'Indique uma subpasta do projeto (ex.: docs/wiki), não a raiz inteira.', has_index: false, doc_count: 0 };
+  }
+  if (!dir.startsWith(base + path.sep)) {
+    return { ok: false, reason: 'Pasta fora do workspace do projeto.', has_index: false, doc_count: 0 };
+  }
+  let stat: fs.Stats;
+  try {
+    stat = fs.statSync(dir);
+  } catch {
+    return { ok: false, reason: `Pasta não encontrada no projeto: ${rel}`, has_index: false, doc_count: 0 };
+  }
+  if (!stat.isDirectory()) {
+    return { ok: false, reason: `"${rel}" não é uma pasta.`, has_index: false, doc_count: 0 };
+  }
+
+  let hasIndex = false;
+  try {
+    hasIndex = fs.statSync(path.join(dir, 'index.md')).isFile();
+  } catch {
+    hasIndex = false;
+  }
+
+  let count = 0;
+  const walk = (d: string, depth: number): void => {
+    if (depth > MAX_DEPTH || count > MAX_ENTRIES) return;
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(d, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      if (count > MAX_ENTRIES) return;
+      if (IGNORE.has(e.name) || e.name.startsWith('.')) continue;
+      if (e.isDirectory()) walk(path.join(d, e.name), depth + 1);
+      else if (e.isFile() && e.name.toLowerCase().endsWith('.md')) count += 1;
+    }
+  };
+  walk(dir, 0);
+
+  return { ok: true, has_index: hasIndex, doc_count: count };
+}
+
+/** Cria uma wiki OKF mínima no workspace, com pasta e `index.md`. */
+export function createKnowledgeSkeleton(root: string, relativeFolder: string, title?: string): void {
+  const base = resolveRoot(root);
+  const rel = relativeFolder.trim();
+  const dir = path.resolve(base, rel || '.');
+  if (!rel || dir === base) {
+    throw new Error('Indique uma subpasta do projeto (ex.: docs/wiki), não a raiz inteira.');
+  }
+  if (!dir.startsWith(base + path.sep)) {
+    throw new Error('Pasta fora do workspace do projeto.');
+  }
+  fs.mkdirSync(dir, { recursive: true });
+  const indexPath = path.join(dir, 'index.md');
+  if (!fs.existsSync(indexPath)) {
+    const heading = (title?.trim() || rel.split('/').pop() || 'Wiki').replace(/\s+/g, ' ');
+    fs.writeFileSync(indexPath, `# ${heading}\n\n## Páginas\n\n- Adicione links para as páginas da wiki aqui.\n`, 'utf8');
+  }
+}
+
 export interface MentionContent {
   relative_path: string;
   ok: boolean;

@@ -33,6 +33,11 @@ import {
   type FileMention,
   type HarnessEvent,
   type HarnessEventType,
+  KnowledgeBundle,
+  buildOkfNavigationInstructions,
+  matchBundleSourcePaths,
+  normalizeRelativeFolder,
+  type RegisterKnowledgeBundleInput,
   type ModelEndpoint,
   type Persona,
   type Project,
@@ -53,8 +58,11 @@ import {
 import { OllamaClient, type ChatTurn } from '@pleiades/core/ollama';
 import { JsonStore } from '@pleiades/project-store/json-store';
 import {
+  createKnowledgeSkeleton,
+  inspectKnowledgeDir,
   listWorkspaceFiles,
   listFolderFileNames,
+  resolveRoot,
   searchWorkspaceFiles,
   readMention,
   workspaceFileExists,
@@ -139,11 +147,26 @@ export function createRealBackend(): Backend {
   // (persistAssistant) para sobreviver ao reload do app — são resultado, não passo efêmero.
   const artifactsBySession = new Map<string, DataArtifact[]>();
 
+  // F3 — acumulador de fontes do turno (B2.2): enquanto um turno agêntico com wikis ativas
+  // roda, os tool calls do Pi passam por aqui e todo caminho que resolva sob a raiz de um
+  // bundle é registrado; ao final vira `ChatMessage.bundle_sources` (bloco 📚 Fontes).
+  const bundleSourcesBySession = new Map<string, { rootPath: string; roots: string[]; found: Set<string> }>();
+
   function emit(session_id: string, type: HarnessEventType, payload: unknown): void {
     if (type === 'artifact') {
       const art = (payload as { artifact?: DataArtifact } | null)?.artifact;
       const buf = artifactsBySession.get(session_id);
       if (art && buf) buf.push(art);
+    }
+    if (type === 'tool_call_start') {
+      const acc = bundleSourcesBySession.get(session_id);
+      const p = payload as { tool_name?: string; arguments_payload?: unknown } | null;
+      // O tool call sintético 'pi' carrega o prompt inteiro nos args — não é leitura.
+      if (acc && p && p.tool_name !== 'pi') {
+        for (const rel of matchBundleSourcePaths(p.arguments_payload, acc.rootPath, acc.roots)) {
+          acc.found.add(rel);
+        }
+      }
     }
     const event: HarnessEvent = {
       event_id: uid('evt'),
@@ -413,9 +436,15 @@ export function createRealBackend(): Backend {
     // AGENTS.md/CLAUDE.md: convenções e contexto do lugar de trabalho antes de tudo mais.
     const globalInstructions = readGlobalInstructions().trim();
     const projectInstructions = project ? readProjectInstructions(project.root_path).trim() : '';
+    // F3 — wikis ativas do projeto entram como instruções de navegação OKF (§5.1, D1:
+    // toda wiki registrada fica ativa por padrão nas conversas do projeto).
+    const activeBundles = project
+      ? store.listKnowledgeBundles(project.project_id).filter((b) => b.default_active)
+      : [];
     const piSystemExtras = [
       globalInstructions || null,
       projectInstructions || null,
+      activeBundles.length > 0 ? buildOkfNavigationInstructions(activeBundles) : null,
       handoff ? `Resumo de transição da conversa anterior:\n\n${handoff}` : null,
       persona?.system_prompt ?? null,
     ].filter((p): p is string => !!p);
@@ -442,6 +471,13 @@ export function createRealBackend(): Backend {
       try {
         await autoRegisterWorkspaceData(project, session, input.mentions);
         artifactsBySession.set(sid, []);
+        if (activeBundles.length > 0) {
+          bundleSourcesBySession.set(sid, {
+            rootPath: resolveRoot(project.root_path),
+            roots: activeBundles.map((b) => b.root_relative_path),
+            found: new Set(),
+          });
+        }
         activeStops.set(sid, () => pi.stopGeneration(sid));
         await pi.run(
           session,
@@ -452,6 +488,10 @@ export function createRealBackend(): Backend {
           piPersona,
           resolveToolsForSession(session, project.project_id),
         );
+        const readCount = bundleSourcesBySession.get(sid)?.found.size ?? 0;
+        if (readCount > 0) {
+          store.pushAudit('knowledge.read', `${readCount} arquivo(s) da base de conhecimento lidos no turno (${session.title})`, 'info');
+        }
         await autoCommitTurn(project, session, input, messageId);
       } catch (err) {
         const note = `⚠️ Falha ao executar esta conversa pelo Pi: ${(err as Error).message}`;
@@ -462,6 +502,7 @@ export function createRealBackend(): Backend {
       } finally {
         activeStops.delete(sid);
         artifactsBySession.delete(sid);
+        bundleSourcesBySession.delete(sid);
       }
       return;
     }
@@ -578,6 +619,9 @@ export function createRealBackend(): Backend {
   function persistAssistant(sid: string, messageId: string, content: string, session: Session, personaHash: string | null = null): void {
     const startedAt = startedAtByMessage.get(messageId);
     startedAtByMessage.delete(messageId);
+    // F3 — fontes da wiki lidas neste turno (acumuladas pelos tool calls em emit()).
+    const sources = bundleSourcesBySession.get(sid);
+    const bundleSources = sources && sources.found.size > 0 ? [...sources.found].sort() : undefined;
     store.appendMessage({
       message_id: messageId,
       session_id: sid,
@@ -592,8 +636,14 @@ export function createRealBackend(): Backend {
       completed_at: new Date().toISOString(),
       tool_call_ids: [],
       artifacts: artifactsBySession.get(sid) ?? [],
+      bundle_sources: bundleSources,
       diff_proposal_id: null,
     });
+    // A UI monta a mensagem pelos eventos de streaming; o bloco 📚 Fontes precisa chegar
+    // ao vivo também (o histórico persistido cobre apenas reloads).
+    if (bundleSources) {
+      emit(sid, 'message', { message_id: messageId, bundle_sources: bundleSources });
+    }
   }
 
   /* ── F6 — runner de rotinas em batch (execução serial; 1 sessão por item) ──── */
@@ -1309,6 +1359,59 @@ export function createRealBackend(): Backend {
         store.pushAudit('data.auto_register', `Fonte "${source.view_name}" (${relativePath}) registrada automaticamente (aba Dados)`, 'info');
       }
       return describeFile(source, project.root_path);
+    },
+
+    /* ── Base de conhecimento (F3 — wikis OKF por projeto) ──────────────────── */
+    async listKnowledgeBundles(projectId: string): Promise<KnowledgeBundle[]> {
+      return store.listKnowledgeBundles(projectId);
+    },
+    async registerKnowledgeBundle(input: RegisterKnowledgeBundleInput): Promise<KnowledgeBundle> {
+      const project = store.getProject(input.project_id);
+      if (!project) throw new Error('Projeto não encontrado.');
+      const rel = normalizeRelativeFolder(input.root_relative_path);
+      if (!rel) throw new Error('Indique uma subpasta do projeto (ex.: docs/wiki), não a raiz inteira.');
+      if (store.listKnowledgeBundles(input.project_id).some((b) => b.root_relative_path === rel)) {
+        throw new Error(`A pasta "${rel}" já está registrada como wiki deste projeto.`);
+      }
+      // Validação mínima síncrona (D6): dentro do workspace + index.md presente na raiz.
+      let createdSkeleton = false;
+      let info = inspectKnowledgeDir(project.root_path, rel);
+      if (!info.ok && input.create_if_missing && info.reason === `Pasta não encontrada no projeto: ${rel}`) {
+        createKnowledgeSkeleton(project.root_path, rel, input.name);
+        createdSkeleton = true;
+        info = inspectKnowledgeDir(project.root_path, rel);
+      }
+      if (!info.ok) throw new Error(info.reason ?? 'Pasta inválida.');
+      if (!info.has_index) {
+        throw new Error(
+          `A pasta "${rel}" não tem um index.md na raiz. O padrão OKF usa o index.md como sumário de navegação — crie o arquivo listando as páginas da wiki e registre novamente.`,
+        );
+      }
+      const bundle = KnowledgeBundle.parse({
+        bundle_id: uid('kb'),
+        project_id: input.project_id,
+        name: input.name.trim() || rel.split('/').pop() || rel,
+        root_path: `${resolveRoot(project.root_path)}/${rel}`,
+        root_relative_path: rel,
+        doc_count: info.doc_count,
+        registered_at: new Date().toISOString(),
+      });
+      store.addKnowledgeBundle(bundle);
+      store.pushAudit(
+        'knowledge.register',
+        `Wiki "${bundle.name}" ${createdSkeleton ? 'criada e registrada' : 'registrada'} em ${rel} no projeto "${project.name}" (${bundle.doc_count} página(s))`,
+        'notice',
+      );
+      return bundle;
+    },
+    async removeKnowledgeBundle(bundleId: string): Promise<void> {
+      const bundle = store.getKnowledgeBundle(bundleId);
+      store.removeKnowledgeBundle(bundleId);
+      store.pushAudit(
+        'knowledge.remove',
+        `Wiki ${bundle ? `"${bundle.name}" (${bundle.root_relative_path})` : bundleId} removida do registro (arquivos preservados)`,
+        'notice',
+      );
     },
 
     /* ── Rotinas em batch (F6) ─────────────────────────────────────────────── */

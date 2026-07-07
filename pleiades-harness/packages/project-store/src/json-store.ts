@@ -25,6 +25,7 @@ import {
   type SavePromptTemplateInput,
   buildSystemPersonas,
   type DataSource,
+  type KnowledgeBundle,
   effectiveAllowedPaths,
   parsePromptTemplatesExport,
   type SecrecyProfile,
@@ -106,6 +107,7 @@ interface Persisted {
   promptTemplates?: PromptTemplate[];
   personas?: Persona[];
   dataSources?: DataSource[];
+  knowledgeBundles?: KnowledgeBundle[];
   routines?: Routine[];
   batchRuns?: BatchRun[];
   batchRunItems?: Record<string, BatchRunItem[]>;
@@ -256,6 +258,7 @@ export class JsonStore {
     for (const s of orphanedSessions) delete this.state.messages[s.session_id];
     this.state.sessions = this.state.sessions.filter((s) => s.project_id !== id);
     this.state.projects = this.state.projects.filter((p) => p.project_id !== id);
+    this.state.knowledgeBundles = (this.state.knowledgeBundles ?? []).filter((b) => b.project_id !== id);
     if (project) this.pushAudit('project.delete', `Projeto "${project.name}" excluído.`, 'notice');
     this.persist();
   }
@@ -435,6 +438,27 @@ export class JsonStore {
   }
   removeDataSourceRecord(sourceId: string): void {
     this.state.dataSources = (this.state.dataSources ?? []).filter((d) => d.source_id !== sourceId);
+    this.persist();
+  }
+
+  /* ── bundles de conhecimento (F3 — wikis OKF por projeto) ───────────────────── */
+  listKnowledgeBundles(projectId: string): KnowledgeBundle[] {
+    return structuredClone(
+      (this.state.knowledgeBundles ?? []).filter((b) => b.project_id === projectId),
+    ).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+  }
+  getKnowledgeBundle(bundleId: string): KnowledgeBundle | undefined {
+    return (this.state.knowledgeBundles ?? []).find((b) => b.bundle_id === bundleId);
+  }
+  addKnowledgeBundle(bundle: KnowledgeBundle): KnowledgeBundle {
+    (this.state.knowledgeBundles ??= []).push(bundle);
+    this.persist();
+    return structuredClone(bundle);
+  }
+  removeKnowledgeBundle(bundleId: string): void {
+    this.state.knowledgeBundles = (this.state.knowledgeBundles ?? []).filter(
+      (b) => b.bundle_id !== bundleId,
+    );
     this.persist();
   }
 

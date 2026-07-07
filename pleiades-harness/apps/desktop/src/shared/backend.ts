@@ -25,7 +25,10 @@ import {
   HANDOFF_MAX_MESSAGES,
   handoffTruncationNotice,
   type HarnessEvent,
+  KnowledgeBundle,
   type ModelEndpoint,
+  normalizeRelativeFolder,
+  type RegisterKnowledgeBundleInput,
   type Persona,
   type PleiadesClient,
   type Project,
@@ -629,6 +632,54 @@ export function createBackend(): Backend {
       };
     },
 
+    /* ── Base de conhecimento (F3 — validação sobre a árvore mock; sem disco real) ── */
+    async listKnowledgeBundles(projectId: string): Promise<KnowledgeBundle[]> {
+      return store.listKnowledgeBundles(projectId);
+    },
+    async registerKnowledgeBundle(input: RegisterKnowledgeBundleInput): Promise<KnowledgeBundle> {
+      const project = store.getProject(input.project_id);
+      if (!project) throw new Error('Projeto não encontrado.');
+      const rel = normalizeRelativeFolder(input.root_relative_path);
+      if (!rel) throw new Error('Indique uma subpasta do projeto (ex.: docs/wiki), não a raiz inteira.');
+      if (store.listKnowledgeBundles(input.project_id).some((b) => b.root_relative_path === rel)) {
+        throw new Error(`A pasta "${rel}" já está registrada como wiki deste projeto.`);
+      }
+      let createdSkeleton = false;
+      let dir = findDirNode(store.listWorkspaceFiles(input.project_id), rel);
+      if (!dir && input.create_if_missing) {
+        dir = store.createKnowledgeSkeleton(input.project_id, rel);
+        createdSkeleton = true;
+      }
+      if (!dir) throw new Error(`Pasta não encontrada no projeto: ${rel}`);
+      const hasIndex = (dir.children ?? []).some((c) => c.kind === 'file' && c.name.toLowerCase() === 'index.md');
+      if (!hasIndex) {
+        throw new Error(
+          `A pasta "${rel}" não tem um index.md na raiz. O padrão OKF usa o index.md como sumário de navegação — crie o arquivo listando as páginas da wiki e registre novamente.`,
+        );
+      }
+      const bundle = KnowledgeBundle.parse({
+        bundle_id: uid('kb'),
+        project_id: input.project_id,
+        name: input.name.trim() || rel.split('/').pop() || rel,
+        root_path: `${project.root_path}/${rel}`,
+        root_relative_path: rel,
+        doc_count: countMarkdownFiles(dir),
+        registered_at: new Date().toISOString(),
+      });
+      store.addKnowledgeBundle(bundle);
+      store.pushAudit(
+        'knowledge.register',
+        `Wiki "${bundle.name}" ${createdSkeleton ? 'criada e registrada' : 'registrada'} em ${rel} (${bundle.doc_count} página(s))`,
+        'notice',
+      );
+      return bundle;
+    },
+    async removeKnowledgeBundle(bundleId: string): Promise<void> {
+      const bundle = store.getKnowledgeBundle(bundleId);
+      store.removeKnowledgeBundle(bundleId);
+      store.pushAudit('knowledge.remove', `Wiki ${bundle ? `"${bundle.name}"` : bundleId} removida do registro (arquivos preservados)`, 'notice');
+    },
+
     /* ── Rotinas em batch (F6 — runner mock: mesma orquestração, respostas simuladas) ── */
     async listRoutines(): Promise<Routine[]> {
       return store.listRoutines();
@@ -769,6 +820,31 @@ export function createBackend(): Backend {
       return adapter.on(cb);
     },
   };
+}
+
+/** Localiza um nó de diretório pelo caminho relativo na árvore mock do workspace (F3). */
+function findDirNode(nodes: WorkspaceFile[], relativePath: string): WorkspaceFile | null {
+  for (const n of nodes) {
+    if (n.kind === 'dir') {
+      if (n.relative_path === relativePath) return n;
+      const inner = n.children ? findDirNode(n.children, relativePath) : null;
+      if (inner) return inner;
+    }
+  }
+  return null;
+}
+
+/** Conta páginas .md sob um nó de diretório da árvore mock (F3 — doc_count derivado). */
+function countMarkdownFiles(dir: WorkspaceFile): number {
+  let count = 0;
+  const walk = (nodes: WorkspaceFile[]): void => {
+    for (const n of nodes) {
+      if (n.kind === 'file' && n.name.toLowerCase().endsWith('.md')) count += 1;
+      if (n.children) walk(n.children);
+    }
+  };
+  walk(dir.children ?? []);
+  return count;
 }
 
 /**
