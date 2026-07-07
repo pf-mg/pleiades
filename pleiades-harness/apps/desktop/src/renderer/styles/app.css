@@ -2574,7 +2574,14 @@ pre.data-sql {
   width: min(430px, 100%);
 }
 .modal-head {
+  position: relative;
   padding: var(--space-4) var(--space-5) 8px;
+}
+/* Botão de fechar (X) dos modais que o têm — ancorado no canto superior direito. */
+.modal-head > .icon-btn {
+  position: absolute;
+  top: var(--space-4);
+  right: var(--space-4);
 }
 .modal-head h3 {
   font-family: var(--font-display);
