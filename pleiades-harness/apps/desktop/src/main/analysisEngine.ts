@@ -98,11 +98,11 @@ function sqlLiteral(value: string): string {
 }
 
 /** Constrói o SELECT que a view expõe, conforme o formato. */
-function viewSelect(format: DataSource['format'], absFile: string): string {
+function viewSelect(format: DataSource['format'], absFile: string, csvEncoding?: string): string {
   const lit = sqlLiteral(absFile);
   switch (format) {
     case 'csv':
-      return `SELECT * FROM read_csv_auto('${lit}', sample_size=-1)`;
+      return `SELECT * FROM read_csv_auto('${lit}', sample_size=-1${csvEncoding ? `, encoding='${sqlLiteral(csvEncoding)}'` : ''})`;
     case 'parquet':
       return `SELECT * FROM read_parquet('${lit}')`;
     case 'sqlite':
@@ -116,6 +116,33 @@ function viewSelect(format: DataSource['format'], absFile: string): string {
     default:
       throw new Error(`Formato não suportado: ${format}`);
   }
+}
+
+/**
+ * Cria/atualiza a view de um arquivo (CSV/Parquet/XLSX) e grava o metadado view → arquivo.
+ * CSV: tenta UTF-8 e, se o DuckDB acusar erro de encoding, refaz com Latin-1 (ISO-8859-1) —
+ * padrão comum em dados públicos brasileiros (ex.: portais do Governo Federal).
+ */
+async function createFileView(
+  conn: Awaited<ReturnType<Awaited<ReturnType<typeof DuckDBInstance.create>>['connect']>>,
+  format: DataSource['format'],
+  viewName: string,
+  absFile: string,
+  relativePath: string,
+): Promise<void> {
+  const ddl = (csvEncoding?: string): string =>
+    `CREATE OR REPLACE VIEW "${viewName.replace(/"/g, '""')}" AS ${viewSelect(format, absFile, csvEncoding)}`;
+  try {
+    await conn.run(ddl());
+  } catch (err) {
+    const msg = (err as Error).message;
+    if (format === 'csv' && /utf-?8|unicode|encoding/i.test(msg)) {
+      await conn.run(ddl('latin-1'));
+    } else {
+      throw err;
+    }
+  }
+  await recordSourcePath(conn, viewName, relativePath);
 }
 
 /** Cláusula ATTACH: SQLite via `sqlite_scanner`; `.duckdb` usa o tipo nativo (sem TYPE). */
@@ -260,6 +287,14 @@ async function withWriteConnection<T>(projectId: string, fn: (conn: Awaited<Retu
     } catch {
       /* best-effort — conexão pode já estar inválida se fn() lançou */
     }
+    // A conexão PRECISA ser fechada antes da instância: `instance.closeSync()` com conexão viva
+    // NÃO solta o lock de escrita do arquivo (reproduzido), e o DuckDB é um escritor OU N leitores
+    // — o lock preso derruba os subprocessos read-only das ferramentas de análise.
+    try {
+      conn.closeSync();
+    } catch {
+      /* best-effort */
+    }
     try {
       instance.closeSync?.();
     } catch {
@@ -347,8 +382,7 @@ export async function registerView(input: RegisterInput): Promise<DataSource> {
       : await (async () => {
           await withWriteConnection(input.projectId, async (conn) => {
             if (format === 'xlsx') await ensureXlsxExtension(conn);
-            await conn.run(`CREATE OR REPLACE VIEW "${name.replace(/"/g, '""')}" AS ${viewSelect(format, absFile)}`);
-            await recordSourcePath(conn, name, input.relativePath);
+            await createFileView(conn, format, name, absFile, input.relativePath);
           });
           return countRows(input.projectId, name);
         })();
@@ -377,10 +411,7 @@ export async function refreshView(source: DataSource, rootPath: string): Promise
       : await (async () => {
           await withWriteConnection(source.project_id, async (conn) => {
             if (source.format === 'xlsx') await ensureXlsxExtension(conn);
-            await conn.run(
-              `CREATE OR REPLACE VIEW "${source.view_name.replace(/"/g, '""')}" AS ${viewSelect(source.format, absFile)}`,
-            );
-            await recordSourcePath(conn, source.view_name, source.relative_path);
+            await createFileView(conn, source.format, source.view_name, absFile, source.relative_path);
           });
           return countRows(source.project_id, source.view_name);
         })();
