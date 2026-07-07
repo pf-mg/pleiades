@@ -25,6 +25,7 @@ import {
   type BatchInput,
   type BatchRun,
   type BatchRunItem,
+  type BatchSchedule,
   type Routine,
   type RoutineAction,
   type SaveRoutineInput,
@@ -71,6 +72,23 @@ const ROUTE_PATH: Record<Routine['inference_route'], string> = {
   pi_authenticated_providers_allowed: 'pi_provider',
 };
 
+/** Próxima ocorrência de HH:MM (hoje se ainda não passou; senão amanhã), em ISO local. */
+function nextOccurrenceISO(hhmm: string): string {
+  const [h, m] = hhmm.split(':').map((v) => parseInt(v, 10));
+  const at = new Date();
+  at.setHours(h ?? 0, m ?? 0, 0, 0);
+  if (at.getTime() <= Date.now()) at.setDate(at.getDate() + 1);
+  return at.toISOString();
+}
+
+function scheduledLabel(run: BatchRun): string | null {
+  if (run.schedule.kind !== 'at') return null;
+  const at = new Date(run.schedule.start_at);
+  const overdue = at.getTime() <= Date.now() && run.status === 'scheduled';
+  const when = at.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  return overdue ? `${when} (horário passou com o app fechado)` : when;
+}
+
 function runStatusTone(status: BatchRun['status']): string {
   switch (status) {
     case 'succeeded':
@@ -104,8 +122,9 @@ export function RoutinesPanel(): JSX.Element {
     void reload();
   }, [reload]);
 
-  // Enquanto houver run em execução, atualiza a lista periodicamente (progresso vivo).
-  const hasActive = runs.some((r) => r.status === 'running');
+  // Enquanto houver run em execução (ou agendado/aguardando gate, que mudam sozinhos),
+  // atualiza a lista periodicamente (progresso vivo).
+  const hasActive = runs.some((r) => r.status === 'running' || r.status === 'scheduled' || r.status === 'waiting_approval');
   useEffect(() => {
     if (!hasActive) return;
     const t = window.setInterval(() => void reload(), 1500);
@@ -198,6 +217,7 @@ export function RoutinesPanel(): JSX.Element {
                 <strong>{routineName(run.routine_id)}</strong>
                 <p style={{ margin: '2px 0', opacity: 0.75, fontSize: 12 }}>
                   {run.items_total} item(ns) · {relativeTime(run.created_at)}
+                  {run.status === 'scheduled' && scheduledLabel(run) ? ` · início: ${scheduledLabel(run)}` : ''}
                   {run.summary ? ` · ${run.summary}` : ''}
                 </p>
               </div>
@@ -577,6 +597,9 @@ function RunWizard({
   const [folder, setFolder] = useState('');
   const [glob, setGlob] = useState('*');
   const [skipProcessed, setSkipProcessed] = useState(true);
+  const [when, setWhen] = useState<'now' | 'at'>('now');
+  const [time, setTime] = useState('02:00');
+  const [onMissed, setOnMissed] = useState<'ask' | 'run' | 'skip'>('ask');
   const [files, setFiles] = useState<string[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -614,13 +637,22 @@ function RunWizard({
     setBusy(true);
     setError(null);
     try {
-      const run = await client.startBatchRun(routine.routine_id, input, { skip_processed: skipProcessed });
+      const schedule: BatchSchedule =
+        when === 'at'
+          ? { kind: 'at', start_at: nextOccurrenceISO(time), run_on_next_launch: onMissed }
+          : { kind: 'now' };
+      const run = await client.startBatchRun(routine.routine_id, input, {
+        skip_processed: skipProcessed,
+        schedule,
+      });
       onStarted(run);
     } catch (err) {
       setError((err as Error).message);
       setBusy(false);
     }
   };
+
+  const scheduledFor = when === 'at' ? new Date(nextOccurrenceISO(time)) : null;
 
   return (
     <div className="scrim" onClick={onClose}>
@@ -645,6 +677,35 @@ function RunWizard({
             Pular arquivos já processados com sucesso por esta rotina
           </label>
 
+          <label className="form-field">
+            Quando
+            <select value={when} onChange={(e) => setWhen(e.target.value as 'now' | 'at')}>
+              <option value="now">Agora</option>
+              <option value="at">Em um horário (ex.: madrugada, com menos carga)</option>
+            </select>
+          </label>
+          {when === 'at' && (
+            <div className="card">
+              <div className="form-field">
+                Iniciar às
+                <input type="time" value={time} onChange={(e) => setTime(e.target.value)} />
+              </div>
+              <div className="form-field" style={{ marginTop: 8 }}>
+                Se o app estiver fechado no horário
+                <select value={onMissed} onChange={(e) => setOnMissed(e.target.value as 'ask' | 'run' | 'skip')}>
+                  <option value="ask">Perguntar na próxima abertura</option>
+                  <option value="run">Executar na próxima abertura</option>
+                  <option value="skip">Não executar (cancelar)</option>
+                </select>
+              </div>
+              <p style={{ margin: '8px 0 0', fontSize: 12, opacity: 0.7 }}>
+                O run só executa com o PLEIADES aberto — mantenha o app aberto (a máquina pode ficar
+                bloqueada). Gates encontrados sem você presente pausam o lote em &quot;Aguardando
+                aprovação&quot; até sua decisão.
+              </p>
+            </div>
+          )}
+
           <div className="card">
             <strong style={{ fontSize: 13 }}>Confirmação</strong>
             {files === null && !error && <p style={{ margin: '6px 0 0' }}>Contando arquivos…</p>}
@@ -655,6 +716,14 @@ function RunWizard({
                 {' · modelo '}
                 <strong>{routine.model ?? project?.default_model ?? '?'}</strong>
                 {routine.model ? '' : ' (padrão do projeto)'}
+                {scheduledFor && (
+                  <>
+                    {' · início às '}
+                    <strong>
+                      {scheduledFor.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}
+                    </strong>
+                  </>
+                )}
               </p>
             )}
             {files && files.length > 0 && (
@@ -687,7 +756,7 @@ function RunWizard({
             Cancelar
           </button>
           <button className="btn" disabled={busy || !files || files.length === 0} onClick={() => void start()}>
-            <Play size={14} /> Iniciar agora
+            <Play size={14} /> {when === 'at' ? 'Agendar' : 'Iniciar agora'}
           </button>
         </div>
       </div>
@@ -725,7 +794,7 @@ function RunDetail({
   }, [reload]);
 
   useEffect(() => {
-    if (run?.status !== 'running') return;
+    if (run?.status !== 'running' && run?.status !== 'scheduled' && run?.status !== 'waiting_approval') return;
     const t = window.setInterval(() => void reload(), 1200);
     return () => window.clearInterval(t);
   }, [run?.status, reload]);
@@ -801,8 +870,39 @@ function RunDetail({
                     <Play size={14} /> Retomar
                   </button>
                 )}
+                {run.status === 'scheduled' && (
+                  <>
+                    <button
+                      className="btn"
+                      onClick={() => {
+                        void client.resumeBatchRun(runId).then(() => void reload());
+                      }}
+                    >
+                      <Play size={14} /> Executar agora
+                    </button>
+                    <button
+                      className="btn ghost"
+                      onClick={() => {
+                        void client.stopBatchRun(runId).then(() => void reload());
+                      }}
+                    >
+                      <CircleX size={14} /> Cancelar
+                    </button>
+                  </>
+                )}
               </span>
             </div>
+          )}
+          {run?.status === 'scheduled' && (
+            <p style={{ margin: 0, fontSize: 13, opacity: 0.8 }}>
+              Início programado: <strong>{scheduledLabel(run)}</strong>. O run só executa com o PLEIADES aberto.
+            </p>
+          )}
+          {run?.status === 'waiting_approval' && (
+            <p style={{ margin: 0, fontSize: 13, color: 'var(--amber)' }}>
+              Um gate de permissão aguarda sua decisão — abra a conversa do item marcado
+              &quot;aguardando aprovação&quot; para aprovar ou negar; o lote retoma sozinho.
+            </p>
           )}
           <div className="stack" style={{ maxHeight: 380, overflowY: 'auto' }}>
             {items.map((item) => (

@@ -182,9 +182,13 @@ export const BatchRunItem = z.object({
    (e teto da persona, se houver). Sem auto-aprovação, sem "aprovar tudo desta
    rotina" no MVP.
    - Run **imediato** (humano presente): gate aparece na UI normal, na hora.
-   - Run **agendado**: gate → item em `waiting_approval` e vai para a fila de
-     pendências; os demais itens do batch continuam. Ao abrir o app, o usuário
-     resolve a fila (aprovar retoma o item; negar cancela o item com auditoria).
+   - Run **agendado** (sem humano presente): gate → item **e run** em
+     `waiting_approval`. *(Simplificação da Fase 1, 2026-07-06: a execução é
+     serial, então o lote aguarda a decisão — os itens seguintes NÃO continuam
+     em paralelo. O gate fica pendente no sistema de aprovações normal, com
+     badge no Rail; decidido na conversa do item, o lote retoma sozinho.
+     "Demais itens continuam" exigiria matar/reexecutar o subprocesso do item —
+     fica para quando houver demanda real.)*
 2. **Rota de inferência travada na criação da rotina:** trocar a rota exige
    editar a rotina (ato auditado). Rotina criada com `local_only` jamais envia
    dado para fora por mudança ambiental — mesmo num run de madrugada.
@@ -234,9 +238,12 @@ export const BatchRunItem = z.object({
 1. **Fase 0 — Rotinas com disparo imediato:** contratos, editor, fluxo de
    disparo com entradas + confirmação, execução serial com sessão por item,
    progresso/Parar, histórico, idempotência simples.
-2. **Fase 1 — Agendamento pontual:** `schedule: at`, timer, política
-   `run_on_next_launch`, fila de pendências mínima para gates sem humano
-   presente.
+2. **Fase 1 — Agendamento pontual** *(implementada em 2026-07-06)*:
+   `schedule: at` (próxima ocorrência de HH:MM), timer no main; na abertura do
+   app, runs vencidos seguem `run_on_next_launch` ('run' executa, 'skip'
+   cancela com auditoria, 'ask' fica na lista com "Executar agora"/"Cancelar");
+   fila de pendências mínima (§5.1 — gate marca item+run `waiting_approval`;
+   decisão na conversa do item retoma o lote).
 3. **Fase 2 (condicional a demanda real) — Agenda recorrente:** presets
    legíveis (diária/semanal + horário). Só entra se o uso das fases 0–1 mostrar
    necessidade; herda toda a infraestrutura da Fase 1.
