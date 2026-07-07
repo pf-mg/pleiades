@@ -1045,9 +1045,124 @@ export function SettingsPanel(): JSX.Element {
             </p>
             <AnalysisLimitsRows />
           </div>
+
+          <DangerZoneCard />
         </div>
       </div>
     </div>
+  );
+}
+
+/* ── Zona de perigo ──────────────────────────────────────────────────────── */
+const CONFIRM_DELETE_PROJECTS = 'quero realmente remover todos os projetos';
+const CONFIRM_DELETE_LOOSE_SESSIONS = 'quero realmente remover todas as conversas avulsas';
+
+function DangerZoneCard(): JSX.Element {
+  const { projects, sessions, deleteProject, deleteSession } = useApp();
+  const looseSessions = sessions.filter((s) => !s.project_id);
+
+  return (
+    <div className="card" style={{ borderColor: 'var(--danger, #c0392b)' }}>
+      <h3 className="eyebrow" style={{ marginBottom: 4, color: 'var(--danger, #c0392b)', display: 'flex', alignItems: 'center', gap: 6 }}>
+        <ShieldAlert size={14} /> Perigo
+      </h3>
+      <p style={{ color: 'var(--faint)', fontSize: 12, marginBottom: 12 }}>
+        Ações destrutivas e irreversíveis para limpar esta instalação. Para executar, digite o texto de
+        confirmação exatamente como mostrado.
+      </p>
+      <DangerAction
+        title="Remover todos os projetos"
+        desc={`Exclui os ${projects.length} projeto(s) e todas as suas conversas. Conversas avulsas são preservadas.`}
+        confirmPhrase={CONFIRM_DELETE_PROJECTS}
+        count={projects.length}
+        onExecute={async () => {
+          for (const p of projects) await deleteProject(p.project_id);
+        }}
+      />
+      <DangerAction
+        title="Remover todas as conversas avulsas"
+        desc={`Exclui as ${looseSessions.length} conversa(s) sem projeto. Projetos e suas conversas são preservados.`}
+        confirmPhrase={CONFIRM_DELETE_LOOSE_SESSIONS}
+        count={looseSessions.length}
+        onExecute={async () => {
+          for (const s of looseSessions) await deleteSession(s.session_id);
+        }}
+      />
+    </div>
+  );
+}
+
+function DangerAction({
+  title,
+  desc,
+  confirmPhrase,
+  count,
+  onExecute,
+}: {
+  title: string;
+  desc: string;
+  confirmPhrase: string;
+  count: number;
+  onExecute: () => Promise<void>;
+}): JSX.Element {
+  const [open, setOpen] = useState(false);
+  const [typed, setTyped] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(false);
+  const confirmed = typed.trim() === confirmPhrase;
+
+  const run = async (): Promise<void> => {
+    if (!confirmed || busy) return;
+    setBusy(true);
+    try {
+      await onExecute();
+      setDone(true);
+      setOpen(false);
+      setTyped('');
+      setTimeout(() => setDone(false), 3000);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <SetRow title={title} desc={desc}>
+      {open ? (
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+          <input
+            type="text"
+            placeholder={confirmPhrase}
+            value={typed}
+            disabled={busy}
+            onChange={(e) => setTyped(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') void run();
+              if (e.key === 'Escape') {
+                setOpen(false);
+                setTyped('');
+              }
+            }}
+            style={{ width: 320 }}
+            autoFocus
+          />
+          <button className="btn ghost" disabled={busy} onClick={() => { setOpen(false); setTyped(''); }}>
+            Cancelar
+          </button>
+          <button className="btn danger" disabled={!confirmed || busy} onClick={() => void run()}>
+            {busy ? <RefreshCw size={15} className="spin" /> : <Trash2 size={15} />}
+            {busy ? 'Removendo…' : 'Remover'}
+          </button>
+        </span>
+      ) : done ? (
+        <span className="tag">
+          <CircleCheck size={12} /> Removido
+        </span>
+      ) : (
+        <button className="btn danger" disabled={count === 0} onClick={() => setOpen(true)}>
+          <Trash2 size={15} /> {title}
+        </button>
+      )}
+    </SetRow>
   );
 }
 
