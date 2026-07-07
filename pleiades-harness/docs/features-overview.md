@@ -9,7 +9,7 @@
 
 ## Contexto
 
-Conjunto de sete funcionalidades para tornar o PLEIADES Harness mais atraente para o
+Conjunto de oito funcionalidades para tornar o PLEIADES Harness mais atraente para o
 trabalho corporativo, derivadas da análise do curso "IA aplicada à Criminalística"
 (aulas 07 — Engenharia de Prompts, 09 — Onde rodar minha IA, 13 — Aplicações Avançadas)
 cruzada com a arquitetura atual do harness.
@@ -31,6 +31,7 @@ constroem essa camada sobre os contratos existentes, sem retrabalho estrutural.
 | 5 | **F4 — Análise de dados** | [feature-f4-analise-de-dados.md](feature-f4-analise-de-dados.md) | Muito alto | Alto | F7 (ferramentas SQL) |
 | 6 | **F6 — Automações** | [feature-f6-automacoes.md](feature-f6-automacoes.md) | Alto | Alto | F1, F2, F7 |
 | 7 | **F3 — Conhecimento local (OKF)** | [feature-f3-conhecimento-local-okf.md](feature-f3-conhecimento-local-okf.md) | Muito alto | Alto | Repensado sobre o padrão OKF do Google |
+| 8 | **F8 — Prompt injection** | [feature-f8-prompt-injection.md](feature-f8-prompt-injection.md) | Muito alto | Médio | F3/F4/F6/F7 se beneficiam da checagem |
 
 ## Sinergias entre as features
 
@@ -41,6 +42,7 @@ F7 Ferramentas ──┤
                  ├──► F4 Análise de dados (ferramentas SQL/schema)
                  └──► F3 Conhecimento OKF (ferramenta de busca; enriquecimento agêntico)
 F5 Resumo de transição (independente; usa infraestrutura de sessões existente)
+F8 Prompt injection protege F3/F4/F6/F7 sempre que conteúdo não confiável entra no contexto
 ```
 
 A sequência F2 → F1 → F3 forma, na prática, um **"LeIA Hub desktop governado"**:
