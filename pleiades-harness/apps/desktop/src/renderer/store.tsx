@@ -265,6 +265,7 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
       setActiveSessionId(first);
       if (first) {
         const msgs = await client.getMessages(first);
+        setArtifacts((prev) => ({ ...prev, ...collectArtifacts(msgs) }));
         setMessages((m) => ({ ...m, [first]: msgs.map(toUi) }));
       }
       setReady(true);
@@ -430,7 +431,10 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
       setActiveSessionId(id);
       setView('conversa');
       if (!messages[id]) {
-        void client.getMessages(id).then((m) => setMessages((all) => ({ ...all, [id]: m.map(toUi) })));
+        void client.getMessages(id).then((m) => {
+          setArtifacts((prev) => ({ ...prev, ...collectArtifacts(m) }));
+          setMessages((all) => ({ ...all, [id]: m.map(toUi) }));
+        });
       }
     },
     [client, messages],
@@ -549,6 +553,7 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
     const { from, to } = await client.summarizeAndContinue(sid);
     const msgs = await client.getMessages(to.session_id);
     setSessions((prev) => [to, ...prev.map((s) => (s.session_id === from.session_id ? from : s))]);
+    setArtifacts((prev) => ({ ...prev, ...collectArtifacts(msgs) }));
     setMessages((all) => ({ ...all, [to.session_id]: msgs.map(toUi) }));
     setActiveSessionId(to.session_id);
     setView('conversa');
@@ -569,6 +574,7 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
       }
 
       const remaining = await client.deleteMessagesFrom(sid, targetId);
+      setArtifacts((prev) => ({ ...prev, ...collectArtifacts(remaining) }));
       setMessages((all) => ({ ...all, [sid]: remaining.map(toUi) }));
       void client.listSessions().then(setSessions);
       void client.listAuditEvents().then(setAudit);
@@ -864,5 +870,14 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
 }
 
 function toUi(m: ChatMessage): UiMessage {
-  return { ...m, permission_request_ids: [], artifact_ids: [] };
+  // Artefatos (tabelas/gráficos, F4) persistidos com a mensagem voltam como artifact_ids;
+  // o dicionário `artifacts` do estado é populado no carregamento (ver hydrateArtifacts).
+  return { ...m, permission_request_ids: [], artifact_ids: (m.artifacts ?? []).map((a) => a.artifact_id) };
+}
+
+/** Extrai os artefatos persistidos de mensagens carregadas, para o dicionário do estado. */
+function collectArtifacts(msgs: ChatMessage[]): Record<string, DataArtifact> {
+  const out: Record<string, DataArtifact> = {};
+  for (const m of msgs) for (const a of m.artifacts ?? []) out[a.artifact_id] = a;
+  return out;
 }

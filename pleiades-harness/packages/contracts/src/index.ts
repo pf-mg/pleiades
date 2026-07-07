@@ -549,6 +549,11 @@ export const ChatMessage = z.object({
   completed_at: z.string().nullable().optional(),
   /** Embedded structured artifacts attached to an assistant turn. */
   tool_call_ids: z.array(z.string()).default([]),
+  /**
+   * Artefatos de dados (tabelas/gráficos, F4) persistidos com a mensagem: são resultado
+   * pedido no prompt, não passo efêmero do agente — precisam sobreviver ao reload do app.
+   */
+  artifacts: z.array(DataArtifact).optional(),
   diff_proposal_id: z.string().nullable().default(null),
 });
 export type ChatMessage = z.infer<typeof ChatMessage>;
