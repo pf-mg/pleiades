@@ -13,7 +13,9 @@ import {
   type BatchInput,
   type BatchRun,
   type BatchRunItem,
+  batchOutputPath,
   buildBatchItemPrompt,
+  buildBatchSummaryTexts,
   buildHandoffPrompt,
   globToRegExp,
   type InferenceMode,
@@ -46,7 +48,14 @@ import {
 } from '@pleiades/contracts';
 import { OllamaClient, type ChatTurn } from '@pleiades/core/ollama';
 import { JsonStore } from '@pleiades/project-store/json-store';
-import { listWorkspaceFiles, listFolderFileNames, searchWorkspaceFiles, readMention } from '@pleiades/project-store/fs-workspace';
+import {
+  listWorkspaceFiles,
+  listFolderFileNames,
+  searchWorkspaceFiles,
+  readMention,
+  workspaceFileExists,
+  writeWorkspaceFile,
+} from '@pleiades/project-store/fs-workspace';
 import { getGitState } from '@pleiades/project-store/git';
 import {
   DEFAULT_ANALYSIS_ROW_LIMIT,
@@ -564,11 +573,26 @@ export function createRealBackend(): Backend {
         const last = [...store.getMessages(session.session_id)].reverse().find((m) => m.role === 'assistant');
         const text = (last?.content ?? '').trim();
         const failed = !text || text.startsWith('⚠️');
-        store.updateBatchRunItem(runId, item.item_id, {
-          status: failed ? 'failed' : 'succeeded',
-          summary: oneLine(text),
-          error: failed ? oneLine(text) || 'Sem resposta do modelo.' : null,
-        });
+        if (!failed && routine.output) {
+          // Sucesso no modo saída em arquivo: o resultado vira arquivo e a sessão do
+          // item é descartada — a auditoria é o par entrada→saída + o registro do item.
+          const outPath = batchOutputPath(item.input_ref, routine.output);
+          writeWorkspaceFile(project.root_path, outPath, text);
+          store.deleteSession(session.session_id);
+          store.updateBatchRunItem(runId, item.item_id, {
+            status: 'succeeded',
+            session_id: null,
+            output_path: outPath,
+            summary: `Gravado em ${outPath}`,
+            error: null,
+          });
+        } else {
+          store.updateBatchRunItem(runId, item.item_id, {
+            status: failed ? 'failed' : 'succeeded',
+            summary: oneLine(text),
+            error: failed ? oneLine(text) || 'Sem resposta do modelo.' : null,
+          });
+        }
       } catch (err) {
         store.updateBatchRunItem(runId, item.item_id, { status: 'failed', error: oneLine((err as Error).message) });
       } finally {
@@ -590,10 +614,62 @@ export function createRealBackend(): Backend {
     const parts = [`${ok} ok`];
     if (failed > 0) parts.push(`${failed} erro(s)`);
     if (skipped > 0) parts.push(`${skipped} pulado(s)`);
+
+    // Modo saída em arquivo: uma sessão-resumo sintética registra a execução
+    // (prompt ilustrativo + resposta listando os arquivos gerados; zero tokens).
+    let summarySessionId: string | null = null;
+    if (routine.output && (ok > 0 || failed > 0)) {
+      try {
+        const actionLabel =
+          routine.action.kind === 'prompt_template'
+            ? `template "${template?.title ?? routine.action.template_id}"`
+            : 'tarefa de persona';
+        const texts = buildBatchSummaryTexts(routine.name, actionLabel, run.input, items, routine.output);
+        const summarySession = store.createSession({
+          title: `Rotina "${routine.name}" — resumo da execução`,
+          project_id: project.project_id,
+          model: routine.model ?? undefined,
+          provider: providerForRoute(routine.inference_route),
+          inference_policy: routine.inference_route,
+          inference_path: pathForRoute(routine.inference_route),
+        });
+        const now = (): string => new Date().toISOString();
+        store.appendMessage({
+          message_id: uid('msg'),
+          session_id: summarySession.session_id,
+          role: 'user',
+          content: texts.user,
+          mentions: [],
+          streaming: false,
+          created_at: now(),
+          tool_call_ids: [],
+          diff_proposal_id: null,
+        });
+        store.appendMessage({
+          message_id: uid('msg'),
+          session_id: summarySession.session_id,
+          role: 'assistant',
+          content: texts.assistant,
+          mentions: [],
+          model: summarySession.model,
+          inference_path: summarySession.inference_path,
+          streaming: false,
+          created_at: now(),
+          completed_at: now(),
+          tool_call_ids: [],
+          diff_proposal_id: null,
+        });
+        summarySessionId = summarySession.session_id;
+      } catch {
+        /* resumo é conveniência — nunca derruba o run */
+      }
+    }
+
     store.updateBatchRun(runId, {
       status: failed > 0 ? 'completed_with_errors' : 'succeeded',
       finished_at: new Date().toISOString(),
       summary: parts.join(' · '),
+      summary_session_id: summarySessionId,
     });
     store.pushAudit(
       'routine.finish',
@@ -1087,18 +1163,32 @@ export function createRealBackend(): Backend {
       if (!routine) throw new Error('Rotina não encontrada.');
       const files = resolveBatchFiles(routine.project_id, input);
       if (files.length === 0) throw new Error('Nenhum arquivo corresponde ao conjunto de entradas.');
-      const processed = options?.skip_processed !== false ? store.succeededItemRefs(routineId) : new Set<string>();
+      const skipProcessed = options?.skip_processed !== false;
+      // No modo saída em arquivo a idempotência é a existência do resultado no disco;
+      // no modo conversa, o histórico de itens bem-sucedidos de runs anteriores.
+      const processed = skipProcessed && !routine.output ? store.succeededItemRefs(routineId) : new Set<string>();
+      const project = store.getProject(routine.project_id);
+      const alreadyOnDisk = (file: string): string | null => {
+        if (!routine.output || !skipProcessed || routine.output.on_existing !== 'skip' || !project) return null;
+        const outPath = batchOutputPath(file, routine.output);
+        return workspaceFileExists(project.root_path, outPath) ? outPath : null;
+      };
       const now = new Date().toISOString();
       const runId = uid('brun');
-      const items: BatchRunItem[] = files.map((file) => ({
-        item_id: uid('bit'),
-        run_id: runId,
-        input_ref: file,
-        session_id: null,
-        status: processed.has(file) ? 'skipped' : 'pending',
-        error: null,
-        summary: processed.has(file) ? 'Já processado com sucesso em execução anterior.' : '',
-      }));
+      const items: BatchRunItem[] = files.map((file) => {
+        const existing = alreadyOnDisk(file);
+        const skip = existing !== null || processed.has(file);
+        return {
+          item_id: uid('bit'),
+          run_id: runId,
+          input_ref: file,
+          session_id: null,
+          status: skip ? 'skipped' : 'pending',
+          error: null,
+          summary: existing !== null ? `Resultado já existe: ${existing}` : skip ? 'Já processado com sucesso em execução anterior.' : '',
+          output_path: existing,
+        };
+      });
       const run = store.createBatchRun(
         {
           run_id: runId,
@@ -1112,6 +1202,7 @@ export function createRealBackend(): Backend {
           started_at: now,
           finished_at: null,
           summary: '',
+          summary_session_id: null,
         },
         items,
       );

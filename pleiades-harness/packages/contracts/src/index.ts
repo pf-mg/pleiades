@@ -979,12 +979,38 @@ export const RoutineAction = z.discriminatedUnion('kind', [
 ]);
 export type RoutineAction = z.infer<typeof RoutineAction>;
 
+/**
+ * Modo "saída em arquivo": o HARNESS grava a resposta final de cada item em
+ * `<arquivo><suffix>` (determinístico — o modelo não decide nome nem escrita).
+ * Sucesso → arquivo (sessão do item é descartada); falha → a sessão fica para
+ * diagnóstico. O run cria UMA sessão-resumo sintética listando o que foi gerado.
+ */
+export const RoutineOutput = z.object({
+  kind: z.literal('file'),
+  /** Sufixo acrescentado ao nome do arquivo de entrada (ex.: '.txt'). */
+  suffix: z.string().min(1),
+  /** Pasta de destino relativa ao workspace; null = ao lado do arquivo de entrada. */
+  folder: z.string().nullable().default(null),
+  on_existing: z.enum(['skip', 'overwrite']).default('skip'),
+});
+export type RoutineOutput = z.infer<typeof RoutineOutput>;
+
+/** Caminho relativo do arquivo de saída de um item (workspace-relative). */
+export function batchOutputPath(inputRef: string, output: RoutineOutput): string {
+  const parts = inputRef.split(/[/\\]/);
+  const name = parts.pop() ?? inputRef;
+  const dir = output.folder !== null ? output.folder.replace(/^[/\\]+|[/\\]+$/g, '') : parts.join('/');
+  return `${dir ? `${dir}/` : ''}${name}${output.suffix}`;
+}
+
 export const Routine = z.object({
   routine_id: z.string(),
   name: z.string(),
   description: z.string().default(''),
   project_id: z.string(), // rotina SEMPRE pertence a um projeto
   action: RoutineAction,
+  /** null = comportamento padrão: uma conversa auditável por item. */
+  output: RoutineOutput.nullable().default(null),
   /** Config de execução — nunca amplia o que o projeto/persona permitem. */
   model: z.string().nullable().default(null), // null = padrão do projeto/persona
   /** Rota de inferência travada na criação (invariante §5.2 da spec). */
@@ -1053,6 +1079,8 @@ export const BatchRun = z.object({
   finished_at: z.string().nullable().default(null),
   /** Uma linha agregada p/ a lista (ex.: "12 ok · 1 erro · 2 pulados"). */
   summary: z.string().default(''),
+  /** Sessão-resumo sintética criada ao final (modo saída em arquivo). */
+  summary_session_id: z.string().nullable().default(null),
 });
 export type BatchRun = z.infer<typeof BatchRun>;
 
@@ -1064,6 +1092,8 @@ export const BatchRunItem = z.object({
   status: z.enum(['pending', 'running', 'succeeded', 'failed', 'waiting_approval', 'skipped', 'cancelled']),
   error: z.string().nullable().default(null),
   summary: z.string().default(''), // uma linha por item
+  /** Arquivo gravado com o resultado (modo saída em arquivo). */
+  output_path: z.string().nullable().default(null),
 });
 export type BatchRunItem = z.infer<typeof BatchRunItem>;
 
@@ -1106,6 +1136,50 @@ export function buildBatchItemPrompt(
     }
   }
   return { content: renderPromptBody(template.body, values), mentions: [mention] };
+}
+
+/**
+ * Textos da sessão-resumo sintética do modo "saída em arquivo" (custa zero tokens —
+ * montada pelo runner, não pelo modelo). Lista até `maxListed` arquivos gerados; erros
+ * são SEMPRE listados por extenso.
+ */
+export function buildBatchSummaryTexts(
+  routineName: string,
+  actionLabel: string,
+  input: BatchInput,
+  items: BatchRunItem[],
+  output: RoutineOutput,
+  maxListed = 20,
+): { user: string; assistant: string } {
+  const inputLabel =
+    input.kind === 'folder'
+      ? `pasta \`${input.relative_path || '(raiz)'}\` (filtro \`${input.glob}\`)`
+      : `${input.relative_paths.length} arquivo(s) selecionado(s)`;
+  const dest = output.folder !== null ? `na pasta \`${output.folder || '(raiz)'}\`` : 'ao lado de cada arquivo de entrada';
+  const user =
+    `Execução em lote da rotina **${routineName}** (${actionLabel}) sobre ${inputLabel} — ` +
+    `${items.length} item(ns). Resultado de cada arquivo gravado como \`<arquivo>${output.suffix}\` ${dest}. ` +
+    `Esta conversa é um registro ilustrativo da execução; o conteúdo integral está nos arquivos gerados.`;
+
+  const ok = items.filter((i) => i.status === 'succeeded');
+  const failed = items.filter((i) => i.status === 'failed');
+  const skipped = items.filter((i) => i.status === 'skipped');
+  const parts: string[] = [
+    `Processei **${ok.length}** de ${items.length} item(ns) com sucesso` +
+      (skipped.length > 0 ? ` (${skipped.length} pulado(s))` : '') +
+      (failed.length > 0 ? ` — **${failed.length} com erro**.` : '.'),
+  ];
+  if (ok.length > 0) {
+    const listed = ok.slice(0, maxListed).map((i) => `- \`${i.output_path ?? i.input_ref}\``);
+    if (ok.length > maxListed) listed.push(`- … e mais ${ok.length - maxListed} arquivo(s)`);
+    parts.push(`**Arquivos gerados:**\n${listed.join('\n')}`);
+  }
+  if (failed.length > 0) {
+    parts.push(
+      `**Erros (não gerados):**\n${failed.map((i) => `- \`${i.input_ref}\` — ${i.error ?? 'erro desconhecido'}`).join('\n')}`,
+    );
+  }
+  return { user, assistant: parts.join('\n\n') };
 }
 
 /** Converte um glob simples (* e ?) em RegExp sobre o nome do arquivo. */

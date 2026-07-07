@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   BATCH_ITEM_FILE_TOKEN,
+  type BatchRunItem,
+  batchOutputPath,
   buildBatchItemPrompt,
+  buildBatchSummaryTexts,
   globToRegExp,
   PromptTemplate,
   resolveBatchInputFiles,
@@ -90,5 +93,56 @@ describe('buildBatchItemPrompt', () => {
     expect(() =>
       buildBatchItemPrompt({ kind: 'prompt_template', template_id: 'sumiu', input_mapping: {} }, null, 'x.pdf'),
     ).toThrow(/Template/);
+  });
+});
+
+describe('batchOutputPath (saída em arquivo)', () => {
+  it('folder null = ao lado do arquivo de entrada', () => {
+    expect(batchOutputPath('docs/S38932.xml', { kind: 'file', suffix: '.txt', folder: null, on_existing: 'skip' })).toBe(
+      'docs/S38932.xml.txt',
+    );
+    expect(batchOutputPath('raiz.xml', { kind: 'file', suffix: '.txt', folder: null, on_existing: 'skip' })).toBe(
+      'raiz.xml.txt',
+    );
+  });
+  it('folder definido redireciona mantendo o nome', () => {
+    expect(
+      batchOutputPath('docs/S38932.xml', { kind: 'file', suffix: '.md', folder: 'resultados', on_existing: 'skip' }),
+    ).toBe('resultados/S38932.xml.md');
+  });
+});
+
+describe('buildBatchSummaryTexts', () => {
+  const output = { kind: 'file' as const, suffix: '.txt', folder: null, on_existing: 'skip' as const };
+  const item = (n: number, status: BatchRunItem['status'], error: string | null = null): BatchRunItem => ({
+    item_id: `i${n}`,
+    run_id: 'r1',
+    input_ref: `docs/f${n}.xml`,
+    session_id: null,
+    status,
+    error,
+    summary: '',
+    output_path: status === 'succeeded' ? `docs/f${n}.xml.txt` : null,
+  });
+
+  it('trunca a lista de gerados mas lista TODOS os erros', () => {
+    const items = [
+      ...Array.from({ length: 25 }, (_, i) => item(i, 'succeeded')),
+      item(90, 'failed', 'timeout'),
+      item(91, 'failed', 'arquivo corrompido'),
+    ];
+    const { user, assistant } = buildBatchSummaryTexts(
+      'Triagem',
+      'template "X"',
+      { kind: 'folder', relative_path: 'docs', glob: '*.xml' },
+      items,
+      output,
+      20,
+    );
+    expect(user).toContain('Triagem');
+    expect(assistant).toContain('… e mais 5 arquivo(s)');
+    expect(assistant).toContain('docs/f90.xml` — timeout');
+    expect(assistant).toContain('docs/f91.xml` — arquivo corrompido');
+    expect(assistant).toContain('**25** de 27');
   });
 });
