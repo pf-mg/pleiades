@@ -26,6 +26,7 @@ import {
   type ChatMessage,
   continuationTitle,
   type CreateProjectInput,
+  type DataArtifact,
   type GitProjectState,
   handoffTruncationNotice,
   type FileMention,
@@ -132,7 +133,17 @@ export function createRealBackend(): Backend {
     await server.connect('pleiades-harness', sec.safe_to_use, localModelIds);
   }
 
+  // F4 — artefatos (tabelas/gráficos) do turno em andamento, por sessão. São emitidos como
+  // eventos para a UI, mas também precisam ser persistidos com a mensagem do assistente
+  // (persistAssistant) para sobreviver ao reload do app — são resultado, não passo efêmero.
+  const artifactsBySession = new Map<string, DataArtifact[]>();
+
   function emit(session_id: string, type: HarnessEventType, payload: unknown): void {
+    if (type === 'artifact') {
+      const art = (payload as { artifact?: DataArtifact } | null)?.artifact;
+      const buf = artifactsBySession.get(session_id);
+      if (art && buf) buf.push(art);
+    }
     const event: HarnessEvent = {
       event_id: uid('evt'),
       session_id,
@@ -349,6 +360,7 @@ export function createRealBackend(): Backend {
       }
       try {
         await autoRegisterWorkspaceData(project, session, input.mentions);
+        artifactsBySession.set(sid, []);
         activeStops.set(sid, () => pi.stopGeneration(sid));
         await pi.run(
           session,
@@ -367,6 +379,7 @@ export function createRealBackend(): Backend {
         emit(sid, 'done', { message_id: messageId });
       } finally {
         activeStops.delete(sid);
+        artifactsBySession.delete(sid);
       }
       return;
     }
@@ -496,6 +509,7 @@ export function createRealBackend(): Backend {
       created_at: startedAt ?? new Date().toISOString(),
       completed_at: new Date().toISOString(),
       tool_call_ids: [],
+      artifacts: artifactsBySession.get(sid) ?? [],
       diff_proposal_id: null,
     });
   }
