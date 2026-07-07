@@ -313,13 +313,14 @@ function probeFileReference(rootPath: string, value: string): FileReferenceTarge
     relativePath = relativePath.slice(root.length + 1);
   }
 
-  // Só sonda o disco para o que parece um caminho de arquivo: sem espaços,
-  // relativo ao projeto e com extensão (evita IPC para código inline comum).
+  // Só sonda o disco para o que parece um caminho de arquivo: relativo ao projeto, com
+  // extensão e sem caracteres típicos de código inline (evita IPC para snippets comuns).
+  // Espaços são permitidos — nomes como "PO Log June Ships.xlsx" são normais em dados reais.
   if (
     !relativePath ||
     relativePath.startsWith('/') ||
     relativePath.startsWith('~') ||
-    /\s/.test(relativePath) ||
+    /[\n`'"()[\]{}<>=;|]/.test(relativePath) ||
     !/\.[A-Za-z0-9]+$/.test(relativePath)
   ) {
     return null;
