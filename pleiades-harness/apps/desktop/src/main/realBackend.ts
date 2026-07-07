@@ -333,11 +333,18 @@ export function createRealBackend(): Backend {
   }
 
   /**
+   * Sessões de itens de rotina: o commit é decidido pela granularidade da rotina
+   * (por arquivo ou único ao final), não pelo auto-commit por turno.
+   */
+  const suppressAutoCommit = new Set<string>();
+
+  /**
    * Auto-commit ao final do turno (git_policy = auto_on_approval): um commit por par
    * pergunta/resposta que deixou a árvore suja. Erros nunca quebram o turno (§15.4A).
    */
   async function autoCommitTurn(project: Project, session: Session, input: SendMessageInput, messageId: string): Promise<void> {
     if (project.git_policy !== 'auto_on_approval') return;
+    if (suppressAutoCommit.has(session.session_id)) return;
     try {
       const state = await getGitState(project.project_id, project.root_path, project.git_policy);
       if (!state.is_git_repo) return;
@@ -352,6 +359,21 @@ export function createRealBackend(): Backend {
       store.pushAudit('git.commit', `Commit automático ${result.hash} (${result.files} arquivo(s)) em "${project.name}"`, 'info');
     } catch (err) {
       store.pushAudit('git.commit', `Falha no commit automático em "${project.name}": ${(err as Error).message}`, 'warning');
+    }
+  }
+
+  /** Commit de rotina (por arquivo ou ao final), com as mesmas garantias do autoCommitTurn. */
+  async function autoCommitBatch(project: Project, subject: string, runId: string): Promise<void> {
+    if (project.git_policy !== 'auto_on_approval') return;
+    try {
+      const state = await getGitState(project.project_id, project.root_path, project.git_policy);
+      if (!state.is_git_repo) return;
+      if (!(await hasChanges(project.root_path))) return;
+      const message = [`pleiades: ${subject}`, '', `Pleiades-Run: ${runId}`].join('\n');
+      const result = await commitProjectTree(project, message);
+      store.pushAudit('git.commit', `Commit automático ${result.hash} (${result.files} arquivo(s)) em "${project.name}" — ${subject}`, 'info');
+    } catch (err) {
+      store.pushAudit('git.commit', `Falha no commit automático da rotina em "${project.name}": ${(err as Error).message}`, 'warning');
     }
   }
 
@@ -695,6 +717,7 @@ export function createRealBackend(): Backend {
         diff_proposal_id: null,
       });
       batchActiveSession.set(runId, session.session_id);
+      suppressAutoCommit.add(session.session_id);
       try {
         await runInference(session, { session_id: session.session_id, content, mentions });
         // Se um gate pôs o run em waiting_approval, a decisão já foi tomada na conversa
@@ -735,6 +758,10 @@ export function createRealBackend(): Backend {
         store.updateBatchRunItem(runId, item.item_id, { status: 'failed', error: oneLine((err as Error).message) });
       } finally {
         batchActiveSession.delete(runId);
+        suppressAutoCommit.delete(session.session_id);
+      }
+      if (routine.git_granularity === 'per_file' && !batchStopRequests.has(runId)) {
+        await autoCommitBatch(project, `rotina "${routine.name}" · ${fileName}`, runId);
       }
     }
 
@@ -752,6 +779,11 @@ export function createRealBackend(): Backend {
     const parts = [`${ok} ok`];
     if (failed > 0) parts.push(`${failed} erro(s)`);
     if (skipped > 0) parts.push(`${skipped} pulado(s)`);
+
+    // Granularidade "commit único ao final": commita tudo o que a execução deixou na árvore.
+    if (routine.git_granularity === 'end_of_run') {
+      await autoCommitBatch(project, `rotina "${routine.name}" (${parts.join(', ')})`, runId);
+    }
 
     // Modo saída em arquivo: uma sessão-resumo sintética registra a execução
     // (prompt ilustrativo + resposta listando os arquivos gerados; zero tokens).

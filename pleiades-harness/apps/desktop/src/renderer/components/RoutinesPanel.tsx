@@ -279,6 +279,7 @@ function emptyRoutineDraft(projectId: string): SaveRoutineInput {
     action: { kind: 'prompt_template', template_id: '', input_mapping: {} },
     output: null,
     model: null,
+    git_granularity: 'end_of_run',
   };
 }
 
@@ -544,6 +545,21 @@ function RoutineEditor({
                 modelo. Sucessos não geram conversa; falhas mantêm a conversa do item para diagnóstico.
               </p>
             </div>
+          )}
+
+          {project?.git_policy === 'auto_on_approval' && (
+            <label className="form-field">
+              Commit automático (Git)
+              <select
+                value={form.git_granularity ?? 'end_of_run'}
+                onChange={(e) =>
+                  setForm({ ...form, git_granularity: e.target.value as 'end_of_run' | 'per_file' })
+                }
+              >
+                <option value="end_of_run">Um commit único ao final da execução</option>
+                <option value="per_file">Um commit por arquivo processado</option>
+              </select>
+            </label>
           )}
 
           <label className="form-field">

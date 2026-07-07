@@ -1055,6 +1055,11 @@ export const Routine = z.object({
   model: z.string().nullable().default(null), // null = padrão do projeto/persona
   /** Rota de inferência travada na criação (invariante §5.2 da spec). */
   inference_route: InferenceMode,
+  /**
+   * Granularidade do commit automático quando o projeto tem git_policy auto_on_approval:
+   * um commit único ao final da execução, ou um commit por arquivo processado.
+   */
+  git_granularity: z.enum(['end_of_run', 'per_file']).default('end_of_run'),
   created_at: z.string(),
   updated_at: z.string(),
   last_run_at: z.string().nullable().default(null),

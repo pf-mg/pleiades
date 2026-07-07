@@ -31,7 +31,7 @@ pergunta/resposta que altera arquivos deve poder ser commitado automaticamente. 
 
 1. **Continuar usando o CLI `git`** (como `git.ts` já faz), em vez de `isomorphic-git`/`nodegit`. Zero dependência nova, comportamento idêntico ao git do usuário, respeita `.gitignore`, hooks e config global. Requisito: git instalado (já é pré-requisito implícito; detectar e avisar na aba Git se ausente).
 2. **Auto-commit por turno, não por escrita** *(decidido em 2026-07-07)*. Um commit ao final de cada turno (par pergunta/resposta) que deixou a árvore suja. Gatilho no fim do turno (`agent_end` em `piHarness.ts`), condicionado a árvore suja + política do projeto.
-   - **Exceção — rotinas:** ao executar uma rotina, perguntar ao usuário (na configuração/disparo da rotina) qual granularidade usar: **um commit ao final da execução** ou **um commit por arquivo alterado**. A escolha fica persistida na rotina.
+   - **Exceção — rotinas** *(implementado)*: a rotina tem o campo `git_granularity` (`end_of_run` padrão | `per_file`), escolhido no editor da rotina (o seletor só aparece quando o projeto tem `git_policy = auto_on_approval`). Durante a execução do lote, o auto-commit por turno é suprimido nas sessões dos itens; o commit acontece por arquivo processado ou uma única vez ao final, com trailer `Pleiades-Run` para mapear commit ↔ execução.
 3. **Semântica da política** (`git_policy`):
    - `manual` — nada automático (padrão atual).
    - `auto_on_approval` — auto-commit ao final de cada turno que alterou arquivos. (Se/quando o fluxo de aprovação de diffs §13A estiver ativo, o commit acontece só após a aprovação; enquanto o fluxo é auto-write, "fim do turno" é a aprovação implícita.)
