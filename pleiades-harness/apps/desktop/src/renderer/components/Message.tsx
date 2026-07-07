@@ -3,7 +3,7 @@ import { BookOpen, Check, Copy, FileText, Paperclip, Trash2 } from 'lucide-react
 import type { ApprovalScope } from '@pleiades/contracts';
 import { useActiveSession, useApp, type UiMessage } from '../store';
 import { durationBetween, fullTimestamp, messageTimestamp, personaColorVar } from '../util';
-import { Md, PathPill, type FileReferenceContext } from './common';
+import { Md, PathPill, WorkspaceFileActions, type FileReferenceContext } from './common';
 import { ChartCard, DataTableCard, DiffCard, PermissionCard, ToolCallCard } from './artifacts';
 
 function CopyButton({ text }: { text: string }): JSX.Element {
@@ -214,13 +214,18 @@ export function Message({
       {isUser && m.mentions.length > 0 && (
         <div className="mention-chips" style={{ marginBottom: 0 }}>
           {m.mentions.map((mn) => (
+            // `file-ref` dá o posicionamento do menu flutuante de ações (mesmo padrão dos
+            // caminhos inline em crases nas respostas), ancorado no hover/focus do chip.
             <span
-              className="chip"
+              className="chip file-ref"
               key={mn.file_id}
               style={{ cursor: 'default' }}
               title={mn.attach ? 'Conteúdo foi anexado a esta mensagem' : 'Só referência — conteúdo não foi enviado'}
             >
               {mn.attach ? <Paperclip size={12} /> : <FileText size={12} />} {mn.relative_path}
+              {fileContext && (
+                <WorkspaceFileActions rootPath={fileContext.rootPath} relativePath={mn.relative_path} />
+              )}
             </span>
           ))}
         </div>
