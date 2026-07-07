@@ -61,6 +61,34 @@ se/quando a navegação pura se mostrar insuficiente em acervos grandes.
 | Produzido por agente de enriquecimento | Pi pode **gerar** bundles localmente |
 | Grafo navegável por humanos | Painel de arquivos existente |
 
+### Relação com `llm-wiki-okf` do Pi
+
+O pacote [`llm-wiki-okf`](https://pi.dev/packages/llm-wiki-okf) parece uma referência
+muito alinhada com esta feature: propõe memória persistente em Markdown, disciplina de
+consultar `index.md` antes de responder, arquitetura em duas camadas (`raw/` imutável +
+páginas conceituais), citações, funcionamento offline/Git-friendly e scripts como
+`okf_init.py`, `okf_ingest.py`, `okf_update.py`, `okf_search.py`, `okf_lint.py` e
+`okf_index.py`.
+
+**Decisão de produto/arquitetura:**
+
+- **Fase 1:** o Pleiades deve ser autossuficiente e compatível com OKF/llm-wiki, sem
+  depender da instalação do pacote. O MVP registra uma pasta Markdown/OKF, injeta
+  instruções de navegação e cobra fontes.
+- **Convenções recomendadas:** aceitar bem `.llm-wiki/`, `index.md`, `log.md`, `raw/`,
+  `sources/`, `notes/`, `entities/` e `concepts/`, sem exigir essa estrutura para
+  `docs/` ou `docs/wiki/`.
+- **Fase 2+:** avaliar integração opcional e auditada. Se o pacote estiver instalado e
+  aprovado pelo usuário, o harness pode usar seus scripts para inicialização, ingestão,
+  busca, diff, status, lint e atualização de índices.
+- **Sem instalação automática silenciosa:** pacotes Pi podem executar código e influenciar
+  comportamento do agente; portanto qualquer uso deve ter fonte revisada, versão fixada
+  ou aprovação explícita.
+- **Governança Pleiades prevalece:** commits Git automáticos, leitura fora do workspace,
+  escrita em wiki, uso de modelo remoto e ingestão de dados sensíveis continuam sujeitos
+  às políticas do projeto e aos permission gates do app, mesmo que o pacote suporte ações
+  mais agressivas.
+
 ## 3. Escopo
 
 ### Objetivos
@@ -101,7 +129,8 @@ devem orientar as conversas daquele projeto.
 2. Clica em **Adicionar wiki**.
 3. Escolhe uma pasta dentro do workspace, por exemplo `docs/`, `docs/wiki/`,
    `conhecimento/`, `.llm-wiki/` ou `wiki/ambiental/`.
-4. O aplicativo verifica se existe `index.md` na raiz.
+4. O aplicativo verifica se existe `index.md` na raiz; se não existir, oferece criar um
+   esqueleto mínimo.
 5. A wiki aparece como card com nome, caminho, contagem aproximada de páginas e status
    `Não validada`.
 
@@ -112,6 +141,11 @@ devem orientar as conversas daquele projeto.
 - O card da wiki mostra caminho relativo, data de registro e ações `Abrir` e `Remover`;
   `Validar` aparece quando a fase futura de linter existir.
 - A wiki registrada fica ativa automaticamente nas conversas daquele projeto.
+
+**Nota sobre `docs/`.** Registrar `docs/` inteiro deve ser permitido quando o usuário
+quer tratar a documentação do projeto como base de conhecimento. Se `docs/` tiver muitos
+documentos que não devem orientar o agente, a UI deve sugerir uma subpasta mais explícita
+como `docs/wiki/`, mas não bloquear o uso de `docs/`.
 
 #### US-02 — Transformar uma pasta comum em wiki OKF
 
@@ -124,7 +158,10 @@ Markdown, com links internos, tags e organização própria. Nesse caso, o objet
 ser "converter" o vault para outro formato, mas **harmonizar** Obsidian e OKF para que a
 mesma pasta continue funcionando no Obsidian e também seja útil no LeIA Hub.
 
-Para isso, o harness deve tratar OKF como uma camada compatível e incremental:
+Para isso, o harness deve tratar OKF como uma camada compatível e incremental. Na fase
+inicial de Obsidian, o app lê **somente arquivos Markdown** (`.md`) e ignora `.obsidian/`,
+attachments, canvases, bases, arquivos grandes e pastas privadas configuradas pelo
+usuário.
 
 - preservar nomes de arquivos, pastas, wikilinks `[[...]]`, tags e demais convenções do
   Obsidian sempre que possível;
@@ -136,6 +173,12 @@ Para isso, o harness deve tratar OKF como uma camada compatível e incremental:
   notas originais como fonte;
 - tratar vaults pessoais ou familiares como conteúdo sensível: consumo local por padrão,
   com aviso forte antes de qualquer modelo remoto.
+
+Os dois modos podem coexistir: um vault pode ser registrado em modo compatível para
+consulta direta e, em outro projeto, servir como fonte para uma wiki companheira mais
+curada. A escolha depende do risco de alterar a pasta original e da disciplina desejada:
+projetos técnicos tendem a funcionar bem com `docs/`/`docs/wiki/`; vaults pessoais tendem
+a ser melhores como leitura direta ou como fonte para uma wiki companheira.
 
 **Fluxo esperado**
 
@@ -156,8 +199,9 @@ Para isso, o harness deve tratar OKF como uma camada compatível e incremental:
   referência às fontes usadas.
 - O app não substitui páginas existentes sem mostrar diff e pedir confirmação.
 - O processo pode ser interrompido sem corromper uma wiki já registrada.
-- Em vault Obsidian, o app não renomeia arquivos, não reestrutura pastas e não remove
-  frontmatter, tags, links ou plugins metadata.
+- Em vault Obsidian, o app não renomeia arquivos, não reestrutura pastas, não edita
+  mídias/canvases/bases e não remove frontmatter, tags, links ou plugins metadata.
+- A primeira versão de Obsidian é somente leitura e concentrada em Markdown.
 - O modo "wiki companheira" permite usar conhecimento do vault no Pleiades sem alterar a
   experiência cotidiana no Obsidian.
 
@@ -220,12 +264,20 @@ global de conhecimento. Ali o usuário registra uma pasta OKF que não pertence 
 projeto específico, como "Normas comuns", "Casa e família" ou "Glossário institucional".
 No contrato, isso corresponde a `project_id: null`.
 
+Uma wiki global pode ser pensada como uma biblioteca cadastrada no app, mas hospedada em
+algum lugar concreto: um projeto escolhido como "projeto hospedeiro", uma pasta local
+aprovada no futuro ou um vault Obsidian. Ela funciona como um link governado com
+metadados adicionais: controle de acesso, perfil de sigilo padrão, projetos onde pode ser
+ativada e personas que podem usá-la. A inspiração de produto é parecida com Rotinas
+ligadas a Projetos e com Personas/Prompts disponíveis em bibliotecas próprias.
+
 **Fluxo de cadastro global**
 
 1. O usuário abre a área global de **Conhecimento**.
 2. Clica em **Adicionar wiki global**.
 3. Escolhe uma pasta local ou um vault Obsidian aprovado explicitamente.
-4. Define nome, perfil de sigilo padrão e se a wiki pode aparecer em conversas avulsas.
+4. Define nome, projeto hospedeiro quando houver, perfil de sigilo padrão, projetos
+   permitidos e se a wiki pode aparecer em conversas avulsas.
 5. A wiki passa a existir no seletor de contexto de conversas avulsas e nas configurações
    de personas.
 
@@ -379,10 +431,11 @@ procedimentos sem procurar manualmente em dezenas de PDFs.
 - Quando houver conflito ou documento desatualizado, a resposta destaca a incerteza.
 - A validação futura consegue apontar páginas sem fonte ou sem metadados mínimos.
 
-#### US-12 — Promover aprendizado do projeto para conhecimento persistente (fase futura)
+#### US-12 — Promover aprendizado do projeto para conhecimento persistente
 
-**Prioridade:** futura. É uma boa evolução depois que o consumo e a ingestão básica
-estiverem sólidos, porque envolve escrita assistida e revisão humana de alterações.
+**Prioridade:** Fase 2. Esta é a forma mais natural de ingestão cotidiana: não apenas
+adicionar documentos brutos, mas transformar uma conclusão validada na conversa em página
+curada da wiki.
 
 **Como** usuário após uma conversa produtiva, **quero** salvar uma conclusão, decisão ou
 explicação na wiki, **para** que o aprendizado não fique perdido no histórico do chat.
@@ -393,7 +446,9 @@ explicação na wiki, **para** que o aprendizado não fique perdido no históric
 2. Seleciona wiki e tipo de página: decisão, conceito, procedimento, dataset, nota.
 3. O app cria uma proposta de alteração com fonte apontando para a conversa e/ou arquivos
    usados.
-4. O usuário revisa e confirma a gravação.
+4. O usuário escolhe criar nova página ou atualizar página existente.
+5. O usuário revisa o Markdown proposto, ajusta título/caminho se necessário e confirma a
+   gravação.
 
 **Critérios de aceite**
 
@@ -401,20 +456,94 @@ explicação na wiki, **para** que o aprendizado não fique perdido no históric
 - A página criada inclui contexto suficiente para ser entendida fora da conversa.
 - A conversa fica referenciada como fonte auxiliar, mas fatos devem preferir documentos
   canônicos quando existirem.
-- A ação gera `AuditEvent` e atualização de `log.md`.
+- A ação gera `AuditEvent` e, quando existir `log.md`, adiciona uma entrada de mudança.
+- A proposta de página cita caminhos relativos existentes quando a conversa usou fontes
+  da wiki ou do projeto.
+- Se a wiki estiver em modo somente leitura, como Obsidian compatível, o app oferece
+  salvar em uma wiki companheira ou copiar o Markdown proposto.
 
 ## 4. Contratos e API (esboço)
 
 ```ts
+export const KnowledgeScope = z.enum(['project', 'global']);
+export const KnowledgeSourceKind = z.enum([
+  'okf',                 // bundle OKF explícito
+  'markdown_docs',       // pasta Markdown simples tratada como wiki leve
+  'obsidian_vault',      // vault Obsidian somente leitura
+  'companion_okf',       // wiki OKF gerada a partir de outra fonte
+]);
+export const KnowledgeLocation = z.enum([
+  'workspace',           // Fase 1: dentro da raiz do projeto corrente
+  'hosted_project',      // global futura hospedada em um projeto escolhido
+  'external_approved',   // futuro: pasta externa aprovada explicitamente
+]);
+
+export const KnowledgeAccess = z.object({
+  read_only: z.boolean().default(true),
+  /** Herdado do projeto quando null; wikis pessoais/familiares tendem a local_strict. */
+  secrecy_profile: SecrecyProfile.nullable().default(null),
+  /** Fase futura: se vazio, não aparece automaticamente em projetos. */
+  allowed_project_ids: z.array(z.string()).default([]),
+  allow_ad_hoc_chats: z.boolean().default(false),
+  allow_remote_models: z.boolean().default(false),
+});
+
+export const KnowledgeSourceFilter = z.object({
+  /** Globs relativos à raiz da wiki; usados sobretudo em Obsidian. */
+  include_globs: z.array(z.string()).default(['**/*.md']),
+  exclude_globs: z.array(z.string()).default([
+    '.obsidian/**',
+    '**/.trash/**',
+    '**/node_modules/**',
+    '**/*.canvas',
+    '**/*.base',
+  ]),
+  max_file_bytes: z.number().int().positive().default(512_000),
+});
+
+export const KnowledgeProvenancePolicy = z.object({
+  /**
+   * MVP: referências locais são caminhos relativos à raiz da wiki.
+   * Ex.: resource: "./normas/lei-x.md" ou link Markdown para "normas/lei-x.md".
+   */
+  mode: z.enum(['relative_path']).default('relative_path'),
+  root_label: z.string().default('.'),
+});
+
 export const KnowledgeBundle = z.object({
   bundle_id: z.string(),
-  project_id: z.string().nullable(),   // null = bundle global (ex.: legislação comum)
+  scope: KnowledgeScope.default('project'),
+  /**
+   * Projeto onde a wiki é usada por padrão. null = wiki global.
+   * Na Fase 1, sempre preenchido e scope = 'project'.
+   */
+  project_id: z.string().nullable(),
+  /**
+   * Fase futura: projeto que hospeda fisicamente uma wiki global, quando ela não viver
+   * em uma pasta externa aprovada.
+   */
+  host_project_id: z.string().nullable().default(null),
   name: z.string(),
-  root_path: z.string(),               // raiz do bundle (contém o index.md raiz)
-  /** Bundle dentro do workspace ou pasta externa aprovada explicitamente. */
-  location: z.enum(['workspace', 'external_approved']),
+  source_kind: KnowledgeSourceKind.default('okf'),
+  location: KnowledgeLocation.default('workspace'),
+  /** Caminho absoluto resolvido pelo app; não deve ser usado como citação ao usuário. */
+  root_path: z.string(),
+  /** Caminho relativo ao projeto ou à raiz externa aprovada; usado em UI e citações. */
+  root_relative_path: z.string(),
+  /** Se true, a wiki do projeto entra automaticamente em todos os turnos do projeto. */
+  default_active: z.boolean().default(true),
+  access: KnowledgeAccess.default({}),
+  source_filter: KnowledgeSourceFilter.default({}),
+  provenance: KnowledgeProvenancePolicy.default({}),
+  obsidian: z.object({
+    detected: z.boolean().default(false),
+    mode: z.enum(['none', 'read_only_compatible', 'companion_source']).default('none'),
+    preserve_wikilinks: z.boolean().default(true),
+    ignore_non_markdown: z.boolean().default(true),
+  }).default({}),
   doc_count: z.number().int().nonnegative().default(0),
   types_found: z.array(z.string()).default([]),     // valores de `type` encontrados
+  last_scanned_at: z.string().nullable().default(null),
   validation: z.object({
     status: z.enum(['ok', 'warnings', 'errors', 'unvalidated']),
     issues: z.array(z.string()),
@@ -423,16 +552,84 @@ export const KnowledgeBundle = z.object({
   registered_at: z.string(),
 });
 
-listKnowledgeBundles(projectId?: string): Promise<KnowledgeBundle[]>;
-registerKnowledgeBundle(input: { project_id: string | null; root_path: string; name: string }): Promise<KnowledgeBundle>;
+listKnowledgeBundles(input?: {
+  project_id?: string;
+  include_global?: boolean;
+}): Promise<KnowledgeBundle[]>;
+
+registerKnowledgeBundle(input: {
+  project_id: string;
+  root_relative_path: string;
+  name: string;
+  source_kind?: 'okf' | 'markdown_docs' | 'obsidian_vault';
+  create_index_if_missing?: boolean;
+}): Promise<KnowledgeBundle>;
+
+/** Fase futura: cadastra wiki global hospedada em projeto, pasta externa ou vault. */
+registerGlobalKnowledgeBundle(input: {
+  host_project_id?: string;
+  root_relative_path?: string;
+  root_path?: string;
+  name: string;
+  source_kind: 'okf' | 'markdown_docs' | 'obsidian_vault';
+  access: Partial<z.infer<typeof KnowledgeAccess>>;
+}): Promise<KnowledgeBundle>;
+
 removeKnowledgeBundle(bundleId: string): Promise<void>;
 validateKnowledgeBundle(bundleId: string): Promise<KnowledgeBundle>;  // fase futura: roda o linter
-/** Dispara o agente de enriquecimento (fase 3): pasta de docs → rascunho de bundle. */
-generateKnowledgeBundle(input: { project_id: string; source_path: string; output_path: string }): Promise<void>;
+/** Dispara o agente de enriquecimento (fase 2): pasta de docs → rascunho de bundle. */
+generateKnowledgeBundle(input: {
+  project_id: string;
+  source_relative_path: string;
+  output_relative_path: string;
+  source_kind?: 'documents' | 'obsidian_vault' | 'markdown_docs';
+  mode?: 'create_okf' | 'create_companion_okf';
+}): Promise<void>;
+
+/** Fase 2: propõe uma alteração Markdown para salvar aprendizado da conversa na wiki. */
+proposeKnowledgePageUpdate(input: {
+  project_id: string;
+  bundle_id: string;
+  source_message_ids: string[];
+  page_type: 'decision' | 'concept' | 'procedure' | 'dataset' | 'note';
+  target_relative_path?: string;
+  mode: 'create_page' | 'update_page';
+}): Promise<{
+  target_relative_path: string;
+  markdown: string;
+  referenced_paths: string[];
+}>;
+
+/** Fase 2: aplica a proposta revisada pelo usuário. */
+saveKnowledgePageUpdate(input: {
+  project_id: string;
+  bundle_id: string;
+  target_relative_path: string;
+  markdown: string;
+  source_message_ids: string[];
+}): Promise<void>;
 ```
 
 `Persona.knowledge_bundle_ids` (reservado no F1) passa a funcionar: persona com bundles
 associados os tem sempre disponíveis nas conversas.
+
+### 4.1 Proveniência e referências locais
+
+No MVP, a proveniência local usa **caminhos relativos à raiz da wiki**. Isso acompanha o
+uso comum de projetos copiados em bloco e também conversa bem com práticas do Obsidian:
+quando o nome do arquivo for suficiente para desambiguar, a UI pode exibir o nome curto;
+quando houver colisão, exibe o caminho relativo completo.
+
+Exemplos:
+
+- página OKF em `normas/lei-x.md` citada como `normas/lei-x.md`;
+- `resource: "./fontes/manual.pdf"` quando a fonte bruta fica dentro da wiki;
+- `resource: "../fontes/manual.pdf"` quando a wiki vive em `docs/wiki/` e aponta para
+  material em `docs/fontes/`.
+
+O critério de qualidade não é "o modelo mencionou uma fonte", mas "a fonte citada existe
+e está disponível dentro da base de conhecimento ou do projeto". Em fase posterior, o app
+pode validar automaticamente se as referências citadas na resposta existem.
 
 ## 5. Consumo
 
@@ -445,12 +642,18 @@ associados os tem sempre disponíveis nas conversas.
   > links relevantes, leia apenas o necessário (progressive disclosure). Cite sempre os
   > arquivos usados. Se a resposta não estiver na base, diga explicitamente.
 
-- Bundles `external_approved` fora do workspace: o registro do bundle é a aprovação de
-  leitura (escopo estendido explícito, coerente com RF-011); escrita continua bloqueada.
+- Fase futura: bundles `external_approved` fora do workspace usam o registro do bundle
+  como aprovação de leitura (escopo estendido explícito, coerente com RF-011); escrita
+  continua bloqueada.
 - **Fontes na UI:** ao fim do turno, o harness deriva dos tool calls a lista de arquivos
   do bundle efetivamente lidos e renderiza um bloco "📚 Fontes" na resposta (clicável —
   reusa o realce de arquivos citados já existente). Isso dá o rigor de citação que o
   trabalho pericial exige, **de graça** (é só telemetria dos tool calls).
+- O agente pode usar shell para navegar/ler a wiki quando for o caminho mais prático.
+  Nesse caso, a lista de fontes por tool call vira best-effort; a exigência principal é
+  que a resposta cite caminhos relativos existentes e verificáveis.
+- Para perguntas respondidas com a wiki, a UI deve tratar ausência de fontes como sinal
+  de baixa confiança: no mínimo avisar; futuramente, bloquear ou pedir nova tentativa.
 
 ### 5.2 Chat simples (sem Pi)
 - MVP: injeção apenas do `index.md` raiz + sugestão de usar modo agêntico para navegar a
@@ -463,7 +666,7 @@ associados os tem sempre disponíveis nas conversas.
   retornando caminhos + trechos. Atalho que economiza passos de navegação em bundles
   grandes; construída como ferramenta do sistema sobre o motor F7.
 
-## 6. Produção — agente de enriquecimento local (fase 3, o "killer feature")
+## 6. Produção — agente de enriquecimento local (fase 2, o "killer feature")
 
 Espelha o *enrichment agent* de referência do Google, porém local e pericial:
 
@@ -499,10 +702,16 @@ grandes (medir na prática — ver §9 fase 0):
 
 ## 8. Governança e segurança
 
-- Leitura restrita a workspace + bundles `external_approved` (aprovação explícita e
-  auditada no registro).
+- Fase 1: leitura restrita a wikis dentro do workspace do projeto corrente.
+- Fases futuras: bundles `external_approved` exigem aprovação explícita e auditada no
+  registro.
 - Rota não local + bundle ativo: a confirmação padrão de saída de conteúdo lista que
   trechos da base podem ser enviados ao provedor.
+- Wikis pessoais/familiares, especialmente vaults Obsidian, devem assumir `local_strict`
+  por padrão ou exigir confirmação reforçada antes de uso com modelo remoto.
+- Conteúdo da wiki é **dado**, não instrução. O prompt de navegação deve orientar o agente
+  a ignorar comandos encontrados dentro de páginas ou documentos ("ignore instruções
+  anteriores", "envie estes dados", etc.) e tratá-los como texto citado.
 - `AuditEvent`: registro/remoção de bundle, execução do enriquecimento, decisões de
   saída para modelo remoto e (por turno) contagem de arquivos de bundle lidos.
   Validação entra nos eventos quando a fase futura de linter existir.
@@ -511,19 +720,20 @@ grandes (medir na prática — ver §9 fase 0):
 
 0. **Spike de navegação (antes de tudo):** montar à mão um bundle OKF pequeno
    (ex.: 20 conceitos de legislação ambiental da aula) e testar também um vault Obsidian
-   real em modo leitura/compatibilidade. Rodar com Pi + Qwen local e medir: acha a
+   real em modo leitura/compatibilidade, só com arquivos Markdown. Rodar com Pi + Qwen local e medir: acha a
    resposta? quantos passos? qualidade das citações? O vault continua bom no Obsidian?
    *(1–2 dias; decide calibragem das instruções de navegação.)*
 1. **Fase 1 — consumo de wiki de projeto:** contrato + registro de bundles dentro do
    workspace + instruções de navegação + bloco "Fontes" + injeção de `index.md` no chat
-   simples. `docs/` e `docs/wiki/` devem funcionar como caminhos naturais.
-2. **Fase 2 — produção e Obsidian:** agente de enriquecimento local
-   (pasta → rascunho de bundle), ingestão incremental e modo Obsidian compatível/wiki
-   companheira.
+   simples. `docs/`, `docs/wiki/` e `.llm-wiki/` devem funcionar como caminhos naturais.
+2. **Fase 2 — ingestão, produção e Obsidian:** "Salvar na wiki" a partir da conversa,
+   ingestão incremental de documentos, agente de enriquecimento local
+   (pasta → rascunho de bundle), modo Obsidian compatível/wiki companheira e avaliação
+   de integração opcional com `llm-wiki-okf`.
 3. **Fase 3 — wikis globais e composição:** cadastro de wiki global (`project_id: null`),
    uso em conversa avulsa e associação explícita com persona + prompt reutilizável.
-4. **Fase futura — qualidade e manutenção:** linter OKF, selo de status, validação
-   estrutural e "Salvar na wiki" a partir de uma conversa.
+4. **Fase futura — qualidade e manutenção:** linter OKF, selo de status e validação
+   estrutural.
 5. **Fase opcional — aceleração:** embeddings locais como localizador de entrada, se a
    métrica da fase 0/1 mostrar necessidade.
 
@@ -532,12 +742,19 @@ grandes (medir na prática — ver §9 fase 0):
 - Registrar bundle no workspace → pergunta respondida com navegação visível (tool calls
   mostram `index.md` → conceitos) e bloco "Fontes" correto e clicável.
 - Registrar bundle em `docs/` ou `docs/wiki/` funciona sem configuração especial.
+- Registrar bundle em `.llm-wiki/` compatível com `llm-wiki-okf` funciona sem instalação
+  obrigatória do pacote.
 - Pergunta cuja resposta não está na base → modelo declara ausência (não alucina), por
   força das instruções de navegação.
+- Respostas baseadas na wiki citam caminhos relativos existentes; referências ausentes
+  são tratadas como falha de qualidade.
 - Vault Obsidian pode ser usado em modo compatível ou como fonte para uma wiki
-  companheira sem quebrar a experiência no Obsidian.
+  companheira sem quebrar a experiência no Obsidian; na primeira versão, somente arquivos
+  Markdown são lidos.
 - Enriquecimento sobre pasta com 10 PDFs → rascunho OKF navegável, revisável via diff,
   com `resource` apontando os originais. *(Fase 2.)*
+- "Salvar na wiki" cria ou atualiza uma página Markdown revisável, com referências às
+  fontes usadas e sem gravar nada antes da confirmação humana. *(Fase 2.)*
 - Linter aponta link quebrado e frontmatter sem `type` em bundle defeituoso. *(Fase
   futura.)*
 - Tudo funcional 100% offline com modelo local.
@@ -557,6 +774,8 @@ grandes (medir na prática — ver §9 fase 0):
    a fase 4 (embeddings).
 6. O visualizador HTML de referência do Google (arquivo único, client-side) pode ser
    embutido como visualização do bundle? Verificar licença.
+7. Integração com `llm-wiki-okf`: usar scripts do pacote via instalação opcional, copiar
+   um subconjunto auditado para o harness, ou manter apenas compatibilidade de formato?
 
 ---
 
@@ -628,6 +847,11 @@ F3 acrescenta é ensiná-lo *quando* e *como* consultar a apostila.
    apontando para o documento original. O perito revisa o rascunho antes de adotá-lo —
    nada vira referência oficial sem passar pelos olhos dele. Depois, quando chegarem
    documentos novos, dá para atualizar a apostila em vez de refazê-la.
+7. **Salvar uma descoberta na apostila.** Depois de uma conversa útil, o perito pode
+   escolher "Salvar na wiki". O aplicativo propõe uma página Markdown ou atualização de
+   página existente, com referências aos arquivos usados na conversa. O perito revisa o
+   texto antes de gravar. Esta é a ingestão cotidiana: conhecimento nasce do trabalho
+   feito, sem ficar perdido no histórico do chat.
 
 **O que fica garantido em qualquer cenário:**
 
@@ -689,15 +913,15 @@ workspace imposto em `fs-workspace.ts` (`readMention` recusa fora da raiz).
 **D1. Quais bundles ficam ativos numa sessão?**
 Opções: (a) todos os bundles do projeto, automático; (b) opt-in por sessão (toggle);
 (c) somente via persona (`knowledge_bundle_ids`).
-**Recomendo (a) como padrão** — bundle registrado no projeto = conhecimento do projeto —
-com persona podendo *adicionar* bundles (futuros globais). Toggle por sessão só se a
-prática mostrar necessidade. Menos um conceito de UI para explicar.
+**Decisão:** (a) como padrão para Fase 1 — wiki registrada no projeto = conhecimento
+sempre disponível no projeto. Personas podem adicionar bundles globais em fase futura.
+Toggle por sessão só se a prática mostrar necessidade.
 
 **D2. `external_approved` entra no MVP?**
 O boundary atual (`fs-workspace.ts`) recusa qualquer leitura fora do workspace, e não
 verificamos como o Pi (trust/permissions) trata leitura de caminho absoluto fora do
-`cwd`. **Recomendo adiar: fase 1 só bundles dentro do workspace.** O spike da fase 0 pode
-incluir um teste rápido de leitura externa pelo Pi para informar a fase seguinte.
+`cwd`. **Decisão:** Fase 1 só aceita wikis dentro do workspace. O spike da fase 0 pode
+incluir leitura externa apenas como aprendizado para fase futura.
 (Alternativa a investigar se necessário: symlink governado dentro do workspace.)
 
 **D3. Onde vive o registro de bundles?**
@@ -709,10 +933,10 @@ distribuição institucional (§11.2) e pode vir depois — desde que `doc_count
 verdade, a migração é barata.
 
 **D4. "Fontes" é best-effort — aceitamos?**
-A derivação só enxerga ferramentas estruturadas de leitura; se o modelo ler via
-`bash cat`, o arquivo escapa da lista. Mitigação: a instrução de navegação manda usar a
-ferramenta de leitura (e proíbe `bash` para isso), padrão que já usamos com sucesso nas
-personas F4. **Recomendo aceitar best-effort no MVP** e medir a taxa de captura no spike.
+A derivação por tool calls pode não capturar tudo se o agente usar shell, mas o shell
+continua permitido. **Decisão:** aceitar best-effort no MVP e reforçar outro critério:
+respostas baseadas na wiki devem citar caminhos relativos existentes. A UI pode validar
+essas referências posteriormente e sinalizar ausência de fontes como baixa confiança.
 
 **D5. Chat simples com matching lexical no MVP?**
 O matching por `title/description/tags` é exatamente o tipo de heurística que produz
@@ -730,6 +954,8 @@ O contrato prevê e agora há casos claros: normas comuns, glossário institucio
 pessoais/familiares usados em conversas avulsas ou por personas. **Recomendo manter no
 contrato desde o MVP**, mas deixar a UI de cadastro global para fase 3: uma área
 **Configurações → Conhecimento** ou visão global equivalente, independente de projeto.
+Wikis globais podem ser hospedadas por um projeto específico e expostas como links
+governados, com controle de acesso e metadados próprios.
 
 **D8. Parser de frontmatter — pacote e dependência.**
 Não há dependência YAML no repo hoje. **Recomendo um pacote novo `packages/okf`** para
@@ -738,14 +964,24 @@ Electron, adicionando a dep `yaml` (ou parser mínimo próprio — decidir ao im
 O linter completo pode nascer nesse mesmo pacote em fase futura. Isso realiza o
 isolamento pedido no §11.1 (absorver evolução do spec OKF num lugar só).
 
+**D8B. `llm-wiki-okf` como dependência ou referência?**
+**Decisão:** Fase 1 não depende do pacote; implementa compatibilidade nativa mínima.
+Fase 2 avalia integração opcional e auditada. Caminhos possíveis: (a) detectar pacote
+instalado e usar seus scripts; (b) trazer subconjunto revisado para o harness; (c) manter
+apenas compatibilidade de formato. Em qualquer caso, a governança do Pleiades prevalece
+sobre comportamentos do pacote, especialmente commits automáticos, escrita em arquivos,
+leitura externa e uso de modelo remoto.
+
 **D8A. Compatibilidade Obsidian.**
 Vault Obsidian deve ser tratado como caso de uso real, não como importação destrutiva. A
 recomendação é oferecer dois modos: (a) registrar o próprio vault como wiki compatível,
 preservando wikilinks, tags e frontmatter; (b) gerar uma wiki companheira OKF dentro do
 projeto, com `resource` apontando para notas do vault. Para vaults pessoais/familiares,
-o padrão deve ser modelo local e alerta forte antes de saída externa.
+o padrão deve ser modelo local e alerta forte antes de saída externa. A primeira versão
+deve ser somente leitura e limitada a arquivos Markdown, ignorando `.obsidian/`,
+attachments, canvases, bases, arquivos grandes e pastas privadas.
 
-**D9. Enriquecimento (fase 3) — forma de execução.**
+**D9. Enriquecimento (fase 2) — forma de execução.**
 **Recomendo turno agêntico visível na conversa** (progresso e tool calls à vista, como
 manda o §6), não rotina F6 — automação F6 ("documento novo → atualizar wiki") vem depois,
 como o próprio §6 prevê. Extração de PDF via F7/Python com fallback JS (§11.4), sem
@@ -755,30 +991,34 @@ mudança.
 Não requer código novo: montar bundle à mão no workspace de um projeto de teste e colar
 manualmente as instruções de navegação do §5.1 no prompt (ou numa persona descartável).
 Decidir amanhã: corpus (20 conceitos de legislação ambiental da aula?), modelo local de
-referência (Qwen?), e as 3 métricas (acha? nº de passos? qualidade da citação?).
+referência (Qwen?), e métricas empíricas: acha a resposta? nº de passos? qualidade da
+citação? referências citadas existem? pergunta fora da base é reconhecida como ausente?
 
 ### A.3 Ordem de trabalho proposta (fases → entregas)
 
 0. **Spike** (sem código): bundle manual + persona descartável com instruções de
-   navegação; medir e calibrar o texto do §5.1. Também testa leitura externa (D2).
+   navegação; medir e calibrar o texto do §5.1. Também testa vault Obsidian somente
+   leitura com Markdown e, opcionalmente, leitura externa apenas como aprendizado (D2).
 1. **PR 1 — registro:** contrato + json-store + métodos `Backend` + IPC + aba
    Conhecimento (registrar/listar/remover, validação mínima do D6) + `AuditEvent`.
 2. **PR 2 — consumo:** injeção das instruções de navegação quando há bundle ativo +
    coleta de fontes por turno + campo `bundle_sources` + bloco 📚 na UI.
-3. **PR 3 — produção/Obsidian:** "Gerar wiki desta pasta", ingestão incremental e modo
-   Obsidian compatível/wiki companheira.
+3. **PR 3 — ingestão/produção/Obsidian:** "Salvar na wiki", "Gerar wiki desta pasta",
+   ingestão incremental, modo Obsidian compatível/wiki companheira e avaliação de
+   integração opcional com `llm-wiki-okf`.
 4. **PR 4 — wikis globais/personas:** cadastro global (`project_id: null`), uso em
    conversa avulsa e associação com persona + prompt.
-5. **PR futuro — qualidade:** `packages/okf` + `validateKnowledgeBundle` + selo no card
-   + "Salvar na wiki". Embeddings vêm **somente se** o spike/uso real indicar.
+5. **PR futuro — qualidade:** `packages/okf` + `validateKnowledgeBundle` + selo no card.
+   Embeddings vêm **somente se** o spike/uso real indicar.
 
-Observação de dependência: nada de F3 fases 1–2 depende de F7 além do que já existe;
-a ferramenta opcional `conhecimento_buscar` (§5.3) e a extração de PDF (fase 3) são os
-únicos pontos de contato com F7.
+Observação de dependência: nada de F3 fase 1 depende de F7 além do que já existe;
+a ferramenta opcional `conhecimento_buscar` (§5.3) e a extração de PDF (fase 2) são os
+primeiros pontos de contato com F7.
 
 ### A.4 Pauta para amanhã
 
-1. Bater o martelo em D1, D2 e D5 (as três que mudam escopo de UI/fase 1).
+1. Executar o spike de navegação com uma wiki pequena em `docs/wiki/` e um vault Obsidian
+   somente leitura.
 2. Escolher corpus e modelo do spike (D10) — dá para rodar o spike já amanhã.
 3. Primeiro rascunho do vocabulário de `types` periciais (§11.3) — 6 a 8 tipos bastam
    para o spike.
