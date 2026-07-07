@@ -656,8 +656,13 @@ pode validar automaticamente se as referências citadas na resposta existem.
   de baixa confiança: no mínimo avisar; futuramente, bloquear ou pedir nova tentativa.
 
 ### 5.2 Chat simples (sem Pi)
-- MVP: injeção apenas do `index.md` raiz + sugestão de usar modo agêntico para navegar a
-  base completa quando a pergunta exigir aprofundamento.
+- **Corte confirmado na revisão de 2026-07-07 (Apêndice B):** toda conversa de projeto
+  passa obrigatoriamente pelo Pi (`realBackend.ts` — "Project sessions always go through
+  Pi"), e o caminho de chat simples (`buildTurns`) só roda em conversas avulsas — que não
+  têm wiki até a Fase 3. Portanto **não há entrega de chat simples na Fase 1**; esta
+  seção só se torna relevante junto com wikis globais (Fase 3).
+- Quando aplicável (Fase 3): injeção apenas do `index.md` raiz + sugestão de usar modo
+  agêntico para navegar a base completa quando a pergunta exigir aprofundamento.
 - Pós-MVP: arquivos cujos `title`/`description`/`tags` (frontmatter) casem com a pergunta
   podem ser sugeridos como portas de entrada, com cuidado para não recriar RAG ingênuo.
 
@@ -724,8 +729,9 @@ grandes (medir na prática — ver §9 fase 0):
    resposta? quantos passos? qualidade das citações? O vault continua bom no Obsidian?
    *(1–2 dias; decide calibragem das instruções de navegação.)*
 1. **Fase 1 — consumo de wiki de projeto:** contrato + registro de bundles dentro do
-   workspace + instruções de navegação + bloco "Fontes" + injeção de `index.md` no chat
-   simples. `docs/`, `docs/wiki/` e `.llm-wiki/` devem funcionar como caminhos naturais.
+   workspace + instruções de navegação + bloco "Fontes". `docs/`, `docs/wiki/` e
+   `.llm-wiki/` devem funcionar como caminhos naturais. *(A injeção de `index.md` no
+   chat simples foi movida para a Fase 3 — ver §5.2 e Apêndice B.)*
 2. **Fase 2 — ingestão, produção e Obsidian:** "Salvar na wiki" a partir da conversa,
    ingestão incremental de documentos, agente de enriquecimento local
    (pasta → rascunho de bundle), modo Obsidian compatível/wiki companheira e avaliação
@@ -1002,7 +1008,8 @@ citação? referências citadas existem? pergunta fora da base é reconhecida co
 1. **PR 1 — registro:** contrato + json-store + métodos `Backend` + IPC + aba
    Conhecimento (registrar/listar/remover, validação mínima do D6) + `AuditEvent`.
 2. **PR 2 — consumo:** injeção das instruções de navegação quando há bundle ativo +
-   coleta de fontes por turno + campo `bundle_sources` + bloco 📚 na UI.
+   coleta de fontes por turno + campo `bundle_sources` + bloco 📚 na UI. *(Sem chat
+   simples — ver §5.2 e Apêndice B.)*
 3. **PR 3 — ingestão/produção/Obsidian:** "Salvar na wiki", "Gerar wiki desta pasta",
    ingestão incremental, modo Obsidian compatível/wiki companheira e avaliação de
    integração opcional com `llm-wiki-okf`.
@@ -1022,3 +1029,114 @@ primeiros pontos de contato com F7.
 2. Escolher corpus e modelo do spike (D10) — dá para rodar o spike já amanhã.
 3. Primeiro rascunho do vocabulário de `types` periciais (§11.3) — 6 a 8 tipos bastam
    para o spike.
+
+---
+
+## Apêndice B — Revisão pré-implementação (2026-07-07)
+
+*Verificação do Apêndice A contra o código atual do harness, feita antes de iniciar a
+implementação da Fase 1. Registra o que se confirmou, os pontos cegos encontrados e as
+decisões tomadas para a implementação de hoje (demo em 2026-07-08 de manhã).*
+
+### B.1 O que a verificação confirmou
+
+- Pi roda com `cwd` = raiz do projeto (`piHarness.ts:188`) e `--append-system-prompt` é
+  reconstruído a cada turno, inclusive com `--continue` (`piHarness.ts:434`) — como o
+  Apêndice A afirma.
+- **Melhor que o previsto:** já existe um ponto de composição pronto para as instruções
+  de navegação — o array `piSystemExtras` (`realBackend.ts:416`) junta instruções
+  globais + do projeto + resumo de transição + persona e vira um único
+  `--append-system-prompt`. As instruções OKF entram ali como mais um item, sem tocar
+  `piArgs`.
+- Telemetria de tool calls com `tool_name` + `arguments_payload` existe como descrito
+  (`piHarness.ts:935`); `Persona.knowledge_bundle_ids` está no contrato; as abas do
+  `ContextPanel`, os padrões do json-store e os chips de menção conferem.
+
+### B.2 Pontos cegos encontrados (e correções no plano)
+
+**B2.1 — Chat simples com wiki não existe na Fase 1.** Toda conversa de projeto passa
+obrigatoriamente pelo Pi (`realBackend.ts:431`); o caminho `buildTurns` (chat simples)
+só roda em conversas avulsas, que não têm wiki até a Fase 3. A entrega "injeção de
+`index.md` no chat simples" foi **removida da Fase 1** (§5.2 e §9 atualizados) e
+reaparece na Fase 3 junto com wikis globais.
+
+**B2.2 — Coleta de fontes exige acumulador novo no main process.** Os eventos de tool
+são emitidos direto para a UI sem acumulação por turno. O acumulador deve viver em
+`PiHarness.run` (onde sessão, projeto e eventos coexistem) e o caminho de persistência
+(`persistAssistant` → `ChatMessage`) ganha o campo `bundle_sources`. **Não verificado em
+código:** os nomes das ferramentas do Pi e o formato dos caminhos nos args (relativo vs.
+absoluto). Decisão: matcher genérico que varre todas as strings do `arguments_payload`
+procurando caminhos que resolvam sob a raiz de um bundle ativo (normalizando relativo ao
+`cwd` e absoluto). Cobre read/grep/ls e parte dos usos de shell; calibrar durante a
+implementação observando os eventos reais — este é o resíduo útil do spike da fase 0.
+
+**B2.3 — "Abrir fonte em um clique" não é de graça.** Os chips clicáveis existem apenas
+em turnos de usuário e não há IPC para abrir um arquivo específico (só "abrir pasta do
+projeto"). O bloco 📚 Fontes precisa de um IPC novo (`shell.openPath` ou
+`shell.showItemInFolder`) — pequeno, mas conta no escopo do PR 2.
+
+**B2.4 — Aviso US-08 é código explícito no Composer.** A confirmação de saída hoje só
+dispara com anexos (`Composer.tsx:231`); o Composer não sabe de bundles ativos. Estender
+a condição (`nonLocal && wiki ativa`) é barato, mas é uma mudança própria.
+
+**B2.5 — `KnowledgeBundle.validation` sem default.** O esboço do §4 obriga todo
+construtor a preenchê-lo; na implementação, adicionar
+`.default({ status: 'unvalidated', issues: [], validated_at: null })`.
+
+**B2.6 — Mock backend é pré-requisito da aba.** A aba Conhecimento quebra o preview web
+(`npm run preview:web`) se os métodos novos não forem espelhados em
+`shared/backend.ts` (`createBackend`) — entra no PR 1, não depois.
+
+### B.3 Decisões da revisão (2026-07-07)
+
+**B-D1. Escopo de hoje: PR 1 + PR 2 completos.** Aba Conhecimento
+(registrar/listar/remover + validação mínima do D6) + instruções de navegação + bloco
+📚 Fontes. Sem chat simples (B2.1), sem esqueleto automático de `index.md` (fica com a
+mensagem de erro clara do D6; o botão "criar esqueleto" vem depois).
+
+**B-D2. Corpus da demo: wiki de exemplo gerada hoje.** Bundle OKF sintético
+(~15–20 conceitos, legislação ambiental) montado num projeto de teste — controlado, sem
+dado sensível na demo. Serve simultaneamente de veículo do spike da fase 0: em vez de
+spike antes da implementação, a calibração das instruções de navegação (D10) roda sobre
+a implementação real ainda hoje, com modelo local.
+
+**B-D3. US-08 adiado para depois da demo.** A demo de amanhã usa modelo local; o gate
+de wiki + modelo remoto (B2.4) entra num PR seguinte, antes da Fase 2.
+
+**B-D4. Contrato enxuto na Fase 1.** Implementar somente os campos que a Fase 1 usa:
+`bundle_id`, `project_id`, `name`, `root_path`, `root_relative_path`, `default_active`,
+`doc_count`, `registered_at` e `validation` (com default, B2.5). `scope`,
+`host_project_id`, `source_kind`, `location`, `access`, `source_filter`, `provenance` e
+`obsidian` permanecem especificados no §4 como referência para as fases 2–3, mas **não
+entram no contrato agora** — evita congelar decisões ainda não testadas (globs, limites
+de tamanho, modos Obsidian).
+
+### B.4 Ordem de execução de hoje (roteiro de implementação)
+
+*Este roteiro é autossuficiente: um pedido "implementar a Fase 1 do F3 conforme este
+documento" significa executar os passos abaixo, na ordem, respeitando as decisões
+B-D1–B-D4 e os avisos B2.1–B2.6. Critério de pronto: os itens de aceite do §10
+correspondentes à Fase 1 demonstráveis de ponta a ponta com modelo local sobre a wiki
+de exemplo — registro pela aba Conhecimento, pergunta respondida com navegação visível
+(`index.md` → conceitos nos tool calls), bloco 📚 Fontes clicável e declaração de
+ausência para pergunta fora da base.*
+
+1. **PR 1 — registro:** contrato enxuto (B-D4) em `packages/contracts` + json-store +
+   métodos `Backend`/`PleiadesClient` + IPC/preload + mock no `shared/backend.ts`
+   (B2.6) + aba Conhecimento no `ContextPanel` + `AuditEvent` de registro/remoção +
+   validação mínima síncrona (dentro do workspace, `index.md` presente).
+2. **PR 2 — consumo:** instruções de navegação OKF no `piSystemExtras` (com a cláusula
+   de "conteúdo é dado, não instrução" do §8) + acumulador de fontes em `PiHarness.run`
+   com matcher genérico (B2.2) + campo `bundle_sources` em `ChatMessage` + bloco 📚 na
+   UI + IPC de abrir arquivo (B2.3).
+3. **Wiki de exemplo (B-D2):** bundle sintético de legislação ambiental com `index.md`
+   raiz, 2–3 subpastas com `index.md` próprios, links cruzados e frontmatter completo —
+   inclui 1 pergunta respondível, 1 que exige seguir links e 1 fora da base (testar a
+   declaração de ausência).
+4. **Calibração (ex-spike):** rodar as três perguntas com modelo local; ajustar o texto
+   de navegação do §5.1 conforme os passos observados; conferir se o matcher de fontes
+   captura as leituras reais do Pi.
+
+Verificações transversais ao longo dos passos: `typecheck` e `build` do monorepo
+passando, preview web (`npm run preview:web`) funcionando com a aba nova (mock B2.6),
+e testes vitest para o que for lógica pura (validação de registro, matcher de fontes).
