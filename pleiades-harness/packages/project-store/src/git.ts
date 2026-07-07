@@ -107,6 +107,24 @@ export async function hasChanges(root: string): Promise<boolean> {
   return raw.trim().length > 0;
 }
 
+/** Caminhos (relativos ao repo) dos arquivos alterados/novos na árvore de trabalho. */
+export async function changedFiles(root: string): Promise<string[]> {
+  const repoRoot = resolveRoot(root);
+  // -uall: lista os arquivos dentro de diretórios não rastreados (o padrão mostraria só "dir/").
+  const raw = await git(repoRoot, ['status', '--porcelain', '-uall']).catch(() => '');
+  const files: string[] = [];
+  for (const line of raw.split('\n')) {
+    if (!line.trim()) continue;
+    // Formato: XY <caminho>[ -> <novo caminho>] (rename mostra o destino).
+    let p = line.slice(3);
+    const arrow = p.indexOf(' -> ');
+    if (arrow >= 0) p = p.slice(arrow + 4);
+    if (p.startsWith('"') && p.endsWith('"')) p = p.slice(1, -1);
+    if (p) files.push(p);
+  }
+  return files;
+}
+
 export interface CommitResult {
   hash: string;
   files: number;

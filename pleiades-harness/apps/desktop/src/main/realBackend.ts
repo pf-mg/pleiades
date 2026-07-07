@@ -60,7 +60,7 @@ import {
   workspaceFileExists,
   writeWorkspaceFile,
 } from '@pleiades/project-store/fs-workspace';
-import { commit as gitCommitTree, getGitState, hasChanges, initRepo } from '@pleiades/project-store/git';
+import { changedFiles, commit as gitCommitTree, getGitState, initRepo } from '@pleiades/project-store/git';
 import {
   DEFAULT_ANALYSIS_ROW_LIMIT,
   DEFAULT_ANALYSIS_SAMPLE_LIMIT,
@@ -325,11 +325,20 @@ export function createRealBackend(): Backend {
     return next;
   }
 
-  /** Trunca a pergunta do usuário para servir de assunto do commit automático. */
-  function commitSubject(content: string): string {
+  /** Trunca a pergunta/tarefa do usuário para o corpo da mensagem de commit. */
+  function commitTask(content: string): string {
     const firstLine = content.trim().split('\n')[0] ?? '';
     const clean = firstLine.replace(/\s+/g, ' ').trim();
-    return clean.length > 72 ? `${clean.slice(0, 69)}…` : clean || 'alterações do turno';
+    return clean.length > 160 ? `${clean.slice(0, 157)}…` : clean || 'alterações do turno';
+  }
+
+  /** Assunto do commit: resumo determinístico dos arquivos alterados (sem chamada ao modelo). */
+  function commitFileSummary(files: string[]): string {
+    const names = files.map((f) => f.split('/').pop() ?? f);
+    if (names.length === 0) return 'alterações no workspace';
+    if (names.length === 1) return names[0]!;
+    if (names.length <= 3) return names.join(', ');
+    return `${names.slice(0, 2).join(', ')} e mais ${names.length - 2} arquivo(s)`;
   }
 
   /**
@@ -348,9 +357,12 @@ export function createRealBackend(): Backend {
     try {
       const state = await getGitState(project.project_id, project.root_path, project.git_policy);
       if (!state.is_git_repo) return;
-      if (!(await hasChanges(project.root_path))) return;
+      const files = await changedFiles(project.root_path);
+      if (files.length === 0) return;
       const message = [
-        `pleiades: ${commitSubject(input.content)}`,
+        `pleiades: ${commitFileSummary(files)}`,
+        '',
+        `Tarefa: ${commitTask(input.content)}`,
         '',
         `Pleiades-Session: ${session.session_id}`,
         `Pleiades-Message: ${messageId}`,
@@ -363,15 +375,22 @@ export function createRealBackend(): Backend {
   }
 
   /** Commit de rotina (por arquivo ou ao final), com as mesmas garantias do autoCommitTurn. */
-  async function autoCommitBatch(project: Project, subject: string, runId: string): Promise<void> {
+  async function autoCommitBatch(project: Project, taskLabel: string, runId: string): Promise<void> {
     if (project.git_policy !== 'auto_on_approval') return;
     try {
       const state = await getGitState(project.project_id, project.root_path, project.git_policy);
       if (!state.is_git_repo) return;
-      if (!(await hasChanges(project.root_path))) return;
-      const message = [`pleiades: ${subject}`, '', `Pleiades-Run: ${runId}`].join('\n');
+      const files = await changedFiles(project.root_path);
+      if (files.length === 0) return;
+      const message = [
+        `pleiades: ${commitFileSummary(files)}`,
+        '',
+        `Tarefa: ${taskLabel}`,
+        '',
+        `Pleiades-Run: ${runId}`,
+      ].join('\n');
       const result = await commitProjectTree(project, message);
-      store.pushAudit('git.commit', `Commit automático ${result.hash} (${result.files} arquivo(s)) em "${project.name}" — ${subject}`, 'info');
+      store.pushAudit('git.commit', `Commit automático ${result.hash} (${result.files} arquivo(s)) em "${project.name}" — ${taskLabel}`, 'info');
     } catch (err) {
       store.pushAudit('git.commit', `Falha no commit automático da rotina em "${project.name}": ${(err as Error).message}`, 'warning');
     }
@@ -760,7 +779,8 @@ export function createRealBackend(): Backend {
         batchActiveSession.delete(runId);
         suppressAutoCommit.delete(session.session_id);
       }
-      if (routine.git_granularity === 'per_file' && !batchStopRequests.has(runId)) {
+      // Rotinas gravadas antes do campo existir não têm git_granularity — tratar como padrão.
+      if ((routine.git_granularity ?? 'end_of_run') === 'per_file' && !batchStopRequests.has(runId)) {
         await autoCommitBatch(project, `rotina "${routine.name}" · ${fileName}`, runId);
       }
     }
@@ -781,7 +801,7 @@ export function createRealBackend(): Backend {
     if (skipped > 0) parts.push(`${skipped} pulado(s)`);
 
     // Granularidade "commit único ao final": commita tudo o que a execução deixou na árvore.
-    if (routine.git_granularity === 'end_of_run') {
+    if ((routine.git_granularity ?? 'end_of_run') === 'end_of_run') {
       await autoCommitBatch(project, `rotina "${routine.name}" (${parts.join(', ')})`, runId);
     }
 
