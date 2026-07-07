@@ -15,9 +15,9 @@ import {
   type BatchRunItem,
   buildBatchItemPrompt,
   buildHandoffPrompt,
+  globToRegExp,
   type InferenceMode,
   type InferencePath,
-  resolveBatchInputFiles,
   type Routine,
   type SaveRoutineInput,
   type ChatMessage,
@@ -46,7 +46,7 @@ import {
 } from '@pleiades/contracts';
 import { OllamaClient, type ChatTurn } from '@pleiades/core/ollama';
 import { JsonStore } from '@pleiades/project-store/json-store';
-import { listWorkspaceFiles, searchWorkspaceFiles, readMention } from '@pleiades/project-store/fs-workspace';
+import { listWorkspaceFiles, listFolderFileNames, searchWorkspaceFiles, readMention } from '@pleiades/project-store/fs-workspace';
 import { getGitState } from '@pleiades/project-store/git';
 import {
   DEFAULT_ANALYSIS_ROW_LIMIT,
@@ -490,13 +490,14 @@ export function createRealBackend(): Backend {
   function resolveBatchFiles(projectId: string, input: BatchInput): string[] {
     const project = store.getProject(projectId);
     if (!project) throw new Error('Projeto não encontrado.');
-    let tree: WorkspaceFile[] = [];
-    try {
-      tree = listWorkspaceFiles(project.root_path);
-    } catch {
-      tree = [];
-    }
-    return resolveBatchInputFiles(tree, input);
+    if (input.kind === 'files') return input.relative_paths;
+    // Lê a pasta do lote direto do disco (não recursivo, sem o corte de exibição da
+    // árvore de arquivos — MAX_PER_DIR mentiria na tela de confirmação).
+    const folder = input.relative_path.replace(/^[/\\]+|[/\\]+$/g, '');
+    const re = globToRegExp(input.glob);
+    return listFolderFileNames(project.root_path, folder)
+      .filter((name) => re.test(name))
+      .map((name) => (folder ? `${folder}/${name}` : name));
   }
 
   async function executeBatchRun(runId: string): Promise<void> {

@@ -63,6 +63,14 @@ const ROUTE_LABEL: Record<Routine['inference_route'], string> = {
   pi_authenticated_providers_allowed: 'provedores Pi (externo)',
 };
 
+/** Caminho de inferência correspondente a cada rota — filtra os modelos elegíveis. */
+const ROUTE_PATH: Record<Routine['inference_route'], string> = {
+  local_only: 'local_only',
+  pleiades_server_allowed: 'pleiades_server',
+  openshift_ai_allowed: 'openshift_ai',
+  pi_authenticated_providers_allowed: 'pi_provider',
+};
+
 function runStatusTone(status: BatchRun['status']): string {
   switch (status) {
     case 'succeeded':
@@ -263,12 +271,17 @@ function RoutineEditor({
   onClose: () => void;
   onSaved: () => void;
 }): JSX.Element {
-  const { projects, templates, personas } = useApp();
+  const { projects, templates, personas, models } = useApp();
   const [form, setForm] = useState<SaveRoutineInput>(draft);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const activeProjects = projects.filter((p) => !p.archived);
+  const project = projects.find((p) => p.project_id === form.project_id);
+  // A rota da rotina é travada na criação a partir da política do projeto; o seletor de
+  // modelo só oferece modelos dessa rota (nunca amplia o que o projeto permite).
+  const route = form.inference_route ?? project?.default_inference_policy ?? 'local_only';
+  const eligibleModels = models.filter((m) => m.inference_path === ROUTE_PATH[route] && m.available);
   const action = form.action;
   const template =
     action.kind === 'prompt_template' ? templates.find((t) => t.template_id === action.template_id) ?? null : null;
@@ -448,6 +461,23 @@ function RoutineEditor({
             </>
           )}
 
+          <label className="form-field">
+            Modelo (rota: {ROUTE_LABEL[route]})
+            <select
+              value={form.model ?? ''}
+              onChange={(e) => setForm({ ...form, model: e.target.value || null })}
+            >
+              <option value="">
+                Padrão do projeto{project?.default_model ? ` (${project.default_model})` : ''}
+              </option>
+              {eligibleModels.map((m) => (
+                <option key={m.model_id} value={m.model_id}>
+                  {m.display_name}
+                </option>
+              ))}
+            </select>
+          </label>
+
           <p style={{ fontSize: 12, opacity: 0.7, margin: 0 }}>
             A rotina roda com a política do projeto — a rota de inferência fica travada na criação e cada
             arquivo do lote gera uma conversa auditável.
@@ -557,7 +587,9 @@ function RunWizard({
               <p style={{ margin: '6px 0 0' }}>
                 <strong>{files.length} arquivo(s)</strong> × {actionLabel} · projeto {project?.name ?? '?'} · rota{' '}
                 <strong>{ROUTE_LABEL[routine.inference_route]}</strong>
-                {routine.model ? ` · modelo ${routine.model}` : ' · modelo padrão do projeto'}
+                {' · modelo '}
+                <strong>{routine.model ?? project?.default_model ?? '?'}</strong>
+                {routine.model ? '' : ' (padrão do projeto)'}
               </p>
             )}
             {files && files.length > 0 && (
