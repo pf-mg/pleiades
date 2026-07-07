@@ -13,6 +13,7 @@ import {
   type BatchInput,
   type BatchRun,
   type BatchRunItem,
+  type BatchSchedule,
   batchOutputPath,
   buildBatchItemPrompt,
   buildBatchSummaryTexts,
@@ -472,6 +473,52 @@ export function createRealBackend(): Backend {
 
   const batchStopRequests = new Set<string>();
   const batchActiveSession = new Map<string, string>(); // run_id → sessão do item corrente
+  const scheduleTimers = new Map<string, NodeJS.Timeout>(); // run_id 'scheduled' → timer armado
+
+  /** Transição scheduled → running (timer disparou ou "Executar agora"). */
+  function beginScheduledRun(runId: string): void {
+    const timer = scheduleTimers.get(runId);
+    if (timer) clearTimeout(timer);
+    scheduleTimers.delete(runId);
+    const run = store.getBatchRun(runId);
+    if (!run || run.status !== 'scheduled') return;
+    store.updateBatchRun(runId, { status: 'running', started_at: new Date().toISOString() });
+    void executeBatchRun(runId);
+  }
+
+  function armScheduleTimer(run: BatchRun): void {
+    if (run.schedule.kind !== 'at') return;
+    const delay = Math.max(0, Date.parse(run.schedule.start_at) - Date.now());
+    scheduleTimers.set(
+      run.run_id,
+      setTimeout(() => beginScheduledRun(run.run_id), delay),
+    );
+  }
+
+  /**
+   * Runs 'scheduled' encontrados na inicialização: futuros re-armam o timer; vencidos
+   * (o app estava fechado no horário) seguem a política run_on_next_launch — 'run'
+   * executa já, 'skip' cancela com auditoria, 'ask' fica vencido na lista, onde a UI
+   * oferece "Executar agora" / "Cancelar" (nunca decide sozinho).
+   */
+  function armScheduledRunsOnStartup(): void {
+    for (const run of store.listBatchRuns()) {
+      if (run.status !== 'scheduled' || run.schedule.kind !== 'at') continue;
+      if (Date.parse(run.schedule.start_at) > Date.now()) {
+        armScheduleTimer(run);
+      } else if (run.schedule.run_on_next_launch === 'run') {
+        store.pushAudit('routine.run', `Run agendado ${run.run_id} vencido com o app fechado — executando agora (política da rotina)`, 'notice');
+        beginScheduledRun(run.run_id);
+      } else if (run.schedule.run_on_next_launch === 'skip') {
+        store.updateBatchRun(run.run_id, {
+          status: 'cancelled',
+          finished_at: new Date().toISOString(),
+          summary: 'Horário perdido com o app fechado (política: não executar).',
+        });
+        store.pushAudit('routine.skip', `Run agendado ${run.run_id} cancelado — horário perdido com o app fechado`, 'notice');
+      }
+    }
+  }
 
   const pathForRoute = (mode: InferenceMode): InferencePath =>
     mode === 'pleiades_server_allowed'
@@ -564,6 +611,11 @@ export function createRealBackend(): Backend {
       batchActiveSession.set(runId, session.session_id);
       try {
         await runInference(session, { session_id: session.session_id, content, mentions });
+        // Se um gate pôs o run em waiting_approval, a decisão já foi tomada na conversa
+        // do item (runInference só retorna depois) — o lote volta a correr.
+        if (store.getBatchRun(runId)?.status === 'waiting_approval') {
+          store.updateBatchRun(runId, { status: 'running' });
+        }
         if (batchStopRequests.has(runId)) {
           // Parada durante o item: volta a 'pending' para reexecução limpa na retomada
           // (a sessão parcial permanece auditável no histórico de conversas).
@@ -1189,17 +1241,19 @@ export function createRealBackend(): Backend {
           output_path: existing,
         };
       });
+      const schedule: BatchSchedule = options?.schedule ?? { kind: 'now' };
+      const immediate = schedule.kind === 'now' || Date.parse(schedule.start_at) <= Date.now();
       const run = store.createBatchRun(
         {
           run_id: runId,
           routine_id: routineId,
           project_id: routine.project_id,
           input,
-          schedule: { kind: 'now' },
+          schedule,
           items_total: files.length,
-          status: 'running',
+          status: immediate ? 'running' : 'scheduled',
           created_at: now,
-          started_at: now,
+          started_at: immediate ? now : null,
           finished_at: null,
           summary: '',
           summary_session_id: null,
@@ -1209,10 +1263,13 @@ export function createRealBackend(): Backend {
       store.touchRoutineRun(routineId);
       store.pushAudit(
         'routine.run',
-        `Rotina "${routine.name}" disparada sobre ${files.length} arquivo(s) (rota: ${routine.inference_route})`,
+        immediate
+          ? `Rotina "${routine.name}" disparada sobre ${files.length} arquivo(s) (rota: ${routine.inference_route})`
+          : `Rotina "${routine.name}" agendada para ${schedule.kind === 'at' ? schedule.start_at : '?'} — ${files.length} arquivo(s) (rota: ${routine.inference_route})`,
         'notice',
       );
-      void executeBatchRun(runId);
+      if (immediate) void executeBatchRun(runId);
+      else armScheduleTimer(run);
       return run;
     },
     async listBatchRuns(): Promise<BatchRun[]> {
@@ -1228,7 +1285,14 @@ export function createRealBackend(): Backend {
       const run = store.getBatchRun(runId);
       if (!run || (run.status !== 'running' && run.status !== 'scheduled')) return;
       if (run.status === 'scheduled') {
-        store.updateBatchRun(runId, { status: 'cancelled', finished_at: new Date().toISOString() });
+        const timer = scheduleTimers.get(runId);
+        if (timer) clearTimeout(timer);
+        scheduleTimers.delete(runId);
+        store.updateBatchRun(runId, {
+          status: 'cancelled',
+          finished_at: new Date().toISOString(),
+          summary: 'Agendamento cancelado pelo usuário.',
+        });
         return;
       }
       batchStopRequests.add(runId);
@@ -1239,7 +1303,12 @@ export function createRealBackend(): Backend {
     async resumeBatchRun(runId: string): Promise<BatchRun> {
       const run = store.getBatchRun(runId);
       if (!run) throw new Error('Execução não encontrada.');
-      if (run.status !== 'paused') throw new Error('Só execuções pausadas podem ser retomadas.');
+      if (run.status === 'scheduled') {
+        // "Executar agora" de um run agendado (inclusive vencido com política 'ask').
+        beginScheduledRun(runId);
+        return store.getBatchRun(runId)!;
+      }
+      if (run.status !== 'paused') throw new Error('Só execuções pausadas ou agendadas podem ser iniciadas.');
       const updated = store.updateBatchRun(runId, { status: 'running' });
       void executeBatchRun(runId);
       return updated;
@@ -1268,6 +1337,28 @@ export function createRealBackend(): Backend {
       return () => listeners.delete(cb);
     },
   };
+
+  // F6 fase 1 — fila de pendências mínima: gate (permissão/diff) durante um item de
+  // batch marca item + run como waiting_approval. A execução é serial, então o lote
+  // aguarda a decisão, tomada na conversa do item (badge de aprovações já existente);
+  // resolvida, o loop retoma sozinho.
+  listeners.add((e) => {
+    if (e.type !== 'permission_request' && e.type !== 'diff_proposal') return;
+    for (const [runId, sid] of batchActiveSession) {
+      if (sid !== e.session_id) continue;
+      const current = store.listBatchRunItems(runId).find((i) => i.status === 'running');
+      if (current) store.updateBatchRunItem(runId, current.item_id, { status: 'waiting_approval' });
+      const run = store.getBatchRun(runId);
+      if (run?.status === 'running') {
+        store.updateBatchRun(runId, { status: 'waiting_approval' });
+        store.pushAudit('routine.gate', `Rotina aguardando aprovação: gate durante o processamento de ${current?.input_ref ?? 'item'}`, 'warning');
+      }
+    }
+  });
+
+  // Runs agendados que sobreviveram a um fechamento do app.
+  armScheduledRunsOnStartup();
+
   return backend;
 }
 

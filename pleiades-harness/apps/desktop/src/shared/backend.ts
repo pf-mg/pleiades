@@ -11,6 +11,7 @@ import {
   type BatchInput,
   type BatchRun,
   type BatchRunItem,
+  type BatchSchedule,
   batchOutputPath,
   buildBatchItemPrompt,
   buildBatchSummaryTexts,
@@ -108,6 +109,26 @@ export function createBackend(): Backend {
   /* ── F6 — runner mock de rotinas em batch (serial; 1 sessão por item) ─────── */
   const batchStopRequests = new Set<string>();
   const batchActiveSession = new Map<string, string>();
+  const scheduleTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+  function beginScheduledRun(runId: string): void {
+    const timer = scheduleTimers.get(runId);
+    if (timer) clearTimeout(timer);
+    scheduleTimers.delete(runId);
+    const run = store.getBatchRun(runId);
+    if (!run || run.status !== 'scheduled') return;
+    store.updateBatchRun(runId, { status: 'running', started_at: new Date().toISOString() });
+    void runMockBatch(runId);
+  }
+
+  function armScheduleTimer(run: BatchRun): void {
+    if (run.schedule.kind !== 'at') return;
+    const delay = Math.max(0, Date.parse(run.schedule.start_at) - Date.now());
+    scheduleTimers.set(
+      run.run_id,
+      setTimeout(() => beginScheduledRun(run.run_id), delay),
+    );
+  }
 
   async function runMockBatch(runId: string): Promise<void> {
     const run = store.getBatchRun(runId);
@@ -613,17 +634,19 @@ export function createBackend(): Backend {
         summary: processed.has(file) ? 'Já processado com sucesso em execução anterior.' : '',
         output_path: null,
       }));
+      const schedule: BatchSchedule = options?.schedule ?? { kind: 'now' };
+      const immediate = schedule.kind === 'now' || Date.parse(schedule.start_at) <= Date.now();
       const run = store.createBatchRun(
         {
           run_id: runId,
           routine_id: routineId,
           project_id: routine.project_id,
           input,
-          schedule: { kind: 'now' },
+          schedule,
           items_total: files.length,
-          status: 'running',
+          status: immediate ? 'running' : 'scheduled',
           created_at: now,
-          started_at: now,
+          started_at: immediate ? now : null,
           finished_at: null,
           summary: '',
           summary_session_id: null,
@@ -631,8 +654,15 @@ export function createBackend(): Backend {
         items,
       );
       store.touchRoutineRun(routineId);
-      store.pushAudit('routine.run', `Rotina "${routine.name}" disparada sobre ${files.length} arquivo(s)`, 'notice');
-      void runMockBatch(runId);
+      store.pushAudit(
+        'routine.run',
+        immediate
+          ? `Rotina "${routine.name}" disparada sobre ${files.length} arquivo(s)`
+          : `Rotina "${routine.name}" agendada — ${files.length} arquivo(s)`,
+        'notice',
+      );
+      if (immediate) void runMockBatch(runId);
+      else armScheduleTimer(run);
       return run;
     },
     async listBatchRuns(): Promise<BatchRun[]> {
@@ -645,6 +675,18 @@ export function createBackend(): Backend {
       return store.listBatchRunItems(runId);
     },
     async stopBatchRun(runId: string): Promise<void> {
+      const run = store.getBatchRun(runId);
+      if (run?.status === 'scheduled') {
+        const timer = scheduleTimers.get(runId);
+        if (timer) clearTimeout(timer);
+        scheduleTimers.delete(runId);
+        store.updateBatchRun(runId, {
+          status: 'cancelled',
+          finished_at: new Date().toISOString(),
+          summary: 'Agendamento cancelado pelo usuário.',
+        });
+        return;
+      }
       batchStopRequests.add(runId);
       const sid = batchActiveSession.get(runId);
       if (sid) adapter.stop(sid);
@@ -652,7 +694,11 @@ export function createBackend(): Backend {
     async resumeBatchRun(runId: string): Promise<BatchRun> {
       const run = store.getBatchRun(runId);
       if (!run) throw new Error('Execução não encontrada.');
-      if (run.status !== 'paused') throw new Error('Só execuções pausadas podem ser retomadas.');
+      if (run.status === 'scheduled') {
+        beginScheduledRun(runId);
+        return store.getBatchRun(runId)!;
+      }
+      if (run.status !== 'paused') throw new Error('Só execuções pausadas ou agendadas podem ser iniciadas.');
       const updated = store.updateBatchRun(runId, { status: 'running' });
       void runMockBatch(runId);
       return updated;

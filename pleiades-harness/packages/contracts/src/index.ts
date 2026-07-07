@@ -1454,18 +1454,18 @@ export interface PleiadesClient {
   deleteRoutine(routineId: string): Promise<void>;
   /** Resolve o conjunto de entradas para a tela de confirmação (contagem/lista de itens). */
   previewBatchInput(projectId: string, input: BatchInput): Promise<string[]>;
-  /** Cria o run (após a confirmação com estimativa) e inicia a execução serial. */
+  /** Cria o run (após a confirmação com estimativa): inicia já ou agenda para o horário. */
   startBatchRun(
     routineId: string,
     input: BatchInput,
-    options?: { skip_processed?: boolean },
+    options?: { skip_processed?: boolean; schedule?: BatchSchedule },
   ): Promise<BatchRun>;
   listBatchRuns(): Promise<BatchRun[]>;
   getBatchRun(runId: string): Promise<BatchRun | null>;
   listBatchRunItems(runId: string): Promise<BatchRunItem[]>;
   /** Para o run em < 1 s preservando estado (status 'paused', retomável). */
   stopBatchRun(runId: string): Promise<void>;
-  /** Retoma um run pausado do próximo item pendente. */
+  /** Retoma um run pausado — ou inicia imediatamente um run agendado ("Executar agora"). */
   resumeBatchRun(runId: string): Promise<BatchRun>;
 
   /** Análise de dados (F4) — fontes tabulares registradas como views no DuckDB do projeto. */
