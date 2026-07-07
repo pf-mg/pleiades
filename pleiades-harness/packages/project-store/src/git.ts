@@ -6,8 +6,9 @@
  */
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
+import path from 'node:path';
 import { promisify } from 'node:util';
-import type { GitProjectState } from '@pleiades/contracts';
+import type { GitProjectState, Project } from '@pleiades/contracts';
 import { resolveRoot } from './fs-workspace.js';
 
 const run = promisify(execFile);
@@ -17,8 +18,13 @@ async function git(root: string, args: string[]): Promise<string> {
   return stdout.trim();
 }
 
-export async function getGitState(projectId: string, root: string): Promise<GitProjectState> {
+export async function getGitState(
+  projectId: string,
+  root: string,
+  policy: Project['git_policy'] = 'manual',
+): Promise<GitProjectState> {
   const repoRoot = resolveRoot(root);
+  const autoCommit = policy === 'auto_on_approval';
   const empty: GitProjectState = {
     project_id: projectId,
     is_git_repo: false,
@@ -26,10 +32,12 @@ export async function getGitState(projectId: string, root: string): Promise<GitP
     current_branch: null,
     remotes: [],
     working_tree_status: { staged: 0, unstaged: 0, untracked: 0 },
-    auto_commit_enabled: false,
-    commit_policy: 'manual',
+    auto_commit_enabled: autoCommit,
+    commit_policy: autoCommit ? 'auto_on_approval' : 'manual',
     last_commit_hash: null,
     last_commit_at: null,
+    ahead: null,
+    behind: null,
   };
   if (!fs.existsSync(repoRoot)) return empty;
   try {
@@ -38,11 +46,13 @@ export async function getGitState(projectId: string, root: string): Promise<GitP
     return empty;
   }
 
-  const [branch, remotesRaw, statusRaw, lastRaw] = await Promise.all([
+  const [branch, remotesRaw, statusRaw, lastRaw, aheadBehind, realRoot] = await Promise.all([
     git(repoRoot, ['rev-parse', '--abbrev-ref', 'HEAD']).catch(() => 'HEAD'),
     git(repoRoot, ['remote', '-v']).catch(() => ''),
     git(repoRoot, ['status', '--porcelain']).catch(() => ''),
     git(repoRoot, ['log', '-1', '--format=%h|%cI']).catch(() => ''),
+    getAheadBehind(repoRoot),
+    git(repoRoot, ['rev-parse', '--show-toplevel']).catch(() => repoRoot),
   ]);
 
   const remotes = parseRemotes(remotesRaw);
@@ -54,22 +64,80 @@ export async function getGitState(projectId: string, root: string): Promise<GitP
   return {
     project_id: projectId,
     is_git_repo: true,
-    repo_root: repoRoot,
+    repo_root: realRoot || repoRoot,
     current_branch: branch,
     remotes,
     working_tree_status: status,
-    auto_commit_enabled: false,
-    commit_policy: 'manual',
+    auto_commit_enabled: autoCommit,
+    commit_policy: autoCommit ? 'auto_on_approval' : 'manual',
     last_commit_hash: hash || null,
     last_commit_at: when || null,
+    ahead: aheadBehind?.ahead ?? null,
+    behind: aheadBehind?.behind ?? null,
   };
 }
 
-export async function commit(root: string, message: string, paths?: string[]): Promise<string> {
+/** Local-only ahead/behind vs. the configured upstream (no network); null when no upstream. */
+async function getAheadBehind(repoRoot: string): Promise<{ ahead: number; behind: number } | null> {
+  try {
+    const raw = await git(repoRoot, ['rev-list', '--left-right', '--count', 'HEAD...@{upstream}']);
+    const m = /^(\d+)\s+(\d+)$/.exec(raw);
+    if (!m) return null;
+    return { ahead: Number(m[1]), behind: Number(m[2]) };
+  } catch {
+    return null;
+  }
+}
+
+/** Conteúdo do .gitignore criado em repositórios inicializados pelo harness. */
+const DEFAULT_GITIGNORE = ['node_modules/', '.DS_Store', '*.log', ''].join('\n');
+
+/** `git init` na raiz do projeto; cria um .gitignore sensato se ainda não houver um. */
+export async function initRepo(root: string): Promise<void> {
+  const repoRoot = resolveRoot(root);
+  if (!fs.existsSync(repoRoot)) throw new Error('Pasta do projeto não encontrada.');
+  await git(repoRoot, ['init']);
+  const ignorePath = path.join(repoRoot, '.gitignore');
+  if (!fs.existsSync(ignorePath)) fs.writeFileSync(ignorePath, DEFAULT_GITIGNORE, 'utf8');
+}
+
+export async function hasChanges(root: string): Promise<boolean> {
+  const repoRoot = resolveRoot(root);
+  const raw = await git(repoRoot, ['status', '--porcelain']).catch(() => '');
+  return raw.trim().length > 0;
+}
+
+export interface CommitResult {
+  hash: string;
+  files: number;
+}
+
+/**
+ * `git add -A` + commit. Se o usuário não tem identidade git configurada, usa uma
+ * identidade padrão do harness só neste commit (sem tocar na config global).
+ */
+export async function commit(root: string, message: string, paths?: string[]): Promise<CommitResult> {
   const repoRoot = resolveRoot(root);
   await git(repoRoot, ['add', ...(paths && paths.length ? paths : ['-A'])]);
-  await git(repoRoot, ['commit', '-m', message]);
-  return git(repoRoot, ['rev-parse', '--short', 'HEAD']);
+  const staged = await git(repoRoot, ['diff', '--cached', '--name-only']).catch(() => '');
+  const files = staged ? staged.split('\n').filter(Boolean).length : 0;
+  if (files === 0) throw new Error('Nada para commitar.');
+
+  const identity = await hasIdentity(repoRoot)
+    ? []
+    : ['-c', 'user.name=PLEIADES', '-c', 'user.email=pleiades@localhost'];
+  await git(repoRoot, [...identity, 'commit', '-m', message]);
+  const hash = await git(repoRoot, ['rev-parse', '--short', 'HEAD']);
+  return { hash, files };
+}
+
+async function hasIdentity(repoRoot: string): Promise<boolean> {
+  try {
+    const email = await git(repoRoot, ['config', 'user.email']);
+    return email.length > 0;
+  } catch {
+    return false;
+  }
 }
 
 function parseRemotes(raw: string): { name: string; url: string }[] {

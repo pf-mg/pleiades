@@ -36,9 +36,9 @@ export function ContextPanel({
   const [git, setGit] = useState<GitProjectState | null>(null);
 
   useEffect(() => {
-    const c = getClient();
-    void c.getGitState(project.project_id).then(setGit);
-  }, [project.project_id]);
+    // Recarrega ao trocar de projeto e ao abrir a aba Git (estado pode ter mudado num turno).
+    void getClient().getGitState(project.project_id).then(setGit);
+  }, [project.project_id, tab]);
 
   return (
     <section className="context">
@@ -47,7 +47,7 @@ export function ContextPanel({
       </div>
       <div className="ctx-body">
         {tab === 'arquivos' && <FilesTab files={files} project={project} onRefresh={onRefreshFiles} />}
-        {tab === 'git' && <GitTab git={git} project={project} />}
+        {tab === 'git' && <GitTab git={git} project={project} onChanged={setGit} />}
         {tab === 'dados' && <DadosTab project={project} files={files} />}
         {tab === 'skills' && <SkillsTab project={project} />}
         {tab === 'tools' && <ToolsTab project={project} />}
@@ -247,18 +247,63 @@ function TreeNode({
   );
 }
 
-function GitTab({ git, project }: { git: GitProjectState | null; project: Project }): JSX.Element {
+function GitTab({
+  git,
+  project,
+  onChanged,
+}: {
+  git: GitProjectState | null;
+  project: Project;
+  onChanged: (g: GitProjectState | null) => void;
+}): JSX.Element {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const refresh = async (): Promise<void> => {
+    onChanged(await getClient().getGitState(project.project_id));
+  };
+
+  const doInit = async (): Promise<void> => {
+    setBusy(true);
+    setError(null);
+    try {
+      onChanged(await getClient().gitInit(project.project_id));
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const doCommit = async (): Promise<void> => {
+    setBusy(true);
+    setError(null);
+    try {
+      await getClient().gitCommit(project.project_id);
+      await refresh();
+    } catch (err) {
+      setError((err as Error).message);
+      await refresh().catch(() => undefined);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   if (!git || !git.is_git_repo) {
     return (
       <div className="card" style={{ textAlign: 'center' }}>
         <p style={{ color: 'var(--muted)' }}>Sem repositório Git nesta pasta.</p>
-        <button className="btn ghost sm" style={{ marginTop: 10 }}>
-          Inicializar repositório
+        <button className="btn ghost sm" style={{ marginTop: 10 }} disabled={busy} onClick={() => void doInit()}>
+          {busy ? 'Inicializando…' : 'Inicializar repositório'}
         </button>
+        {error && (
+          <p style={{ color: 'var(--red, #b3462f)', fontSize: 12, marginTop: 8 }}>{error}</p>
+        )}
       </div>
     );
   }
-  const dirty = git.working_tree_status.unstaged + git.working_tree_status.untracked > 0;
+  const s = git.working_tree_status;
+  const dirty = s.staged + s.unstaged + s.untracked > 0;
   return (
     <div>
       <div className="git-row">
@@ -275,30 +320,40 @@ function GitTab({ git, project }: { git: GitProjectState | null; project: Projec
       ))}
       <div className="git-row">
         <span className="gk">Política</span>
-        <span className="gv">{git.commit_policy === 'manual' ? 'commit manual' : 'auto após aprovação'}</span>
+        <span className="gv">{git.commit_policy === 'manual' ? 'commit manual' : 'commit automático a cada resposta'}</span>
       </div>
+      {git.behind != null && git.behind > 0 && (
+        <p style={{ color: 'var(--red, #b3462f)', fontSize: 12, marginTop: 8, lineHeight: 1.5 }}>
+          O remoto está <b>{git.behind} commit(s) à frente</b> — um pull é recomendado antes de continuar o trabalho.
+        </p>
+      )}
 
       <div className="wt-stat">
         <div className="wt">
-          <b>{git.working_tree_status.staged}</b>
+          <b>{s.staged}</b>
           <span>staged</span>
         </div>
         <div className="wt">
-          <b>{git.working_tree_status.unstaged}</b>
+          <b>{s.unstaged}</b>
           <span>modificados</span>
         </div>
         <div className="wt">
-          <b>{git.working_tree_status.untracked}</b>
+          <b>{s.untracked}</b>
           <span>novos</span>
         </div>
       </div>
 
-      <button className="btn subtle sm" style={{ width: '100%' }} disabled={!dirty}>
-        <GitCommitHorizontal size={14} /> {dirty ? 'Revisar e commitar' : 'Árvore limpa'}
+      <button className="btn subtle sm" style={{ width: '100%' }} disabled={!dirty || busy} onClick={() => void doCommit()}>
+        <GitCommitHorizontal size={14} /> {busy ? 'Commitando…' : dirty ? 'Commitar alterações' : 'Árvore limpa'}
       </button>
+      {error && <p style={{ color: 'var(--red, #b3462f)', fontSize: 12, marginTop: 8 }}>{error}</p>}
       <p style={{ color: 'var(--faint)', fontSize: 11.5, marginTop: 12, lineHeight: 1.5 }}>
-        Último commit <span className="mono">{git.last_commit_hash}</span>. <b>push</b>, rebase e reset
-        exigem confirmação explícita.
+        {git.last_commit_hash && (
+          <>
+            Último commit <span className="mono">{git.last_commit_hash}</span>.{' '}
+          </>
+        )}
+        <b>push</b>, rebase e reset exigem confirmação explícita.
       </p>
     </div>
   );

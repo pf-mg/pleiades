@@ -118,7 +118,7 @@ export function NewProjectModal({
 
           <div className="set-row" style={{ borderBottom: 0, paddingBottom: 0 }}>
             <div className="sr-info">
-              <b>Commit automático após aprovação</b>
+              <b>Commit automático a cada resposta</b>
               <p>push, rebase e reset sempre exigem confirmação explícita.</p>
             </div>
             <span className="toggle" data-on={autoCommit} onClick={() => setAutoCommit((v) => !v)} role="switch" />

@@ -8,6 +8,7 @@ export function EditProjectModal({ project, onClose }: { project: Project; onClo
   const { updateProject } = useApp();
   const [name, setName] = useState(project.name);
   const [secrecy, setSecrecy] = useState<SecrecyProfile>(project.secrecy_profile);
+  const [autoCommit, setAutoCommit] = useState(project.git_policy === 'auto_on_approval');
   const [instructions, setInstructions] = useState('');
   const [instructionsLoaded, setInstructionsLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -33,6 +34,7 @@ export function EditProjectModal({ project, onClose }: { project: Project; onClo
       await updateProject(project.project_id, {
         name: name.trim() || project.name,
         secrecy_profile: secrecy,
+        git_policy: autoCommit ? 'auto_on_approval' : 'manual',
       });
       await getClient().saveProjectInstructions(project.project_id, instructions);
       onClose();
@@ -67,6 +69,14 @@ export function EditProjectModal({ project, onClose }: { project: Project; onClo
                 </button>
               ))}
             </div>
+          </div>
+
+          <div className="set-row" style={{ borderBottom: 0, paddingBottom: 0 }}>
+            <div className="sr-info">
+              <b>Commit automático a cada resposta</b>
+              <p>push, rebase e reset sempre exigem confirmação explícita.</p>
+            </div>
+            <span className="toggle" data-on={autoCommit} onClick={() => setAutoCommit((v) => !v)} role="switch" />
           </div>
 
           <div className="form-field">

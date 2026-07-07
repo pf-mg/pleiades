@@ -159,6 +159,8 @@ export class ProjectStore {
       commit_policy: input.git_policy === 'auto_on_approval' ? 'auto_on_approval' : 'manual',
       last_commit_hash: null,
       last_commit_at: null,
+      ahead: null,
+      behind: null,
     });
     this.pushAudit('project.create', `Projeto "${project.name}" adicionado (${input.secrecy_profile})`, 'notice');
     return structuredClone(project);
@@ -167,6 +169,13 @@ export class ProjectStore {
     const p = this.projects.find((x) => x.project_id === id);
     if (!p) throw new Error(`project ${id} not found`);
     Object.assign(p, patch);
+    if (patch.git_policy) {
+      const g = this.git.get(id);
+      if (g) {
+        g.auto_commit_enabled = patch.git_policy === 'auto_on_approval';
+        g.commit_policy = patch.git_policy === 'auto_on_approval' ? 'auto_on_approval' : 'manual';
+      }
+    }
     return structuredClone(p);
   }
   deleteProject(id: string): void {
@@ -611,6 +620,8 @@ export class ProjectStore {
       commit_policy: 'manual',
       last_commit_hash: 'a1c9f2e',
       last_commit_at: iso(-6 * HOUR),
+      ahead: 0,
+      behind: 3,
     });
     this.git.set('proj_acervo', {
       project_id: 'proj_acervo',
@@ -623,6 +634,8 @@ export class ProjectStore {
       commit_policy: 'auto_on_approval',
       last_commit_hash: 'f30bb71',
       last_commit_at: iso(-2 * DAY),
+      ahead: 1,
+      behind: 0,
     });
 
     this.files.set('proj_marola', [
