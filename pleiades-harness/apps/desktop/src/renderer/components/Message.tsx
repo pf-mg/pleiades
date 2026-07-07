@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { BookOpen, Check, Copy, FileText, Paperclip, Trash2 } from 'lucide-react';
+import { BookMarked, BookOpen, Check, Copy, FileText, Paperclip, Trash2 } from 'lucide-react';
 import type { ApprovalScope } from '@pleiades/contracts';
 import { useActiveSession, useApp, type UiMessage } from '../store';
 import { durationBetween, fullTimestamp, messageTimestamp, personaColorVar } from '../util';
@@ -228,6 +228,30 @@ export function Message({
               )}
             </span>
           ))}
+        </div>
+      )}
+
+      {/* F3 — 📚 Fontes: arquivos da base de conhecimento efetivamente lidos no turno */}
+      {!isUser && !m.streaming && (m.bundle_sources?.length ?? 0) > 0 && (
+        <div style={{ marginTop: 2 }}>
+          <div className="eyebrow" style={{ display: 'flex', alignItems: 'center', gap: 5, marginBottom: 4 }}>
+            <BookMarked size={12} /> Fontes
+          </div>
+          <div className="mention-chips" style={{ marginBottom: 0 }}>
+            {m.bundle_sources!.map((p) => (
+              <span
+                className="chip file-ref"
+                key={p}
+                style={{ cursor: 'default' }}
+                title="Arquivo da base de conhecimento consultado neste turno"
+              >
+                <FileText size={12} /> {p}
+                {fileContext && (
+                  <WorkspaceFileActions rootPath={fileContext.rootPath} relativePath={p} />
+                )}
+              </span>
+            ))}
+          </div>
         </div>
       )}
 

@@ -20,6 +20,7 @@ import {
   type SavePromptTemplateInput,
   buildSystemPersonas,
   type DataSource,
+  KnowledgeBundle,
   effectiveAllowedPaths,
   parsePromptTemplatesExport,
   type SecrecyProfile,
@@ -105,6 +106,7 @@ export class ProjectStore {
   private promptTemplates: PromptTemplate[] = [];
   private personas: Persona[] = [];
   private dataSources: DataSource[] = [];
+  private knowledgeBundles: KnowledgeBundle[] = [];
   private routines: Routine[] = [];
   private batchRuns: BatchRun[] = [];
   private batchRunItems = new Map<string, BatchRunItem[]>();
@@ -183,11 +185,61 @@ export class ProjectStore {
     for (const s of orphanedSessions) this.messages.delete(s.session_id);
     this.sessions = this.sessions.filter((s) => s.project_id !== id);
     this.projects = this.projects.filter((p) => p.project_id !== id);
+    this.knowledgeBundles = this.knowledgeBundles.filter((b) => b.project_id !== id);
     this.files.delete(id);
     this.git.delete(id);
   }
+
+  /* ── bundles de conhecimento (F3 — wikis OKF por projeto) ───────────────────── */
+  listKnowledgeBundles(projectId: string): KnowledgeBundle[] {
+    return structuredClone(this.knowledgeBundles.filter((b) => b.project_id === projectId)).sort(
+      (a, b) => a.name.localeCompare(b.name, 'pt-BR'),
+    );
+  }
+  getKnowledgeBundle(bundleId: string): KnowledgeBundle | undefined {
+    return this.knowledgeBundles.find((b) => b.bundle_id === bundleId);
+  }
+  addKnowledgeBundle(bundle: KnowledgeBundle): KnowledgeBundle {
+    this.knowledgeBundles.push(bundle);
+    return structuredClone(bundle);
+  }
+  removeKnowledgeBundle(bundleId: string): void {
+    this.knowledgeBundles = this.knowledgeBundles.filter((b) => b.bundle_id !== bundleId);
+  }
   listWorkspaceFiles(projectId: string): WorkspaceFile[] {
     return structuredClone(this.files.get(projectId) ?? []);
+  }
+  createKnowledgeSkeleton(projectId: string, relativeFolder: string): WorkspaceFile {
+    const parts = relativeFolder.split('/').filter(Boolean);
+    if (parts.length === 0) throw new Error('Indique uma subpasta do projeto (ex.: docs/wiki), não a raiz inteira.');
+    const roots = this.files.get(projectId);
+    if (!roots) throw new Error(`project ${projectId} not found`);
+    let children = roots;
+    let rel = '';
+    let dir: WorkspaceFile | null = null;
+    for (const part of parts) {
+      rel = rel ? `${rel}/${part}` : part;
+      let next = children.find((n) => n.kind === 'dir' && n.name === part);
+      if (!next) {
+        next = { file_id: uid('f'), name: part, relative_path: rel, kind: 'dir', size_bytes: null, children: [] };
+        children.push(next);
+      }
+      if (next.kind !== 'dir') throw new Error(`"${rel}" não é uma pasta.`);
+      dir = next;
+      children = next.children ??= [];
+    }
+    if (!dir) throw new Error('Indique uma subpasta do projeto (ex.: docs/wiki), não a raiz inteira.');
+    const hasIndex = (dir.children ?? []).some((n) => n.kind === 'file' && n.name.toLowerCase() === 'index.md');
+    if (!hasIndex) {
+      (dir.children ??= []).unshift({
+        file_id: uid('f'),
+        name: 'index.md',
+        relative_path: `${relativeFolder}/index.md`,
+        kind: 'file',
+        size_bytes: 72,
+      });
+    }
+    return structuredClone(dir);
   }
 
   /* ── sessions ───────────────────────────────────────────────────────────── */
@@ -661,6 +713,37 @@ export class ProjectStore {
           { file_id: 'f_empresas', name: 'empresas.csv', relative_path: 'dados/empresas.csv', kind: 'file', size_bytes: 4096 },
         ],
       },
+      {
+        file_id: 'f_docs_dir',
+        name: 'docs',
+        relative_path: 'docs',
+        kind: 'dir',
+        size_bytes: null,
+        children: [
+          {
+            file_id: 'f_wiki_dir',
+            name: 'wiki',
+            relative_path: 'docs/wiki',
+            kind: 'dir',
+            size_bytes: null,
+            children: [
+              { file_id: 'f_wiki_index', name: 'index.md', relative_path: 'docs/wiki/index.md', kind: 'file', size_bytes: 1180 },
+              { file_id: 'f_wiki_log', name: 'log.md', relative_path: 'docs/wiki/log.md', kind: 'file', size_bytes: 420 },
+              {
+                file_id: 'f_wiki_normas',
+                name: 'normas',
+                relative_path: 'docs/wiki/normas',
+                kind: 'dir',
+                size_bytes: null,
+                children: [
+                  { file_id: 'f_wiki_n1', name: 'lei-9605-crimes-ambientais.md', relative_path: 'docs/wiki/normas/lei-9605-crimes-ambientais.md', kind: 'file', size_bytes: 2140 },
+                  { file_id: 'f_wiki_n2', name: 'conama-420-solo.md', relative_path: 'docs/wiki/normas/conama-420-solo.md', kind: 'file', size_bytes: 1830 },
+                ],
+              },
+            ],
+          },
+        ],
+      },
       { file_id: 'f_relatorio', name: 'relatorio.md', relative_path: 'relatorio.md', kind: 'file', size_bytes: 12880 },
       { file_id: 'f_agents', name: 'AGENTS.md', relative_path: 'AGENTS.md', kind: 'file', size_bytes: 2103 },
     ]);
@@ -802,6 +885,19 @@ export class ProjectStore {
       // F4 — personas de sistema (também semeadas no store real): "Analista de Dados"
       // (local_strict) e "Analista de Dados Públicos" (pode usar nuvem).
       ...buildSystemPersonas(iso(-30 * DAY)),
+    ];
+
+    // F3 — wiki OKF de exemplo já registrada (preview:web) para exercitar a aba Conhecimento.
+    this.knowledgeBundles = [
+      KnowledgeBundle.parse({
+        bundle_id: 'kb_marola_wiki',
+        project_id: 'proj_marola',
+        name: 'Legislação Ambiental',
+        root_path: '~/Casos/operacao-marola/docs/wiki',
+        root_relative_path: 'docs/wiki',
+        doc_count: 4,
+        registered_at: iso(-3 * DAY),
+      }),
     ];
 
     // F4 — uma fonte de dados de exemplo para exercitar a aba "Dados" e os artefatos na :5181.

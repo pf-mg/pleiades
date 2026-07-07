@@ -291,6 +291,7 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
             streaming?: boolean;
             model?: string;
             inference_path?: ChatMessage['inference_path'];
+            bundle_sources?: string[];
           };
           setMessages((all) => {
             const list = all[sid] ? [...all[sid]!] : [];
@@ -312,8 +313,12 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
                 permission_request_ids: [],
                 artifact_ids: [],
               });
-            } else if (typeof p.content === 'string') {
-              list[idx] = { ...list[idx]!, content: p.content };
+            } else {
+              const next = { ...list[idx]! };
+              if (typeof p.content === 'string') next.content = p.content;
+              // F3 — bloco 📚 Fontes: chega num evento próprio ao final do turno agêntico.
+              if (Array.isArray(p.bundle_sources)) next.bundle_sources = p.bundle_sources;
+              list[idx] = next;
             }
             return { ...all, [sid]: list };
           });
