@@ -39,22 +39,30 @@ describe('ProjectStore — personas de sistema (F4)', () => {
 });
 
 describe('ProjectStore — fontes de dados (F4)', () => {
-  it('registra, lista, atualiza e remove uma fonte', () => {
+  const source = (projectId: string, relativePath: string, viewName: string) => ({
+    source_id: `src_${viewName}`,
+    project_id: projectId,
+    relative_path: relativePath,
+    format: 'csv' as const,
+    view_name: viewName,
+    registered_at: new Date().toISOString(),
+    last_refreshed_at: null,
+    row_count: null,
+  });
+
+  it('adiciona (auto-registro), atualiza por source_id e lista uma fonte', () => {
     const store = new ProjectStore();
-    const created = store.registerDataSource('proj_marola', 'dados/novo.csv');
-    expect(created.view_name).toBe('novo');
+    const created = store.addDataSource(source('proj_marola', 'dados/novo.csv', 'novo'));
     expect(store.listDataSources('proj_marola').some((d) => d.source_id === created.source_id)).toBe(true);
 
-    const refreshed = store.refreshDataSource(created.source_id);
-    expect(refreshed.source_id).toBe(created.source_id);
-
-    store.removeDataSource(created.source_id);
-    expect(store.listDataSources('proj_marola').some((d) => d.source_id === created.source_id)).toBe(false);
+    const updated = store.addDataSource({ ...created, row_count: 42 });
+    expect(updated.row_count).toBe(42);
+    expect(store.listDataSources('proj_marola').filter((d) => d.source_id === created.source_id)).toHaveLength(1);
   });
 
   it('isola fontes por projeto', () => {
     const store = new ProjectStore();
-    store.registerDataSource('proj_a', 'x.csv');
+    store.addDataSource(source('proj_a', 'x.csv', 'x'));
     expect(store.listDataSources('proj_b')).toHaveLength(0);
   });
 });

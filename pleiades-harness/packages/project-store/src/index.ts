@@ -467,33 +467,12 @@ export class ProjectStore {
   getDataSource(sourceId: string): DataSource | undefined {
     return this.dataSources.find((d) => d.source_id === sourceId);
   }
-  registerDataSource(projectId: string, relativePath: string): DataSource {
-    const base = relativePath.replace(/[/\\]+$/, '').split(/[/\\]/).pop() ?? 'fonte';
-    const ext = (base.split('.').pop() ?? '').toLowerCase();
-    const format = (['csv', 'parquet', 'xlsx', 'sqlite'].includes(ext) ? ext : 'csv') as DataSource['format'];
-    const view = base.replace(/\.[^.]+$/, '').toLowerCase().replace(/[^a-z0-9_]/g, '_') || 'fonte';
-    const source: DataSource = {
-      source_id: uid('src'),
-      project_id: projectId,
-      relative_path: relativePath,
-      format,
-      view_name: view,
-      registered_at: iso(),
-      last_refreshed_at: iso(),
-      row_count: 1234,
-    };
-    this.dataSources.push(source);
+  addDataSource(source: DataSource): DataSource {
+    // Registro é mecânica interna (auto-registro por menção/aba Dados) — sem API manual na UI.
+    const i = this.dataSources.findIndex((d) => d.source_id === source.source_id);
+    if (i >= 0) this.dataSources[i] = structuredClone(source);
+    else this.dataSources.push(structuredClone(source));
     return structuredClone(source);
-  }
-  removeDataSource(sourceId: string): void {
-    this.dataSources = this.dataSources.filter((d) => d.source_id !== sourceId);
-  }
-  refreshDataSource(sourceId: string): DataSource {
-    const src = this.dataSources.find((d) => d.source_id === sourceId);
-    if (!src) throw new Error('Fonte não encontrada.');
-    src.last_refreshed_at = iso();
-    src.row_count = (src.row_count ?? 1000) + 1;
-    return structuredClone(src);
   }
 
   /* ── rotinas em batch (F6 — mock em memória, mesma superfície do JsonStore) ── */

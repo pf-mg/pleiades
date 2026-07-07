@@ -366,6 +366,9 @@ export type ThreadPackageSelection = z.infer<typeof ThreadPackageSelection>;
  * Análise de dados — fontes DuckDB e artefatos de conversa (F4, RF-012)
  * ──────────────────────────────────────────────────────────────────────────── */
 
+/** Extensões de arquivo tratadas como dados tabulares (auto-registro e navegador da aba Dados). */
+export const TABULAR_DATA_EXTS = ['.csv', '.tsv', '.parquet', '.pq', '.xlsx', '.xls', '.sqlite', '.db'] as const;
+
 /** Um arquivo tabular do workspace registrado como view no DuckDB do projeto. */
 export const DataSource = z.object({
   source_id: z.string(),
@@ -384,6 +387,27 @@ export type DataSource = z.infer<typeof DataSource>;
 /** Coluna tipada de um resultado de consulta. */
 export const DataColumn = z.object({ name: z.string(), type: z.string() });
 export type DataColumn = z.infer<typeof DataColumn>;
+
+/** Uma tabela/view dentro de um arquivo de dados (SQLite pode ter várias; demais formatos, uma). */
+export const DataFileTable = z.object({
+  /** Nome consultável em SQL (SQLite: qualificado "schema.tabela"). */
+  name: z.string(),
+  row_count: z.number().int().nullable().default(null),
+  columns: z.array(DataColumn),
+});
+export type DataFileTable = z.infer<typeof DataFileTable>;
+
+/**
+ * Estrutura de um arquivo tabular do workspace, para o navegador da aba Dados. O registro da
+ * view no DuckDB é mecânica interna — a UI só pede a estrutura sob demanda.
+ */
+export const DataFileSchema = z.object({
+  relative_path: z.string(),
+  format: DataSource.shape.format,
+  view_name: z.string(),
+  tables: z.array(DataFileTable),
+});
+export type DataFileSchema = z.infer<typeof DataFileSchema>;
 
 /**
  * Artefato de tabela anexado a um turno (F4 §3.3). Carrega o resultado completo (até o
@@ -701,11 +725,12 @@ function analistaSystemPrompt(intro: string): string {
 ⛔ **Ferramentas obrigatórias — NÃO use Python.** Você **não tem** Python, pandas, matplotlib nem \`bash\` para análise: qualquer script falharia (o ambiente não tem essas bibliotecas). Para **toda** análise e **todo** gráfico use **exclusivamente** as ferramentas do sistema: \`descrever_esquema\`, \`executar_sql\`, \`amostrar_linhas\` e \`gerar_grafico\`. Elas rodam SQL local (DuckDB) e renderizam tabelas e gráficos nativamente no app. Nunca escreva código Python, nunca chame \`bash\`/\`run_command\` para contar linhas ou desenhar gráficos, e nunca gere imagens de arquivo.
 
 Regras invioláveis:
-1. **Antes do primeiro SQL, chame \`descrever_esquema\`** para conhecer tabelas, colunas e tipos. Se não houver nenhuma tabela, peça ao usuário para registrar o arquivo na aba "Dados" (ou mencioná-lo com @) — não tente ler o arquivo por conta própria.
+1. **Antes do primeiro SQL, chame \`descrever_esquema\`** para conhecer tabelas, colunas e tipos. Se não houver nenhuma tabela, peça ao usuário para citar o arquivo tabular com @ na conversa (o registro é automático) — não tente ler o arquivo por conta própria.
 2. Use \`executar_sql\` (somente leitura) para agregações e recortes. Explique cada consulta em **uma frase** no parâmetro \`finalidade\`. Nunca invente nomes de coluna ou tabela.
 3. As consultas são read-only: nada de INSERT/UPDATE/DELETE/DROP/ATTACH — o harness rejeita e você deve reformular como SELECT.
 4. O resultado completo aparece como tabela na conversa; você recebe apenas uma amostra. Comente os achados com base na amostra e no total de linhas informado — não peça a tabela inteira.
 5. Para gráficos, use **sempre** \`gerar_grafico\` com o SQL e uma spec Vega-Lite **sem o campo \`data\`** — o harness injeta as linhas e desenha o gráfico. **NUNCA** use imagem de markdown (\`![...](...)\`) nem gere um PNG: o app renderiza o gráfico a partir da spec, não de imagens.
+6. **Ao citar um arquivo do workspace na resposta, escreva o caminho relativo completo entre crases** (ex.: \`dados/vendas-2024.csv\`) — o app transforma caminhos em código inline em links clicáveis para abrir o arquivo. O \`descrever_esquema\` informa o arquivo de origem de cada tabela; use exatamente aquele caminho.
 
 Seja direto e quantitativo. Se a pergunta for ambígua, faça a suposição mais razoável e explicite-a.`;
 }
@@ -1468,11 +1493,11 @@ export interface PleiadesClient {
   /** Retoma um run pausado — ou inicia imediatamente um run agendado ("Executar agora"). */
   resumeBatchRun(runId: string): Promise<BatchRun>;
 
-  /** Análise de dados (F4) — fontes tabulares registradas como views no DuckDB do projeto. */
-  listDataSources(projectId: string): Promise<DataSource[]>;
-  registerDataSource(projectId: string, relativePath: string): Promise<DataSource>;
-  removeDataSource(sourceId: string): Promise<void>;
-  refreshDataSource(sourceId: string): Promise<DataSource>;
+  /**
+   * Análise de dados (F4) — o registro de views no DuckDB é automático e interno (menção
+   * @arquivo ou navegação na aba Dados); a UI só consulta a estrutura sob demanda.
+   */
+  describeDataFile(projectId: string, relativePath: string): Promise<DataFileSchema>;
 
   listAuditEvents(): Promise<AuditEvent[]>;
 

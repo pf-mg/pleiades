@@ -117,20 +117,35 @@ function withTimeout(promise, ms, onTimeout) {
  * (`CREATE TABLE ...`) é incluído para o modelo identificar chaves estrangeiras e montar JOINs
  * entre tabelas relacionadas sem inventar relação por nome de coluna.
  */
-const INTERNAL_TABLE = '__pleiades_sqlite_sources__';
+const INTERNAL_TABLES = ['__pleiades_sqlite_sources__', '__pleiades_sources__'];
+
+/** Mapa view/schema → arquivo de origem no workspace (gravado pelo analysisEngine ao registrar). */
+async function loadSourcePaths(connection) {
+  try {
+    const reader = await connection.runAndReadAll('SELECT view_name, relative_path FROM __pleiades_sources__');
+    return new Map(reader.getRowsJS().map(([v, p]) => [String(v), String(p)]));
+  } catch {
+    return new Map(); // banco antigo sem a tabela de metadados — segue sem os caminhos
+  }
+}
 
 export async function describeSchema() {
   const { connection, sqliteSourceFiles } = await openReadOnly();
   const mainReader = await connection.runAndReadAll('SELECT current_database()');
   const mainCatalog = String(mainReader.getRowsJS()[0][0]);
+  const sourcePaths = await loadSourcePaths(connection);
 
+  // duckdb_tables() NÃO inclui views — e toda fonte CSV/Parquet/XLSX é registrada como VIEW.
+  // Une com duckdb_views() (sem as internas do catálogo) para listar as duas coisas.
   const tablesReader = await connection.runAndReadAll(
-    "SELECT database_name, table_name FROM duckdb_tables() WHERE database_name != 'system' ORDER BY database_name, table_name",
+    "SELECT database_name, table_name FROM duckdb_tables() WHERE database_name != 'system' " +
+      "UNION ALL SELECT database_name, view_name FROM duckdb_views() WHERE NOT internal AND database_name != 'system' " +
+      'ORDER BY 1, 2',
   );
   const entries = tablesReader
     .getRowsJS()
     .map((r) => ({ db: String(r[0]), table: String(r[1]) }))
-    .filter((e) => !(e.db === mainCatalog && e.table === INTERNAL_TABLE));
+    .filter((e) => !(e.db === mainCatalog && INTERNAL_TABLES.includes(e.table)));
 
   const lines = [];
   for (const { db, table } of entries) {
@@ -159,14 +174,16 @@ export async function describeSchema() {
         /* best-effort — segue sem o DDL se a leitura de sqlite_master falhar */
       }
     }
+    // Caminho do arquivo de origem: conecta a view ao arquivo que o usuário citou (@arquivo).
+    const sourcePath = sourcePaths.get(db === mainCatalog ? table : db);
     lines.push(
-      `- ${displayName}${count != null ? ` (${count} linhas)` : ''}: ${cols.join(', ')}` +
+      `- ${displayName}${sourcePath ? ` (arquivo "${sourcePath}")` : ''}${count != null ? ` (${count} linhas)` : ''}: ${cols.join(', ')}` +
         (ddl ? `\n  DDL original (chaves estrangeiras): ${String(ddl).replace(/\s+/g, ' ').trim()}` : ''),
     );
   }
   const text = entries.length
     ? `Tabelas/views disponíveis (fontes SQLite usam nome qualificado "schema.tabela" — use-o em JOINs entre tabelas relacionadas):\n${lines.join('\n')}`
-    : 'Nenhuma fonte de dados registrada neste projeto. Registre um arquivo na aba "Dados".';
+    : 'Nenhuma fonte de dados disponível neste projeto ainda. Peça ao usuário para citar o arquivo tabular com @ na conversa (o registro é automático) ou para adicionar um CSV/Parquet/XLSX/SQLite à pasta do projeto.';
   return { model_text: text, artifact: null };
 }
 

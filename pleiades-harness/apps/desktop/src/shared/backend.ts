@@ -575,22 +575,31 @@ export function createBackend(): Backend {
       return store.checkToolRequirements(toolId);
     },
 
-    async listDataSources(projectId) {
-      return store.listDataSources(projectId);
-    },
-    async registerDataSource(projectId, relativePath) {
-      const source = store.registerDataSource(projectId, relativePath);
-      store.pushAudit('data.register', `Fonte de dados "${source.view_name}" (${relativePath}) registrada`, 'notice');
-      return source;
-    },
-    async removeDataSource(sourceId) {
-      store.removeDataSource(sourceId);
-      store.pushAudit('data.remove', `Fonte de dados ${sourceId} removida`, 'notice');
-    },
-    async refreshDataSource(sourceId) {
-      const source = store.refreshDataSource(sourceId);
-      store.pushAudit('data.refresh', `Fonte de dados "${source.view_name}" atualizada`, 'info');
-      return source;
+    async describeDataFile(projectId, relativePath) {
+      // Mock: sem DuckDB no preview — devolve uma estrutura plausível para a aba Dados.
+      void projectId;
+      const base = relativePath.split('/').pop() ?? relativePath;
+      const ext = base.includes('.') ? base.slice(base.lastIndexOf('.') + 1).toLowerCase() : 'csv';
+      const format = (['csv', 'parquet', 'xlsx'].includes(ext) ? ext : ext === 'pq' ? 'parquet' : ext === 'xls' ? 'xlsx' : ['sqlite', 'db', 'duckdb'].includes(ext) ? 'sqlite' : 'csv') as 'csv' | 'parquet' | 'xlsx' | 'sqlite';
+      const viewName = base.replace(/\.[^.]+$/, '').toLowerCase().replace(/[^a-z0-9_]/g, '_') || 'fonte';
+      const columns = [
+        { name: 'id', type: 'BIGINT' },
+        { name: 'nome', type: 'VARCHAR' },
+        { name: 'valor', type: 'DOUBLE' },
+        { name: 'data', type: 'DATE' },
+      ];
+      return {
+        relative_path: relativePath,
+        format,
+        view_name: viewName,
+        tables:
+          format === 'sqlite'
+            ? [
+                { name: `${viewName}.clientes`, row_count: 128, columns },
+                { name: `${viewName}.pedidos`, row_count: 1043, columns },
+              ]
+            : [{ name: viewName, row_count: 512, columns }],
+      };
     },
 
     /* ── Rotinas em batch (F6 — runner mock: mesma orquestração, respostas simuladas) ── */
