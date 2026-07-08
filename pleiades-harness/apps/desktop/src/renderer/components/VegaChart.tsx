@@ -1,16 +1,23 @@
-import { useEffect, useRef, useState } from 'react';
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { Check, Download, Image as ImageIcon } from 'lucide-react';
 
+export interface VegaChartHandle {
+  exportPng: () => Promise<void>;
+  copyImage: () => Promise<void>;
+}
+
 /**
- * Renderiza uma spec Vega-Lite como gráfico (canvas), CSP-safe, com menu de hover
- * (copiar imagem / baixar PNG). Autossuficiente — usado tanto pelo artefato de gráfico
- * (ChartCard) quanto por blocos ```vega-lite``` dentro da resposta em markdown.
+ * Renderiza uma spec Vega-Lite como gráfico (canvas), CSP-safe. Expõe `exportPng`/`copyImage`
+ * via ref para que o cabeçalho do painel (ChartCard) possa acioná-los, além de exibir seus
+ * próprios botões de hover quando `showActions` não é desativado (uso em blocos
+ * ```vega-lite``` soltos na resposta em markdown).
  *
  * A CSP do app bloqueia `unsafe-eval`; o Vega compila expressões via `new Function()`. Por
  * isso usamos `ast: true` + `expressionInterpreter` (interpretador de AST) — sem isso o
  * gráfico quebra também no Electron empacotado.
  */
-export function VegaChart({ spec }: { spec: Record<string, unknown> }): JSX.Element {
+export const VegaChart = forwardRef<VegaChartHandle, { spec: Record<string, unknown>; showActions?: boolean }>(
+  function VegaChart({ spec, showActions = true }, forwardedRef): JSX.Element {
   const ref = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<{ toImageURL: (t: string) => Promise<string>; finalize: () => void } | null>(null);
   const [failed, setFailed] = useState(false);
@@ -69,6 +76,8 @@ export function VegaChart({ spec }: { spec: Record<string, unknown> }): JSX.Elem
     }
   };
 
+  useImperativeHandle(forwardedRef, () => ({ exportPng, copyImage }));
+
   if (failed) {
     // Fallback: spec inválida → mostra os dados embutidos como tabela simples, se houver.
     const values = (spec as { data?: { values?: Record<string, unknown>[] } })?.data?.values ?? [];
@@ -103,33 +112,36 @@ export function VegaChart({ spec }: { spec: Record<string, unknown> }): JSX.Elem
 
   return (
     <div className="chart-figure">
-      <div className="chart-actions">
-        <button
-          className={`msg-action${copied ? ' copied' : ''}`}
-          onClick={(e) => {
-            e.currentTarget.blur();
-            void copyImage();
-          }}
-          title={copied ? 'Imagem copiada' : 'Copiar imagem'}
-          aria-label={copied ? 'Imagem copiada' : 'Copiar imagem'}
-        >
-          {copied ? <Check size={14} /> : <ImageIcon size={14} />}
-          <span>{copied ? 'Copiada' : 'Copiar imagem'}</span>
-        </button>
-        <button
-          className="msg-action"
-          onClick={(e) => {
-            e.currentTarget.blur();
-            void exportPng();
-          }}
-          title="Baixar PNG"
-          aria-label="Baixar PNG"
-        >
-          <Download size={14} />
-          <span>PNG</span>
-        </button>
-      </div>
+      {showActions && (
+        <div className="chart-actions">
+          <button
+            className={`msg-action${copied ? ' copied' : ''}`}
+            onClick={(e) => {
+              e.currentTarget.blur();
+              void copyImage();
+            }}
+            title={copied ? 'Imagem copiada' : 'Copiar imagem'}
+            aria-label={copied ? 'Imagem copiada' : 'Copiar imagem'}
+          >
+            {copied ? <Check size={14} /> : <ImageIcon size={14} />}
+            <span>{copied ? 'Copiada' : 'Copiar imagem'}</span>
+          </button>
+          <button
+            className="msg-action"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              void exportPng();
+            }}
+            title="Baixar PNG"
+            aria-label="Baixar PNG"
+          >
+            <Download size={14} />
+            <span>PNG</span>
+          </button>
+        </div>
+      )}
       <div ref={ref} className="chart-embed" />
     </div>
   );
-}
+  },
+);

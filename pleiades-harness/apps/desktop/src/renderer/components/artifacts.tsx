@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -8,6 +8,7 @@ import {
   Download,
   FileDiff as FileDiffIcon,
   Globe,
+  Image as ImageIcon,
   KeyRound,
   ShieldQuestion,
   Table as TableIcon,
@@ -19,18 +20,35 @@ import {
 import type { ApprovalScope, ChartArtifact, DataTableArtifact, DiffProposal, PermissionRequest } from '@pleiades/contracts';
 import type { PermView, ToolCallView } from '../store';
 import { Spinner } from './common';
-import { VegaChart } from './VegaChart';
+import { VegaChart, type VegaChartHandle } from './VegaChart';
 
 /** Artefato de gráfico Vega-Lite (F4 fase 2): render CSP-safe (VegaChart) + toggle do SQL. */
 export function ChartCard({ artifact }: { artifact: ChartArtifact }): JSX.Element {
   const [showSql, setShowSql] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const chartRef = useRef<VegaChartHandle | null>(null);
   return (
     <div className="data-artifact">
       <div className="tool-head" style={{ borderBottom: '1px solid var(--line)' }}>
         <BarChart3 size={15} color="var(--blue)" />
         <span className="tn">Gráfico</span>
+        <span className="targs" style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
+          <button
+            className="btn ghost sm"
+            onClick={async () => {
+              await chartRef.current?.copyImage();
+              setCopied(true);
+              window.setTimeout(() => setCopied(false), 1500);
+            }}
+          >
+            {copied ? <Check size={13} /> : <ImageIcon size={13} />} {copied ? 'Copiada' : 'Copiar imagem'}
+          </button>
+          <button className="btn ghost sm" onClick={() => void chartRef.current?.exportPng()}>
+            <Download size={13} /> PNG
+          </button>
+        </span>
       </div>
-      <VegaChart spec={artifact.vega_lite_spec as Record<string, unknown>} />
+      <VegaChart ref={chartRef} spec={artifact.vega_lite_spec as Record<string, unknown>} showActions={false} />
       <div className="data-table-foot">
         <button className="sql-toggle" onClick={() => setShowSql((v) => !v)} aria-expanded={showSql}>
           <ChevronRight size={12} style={{ transform: showSql ? 'rotate(90deg)' : 'none', transition: 'transform .2s' }} />

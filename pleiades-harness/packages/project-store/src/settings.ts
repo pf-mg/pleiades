@@ -6,6 +6,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import type { PromptInjectionMode } from '@pleiades/contracts';
 import { dataDir } from './json-store.js';
 
 export interface HarnessSettings {
@@ -25,6 +26,17 @@ export interface HarnessSettings {
   analysisSampleLimit?: number;
   /** F4 — timeout, em segundos, de cada consulta SQL (UI-editable). */
   analysisTimeoutSeconds?: number;
+  /** F8 — modo global da checagem contra prompt injection (UI-editable). */
+  promptInjectionMode?: PromptInjectionMode;
+}
+
+/** F8 — default recomendado: bloquear achados de alto risco. */
+export const DEFAULT_PROMPT_INJECTION_MODE: PromptInjectionMode = 'block_high';
+
+const PROMPT_INJECTION_MODES: readonly PromptInjectionMode[] = ['off', 'warn', 'block_high'];
+
+export function isPromptInjectionMode(value: unknown): value is PromptInjectionMode {
+  return typeof value === 'string' && (PROMPT_INJECTION_MODES as readonly string[]).includes(value);
 }
 
 /** Default Pi turn timeout in seconds, and the allowed range exposed to the UI. */
@@ -57,11 +69,13 @@ export function loadSettings(): HarnessSettings {
     /* first run */
   }
   // Environment overrides (parity with the Python node's env-driven config).
+  const envInjection = process.env.PLEIADES_PROMPT_INJECTION_MODE;
   return {
     ...onDisk,
     apiUrl: process.env.PLEIADES_API_URL || onDisk.apiUrl,
     nodeToken: process.env.PLEIADES_NODE_TOKEN || onDisk.nodeToken,
     ollamaUrl: process.env.OLLAMA_URL || onDisk.ollamaUrl || 'http://127.0.0.1:11434',
+    promptInjectionMode: isPromptInjectionMode(envInjection) ? envInjection : onDisk.promptInjectionMode,
   };
 }
 

@@ -41,6 +41,7 @@ import {
   type ModelEndpoint,
   type Persona,
   type Project,
+  type PromptInjectionScanResult,
   type PromptTemplate,
   PROVIDER_KEY_IDS,
   PROVIDER_KEY_OPTIONS,
@@ -71,6 +72,8 @@ import {
 import { changedFiles, commit as gitCommitTree, getGitState, initRepo } from '@pleiades/project-store/git';
 import {
   DEFAULT_ANALYSIS_ROW_LIMIT,
+  DEFAULT_PROMPT_INJECTION_MODE,
+  isPromptInjectionMode,
   DEFAULT_ANALYSIS_SAMPLE_LIMIT,
   DEFAULT_ANALYSIS_TIMEOUT_SECONDS,
   DEFAULT_PI_TIMEOUT_SECONDS,
@@ -89,6 +92,13 @@ import {
 import { checkToolRequirements } from '@pleiades/project-store/tool-requirements';
 import { systemToolRegistryEntries } from '@pleiades/project-store/system-tools';
 import type { Backend } from '@shared/backend';
+import {
+  PI_UNTRUSTED_CONTENT_INSTRUCTION,
+  effectivePromptInjectionPolicy,
+  scanPromptInjection,
+  summarizeFindings,
+  wrapUntrustedContent,
+} from './promptInjectionGuard';
 import { PiHarness, augmentedPath } from './piHarness';
 import { ensureToolsExtension, pruneToolRegistries } from './piToolsShim';
 import { dataToolsDir, describeFile, refreshView, registerView } from './analysisEngine';
@@ -122,6 +132,8 @@ export function createRealBackend(): Backend {
       analysisRowLimit: s.analysisRowLimit ?? DEFAULT_ANALYSIS_ROW_LIMIT,
       analysisSampleLimit: s.analysisSampleLimit ?? DEFAULT_ANALYSIS_SAMPLE_LIMIT,
       analysisTimeoutSeconds: s.analysisTimeoutSeconds ?? DEFAULT_ANALYSIS_TIMEOUT_SECONDS,
+      promptInjectionMode: s.promptInjectionMode ?? DEFAULT_PROMPT_INJECTION_MODE,
+      promptInjectionMandatoryForLocalStrict: true,
     };
   };
 
@@ -196,7 +208,14 @@ export function createRealBackend(): Backend {
   const BASE_SYSTEM_PROMPT = 'Você é o PLEIADES, um assistente técnico local. Responda no idioma do usuário, de forma objetiva.';
 
   /** Compose the prompt sent to the model: history + @-mention file contents (RF-011). */
-  function buildTurns(session: Session, history: ChatMessage[], input: SendMessageInput, project?: Project, persona?: Persona): ChatTurn[] {
+  function buildTurns(
+    session: Session,
+    history: ChatMessage[],
+    input: SendMessageInput,
+    project?: Project,
+    persona?: Persona,
+    attachmentBlocks?: Map<string, string>,
+  ): ChatTurn[] {
     // Instruções globais (e do projeto, se houver) vêm primeiro — mesmo espírito de
     // AGENTS.md/CLAUDE.md — seguidas da persona, espelhando o caminho Pi, onde
     // --append-system-prompt também precede os context files do projeto (F1 §4.3).
@@ -222,9 +241,17 @@ export function createRealBackend(): Backend {
     if (project && attached.length > 0) {
       const blocks: string[] = [];
       for (const mention of attached) {
+        // F8 — o pré-flight já leu/scanneou os anexos; reutiliza os blocos encapsulados
+        // para não ler arquivos grandes duas vezes.
+        const pre = attachmentBlocks?.get(mention.relative_path);
+        if (pre !== undefined) {
+          blocks.push(pre);
+          continue;
+        }
         const res = readMention(project.root_path, mention.relative_path);
         if (res.ok) {
-          blocks.push(`### ${mention.relative_path}${res.truncated ? ' (truncado)' : ''}\n\`\`\`\n${res.text}\n\`\`\``);
+          // F8 §9 — conteúdo de arquivo entra sempre delimitado como dado não confiável.
+          blocks.push(`### ${mention.relative_path}${res.truncated ? ' (truncado)' : ''}\n${wrapUntrustedContent(mention.relative_path, res.text)}`);
         } else {
           blocks.push(`### ${mention.relative_path}\n(não foi possível ler: ${res.reason})`);
         }
@@ -419,6 +446,81 @@ export function createRealBackend(): Backend {
     }
   }
 
+  /**
+   * F8 — pré-flight de anexos: lê e scanneia cada `@arquivo` anexado ANTES de qualquer
+   * rota de inferência (Pi, Ollama direto, PLEIADES Server). Retorna os blocos já
+   * encapsulados para buildTurns() reutilizar (evita ler arquivos grandes duas vezes)
+   * e a lista de scans bloqueados; quem chama decide abortar o turno.
+   */
+  function preflightAttachments(
+    session: Session,
+    input: SendMessageInput,
+    project: Project,
+  ): { blockedScans: PromptInjectionScanResult[]; attachmentBlocks: Map<string, string> } {
+    const attachmentBlocks = new Map<string, string>();
+    const blockedScans: PromptInjectionScanResult[] = [];
+    const attached = input.mentions.filter((m) => m.attach);
+    if (attached.length === 0) return { blockedScans, attachmentBlocks };
+    const policy = effectivePromptInjectionPolicy({
+      configuredMode: loadSettings().promptInjectionMode ?? DEFAULT_PROMPT_INJECTION_MODE,
+      projectSecrecy: project.secrecy_profile,
+      inferencePath: session.inference_path,
+      hasUntrustedContent: true,
+    });
+    for (const mention of attached) {
+      const rel = mention.relative_path;
+      const res = readMention(project.root_path, rel);
+      if (!res.ok) {
+        attachmentBlocks.set(rel, `### ${rel}\n(não foi possível ler: ${res.reason})`);
+        continue;
+      }
+      if (policy.mode !== 'off') {
+        const scan = scanPromptInjection({
+          sourceKind: 'workspace_file',
+          sourceLabel: rel,
+          text: res.text,
+          mode: policy.mode,
+          mandatory: policy.mandatory,
+        });
+        if (scan.blocked) {
+          blockedScans.push(scan);
+          store.pushAudit(
+            'prompt_injection.block',
+            `Prompt injection bloqueado em "${rel}" (risco ${scan.risk}: ${summarizeFindings(scan)})`,
+            'warning',
+          );
+          continue;
+        }
+        if (scan.risk === 'medium' || scan.risk === 'high') {
+          store.pushAudit(
+            'prompt_injection.warn',
+            `Prompt injection: aviso em "${rel}" (risco ${scan.risk}: ${summarizeFindings(scan)})`,
+            'warning',
+          );
+        }
+      }
+      // Conteúdo permitido segue sempre delimitado como dado não confiável (spec §9).
+      attachmentBlocks.set(rel, `### ${rel}${res.truncated ? ' (truncado)' : ''}\n${wrapUntrustedContent(rel, res.text)}`);
+    }
+    return { blockedScans, attachmentBlocks };
+  }
+
+  /** F8 — mensagem de bloqueio na conversa (spec §5): o turno não vai ao modelo. */
+  function buildBlockedNote(blockedScans: PromptInjectionScanResult[]): string {
+    const lines = [
+      '⚠️ Checagem contra prompt injection bloqueou este conteúdo.',
+      '',
+      ...blockedScans.map((s) => `Fonte: \`${s.source_label}\` · Risco: ${riskLabel(s.risk)} · Motivos: ${summarizeFindings(s)}`),
+      '',
+      'O conteúdo não foi enviado ao modelo. Revise o arquivo ou ajuste a checagem em',
+      'Configurações (projetos sigilosos continuam sempre protegidos).',
+    ];
+    return lines.join('\n');
+  }
+
+  const riskLabel = (risk: PromptInjectionScanResult['risk']): string =>
+    risk === 'high' ? 'alto' : risk === 'medium' ? 'médio' : risk === 'low' ? 'baixo' : 'limpo';
+
   async function runInference(session: Session, input: SendMessageInput): Promise<void> {
     const sid = session.session_id;
     const project = session.project_id ? store.getProject(session.project_id) : undefined;
@@ -441,9 +543,13 @@ export function createRealBackend(): Backend {
     const activeBundles = project
       ? store.listKnowledgeBundles(project.project_id).filter((b) => b.default_active)
       : [];
+    const hasAttachments = input.mentions.some((m) => m.attach);
     const piSystemExtras = [
       globalInstructions || null,
       projectInstructions || null,
+      // F8 §10.2 — o Pi lê @arquivo diretamente; instrução fixa marca anexos/arquivos
+      // do workspace como dados não confiáveis (mitigação enquanto não há encapsulamento).
+      hasAttachments || project ? PI_UNTRUSTED_CONTENT_INSTRUCTION : null,
       activeBundles.length > 0 ? buildOkfNavigationInstructions(activeBundles) : null,
       handoff ? `Resumo de transição da conversa anterior:\n\n${handoff}` : null,
       persona?.system_prompt ?? null,
@@ -456,6 +562,22 @@ export function createRealBackend(): Backend {
     const startedAt = new Date().toISOString();
     startedAtByMessage.set(messageId, startedAt);
     const path = session.inference_path;
+
+    // F8 — pré-flight de anexos antes de QUALQUER rota (Pi, Ollama, Server): scanneia
+    // cada @arquivo anexado; achado bloqueado aborta o turno sem chamar o modelo.
+    let attachmentBlocks: Map<string, string> | undefined;
+    if (project) {
+      const guard = preflightAttachments(session, input, project);
+      if (guard.blockedScans.length > 0) {
+        const note = buildBlockedNote(guard.blockedScans);
+        emit(sid, 'message', { message_id: messageId, role: 'assistant', streaming: false, model: session.model, inference_path: path });
+        emit(sid, 'message', { message_id: messageId, content: note });
+        persistAssistant(sid, messageId, note, session, personaHash);
+        emit(sid, 'done', { message_id: messageId });
+        return;
+      }
+      attachmentBlocks = guard.attachmentBlocks;
+    }
 
     // Project sessions always go through Pi: the project/folder is the harness boundary.
     // Standalone chats may still use the direct local/server paths below.
@@ -533,7 +655,7 @@ export function createRealBackend(): Backend {
 
     if (path === 'local_only') {
       emit(sid, 'message', { message_id: messageId, role: 'assistant', streaming: true, model: session.model, inference_path: path });
-      const turns = buildTurns(session, history, input, project, persona);
+      const turns = buildTurns(session, history, input, project, persona, attachmentBlocks);
       const controller = new AbortController();
       let accumulated = '';
       activeStops.set(sid, () => controller.abort());
@@ -566,7 +688,7 @@ export function createRealBackend(): Backend {
     // Governed path → PLEIADES Server (non-streaming in the MVP, §10A): show progress, deliver.
     if (path === 'pleiades_server' && server.canServe()) {
       emit(sid, 'message', { message_id: messageId, role: 'assistant', streaming: false, model: session.model, inference_path: path });
-      const turns = buildTurns(session, history, input, project, persona);
+      const turns = buildTurns(session, history, input, project, persona, attachmentBlocks);
       const controller = new AbortController();
       activeStops.set(sid, () => controller.abort());
       try {
@@ -998,7 +1120,22 @@ export function createRealBackend(): Backend {
           Math.max(MIN_ANALYSIS_TIMEOUT_SECONDS, Math.round(patch.analysisTimeoutSeconds)),
         );
       }
+      if (patch.promptInjectionMode !== undefined) {
+        if (!isPromptInjectionMode(patch.promptInjectionMode)) {
+          throw new Error(`Modo de checagem contra prompt injection inválido: ${String(patch.promptInjectionMode)}`);
+        }
+        next.promptInjectionMode = patch.promptInjectionMode;
+      }
       const merged = saveSettings(next);
+      if (next.promptInjectionMode !== undefined) {
+        const label =
+          next.promptInjectionMode === 'block_high'
+            ? 'bloquear alto risco'
+            : next.promptInjectionMode === 'warn'
+              ? 'avisar'
+              : 'desligada (exceto contextos sigilosos)';
+        store.pushAudit('settings.update', `Checagem contra prompt injection: ${label}`, 'info');
+      }
       store.pushAudit('settings.update', `Timeout do Pi: ${merged.piTimeoutSeconds ?? DEFAULT_PI_TIMEOUT_SECONDS}s`, 'info');
       return appSettings();
     },
