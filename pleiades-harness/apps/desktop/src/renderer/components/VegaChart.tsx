@@ -16,6 +16,24 @@ export interface VegaChartHandle {
  * isso usamos `ast: true` + `expressionInterpreter` (interpretador de AST) — sem isso o
  * gráfico quebra também no Electron empacotado.
  */
+/** Fallback quando a spec do modelo não define tamanho — evita depender de autosize. */
+const DEFAULT_CHART_WIDTH = 560;
+const DEFAULT_CHART_HEIGHT = 320;
+
+/**
+ * O modelo às vezes pede `autosize: "fit-y"`/`"fit"` sem definir `width`/`height`. O Vega-Lite
+ * precisa medir o container no momento do embed para resolver o "fit"; nesse layout (dentro de
+ * um card recém-montado) a medição às vezes captura o container antes do layout estabilizar,
+ * produzindo um canvas de poucos px de largura (gráfico "vazio"). Como o CSS
+ * (`.chart-embed canvas { max-width:100%; height:auto }`) já cuida do responsivo, ignoramos o
+ * autosize do modelo e usamos um tamanho fixo — o Vega-Lite dimensiona a partir daí de forma
+ * previsível, e o CSS encolhe para caber no card se precisar.
+ */
+function prepareSpec(spec: Record<string, unknown>): Record<string, unknown> {
+  const { autosize: _autosize, ...rest } = spec;
+  return { width: DEFAULT_CHART_WIDTH, height: DEFAULT_CHART_HEIGHT, ...rest };
+}
+
 export const VegaChart = forwardRef<VegaChartHandle, { spec: Record<string, unknown>; showActions?: boolean }>(
   function VegaChart({ spec, showActions = true }, forwardedRef): JSX.Element {
     const ref = useRef<HTMLDivElement | null>(null);
@@ -33,7 +51,7 @@ export const VegaChart = forwardRef<VegaChartHandle, { spec: Record<string, unkn
             import('vega-interpreter'),
           ]);
           if (cancelled || !ref.current) return;
-          const result = await embed(ref.current, spec, {
+          const result = await embed(ref.current, prepareSpec(spec), {
             actions: false,
             renderer: 'canvas',
             ast: true,
