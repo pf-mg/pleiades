@@ -244,6 +244,21 @@ do modelo que "nenhuma fonte estava registrada". Mudanças:
   `__pleiades_sources__`, gravada pelo `analysisEngine`), para o modelo conectar a menção
   `@arquivo` ao nome sanitizado da view.
 
+### Guidance de análise desacoplada da persona (relato de usabilidade, jul/2026)
+Relato de uso real: usuário abriu conversa sem trocar para a persona "Analista de Dados" num
+projeto com muitos CSVs registrados; a resposta veio ruim e lenta. Causa: as ferramentas do
+sistema já entravam no turno via `hasData` (`resolveToolsForSession`), mas as regras de uso
+(schema-first, proibição de Python/`bash`) só existiam no `system_prompt` da persona — sem
+trocar de persona, o modelo tinha as ferramentas mas não a instrução. Correção:
+- `DATA_ANALYSIS_GUIDANCE` (`packages/contracts/src/index.ts`) extraída do corpo comum das
+  personas de sistema como constante exportada; `analistaSystemPrompt` passou a compô-la.
+- `realBackend.ts`: `sessionHasDataTools` (mesmo critério do `hasData` de
+  `resolveToolsForSession`) decide se o turno via Pi injeta `DATA_ANALYSIS_GUIDANCE` em
+  `piSystemExtras` quando a persona ativa **não** é `psn_system_analista`/
+  `psn_system_analista_publicos` (que já a embutem) — cobre também a primeira menção `@arquivo`
+  tabular no turno (antes do `autoRegisterWorkspaceData` rodar). Assim qualquer conversa com
+  dados no projeto recebe a orientação correta, ad-hoc ou não.
+
 ### Verificação feita
 - vitest: guarda SQL (aceita/rejeita), `systemToolRegistryEntries`, seed idempotente da persona de
   sistema e não-remoção, CRUD de `DataSource` no mock — 35 testes verdes.

@@ -739,11 +739,15 @@ export const SYSTEM_TOOL_IDS = [
 export const SYSTEM_PERSONA_ANALISTA_ID = 'psn_system_analista';
 export const SYSTEM_PERSONA_ANALISTA_PUBLICOS_ID = 'psn_system_analista_publicos';
 
-/** Regras de análise comuns às personas de dados; `intro` muda conforme a sensibilidade. */
-function analistaSystemPrompt(intro: string): string {
-  return `${intro}
-
-⛔ **Ferramentas obrigatórias — NÃO use Python.** Você **não tem** Python, pandas, matplotlib nem \`bash\` para análise: qualquer script falharia (o ambiente não tem essas bibliotecas). Para **toda** análise e **todo** gráfico use **exclusivamente** as ferramentas do sistema: \`descrever_esquema\`, \`executar_sql\`, \`amostrar_linhas\` e \`gerar_grafico\`. Elas rodam SQL local (DuckDB) e renderizam tabelas e gráficos nativamente no app. Nunca escreva código Python, nunca chame \`bash\`/\`run_command\` para contar linhas ou desenhar gráficos, e nunca gere imagens de arquivo.
+/**
+ * Guidance de análise de dados (F4), desacoplada da persona: qualquer turno em que as
+ * ferramentas do sistema (`SYSTEM_TOOL_IDS`) estejam disponíveis — com ou sem a persona
+ * "Analista de Dados" ativa — deve receber estas regras. Sem isso, um turno ad-hoc (projeto
+ * com fontes de dados, mas persona genérica ou nenhuma) tem as ferramentas mas não a instrução
+ * de usá-las (schema-first, nada de Python/bash), o que produzia SQL ruim ou tentativas de
+ * `pandas`/`matplotlib` via `bash` (ver notas de implementação F4 §11).
+ */
+export const DATA_ANALYSIS_GUIDANCE = `⛔ **Ferramentas obrigatórias — NÃO use Python.** Você **não tem** Python, pandas, matplotlib nem \`bash\` para análise: qualquer script falharia (o ambiente não tem essas bibliotecas). Para **toda** análise e **todo** gráfico use **exclusivamente** as ferramentas do sistema: \`descrever_esquema\`, \`executar_sql\`, \`amostrar_linhas\` e \`gerar_grafico\`. Elas rodam SQL local (DuckDB) e renderizam tabelas e gráficos nativamente no app. Nunca escreva código Python, nunca chame \`bash\`/\`run_command\` para contar linhas ou desenhar gráficos, e nunca gere imagens de arquivo.
 
 Regras invioláveis:
 1. **Antes do primeiro SQL, chame \`descrever_esquema\`** para conhecer tabelas, colunas e tipos. Se não houver nenhuma tabela, peça ao usuário para citar o arquivo tabular com @ na conversa (o registro é automático) — não tente ler o arquivo por conta própria.
@@ -754,6 +758,10 @@ Regras invioláveis:
 6. **Ao citar um arquivo do workspace na resposta, escreva o caminho relativo completo entre crases** (ex.: \`dados/vendas-2024.csv\`) — o app transforma caminhos em código inline em links clicáveis para abrir o arquivo. O \`descrever_esquema\` informa o arquivo de origem de cada tabela; use exatamente aquele caminho.
 
 Seja direto e quantitativo. Se a pergunta for ambígua, faça a suposição mais razoável e explicite-a.`;
+
+/** Regras de análise comuns às personas de dados; `intro` muda conforme a sensibilidade. */
+function analistaSystemPrompt(intro: string): string {
+  return `${intro}\n\n${DATA_ANALYSIS_GUIDANCE}`;
 }
 
 /**
