@@ -21,8 +21,17 @@ import { EditProjectModal } from './EditProjectModal';
 import { BRAND_NAME } from '@shared/brand';
 
 export function Sidebar(): JSX.Element {
-  const { projects, sessions, activeSessionId, selectSession, newSession, deleteProject, updateProject, status } =
-    useApp();
+  const {
+    projects,
+    sessions,
+    activeSessionId,
+    selectSession,
+    newSession,
+    deleteProject,
+    deleteSession,
+    updateProject,
+    status,
+  } = useApp();
   const [query, setQuery] = useState('');
   const [showArchived, setShowArchived] = useState(() => {
     try {
@@ -53,6 +62,7 @@ export function Sidebar(): JSX.Element {
   const [editingProject, setEditingProject] = useState<Project | null>(null);
   const [deletingProject, setDeletingProject] = useState<Project | null>(null);
   const [archivingProject, setArchivingProject] = useState<Project | null>(null);
+  const [deletingSession, setDeletingSession] = useState<Session | null>(null);
 
   const toggleShowArchived = (): void => {
     setShowArchived((v) => {
@@ -161,6 +171,7 @@ export function Sidebar(): JSX.Element {
                 s={s}
                 active={s.session_id === activeSessionId}
                 onClick={() => selectSession(s.session_id)}
+                menu={<SessionMenuButton session={s} onDelete={() => setDeletingSession(s)} />}
               />
             ))}
           </div>
@@ -309,6 +320,37 @@ export function Sidebar(): JSX.Element {
           </div>
         </div>
       )}
+      {deletingSession && (
+        <div className="scrim" onMouseDown={() => setDeletingSession(null)}>
+          <div
+            className="modal compact"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-session-title"
+            onMouseDown={(event) => event.stopPropagation()}
+          >
+            <div className="modal-head">
+              <h3 id="delete-session-title">Excluir conversa?</h3>
+              <p>Esta ação remove "{deletingSession.title}" permanentemente.</p>
+            </div>
+            <div className="modal-foot">
+              <button className="btn ghost" onClick={() => setDeletingSession(null)}>
+                Cancelar
+              </button>
+              <button
+                className="btn danger"
+                onClick={() => {
+                  const id = deletingSession.session_id;
+                  setDeletingSession(null);
+                  void deleteSession(id);
+                }}
+              >
+                Excluir conversa
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {archivingProject && (
         <div className="scrim" onMouseDown={() => setArchivingProject(null)}>
           <div
@@ -421,6 +463,47 @@ function ProjectMenuButton({
   );
 }
 
+/** Menu flutuante (⋮) da conversa avulsa — mesmo padrão auto-esconde do ProjectMenuButton. */
+function SessionMenuButton({ session, onDelete }: { session: Session; onDelete: () => void }): JSX.Element {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent): void => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, [open]);
+
+  return (
+    <div className="project-menu session-menu" ref={ref}>
+      <button
+        className="project-menu-trigger"
+        title="Mais ações"
+        aria-label={`Mais ações em ${session.title}`}
+        onClick={() => setOpen((o) => !o)}
+      >
+        <MoreVertical size={14} />
+      </button>
+      {open && (
+        <div className="popover project-menu-popover">
+          <button
+            className="model-opt danger"
+            onClick={() => {
+              setOpen(false);
+              onDelete();
+            }}
+          >
+            <Trash2 size={13} /> Excluir conversa
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function statusLabel(name: string, detail: string): string {
   return `${name} · ${detail}`;
 }
@@ -438,13 +521,27 @@ function SessionRow({
   s,
   active,
   onClick,
+  menu,
 }: {
   s: Session;
   active: boolean;
   onClick: () => void;
+  menu?: React.ReactNode;
 }): JSX.Element {
   return (
-    <button className={`session-row ${pathClass(s.inference_path)}`} data-active={active} onClick={onClick}>
+    <div
+      className={`session-row ${pathClass(s.inference_path)}`}
+      data-active={active}
+      role="button"
+      tabIndex={0}
+      onClick={onClick}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          onClick();
+        }
+      }}
+    >
       <span className="stitle">
         {s.continued_from_session_id && (
           <span className="chain" title="Continuação de outra conversa (resumo de transição)">
@@ -453,6 +550,12 @@ function SessionRow({
         )}
         {s.title}
       </span>
+      {/* cliques no menu não devem selecionar a conversa */}
+      {menu && (
+        <span className="srow-menu" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+          {menu}
+        </span>
+      )}
       <span className="stime">{relativeTime(s.last_activity_at)}</span>
       <span className="spath">
         <PathPill path={s.inference_path} xs />
@@ -460,6 +563,6 @@ function SessionRow({
           {s.model}
         </span>
       </span>
-    </button>
+    </div>
   );
 }

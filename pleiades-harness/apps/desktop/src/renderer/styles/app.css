@@ -377,10 +377,21 @@ select {
   overflow: hidden;
 }
 
-/* session row */
+/* session row + menu hover-revelado (mesmo padrão do project-row), à esquerda do horário */
+.session-row .srow-menu {
+  align-self: center;
+  display: flex;
+}
+.session-row .srow-menu .project-menu-trigger {
+  /* compensa a altura do botão para não esticar a linha */
+  margin: -4px 0;
+}
+.session-row:hover .project-menu-trigger {
+  opacity: 1;
+}
 .session-row {
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template-columns: 1fr auto auto;
   align-items: baseline;
   gap: 8px;
   width: 100%;
