@@ -64,6 +64,8 @@ export function createBackend(): Backend {
     analysisRowLimit: 10_000,
     analysisSampleLimit: 200,
     analysisTimeoutSeconds: 30,
+    promptInjectionMode: 'block_high',
+    promptInjectionMandatoryForLocalStrict: true,
   };
   let mockGlobalInstructions = '';
   const mockProjectInstructions = new Map<string, string>();

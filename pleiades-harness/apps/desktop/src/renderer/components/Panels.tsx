@@ -1026,6 +1026,7 @@ export function SettingsPanel(): JSX.Element {
                 <ShieldCheck size={12} /> Workspace isolado
               </span>
             </SetRow>
+            <PromptInjectionRow />
             <SetRow title="Atualizações automáticas" desc="Controláveis pela TI; configurações e sessões sobrevivem a atualizações.">
               <span className="toggle" data-on />
             </SetRow>
@@ -1218,6 +1219,69 @@ function PiTimeoutRow(): JSX.Element {
           style={{ width: 88, textAlign: 'right' }}
         />
         <span style={{ color: 'var(--faint)', fontSize: 12 }}>{saved ? 'salvo ✓' : 'segundos'}</span>
+      </span>
+    </SetRow>
+  );
+}
+
+/**
+ * F8 — modo global da checagem contra prompt injection. Segmented control com as duas
+ * opções principais + "Desligado" (o piso de segurança de projetos sigilosos permanece).
+ */
+type PromptInjectionModeValue = 'off' | 'warn' | 'block_high';
+function PromptInjectionRow(): JSX.Element {
+  const [mode, setMode] = useState<PromptInjectionModeValue | null>(null);
+  const [saved, setSaved] = useState(false);
+  const [error, setError] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    void getClient()
+      .getSettings()
+      .then((s) => {
+        if (alive) setMode(s.promptInjectionMode);
+      })
+      .catch(() => {
+        if (alive) setError(true);
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const commit = (value: PromptInjectionModeValue): void => {
+    setMode(value);
+    setError(false);
+    void getClient()
+      .saveSettings({ promptInjectionMode: value })
+      .then((s) => {
+        setMode(s.promptInjectionMode);
+        setSaved(true);
+        setTimeout(() => setSaved(false), 1500);
+      })
+      .catch(() => setError(true));
+  };
+
+  return (
+    <SetRow
+      title="Prompt injection"
+      desc="Verifica arquivos, bases de conhecimento e resultados de ferramentas antes de enviar ao modelo. Projetos local_strict continuam protegidos mesmo se desligado."
+    >
+      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+        <span className="seg">
+          <button data-on={mode === 'warn'} disabled={mode === null} onClick={() => commit('warn')}>
+            Avisar
+          </button>
+          <button data-on={mode === 'block_high'} disabled={mode === null} onClick={() => commit('block_high')}>
+            Bloquear alto risco
+          </button>
+          <button data-on={mode === 'off'} disabled={mode === null} onClick={() => commit('off')}>
+            Desligado
+          </button>
+        </span>
+        <span style={{ color: 'var(--faint)', fontSize: 12 }}>
+          {error ? 'erro ao salvar' : saved ? 'salvo ✓' : mode === null ? 'carregando…' : 'obrigatório em conteúdo sigiloso'}
+        </span>
       </span>
     </SetRow>
   );

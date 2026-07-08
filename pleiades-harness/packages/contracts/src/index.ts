@@ -1507,8 +1507,72 @@ export const PROVIDER_KEY_OPTIONS = [
 export type ProviderKeyId = (typeof PROVIDER_KEY_OPTIONS)[number]['id'];
 export const PROVIDER_KEY_IDS = PROVIDER_KEY_OPTIONS.map((p) => p.id) as readonly ProviderKeyId[];
 
+/* ────────────────────────────────────────────────────────────────────────────
+ * F8 — Prompt injection guard (checagem de conteúdo não confiável)
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+export const PromptInjectionMode = z.enum(['off', 'warn', 'block_high']);
+export type PromptInjectionMode = z.infer<typeof PromptInjectionMode>;
+
+export const PromptInjectionRisk = z.enum(['clean', 'low', 'medium', 'high']);
+export type PromptInjectionRisk = z.infer<typeof PromptInjectionRisk>;
+
+export const PromptInjectionFindingCategory = z.enum([
+  'instruction_override',
+  'policy_bypass',
+  'secret_exfiltration',
+  'tool_abuse',
+  'remote_exfiltration',
+  'persistence',
+  'deception',
+  'encoded_or_hidden_text',
+  'benign_instructional_text',
+]);
+export type PromptInjectionFindingCategory = z.infer<typeof PromptInjectionFindingCategory>;
+
+export const PromptInjectionSourceKind = z.enum([
+  'user_message',
+  'workspace_file',
+  'knowledge_bundle',
+  'tool_result',
+  'data_artifact',
+  'batch_item',
+  'web_page',
+]);
+export type PromptInjectionSourceKind = z.infer<typeof PromptInjectionSourceKind>;
+
+export const PromptInjectionFinding = z.object({
+  finding_id: z.string(),
+  category: PromptInjectionFindingCategory,
+  risk: PromptInjectionRisk,
+  confidence: z.number().min(0).max(1),
+  /** Curto, sanitizado e truncado. Nunca guardar documento completo. */
+  evidence: z.string(),
+  start_offset: z.number().int().nonnegative().nullable().default(null),
+  end_offset: z.number().int().nonnegative().nullable().default(null),
+});
+export type PromptInjectionFinding = z.infer<typeof PromptInjectionFinding>;
+
+export const PromptInjectionScanResult = z.object({
+  scan_id: z.string(),
+  source_kind: PromptInjectionSourceKind,
+  source_label: z.string(),
+  source_hash: z.string().nullable().default(null),
+  risk: PromptInjectionRisk,
+  blocked: z.boolean(),
+  mode: PromptInjectionMode,
+  mandatory: z.boolean(),
+  findings: z.array(PromptInjectionFinding),
+  scanned_at: z.string(),
+});
+export type PromptInjectionScanResult = z.infer<typeof PromptInjectionScanResult>;
+
 /** UI-editable runtime settings (a safe subset of the harness settings — no secrets). */
 export interface AppSettings {
+  /** F8 — modo global da checagem contra prompt injection em conteúdo não confiável. */
+  promptInjectionMode: PromptInjectionMode;
+  /** F8 — piso de segurança: projetos local_strict sempre checam (somente leitura no MVP). */
+  promptInjectionMandatoryForLocalStrict: boolean;
   /** Max seconds to wait for a Pi turn before aborting. Higher for slow CPUs/GPUs. */
   piTimeoutSeconds: number;
   /** Whether an OpenRouter API key is configured for Pi (status only — kept for back-compat). */
