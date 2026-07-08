@@ -265,6 +265,7 @@ export function Sidebar(): JSX.Element {
             <StatusFootRow label={statusLabel('Nodo', status.node.detail)} state={status.node.state} />
             <StatusFootRow label={statusLabel('Servidor', status.server.detail)} state={status.server.state} />
             <StatusFootRow label={statusLabel('Ollama', status.ollama.detail)} state={status.ollama.state} />
+            <StatusFootRow label={statusLabel('LM Studio', status.lm_studio.detail)} state={status.lm_studio.state} />
             <StatusFootRow label={statusLabel('Harness Pi', status.pi.detail)} state={status.pi.state} />
           </>
         )}
