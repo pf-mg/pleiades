@@ -107,7 +107,13 @@ import { configuredProviderKeys, isOpenRouterKeyConfigured, isProviderKeyConfigu
 import { ServerConnector } from './serverConnector';
 import { pingHealth } from '@pleiades/core/server';
 import { readGlobalInstructions, writeGlobalInstructions, readProjectInstructions, writeProjectInstructions } from './instructions';
-import { SYSTEM_TOOL_IDS, TABULAR_DATA_EXTS } from '@pleiades/contracts';
+import {
+  DATA_ANALYSIS_GUIDANCE,
+  SYSTEM_PERSONA_ANALISTA_ID,
+  SYSTEM_PERSONA_ANALISTA_PUBLICOS_ID,
+  SYSTEM_TOOL_IDS,
+  TABULAR_DATA_EXTS,
+} from '@pleiades/contracts';
 
 let n = 0;
 const uid = (p: string): string => `${p}_${Date.now().toString(36)}${(n++).toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -273,10 +279,16 @@ export function createRealBackend(): Backend {
   }
 
   /**
-   * Ferramentas efetivas do turno: pacotes do usuário + ferramentas do sistema (F4). As de
-   * sistema entram quando habilitadas pela sessão (persona "Analista de Dados") OU quando o
-   * projeto já tem fontes de dados registradas (análise ad-hoc sem trocar de persona).
+   * As ferramentas de sistema (F4) entram no turno quando habilitadas pela sessão (persona
+   * "Analista de Dados") OU quando o projeto já tem fontes de dados registradas (análise
+   * ad-hoc sem trocar de persona) — mesmo critério usado por `resolveToolsForSession` e pela
+   * injeção de `DATA_ANALYSIS_GUIDANCE` no system prompt (ver `runInference`).
    */
+  function sessionHasDataTools(session: Session, projectId: string): boolean {
+    return store.listDataSources(projectId).length > 0 || SYSTEM_TOOL_IDS.some((id) => session.enabled_tool_ids.includes(id));
+  }
+
+  /** Ferramentas efetivas do turno: pacotes do usuário + ferramentas do sistema (F4). */
   function resolveToolsForSession(session: Session, projectId: string): ReturnType<typeof store.resolveSessionTools> {
     const allSystem = systemToolRegistryEntries(
       process.execPath,
@@ -554,6 +566,20 @@ export function createRealBackend(): Backend {
       ? store.listKnowledgeBundles(project.project_id).filter((b) => b.default_active)
       : [];
     const hasAttachments = input.mentions.some((m) => m.attach);
+    // F4 (revisão de UX, jul/2026) — se as ferramentas de análise entram no turno (projeto com
+    // dados, ad-hoc) mas a persona ativa não é uma das personas de sistema (que já embutem
+    // DATA_ANALYSIS_GUIDANCE), injeta a guidance mesmo assim: sem isso o modelo recebe as
+    // ferramentas sem instrução de uso (schema-first, nada de Python/bash) e produz SQL ruim
+    // ou tenta pandas/matplotlib via bash — o motivo do usuário precisar trocar de persona
+    // manualmente para obter bons resultados.
+    const isSystemDataPersona =
+      persona?.persona_id === SYSTEM_PERSONA_ANALISTA_ID || persona?.persona_id === SYSTEM_PERSONA_ANALISTA_PUBLICOS_ID;
+    // Checa também menções tabulares deste turno: `autoRegisterWorkspaceData` ainda não rodou
+    // neste ponto, então uma fonte citada pela primeira vez (sem persona) não apareceria em
+    // `sessionHasDataTools` — mas as ferramentas do sistema entrarão no turno mesmo assim.
+    const mentionsTabularData = input.mentions.some((m) => TABULAR_DATA_EXTS.some((ext) => m.relative_path.toLowerCase().endsWith(ext)));
+    const needsDataGuidance =
+      !isSystemDataPersona && !!project && (sessionHasDataTools(session, project.project_id) || mentionsTabularData);
     const piSystemExtras = [
       globalInstructions || null,
       projectInstructions || null,
@@ -563,6 +589,7 @@ export function createRealBackend(): Backend {
       activeBundles.length > 0 ? buildOkfNavigationInstructions(activeBundles) : null,
       handoff ? `Resumo de transição da conversa anterior:\n\n${handoff}` : null,
       persona?.system_prompt ?? null,
+      needsDataGuidance ? DATA_ANALYSIS_GUIDANCE : null,
     ].filter((p): p is string => !!p);
     const piPersona =
       piSystemExtras.length > 0
