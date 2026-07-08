@@ -259,6 +259,27 @@ trocar de persona, o modelo tinha as ferramentas mas não a instrução. Correç
   tabular no turno (antes do `autoRegisterWorkspaceData` rodar). Assim qualquer conversa com
   dados no projeto recebe a orientação correta, ad-hoc ou não.
 
+### Gráfico Vega renderiza vazio — causa raiz: autosize sem medição confiável do container (jul/2026)
+Relato: com a persona "Analista de Dados Públicos" ativa, o modelo chama `executar_sql` (tabela
+correta) e depois `gerar_grafico` — mas o card "Gráfico" renderizava praticamente em branco, sem
+o fallback de erro do `VegaChart` (que mostraria "Não foi possível renderizar..." ou uma tabela).
+Console do DevTools não mostrava erro, só avisos inofensivos (`Dropping "fit-y" because spec has
+discrete height`, versão v5 vs v6.4.3 do Vega-Lite instalado). Inspecionando o elemento
+`<canvas>` no DevTools: **72px de largura** — o gráfico renderizava, só que minúsculo.
+- **Causa**: a spec do modelo pedia `autosize: "fit-y"` sem `width`/`height` fixos; o Vega-Lite
+  precisa medir o container no momento do embed para resolver o "fit", e nesse layout (card
+  recém-montado dentro da lista de mensagens) a medição capturava o container antes do layout
+  estabilizar — canvas de poucos px.
+- **Tentativa revertida primeiro**: cheguei a fazer `buildChart` (`_lib.mjs`) emitir também um
+  artefato `data_table` (e `emitPiToolUpdate` em `piHarness.ts` aceitar `pleiades_artifact` como
+  array), pensando que o problema fosse falta de tabela — mas o modelo já chamava
+  `executar_sql` antes, então isso só duplicou a tabela na conversa sem tocar no bug real do
+  gráfico. Revertido; `buildChart` voltou a emitir só o artefato `chart`.
+- **Correção**: `VegaChart.tsx` (`prepareSpec`) descarta o `autosize` vindo da spec do modelo e
+  aplica `width`/`height` fixos (560×320) quando ausentes, antes de passar para `vega-embed`. O
+  CSS (`.chart-embed canvas { max-width:100%; height:auto }`) já cuida do responsivo por fora —
+  não é necessário que o próprio Vega meça o container.
+
 ### Verificação feita
 - vitest: guarda SQL (aceita/rejeita), `systemToolRegistryEntries`, seed idempotente da persona de
   sistema e não-remoção, CRUD de `DataSource` no mock — 35 testes verdes.
