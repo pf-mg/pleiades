@@ -18,6 +18,10 @@ export interface HarnessSettings {
   applicationId?: string;
   nodeId?: string;
   ollamaUrl?: string;
+  /** LM Studio (runtime local, API OpenAI-compat) — URL base do servidor. */
+  lmStudioUrl?: string;
+  /** LM Studio — token de API opcional (o servidor pode exigir autenticação). Segredo: mesmo MVP dos demais. */
+  lmStudioApiKey?: string;
   /** Max seconds to wait for a Pi turn before aborting (UI-editable). */
   piTimeoutSeconds?: number;
   /** F4 — teto de linhas do artefato (tabela) por consulta (UI-editable). */
@@ -75,6 +79,8 @@ export function loadSettings(): HarnessSettings {
     apiUrl: process.env.PLEIADES_API_URL || onDisk.apiUrl,
     nodeToken: process.env.PLEIADES_NODE_TOKEN || onDisk.nodeToken,
     ollamaUrl: process.env.OLLAMA_URL || onDisk.ollamaUrl || 'http://127.0.0.1:11434',
+    lmStudioUrl: process.env.LMSTUDIO_URL || onDisk.lmStudioUrl || 'http://127.0.0.1:1234',
+    lmStudioApiKey: process.env.LMSTUDIO_API_KEY || onDisk.lmStudioApiKey,
     promptInjectionMode: isPromptInjectionMode(envInjection) ? envInjection : onDisk.promptInjectionMode,
   };
 }

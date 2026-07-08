@@ -57,6 +57,7 @@ import {
   type WorkspaceFileContent,
 } from '@pleiades/contracts';
 import { OllamaClient, type ChatTurn } from '@pleiades/core/ollama';
+import { LmStudioClient } from '@pleiades/core/lmstudio';
 import { JsonStore } from '@pleiades/project-store/json-store';
 import {
   createKnowledgeSkeleton,
@@ -114,6 +115,8 @@ const uid = (p: string): string => `${p}_${Date.now().toString(36)}${(n++).toStr
 export function createRealBackend(): Backend {
   const store = new JsonStore();
   const ollama = new OllamaClient(process.env.OLLAMA_URL || 'http://127.0.0.1:11434');
+  const bootSettings = loadSettings();
+  const lmstudio = new LmStudioClient(bootSettings.lmStudioUrl, bootSettings.lmStudioApiKey ?? null);
   const listeners = new Set<(e: HarnessEvent) => void>();
   const pi = new PiHarness(emit);
   const server = new ServerConnector();
@@ -134,6 +137,8 @@ export function createRealBackend(): Backend {
       analysisTimeoutSeconds: s.analysisTimeoutSeconds ?? DEFAULT_ANALYSIS_TIMEOUT_SECONDS,
       promptInjectionMode: s.promptInjectionMode ?? DEFAULT_PROMPT_INJECTION_MODE,
       promptInjectionMandatoryForLocalStrict: true,
+      lmStudioUrl: s.lmStudioUrl ?? 'http://127.0.0.1:1234',
+      lmStudioTokenConfigured: !!s.lmStudioApiKey,
     };
   };
 
@@ -192,14 +197,19 @@ export function createRealBackend(): Backend {
   }
 
   async function ensureModels(): Promise<ModelEndpoint[]> {
-    try {
-      models = await ollama.listModels();
-      if (models[0]) store.setDefaultModel(models[0].model_id);
-    } catch {
-      models = [];
-    }
+    // Cada runtime local falha de forma independente — Ollama parado não esconde o LM Studio.
+    const [viaOllama, viaLmStudio] = await Promise.all([
+      ollama.listModels().catch(() => [] as ModelEndpoint[]),
+      lmstudio.listModels().catch(() => [] as ModelEndpoint[]),
+    ]);
+    models = [...viaOllama, ...viaLmStudio];
+    if (models[0]) store.setDefaultModel(models[0].model_id);
     return models;
   }
+
+  /** Roteia o chat local pelo runtime do modelo selecionado (Ollama ou LM Studio). */
+  const localClientFor = (modelId: string): OllamaClient | LmStudioClient =>
+    models.find((m) => m.model_id === modelId)?.runtime === 'lm_studio' ? lmstudio : ollama;
 
   async function probePi(): Promise<boolean> {
     return pi.available(true);
@@ -659,8 +669,9 @@ export function createRealBackend(): Backend {
       const controller = new AbortController();
       let accumulated = '';
       activeStops.set(sid, () => controller.abort());
+      const client = localClientFor(session.model);
       try {
-        const full = await ollama.chatStream(
+        const full = await client.chatStream(
           session.model,
           turns,
           (delta) => {
@@ -674,7 +685,10 @@ export function createRealBackend(): Backend {
         if (controller.signal.aborted) {
           persistAssistant(sid, messageId, accumulated, session, personaHash);
         } else {
-          const msg = `⚠️ Falha ao chamar o Ollama: ${(err as Error).message}. Verifique se o modelo \`${session.model}\` está instalado (\`ollama pull\`).`;
+          const msg =
+            client === lmstudio
+              ? `⚠️ Falha ao chamar o LM Studio: ${(err as Error).message}. Verifique se o servidor está ativo (${lmstudio.url()}) e se o modelo \`${session.model}\` está carregado.`
+              : `⚠️ Falha ao chamar o Ollama: ${(err as Error).message}. Verifique se o modelo \`${session.model}\` está instalado (\`ollama pull\`).`;
           emit(sid, 'token', { message_id: messageId, text: msg });
           persistAssistant(sid, messageId, msg, session, personaHash);
         }
@@ -722,7 +736,7 @@ export function createRealBackend(): Backend {
    */
   async function generateHandoffSummary(session: Session, prompt: string): Promise<string> {
     if (session.inference_path === 'local_only') {
-      return ollama.chatStream(session.model, [{ role: 'user', content: prompt }], () => undefined);
+      return localClientFor(session.model).chatStream(session.model, [{ role: 'user', content: prompt }], () => undefined);
     }
     if (session.inference_path === 'pleiades_server' && server.canServe()) {
       return server.chat(session.model, [{ role: 'user', content: prompt }], session.session_id);
@@ -1043,8 +1057,9 @@ export function createRealBackend(): Backend {
   const backend: Backend = {
     async getSystemStatus(): Promise<SystemStatus> {
       void ensureServer();
-      const sec = await ollama.validateSecurity();
+      const [sec, lmSec] = await Promise.all([ollama.validateSecurity(), lmstudio.validateSecurity()]);
       const pingPi = await probePi();
+      const lmModelCount = models.filter((m) => m.runtime === 'lm_studio').length;
       const srv = server.status();
       return {
         node: {
@@ -1060,7 +1075,12 @@ export function createRealBackend(): Backend {
           admin_token_configured: srv.admin_token_configured,
         },
         openshift_ai: { state: 'unavailable', detail: 'Endpoint institucional não configurado' },
-        ollama: { state: sec.safe_to_use ? 'active' : 'degraded', secure: sec.safe_to_use, detail: sec.safe_to_use ? `${sec.ollama_url} · ${localModelIds().length} modelos · origem verificada` : `Inseguro: ${sec.warnings.join(', ') || 'verifique o runtime'}` },
+        ollama: { state: sec.safe_to_use ? 'active' : 'degraded', secure: sec.safe_to_use, detail: sec.safe_to_use ? `${sec.ollama_url} · ${models.filter((m) => m.runtime === 'ollama').length} modelos · origem verificada` : `Inseguro: ${sec.warnings.join(', ') || 'verifique o runtime'}` },
+        lm_studio: lmSec.safe_to_use
+          ? { state: 'active', secure: true, detail: `${lmSec.lmstudio_url} · ${lmModelCount} modelos · origem verificada` }
+          : lmSec.auth_required
+            ? { state: 'degraded', secure: false, detail: `${lmSec.lmstudio_url} · token de API exigido — configure em Configurações` }
+            : { state: 'unconfigured', secure: false, detail: `LM Studio não detectado em ${lmSec.lmstudio_url}` },
         pi: { state: pingPi ? 'active' : 'unavailable', detail: pingPi ? `Harness Pi disponível (${pi.commandLabel()})` : 'Runtime do Pi embutido indisponível — chat básico' },
         offline: srv.configured ? !srv.connected : true,
       };
@@ -1162,6 +1182,32 @@ export function createRealBackend(): Backend {
     },
     async testServerConnection(apiUrl: string): Promise<{ ok: boolean; detail: string }> {
       return pingHealth(apiUrl.trim());
+    },
+    async saveLmStudioConfig(baseUrl: string, apiKey: string | null): Promise<AppSettings> {
+      const url = baseUrl.trim() || 'http://127.0.0.1:1234';
+      const current = loadSettings();
+      // Token write-only: null mantém o atual; string vazia limpa; não-vazia substitui.
+      const nextKey = apiKey === null ? current.lmStudioApiKey : apiKey.trim() || undefined;
+      saveSettings({ lmStudioUrl: url, lmStudioApiKey: nextKey });
+      lmstudio.configure(url, nextKey ?? null);
+      void ensureModels();
+      store.pushAudit('settings.update', `LM Studio reconfigurado: ${url}${nextKey ? ' · token configurado' : ' · sem token'}`, 'info');
+      return appSettings();
+    },
+    async testLmStudioConnection(baseUrl: string, apiKey: string | null): Promise<{ ok: boolean; detail: string }> {
+      // Sonda a URL candidata sem tocar na configuração salva; apiKey null → token já salvo.
+      const key = apiKey === null ? loadSettings().lmStudioApiKey ?? null : apiKey.trim() || null;
+      const probe = new LmStudioClient(baseUrl.trim() || 'http://127.0.0.1:1234', key);
+      const sec = await probe.validateSecurity();
+      if (!sec.host_allowed) return { ok: false, detail: 'URL fora do loopback (apenas 127.0.0.1/localhost)' };
+      if (sec.auth_required) return { ok: false, detail: 'token de API exigido ou inválido' };
+      if (!sec.models_endpoint_valid) return { ok: false, detail: `sem resposta válida em ${sec.lmstudio_url}/v1/models` };
+      try {
+        const count = (await probe.listModels()).length;
+        return { ok: true, detail: `${count} modelo(s) disponível(is)` };
+      } catch (err) {
+        return { ok: false, detail: (err as Error).message };
+      }
     },
     async reconnectServer(): Promise<void> {
       serverKicked = false;

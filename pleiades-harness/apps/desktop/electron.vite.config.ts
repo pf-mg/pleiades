@@ -9,6 +9,7 @@ const mod = (name: string, file: string) => resolve(dir, `../../packages/${name}
 
 const alias = {
   '@pleiades/core/ollama': mod('core', 'ollama'),
+  '@pleiades/core/lmstudio': mod('core', 'lmstudio'),
   '@pleiades/core/server': mod('core', 'server'),
   '@pleiades/project-store/json-store': mod('project-store', 'json-store'),
   '@pleiades/project-store/fs-workspace': mod('project-store', 'fs-workspace'),

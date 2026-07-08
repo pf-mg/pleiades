@@ -46,6 +46,8 @@ function ipcClient(bridge: PleiadesBridge): PleiadesClient {
     saveServerConfig: (apiUrl, nodeToken, adminToken) => inv('saveServerConfig', apiUrl, nodeToken, adminToken),
     testServerConnection: (apiUrl) => inv('testServerConnection', apiUrl),
     reconnectServer: () => inv('reconnectServer'),
+    saveLmStudioConfig: (baseUrl, apiKey) => inv('saveLmStudioConfig', baseUrl, apiKey),
+    testLmStudioConnection: (baseUrl, apiKey) => inv('testLmStudioConnection', baseUrl, apiKey),
     getGlobalInstructions: () => inv('getGlobalInstructions'),
     saveGlobalInstructions: (text) => inv('saveGlobalInstructions', text),
     getProjectInstructions: (projectId) => inv('getProjectInstructions', projectId),

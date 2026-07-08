@@ -630,6 +630,7 @@ export const SystemStatus = z.object({
   }),
   openshift_ai: z.object({ state: ServiceStatus, detail: z.string() }),
   ollama: z.object({ state: ServiceStatus, secure: z.boolean(), detail: z.string() }),
+  lm_studio: z.object({ state: ServiceStatus, secure: z.boolean(), detail: z.string() }),
   pi: z.object({ state: ServiceStatus, detail: z.string() }),
   offline: z.boolean(),
 });
@@ -1585,6 +1586,10 @@ export interface AppSettings {
   analysisSampleLimit: number;
   /** F4 — timeout, em segundos, de cada consulta SQL somente-leitura. */
   analysisTimeoutSeconds: number;
+  /** LM Studio — URL base do servidor local (API OpenAI-compat). */
+  lmStudioUrl: string;
+  /** LM Studio — se um token de API está configurado (status only — o token nunca é exposto). */
+  lmStudioTokenConfigured: boolean;
 }
 
 export interface PleiadesClient {
@@ -1604,6 +1609,16 @@ export interface PleiadesClient {
   saveServerConfig(apiUrl: string, nodeToken: string, adminToken: string): Promise<void>;
   /** Unauthenticated `GET /health` probe against a candidate URL — used by the Settings UI's "Testar" button. */
   testServerConnection(apiUrl: string): Promise<{ ok: boolean; detail: string }>;
+  /**
+   * Reconfigures the LM Studio local runtime (URL + optional API token). The token is
+   * write-only: pass `null` to keep the current one, `''` to clear it. Returns merged settings.
+   */
+  saveLmStudioConfig(baseUrl: string, apiKey: string | null): Promise<AppSettings>;
+  /**
+   * Probe `/v1/models` on a candidate LM Studio URL — the Settings UI's "Testar" button.
+   * Uses the given apiKey when non-null; otherwise falls back to the stored token.
+   */
+  testLmStudioConnection(baseUrl: string, apiKey: string | null): Promise<{ ok: boolean; detail: string }>;
   /** Forces a fresh registration/heartbeat attempt against the configured PLEIADES Server. */
   reconnectServer(): Promise<void>;
 

@@ -243,6 +243,7 @@ export function NodePanel(): JSX.Element {
     },
     { key: 'openshift_ai', label: 'Red Hat OpenShift AI', Icon: Server, detail: status.openshift_ai.detail, state: status.openshift_ai.state },
     { key: 'ollama', label: 'Runtime local · Ollama', Icon: Cpu, detail: status.ollama.detail, state: status.ollama.state },
+    { key: 'lm_studio', label: 'Runtime local · LM Studio', Icon: Cpu, detail: status.lm_studio.detail, state: status.lm_studio.state },
     { key: 'pi', label: 'Harness Pi (RPC JSONL)', Icon: Cpu, detail: status.pi.detail, state: status.pi.state },
   ];
   return (
@@ -965,6 +966,17 @@ export function SettingsPanel(): JSX.Element {
 
           <div className="card">
             <h3 className="eyebrow" style={{ marginBottom: 8 }}>
+              Runtime local · LM Studio
+            </h3>
+            <LmStudioConfigForm />
+            <p style={{ color: 'var(--faint)', fontSize: 12, marginTop: 10 }}>
+              Por padrão o LM Studio serve em http://127.0.0.1:1234 sem autenticação. Se o servidor exigir
+              token de API, informe-o aqui — ele é gravado como segredo e nunca exibido de volta.
+            </p>
+          </div>
+
+          <div className="card">
+            <h3 className="eyebrow" style={{ marginBottom: 8 }}>
               Instruções globais (AGENTS.md)
             </h3>
             <GlobalInstructionsForm />
@@ -1599,6 +1611,126 @@ function ServerConfigForm({
         <button className="btn ghost" disabled={testing || !url.trim()} onClick={test}>
           {testing ? 'Testando…' : 'Testar'}
         </button>
+        {error ? (
+          <span style={{ color: 'var(--red-ink)', fontSize: 12 }}>{error}</span>
+        ) : saved ? (
+          <span style={{ color: 'var(--faint)', fontSize: 12 }}>salvo ✓</span>
+        ) : testResult ? (
+          <span style={{ color: testResult.ok ? 'var(--green-ink)' : 'var(--red-ink)', fontSize: 12 }}>
+            {testResult.ok ? `conectado · ${testResult.detail}` : `falhou · ${testResult.detail}`}
+          </span>
+        ) : null}
+      </div>
+    </>
+  );
+}
+
+/**
+ * URL + token opcional do LM Studio. O token é write-only (nunca lido de volta): campo vazio
+ * mantém o token atual (enviamos `null`); para removê-lo, use o botão "Remover token".
+ */
+function LmStudioConfigForm(): JSX.Element {
+  const { refreshStatus } = useApp();
+  const [url, setUrl] = useState('');
+  const [token, setToken] = useState('');
+  const [tokenConfigured, setTokenConfigured] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState<{ ok: boolean; detail: string } | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    void getClient()
+      .getSettings()
+      .then((s) => {
+        if (!alive) return;
+        setUrl(s.lmStudioUrl);
+        setTokenConfigured(s.lmStudioTokenConfigured);
+        setLoaded(true);
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const apply = (apiKey: string | null): void => {
+    if (busy || !url.trim()) return;
+    setBusy(true);
+    setError(null);
+    void getClient()
+      .saveLmStudioConfig(url.trim(), apiKey)
+      .then(async (s) => {
+        setToken('');
+        setTokenConfigured(s.lmStudioTokenConfigured);
+        setSaved(true);
+        setTimeout(() => setSaved(false), 1500);
+        await refreshStatus();
+      })
+      .catch((err: Error) => setError(err.message))
+      .finally(() => setBusy(false));
+  };
+
+  const save = (): void => apply(token.trim() ? token.trim() : null);
+
+  // Testa com o token digitado (ainda não salvo); campo vazio → o token já salvo no backend.
+  const test = (): void => {
+    if (testing || !url.trim()) return;
+    setTesting(true);
+    setTestResult(null);
+    void getClient()
+      .testLmStudioConnection(url.trim(), token.trim() ? token.trim() : null)
+      .then(setTestResult)
+      .catch((err: Error) => setTestResult({ ok: false, detail: err.message }))
+      .finally(() => setTesting(false));
+  };
+
+  return (
+    <>
+      <div className="form-field">
+        <label>URL do servidor</label>
+        <input
+          type="text"
+          value={url}
+          disabled={!loaded || busy}
+          placeholder="http://127.0.0.1:1234"
+          onChange={(e) => {
+            setUrl(e.target.value);
+            setTestResult(null);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') save();
+          }}
+        />
+      </div>
+      <div className="form-field" style={{ marginTop: 12 }}>
+        <label>Token de API (opcional)</label>
+        <input
+          type="password"
+          placeholder={tokenConfigured ? '•••• (deixe em branco para manter)' : 'sem token — servidor sem autenticação'}
+          value={token}
+          autoComplete="off"
+          disabled={!loaded || busy}
+          onChange={(e) => setToken(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') save();
+          }}
+        />
+      </div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
+        <button className="btn" disabled={!loaded || busy || !url.trim()} onClick={save}>
+          Salvar
+        </button>
+        <button className="btn ghost" disabled={!loaded || testing || !url.trim()} onClick={test}>
+          {testing ? 'Testando…' : 'Testar'}
+        </button>
+        {tokenConfigured && (
+          <button className="btn ghost" disabled={!loaded || busy} onClick={() => apply('')}>
+            Remover token
+          </button>
+        )}
         {error ? (
           <span style={{ color: 'var(--red-ink)', fontSize: 12 }}>{error}</span>
         ) : saved ? (

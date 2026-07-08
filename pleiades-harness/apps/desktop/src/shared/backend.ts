@@ -66,6 +66,8 @@ export function createBackend(): Backend {
     analysisTimeoutSeconds: 30,
     promptInjectionMode: 'block_high',
     promptInjectionMandatoryForLocalStrict: true,
+    lmStudioUrl: 'http://127.0.0.1:1234',
+    lmStudioTokenConfigured: false,
   };
   let mockGlobalInstructions = '';
   const mockProjectInstructions = new Map<string, string>();
@@ -318,6 +320,28 @@ export function createBackend(): Backend {
       status.server.detail = apiUrl.trim() ? `Conectado · ${apiUrl.trim()}` : 'Não configurado';
       if (nodeToken.trim()) status.server.node_token_configured = true;
       if (adminToken.trim()) status.server.admin_token_configured = true;
+    },
+    async saveLmStudioConfig(baseUrl: string, apiKey: string | null): Promise<AppSettings> {
+      mockSettings.lmStudioUrl = baseUrl.trim() || 'http://127.0.0.1:1234';
+      if (apiKey !== null) mockSettings.lmStudioTokenConfigured = !!apiKey.trim();
+      status.lm_studio.detail = `LM Studio não detectado em ${mockSettings.lmStudioUrl} (preview)`;
+      return { ...mockSettings };
+    },
+    async testLmStudioConnection(baseUrl: string, apiKey: string | null): Promise<{ ok: boolean; detail: string }> {
+      // Browser-preview fallback: real `fetch` (subject to CORS — the Electron backend
+      // does a raw Node request with no such restriction).
+      try {
+        const headers: Record<string, string> = apiKey?.trim() ? { Authorization: `Bearer ${apiKey.trim()}` } : {};
+        const res = await fetch(`${baseUrl.trim().replace(/\/$/, '')}/v1/models`, { headers });
+        if (res.status === 401 || res.status === 403) return { ok: false, detail: 'token de API exigido ou inválido' };
+        if (!res.ok) return { ok: false, detail: `HTTP ${res.status}` };
+        const body = (await res.json()) as { data?: unknown[] };
+        return Array.isArray(body.data)
+          ? { ok: true, detail: `${body.data.length} modelo(s) disponível(is)` }
+          : { ok: false, detail: 'Resposta inesperada' };
+      } catch (err) {
+        return { ok: false, detail: (err as Error).message };
+      }
     },
     async testServerConnection(apiUrl: string): Promise<{ ok: boolean; detail: string }> {
       // Browser-preview fallback: real `fetch` against the given URL (subject to CORS —
