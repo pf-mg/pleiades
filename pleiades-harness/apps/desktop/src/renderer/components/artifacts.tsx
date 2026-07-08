@@ -32,7 +32,7 @@ export function ChartCard({ artifact }: { artifact: ChartArtifact }): JSX.Elemen
       <div className="tool-head" style={{ borderBottom: '1px solid var(--line)' }}>
         <BarChart3 size={15} color="var(--blue)" />
         <span className="tn">Gráfico</span>
-        <span className="targs" style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
+        <div style={{ marginLeft: 'auto', display: 'flex', gap: 6, flexShrink: 0 }}>
           <button
             className="btn ghost sm"
             onClick={async () => {
@@ -46,7 +46,7 @@ export function ChartCard({ artifact }: { artifact: ChartArtifact }): JSX.Elemen
           <button className="btn ghost sm" onClick={() => void chartRef.current?.exportPng()}>
             <Download size={13} /> PNG
           </button>
-        </span>
+        </div>
       </div>
       <VegaChart ref={chartRef} spec={artifact.vega_lite_spec as Record<string, unknown>} showActions={false} />
       <div className="data-table-foot">
