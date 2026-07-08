@@ -32,6 +32,12 @@ constroem essa camada sobre os contratos existentes, sem retrabalho estrutural.
 | 6 | **F6 — Automações** | [feature-f6-automacoes.md](feature-f6-automacoes.md) | Alto | Alto | F1, F2, F7 |
 | 7 | **F3 — Conhecimento local (OKF)** | [feature-f3-conhecimento-local-okf.md](feature-f3-conhecimento-local-okf.md) | Muito alto | Alto | Repensado sobre o padrão OKF do Google |
 | 8 | **F8 — Prompt injection** | [feature-f8-prompt-injection.md](feature-f8-prompt-injection.md) | Muito alto | Médio | F3/F4/F6/F7 se beneficiam da checagem |
+| 9 | **F9 — Exportação/importação de recursos** | [feature-f9-exportacao-importacao-de-recursos.md](feature-f9-exportacao-importacao-de-recursos.md) | Alto | Baixo | Completa F1/F2/F7 |
+| 10 | **F10 — Registro de recursos do time** | [feature-f10-registro-de-recursos.md](feature-f10-registro-de-recursos.md) | Alto | Médio | F9 (formato de payload) |
+
+F9 e F10 nasceram de um segundo eixo — **colaboração em time** — complementar à ordem 1–8 acima: F1–F8 tornam o
+harness valioso para um usuário; F9–F10 tornam esse valor compartilhável entre colegas sem exigir o modelo pesado
+de usuários/times no servidor (deliberadamente adiado até haver demanda real).
 
 ## Sinergias entre as features
 
@@ -43,6 +49,7 @@ F7 Ferramentas ──┤
                  └──► F3 Conhecimento OKF (ferramenta de busca; enriquecimento agêntico)
 F5 Resumo de transição (independente; usa infraestrutura de sessões existente)
 F8 Prompt injection protege F3/F4/F6/F7 sempre que conteúdo não confiável entra no contexto
+F1/F2/F7 ──► F9 Export/import (formato de recurso compartilhável) ──► F10 Registro do time (transporte via servidor)
 ```
 
 A sequência F2 → F1 → F3 forma, na prática, um **"LeIA Hub desktop governado"**:
