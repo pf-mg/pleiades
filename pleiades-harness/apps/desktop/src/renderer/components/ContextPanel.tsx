@@ -411,9 +411,10 @@ const PROJECT_FIELD_BY_KIND: Record<SkillPackage['kind'], keyof Pick<Project, 'd
 };
 
 function SkillsTab({ project }: { project: Project }): JSX.Element {
-  const { skills, patchSession } = useApp();
+  const { skills, patchSession, refreshSkills } = useApp();
   const session = useActiveSession();
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
 
   const toggle = async (sk: SkillPackage, enabled: boolean): Promise<void> => {
     if (!session) return;
@@ -430,9 +431,31 @@ function SkillsTab({ project }: { project: Project }): JSX.Element {
     }
   };
 
+  const refresh = async (): Promise<void> => {
+    if (refreshing) return;
+    setRefreshing(true);
+    try {
+      await refreshSkills();
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
   return (
     <div>
-      <div className="ctx-section-title eyebrow">Herança da thread (§12A.5)</div>
+      <div className="ctx-section-title eyebrow ctx-files-head">
+        <span className="ctx-files-path">Herança da thread (§12A.5)</span>
+        <button
+          type="button"
+          className="ctx-files-refresh ctx-files-refresh--always"
+          onClick={() => void refresh()}
+          disabled={refreshing}
+          title="Recarregar skills instaladas (ex.: arquivos copiados manualmente)"
+          aria-label="Recarregar skills instaladas"
+        >
+          <RefreshCw size={13} className={refreshing ? 'spin' : undefined} />
+        </button>
+      </div>
       {!session && (
         <p style={{ color: 'var(--faint)', fontSize: 11.5, lineHeight: 1.5 }}>
           Abra ou crie uma conversa para selecionar skills nesta thread.
@@ -842,10 +865,11 @@ function ConhecimentoTab({ project, files }: { project: Project; files: Workspac
 
 /** F7 — ferramentas instaladas: herança do projeto + sobrescrita por thread (como SkillsTab). */
 function ToolsTab({ project }: { project: Project }): JSX.Element {
-  const { tools, patchSession } = useApp();
+  const { tools, patchSession, refreshTools } = useApp();
   const session = useActiveSession();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [showNative, setShowNative] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
 
   const toggle = async (tool: ToolPackage, enabled: boolean): Promise<void> => {
     if (!session) return;
@@ -860,9 +884,31 @@ function ToolsTab({ project }: { project: Project }): JSX.Element {
     }
   };
 
+  const refresh = async (): Promise<void> => {
+    if (refreshing) return;
+    setRefreshing(true);
+    try {
+      await refreshTools();
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
   return (
     <div>
-      <div className="ctx-section-title eyebrow">Ferramentas ativas</div>
+      <div className="ctx-section-title eyebrow ctx-files-head">
+        <span className="ctx-files-path">Ferramentas ativas</span>
+        <button
+          type="button"
+          className="ctx-files-refresh ctx-files-refresh--always"
+          onClick={() => void refresh()}
+          disabled={refreshing}
+          title="Recarregar ferramentas instaladas (ex.: arquivos copiados manualmente)"
+          aria-label="Recarregar ferramentas instaladas"
+        >
+          <RefreshCw size={13} className={refreshing ? 'spin' : undefined} />
+        </button>
+      </div>
       {!session && (
         <p style={{ color: 'var(--faint)', fontSize: 11.5, lineHeight: 1.5 }}>
           Abra ou crie uma conversa para selecionar ferramentas nesta thread.

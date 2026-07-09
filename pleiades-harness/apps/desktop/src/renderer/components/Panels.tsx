@@ -287,15 +287,25 @@ export function NodePanel(): JSX.Element {
 
 /* ── Skills & Ferramentas ────────────────────────────────────────────────── */
 export function SkillsPanel(): JSX.Element {
-  const { skills, tools } = useApp();
+  const { skills, tools, refreshSkills, refreshTools } = useApp();
   const [tab, setTab] = useState<'skills' | 'ferramentas'>('skills');
   const [installing, setInstalling] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
 
   const switchTab = (next: 'skills' | 'ferramentas'): void => {
     setTab(next);
     setInstalling(false);
     setImporting(false);
+  };
+
+  const refresh = async (): Promise<void> => {
+    setRefreshing(true);
+    try {
+      await (tab === 'skills' ? refreshSkills() : refreshTools());
+    } finally {
+      setRefreshing(false);
+    }
   };
 
   return (
@@ -312,6 +322,14 @@ export function SkillsPanel(): JSX.Element {
           />
           {!installing && !importing && (
             <div style={{ display: 'flex', gap: 8 }}>
+              <button
+                className="btn ghost"
+                onClick={() => void refresh()}
+                disabled={refreshing}
+                title="Recarregar do disco (ex.: arquivos copiados manualmente)"
+              >
+                <RefreshCw size={15} className={refreshing ? 'spin' : ''} /> Recarregar
+              </button>
               {tab === 'skills' && (
                 <button className="btn ghost" onClick={() => setImporting(true)}>
                   <FolderInput size={15} /> Importar da máquina…
