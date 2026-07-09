@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import {
   BookOpen,
   ChevronRight,
+  ChevronsDownUp,
+  ChevronsUpDown,
   Database,
   File as FileIcon,
   FolderOpen,
@@ -90,6 +92,7 @@ function FilesTab({
   onRefresh?: () => void | Promise<void>;
 }): JSX.Element {
   const [refreshing, setRefreshing] = useState(false);
+  const [expandSignal, setExpandSignal] = useState<{ version: number; open: boolean } | null>(null);
   const canOpenNative = typeof window !== 'undefined' && !!window.pleiades?.openProjectFolder;
 
   const refresh = async (): Promise<void> => {
@@ -114,10 +117,33 @@ function FilesTab({
     }
   };
 
+  const expandAll = (): void => setExpandSignal((prev) => ({ version: (prev?.version ?? 0) + 1, open: true }));
+  const collapseAll = (): void => setExpandSignal((prev) => ({ version: (prev?.version ?? 0) + 1, open: false }));
+
   return (
     <div>
       <div className="ctx-section-title eyebrow ctx-files-head">
         <span className="ctx-files-path">{project.root_path}</span>
+      </div>
+      <div className="ctx-files-actions">
+        <button
+          type="button"
+          className="ctx-files-refresh ctx-files-refresh--always"
+          onClick={collapseAll}
+          title="Recolher todas as pastas"
+          aria-label="Recolher todas as pastas"
+        >
+          <ChevronsDownUp size={13} />
+        </button>
+        <button
+          type="button"
+          className="ctx-files-refresh ctx-files-refresh--always"
+          onClick={expandAll}
+          title="Expandir todas as pastas"
+          aria-label="Expandir todas as pastas"
+        >
+          <ChevronsUpDown size={13} />
+        </button>
         <button
           type="button"
           className="ctx-files-refresh ctx-files-refresh--always"
@@ -142,7 +168,7 @@ function FilesTab({
         )}
       </div>
       {files.map((f) => (
-        <TreeNode key={f.file_id} node={f} depth={0} project={project} />
+        <TreeNode key={f.file_id} node={f} depth={0} project={project} expandSignal={expandSignal} />
       ))}
       <p style={{ color: 'var(--faint)', fontSize: 11.5, marginTop: 14, lineHeight: 1.5 }}>
         Cite arquivos com <span className="mono">@</span> no compositor. O agente só acessa esta pasta;
@@ -156,13 +182,20 @@ function TreeNode({
   node,
   depth,
   project,
+  expandSignal,
 }: {
   node: WorkspaceFile;
   depth: number;
   project: Project;
+  expandSignal?: { version: number; open: boolean } | null;
 }): JSX.Element {
   const [open, setOpen] = useState(depth < 1);
   const { insertToComposer } = useApp();
+
+  useEffect(() => {
+    if (expandSignal) setOpen(expandSignal.open);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [expandSignal?.version]);
 
   const loadPrompt = async (): Promise<void> => {
     const res = await getClient().readWorkspaceFile(project.project_id, node.relative_path);
@@ -215,7 +248,7 @@ function TreeNode({
         {open && node.children && (
           <div className="tree-children">
             {node.children.map((c) => (
-              <TreeNode key={c.file_id} node={c} depth={depth + 1} project={project} />
+              <TreeNode key={c.file_id} node={c} depth={depth + 1} project={project} expandSignal={expandSignal} />
             ))}
           </div>
         )}
