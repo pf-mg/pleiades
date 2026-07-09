@@ -68,6 +68,8 @@ function seedModels(): ModelEndpoint[] {
     m('qwen2.5:14b', 'qwen2.5:14b', 'local', 'ollama', { stream: true, shared: true, approved: true, ctx: 32768, size: '9.0 GB', caps: ['chat', 'tools'] }),
     m('llama3.1:8b', 'llama3.1:8b', 'local', 'ollama', { stream: true, shared: true, approved: true, ctx: 131072, size: '4.7 GB', caps: ['chat', 'tools'] }),
     m('mistral-nemo:12b', 'mistral-nemo:12b', 'local', 'ollama', { stream: true, shared: true, approved: false, ctx: 1024000, size: '7.1 GB', caps: ['chat'] }),
+    // F11 — modelo local com visão no preview, para exercitar colar imagem sem bloqueio.
+    m('llava:13b', 'llava:13b', 'local', 'ollama', { stream: true, shared: true, approved: true, ctx: 32768, size: '8.0 GB', caps: ['chat', 'vision'] }),
     m('deepseek-r1:7b', 'deepseek-r1:7b', 'local', 'ollama', { stream: true, shared: false, approved: true, ctx: 65536, size: '4.7 GB', caps: ['chat', 'reasoning'] }),
     m('phi4:14b', 'phi4:14b', 'local', 'ollama', { stream: true, shared: false, approved: false, ctx: 16384, size: '9.1 GB', caps: ['chat'] }),
     m('uncensored-mix:8b', 'uncensored-mix:8b', 'local', 'ollama', { stream: true, shared: false, approved: false, ctx: 8192, size: '4.9 GB', blocked: 'Bloqueado por política central de conteúdo' }),

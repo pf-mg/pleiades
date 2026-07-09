@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { BookMarked, BookOpen, Check, Copy, FileText, Paperclip, Trash2 } from 'lucide-react';
 import type { ApprovalScope } from '@pleiades/contracts';
+import { ImageThumb } from '../imageAttachments';
 import { useActiveSession, useApp, type UiMessage } from '../store';
 import { durationBetween, fullTimestamp, messageTimestamp, personaColorVar } from '../util';
 import { Md, PathPill, WorkspaceFileActions, type FileReferenceContext } from './common';
@@ -207,6 +208,15 @@ export function Message({
               </button>
             </>
           )}
+        </div>
+      )}
+
+      {/* F11 — imagens coladas enviadas com o turno (miniatura + preview ao clicar) */}
+      {isUser && (m.images?.length ?? 0) > 0 && (
+        <div className="field-attachments" style={{ padding: 0 }}>
+          {(m.images ?? []).map((img) => (
+            <ImageThumb key={img.image_id} sessionId={m.session_id} img={img} />
+          ))}
         </div>
       )}
 

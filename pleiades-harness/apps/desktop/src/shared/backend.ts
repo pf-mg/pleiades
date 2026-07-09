@@ -25,6 +25,9 @@ import {
   HANDOFF_MAX_MESSAGES,
   handoffTruncationNotice,
   type HarnessEvent,
+  IMAGE_ATTACHMENT_MAX_BYTES,
+  type ImageAttachment,
+  ImageAttachmentMime,
   KnowledgeBundle,
   type ModelEndpoint,
   normalizeRelativeFolder,
@@ -71,6 +74,9 @@ export function createBackend(): Backend {
   };
   let mockGlobalInstructions = '';
   const mockProjectInstructions = new Map<string, string>();
+  // F11 — imagens coladas do preview: relative_path → data URL e image_id → relative_path.
+  const mockPastedImages = new Map<string, string>();
+  const mockPastedImagePathById = new Map<string, string>();
 
   // Accumulate assistant text from the event stream so it can be persisted on `done`.
   const drafts = new Map<string, { content: string; started_at: string }>();
@@ -514,12 +520,14 @@ export function createBackend(): Backend {
     async sendMessage(input: SendMessageInput): Promise<void> {
       const session = store.getSession(input.session_id);
       if (!session) throw new Error('session not found');
+      const images = input.images ?? [];
       const userMsg: ChatMessage = {
         message_id: uid('msg'),
         session_id: input.session_id,
         role: 'user',
         content: input.content,
         mentions: input.mentions,
+        ...(images.length > 0 ? { images } : {}),
         streaming: false,
         created_at: new Date().toISOString(),
         tool_call_ids: [],
@@ -528,6 +536,43 @@ export function createBackend(): Backend {
       store.appendMessage(userMsg);
       // Fire-and-forget; the renderer follows progress via harness events.
       void adapter.run(session, input.content, input.mentions);
+    },
+
+    // F11 — mock do preview: sem disco real no navegador, a "gravação" fica em memória
+    // (data URL por image_id/relative_path); exercita UI, contrato e miniatura no histórico.
+    async savePastedImage(sessionId, bytesBase64, mimeType): Promise<ImageAttachment> {
+      const session = store.getSession(sessionId);
+      if (!session) throw new Error('Conversa não encontrada.');
+      const mime = ImageAttachmentMime.safeParse(mimeType.toLowerCase() === 'image/jpg' ? 'image/jpeg' : mimeType.toLowerCase());
+      if (!mime.success) throw new Error(`Formato de imagem não suportado: ${mimeType}. Use PNG, JPEG, WebP ou GIF.`);
+      const sizeBytes = Math.floor((bytesBase64.length * 3) / 4);
+      if (sizeBytes > IMAGE_ATTACHMENT_MAX_BYTES) {
+        throw new Error(`Imagem excede o limite de ${Math.round(IMAGE_ATTACHMENT_MAX_BYTES / (1024 * 1024))} MB por imagem colada.`);
+      }
+      const image_id = uid('img');
+      const ext = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif' }[mime.data];
+      const relative_path = `.pleiades/pasted-images/${image_id}.${ext}`;
+      mockPastedImages.set(relative_path, `data:${mime.data};base64,${bytesBase64}`);
+      mockPastedImagePathById.set(image_id, relative_path);
+      store.pushAudit('image.paste', `Imagem colada registrada em ${relative_path} (mock do preview)`, 'info');
+      return {
+        image_id,
+        relative_path,
+        mime_type: mime.data,
+        width: null,
+        height: null,
+        size_bytes: sizeBytes,
+        source: 'clipboard',
+        created_at: new Date().toISOString(),
+      };
+    },
+    async discardPastedImage(imageId): Promise<void> {
+      const rel = mockPastedImagePathById.get(imageId);
+      mockPastedImagePathById.delete(imageId);
+      if (rel) mockPastedImages.delete(rel);
+    },
+    async readPastedImage(_sessionId, relativePath): Promise<string | null> {
+      return mockPastedImages.get(relativePath) ?? null;
     },
 
     async stopGeneration(sessionId: string): Promise<void> {

@@ -89,8 +89,12 @@ async function getAheadBehind(repoRoot: string): Promise<{ ahead: number; behind
   }
 }
 
-/** Conteúdo do .gitignore criado em repositórios inicializados pelo harness. */
-const DEFAULT_GITIGNORE = ['node_modules/', '.DS_Store', '*.log', ''].join('\n');
+/**
+ * Conteúdo do .gitignore criado em repositórios inicializados pelo harness. `.pleiades/`
+ * guarda estado interno do harness no workspace (ex.: imagens coladas, F11) — entra só
+ * no .gitignore que NÓS criamos; um .gitignore pré-existente do usuário não é tocado (§14.5).
+ */
+const DEFAULT_GITIGNORE = ['node_modules/', '.DS_Store', '*.log', '.pleiades/', ''].join('\n');
 
 /** `git init` na raiz do projeto; cria um .gitignore sensato se ainda não houver um. */
 export async function initRepo(root: string): Promise<void> {

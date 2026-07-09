@@ -16,6 +16,7 @@ import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { promisify } from 'node:util';
 import type { HarnessEventType, ModelEndpoint, Project, SendMessageInput, Session, ToolRegistryEntry } from '@pleiades/contracts';
+import { OllamaClient } from '@pleiades/core/ollama';
 import { resolveRoot } from '@pleiades/project-store/fs-workspace';
 import {
   DEFAULT_ANALYSIS_ROW_LIMIT,
@@ -449,6 +450,11 @@ function piArgs(session: Session, input: SendMessageInput, projectScoped: boolea
   for (const mention of input.mentions) {
     if (mention.attach) args.push(`@${mention.relative_path}`);
   }
+  // F11 — imagens coladas: o Pi detecta imagem por conteúdo num `@arquivo` e a embute como
+  // bloco multimodal para o provedor (file-processor.js, validado no spike da spec §8).
+  for (const image of input.images ?? []) {
+    args.push(`@${image.relative_path}`);
+  }
   args.push(input.content);
   return args;
 }
@@ -503,6 +509,9 @@ async function ensureOllamaProvider(): Promise<void> {
     return; /* Ollama not installed or not running — nothing to sync */
   }
   if (models.length === 0) return;
+  // F11 — sem `input: ["text","image"]` no models.json o Pi assume texto puro e descarta
+  // imagens com um placeholder silencioso, mesmo com modelo de visão (llava etc.).
+  const visionModels = await listOllamaVisionModels();
 
   const dir = piConfigDir();
   const path = join(dir, 'models.json');
@@ -515,7 +524,7 @@ async function ensureOllamaProvider(): Promise<void> {
     api: existing.api ?? 'openai-completions',
     apiKey: existing.apiKey ?? 'ollama',
     compat: existing.compat ?? { supportsDeveloperRole: false, supportsReasoningEffort: false },
-    models: models.map((id) => ({ id })),
+    models: models.map((id) => (visionModels.has(id) ? { id, input: ['text', 'image'] } : { id })),
   };
 
   const next = JSON.stringify(config, null, 2);
@@ -745,6 +754,20 @@ async function listOllamaChatModels(): Promise<string[]> {
     .slice(1) /* drop the NAME/ID/SIZE/MODIFIED header */
     .map((line) => line.trim().split(/\s+/)[0])
     .filter((name): name is string => !!name && !isNonChatOllamaModel(name));
+}
+
+/**
+ * F11 — ids dos modelos locais com visão, pelo mesmo `/api/tags` que alimenta o inventário
+ * (`OllamaClient.listModels` → capabilities). Best-effort: sem Ollama/HTTP, conjunto vazio
+ * (o Pi só perde a marcação de visão; nada mais quebra).
+ */
+async function listOllamaVisionModels(): Promise<Set<string>> {
+  try {
+    const endpoints = await new OllamaClient(process.env.OLLAMA_URL || 'http://127.0.0.1:11434').listModels();
+    return new Set(endpoints.filter((m) => m.capabilities.includes('vision')).map((m) => m.model_id));
+  } catch {
+    return new Set();
+  }
 }
 
 function isNonChatOllamaModel(name: string): boolean {

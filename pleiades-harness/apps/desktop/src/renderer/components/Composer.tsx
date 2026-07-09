@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AtSign, BookOpen, CornerDownLeft, FileText, Paperclip, Plus, ShieldCheck, Square, X } from 'lucide-react';
-import type { FileMention, PromptTemplate, WorkspaceFile } from '@pleiades/contracts';
+import { AtSign, BookOpen, CornerDownLeft, FileText, Paperclip, Plus, ShieldCheck, Square, TriangleAlert, X } from 'lucide-react';
+import type { FileMention, ImageAttachment, PromptTemplate, WorkspaceFile } from '@pleiades/contracts';
 import { getClient } from '../client';
+import { ImageThumb, putImageDataUrl } from '../imageAttachments';
 import { useActiveProject, useActiveSession, useApp } from '../store';
 import { PATH_IMPLICATION } from '../util';
 import { ContextMeter } from './Handoff';
@@ -9,12 +10,15 @@ import { ModelSelector } from './ModelSelector';
 import { TemplateFormModal, effectiveFields } from './TemplateForm';
 
 export function Composer(): JSX.Element {
-  const { sendMessage, stopGeneration, generatingSessions, templates, pendingInsert, clearPendingInsert, useTemplate } =
+  const { sendMessage, stopGeneration, generatingSessions, templates, pendingInsert, clearPendingInsert, useTemplate, models } =
     useApp();
   const session = useActiveSession();
   const project = useActiveProject();
   const [text, setText] = useState('');
   const [mentions, setMentions] = useState<FileMention[]>([]);
+  // F11 — imagens coladas (Ctrl/Cmd+V) ainda não enviadas; já persistidas em disco pelo
+  // backend (savePastedImage), então remover o chip precisa descartá-las de lá também.
+  const [images, setImages] = useState<ImageAttachment[]>([]);
   // Candidatos do dropdown @/+ vêm de uma busca no backend (searchWorkspaceFiles), não de uma
   // lista pré-carregada: listWorkspaceFiles trunca a exibição por pasta (Files tab), então um
   // arquivo além desse limite não apareceria para citar/anexar se dependêssemos dela aqui.
@@ -46,6 +50,9 @@ export function Composer(): JSX.Element {
     if (!el) return;
     const publish = (): void => {
       if (taRef.current?.value) return; // digitando/multilinha: mantém a última altura de repouso
+      // Chips/anexos/avisos também não são repouso — sem este guard, colar uma imagem
+      // inflava --composer-h e os dois docks do rodapé cresciam juntos (F11).
+      if (el.querySelector('.mention-chips, .field-attachments, .field-note, .banner')) return;
       document.documentElement.style.setProperty('--composer-h', `${el.getBoundingClientRect().height}px`);
     };
     publish();
@@ -58,6 +65,11 @@ export function Composer(): JSX.Element {
     setMentions([]);
     setText('');
     setTplPicker({ open: false, query: '', index: 0 });
+    // Imagens coladas e não enviadas na sessão anterior viram lixo em disco — descarta.
+    setImages((prev) => {
+      for (const img of prev) void getClient().discardPastedImage(img.image_id);
+      return [];
+    });
   }, [session?.session_id]);
 
   useEffect(() => {
@@ -126,6 +138,57 @@ export function Composer(): JSX.Element {
 
   const path = session?.inference_path ?? 'local_only';
   const nonLocal = path !== 'local_only';
+
+  // F11 — bloqueio explícito quando a rota/modelo não aceita imagem (§7 da spec): nunca
+  // enviar silenciosamente nem degradar para texto; capacidade desconhecida = sem visão.
+  const endpoint = session ? models.find((m) => m.model_id === session.model) : undefined;
+  const imageBlockReason =
+    images.length === 0
+      ? null
+      : path === 'pleiades_server' || path === 'openshift_ai'
+        ? 'Esta rota ainda não suporta imagens. Troque para um modelo local ou provedor externo, ou remova a imagem colada.'
+        : !endpoint?.capabilities.includes('vision')
+          ? `O modelo ${session?.model ?? 'atual'} não declara suporte a imagens (visão). Troque para um modelo com visão ou remova a imagem colada.`
+          : endpoint.runtime === 'lm_studio'
+            ? 'O envio de imagens ainda não é suportado para modelos do LM Studio. Use um modelo do Ollama com visão ou remova a imagem colada.'
+            : null;
+
+  /** F11 — Ctrl/Cmd+V com imagem no clipboard vira anexo com miniatura, sem picker. */
+  const onPaste = (e: React.ClipboardEvent<HTMLTextAreaElement>): void => {
+    if (!session) return;
+    const imageItems = Array.from(e.clipboardData?.items ?? []).filter(
+      (it) => it.kind === 'file' && it.type.startsWith('image/'),
+    );
+    if (imageItems.length === 0) return;
+    e.preventDefault();
+    for (const item of imageItems) {
+      const blob = item.getAsFile();
+      if (blob) void saveImageBlob(blob);
+    }
+  };
+
+  const saveImageBlob = async (blob: File): Promise<void> => {
+    if (!session) return;
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => reject(reader.error ?? new Error('falha ao ler a imagem do clipboard'));
+        reader.readAsDataURL(blob);
+      });
+      const base64 = dataUrl.slice(dataUrl.indexOf(',') + 1);
+      const attachment = await getClient().savePastedImage(session.session_id, base64, blob.type);
+      putImageDataUrl(attachment.image_id, dataUrl);
+      setImages((prev) => [...prev, attachment]);
+    } catch (err) {
+      window.alert(`Não foi possível colar a imagem: ${(err as Error).message}`);
+    }
+  };
+
+  const removeImage = (imageId: string): void => {
+    void getClient().discardPastedImage(imageId);
+    setImages((prev) => prev.filter((i) => i.image_id !== imageId));
+  };
 
   const autosize = (): void => {
     const ta = taRef.current;
@@ -227,16 +290,22 @@ export function Composer(): JSX.Element {
   const submit = (): void => {
     const t = text.trim();
     if (!t) return;
+    if (imageBlockReason) return; // banner de bloqueio já explica o porquê
     const attachedCount = mentions.filter((m) => m.attach).length;
-    if (nonLocal && attachedCount > 0) {
+    if (nonLocal && (attachedCount > 0 || images.length > 0)) {
+      const parts = [
+        ...(attachedCount > 0 ? [`${attachedCount} arquivo(s)`] : []),
+        ...(images.length > 0 ? [`${images.length} imagem(ns)`] : []),
+      ];
       const ok = window.confirm(
-        `Enviar conteúdo de ${attachedCount} arquivo(s) para ${labelFor(path)} usando ${session?.model ?? 'modelo atual'}?`,
+        `Enviar conteúdo de ${parts.join(' e ')} para ${labelFor(path)} usando ${session?.model ?? 'modelo atual'}?`,
       );
       if (!ok) return;
     }
-    void sendMessage(t, mentions);
+    void sendMessage(t, mentions, images);
     setText('');
     setMentions([]);
+    setImages([]);
     requestAnimationFrame(autosize);
   };
 
@@ -290,11 +359,15 @@ export function Composer(): JSX.Element {
           </div>
         )}
 
-        {nonLocal && mentions.some((m) => m.attach) && (
+        {nonLocal && (mentions.some((m) => m.attach) || images.length > 0) && (
           <div className="banner" style={{ marginBottom: 8 }}>
             <ShieldCheck size={16} />
-            Conteúdo de {mentions.filter((m) => m.attach).length} arquivo(s) será enviado a <b>{labelFor(path)}</b> —
-            destino não local. Confirme ao enviar.
+            Conteúdo de{' '}
+            {[
+              ...(mentions.some((m) => m.attach) ? [`${mentions.filter((m) => m.attach).length} arquivo(s)`] : []),
+              ...(images.length > 0 ? [`${images.length} imagem(ns)`] : []),
+            ].join(' e ')}{' '}
+            será enviado a <b>{labelFor(path)}</b> — destino não local. Confirme ao enviar.
           </div>
         )}
 
@@ -376,11 +449,25 @@ export function Composer(): JSX.Element {
               </div>
             </div>
           )}
+          {images.length > 0 && (
+            <div className="field-attachments">
+              {images.map((img) => (
+                <ImageThumb key={img.image_id} sessionId={session?.session_id} img={img} onRemove={() => removeImage(img.image_id)} />
+              ))}
+            </div>
+          )}
+          {imageBlockReason && (
+            <div className="field-note">
+              <TriangleAlert size={13} style={{ flexShrink: 0 }} />
+              {imageBlockReason}
+            </div>
+          )}
           <textarea
             ref={taRef}
             value={text}
             onChange={(e) => onChange(e.target.value)}
             onKeyDown={onKeyDown}
+            onPaste={onPaste}
             rows={1}
             placeholder={
               project
@@ -427,7 +514,7 @@ export function Composer(): JSX.Element {
                 <Square size={13} fill="currentColor" /> Parar
               </button>
             ) : (
-              <button className="btn" onClick={submit} disabled={!text.trim()}>
+              <button className="btn" onClick={submit} disabled={!text.trim() || !!imageBlockReason}>
                 Enviar <CornerDownLeft size={14} />
               </button>
             )}
