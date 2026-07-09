@@ -114,6 +114,10 @@ interface AppState {
   /** Recarrega a lista de sessões (ex.: sessões criadas pelo runner de rotinas F6). */
   refreshSessions(): Promise<void>;
   refreshModels(): Promise<void>;
+  /** Recarrega os pacotes de skills instalados (ex.: arquivos copiados manualmente na pasta). */
+  refreshSkills(): Promise<void>;
+  /** Recarrega os pacotes de ferramentas instalados (ex.: arquivos copiados manualmente na pasta). */
+  refreshTools(): Promise<void>;
   installSkill(source: SkillInstallSource): Promise<SkillInstallResult>;
   setSkillEnabled(packageId: string, enabled: boolean): Promise<void>;
   removeSkill(packageId: string): Promise<void>;
@@ -620,6 +624,14 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
     setModels(await client.refreshModels());
   }, [client]);
 
+  const refreshSkills = useCallback(async () => {
+    setSkills(await client.listSkillPackages());
+  }, [client]);
+
+  const refreshTools = useCallback(async () => {
+    setTools(await client.listToolPackages());
+  }, [client]);
+
   const reloadAudit = useCallback(async () => {
     setAudit(await client.listAuditEvents());
   }, [client]);
@@ -848,6 +860,8 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
     refreshStatus,
     refreshSessions,
     refreshModels,
+    refreshSkills,
+    refreshTools,
     installSkill,
     setSkillEnabled,
     removeSkill,
