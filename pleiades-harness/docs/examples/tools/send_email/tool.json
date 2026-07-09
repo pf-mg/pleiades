@@ -1,0 +1,46 @@
+{
+  "name": "send_email",
+  "title": "Enviar e-mail",
+  "description": "Envia um e-mail simples (texto e opcionalmente HTML) via SMTP para um ou mais destinatários. A configuração do servidor SMTP é fixa no código da ferramenta (constantes no topo de run.py).",
+  "version": "1.0.0",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "to": {
+        "type": "array",
+        "items": { "type": "string" },
+        "minItems": 1,
+        "maxItems": 10,
+        "description": "Lista de endereços de e-mail dos destinatários."
+      },
+      "subject": {
+        "type": "string",
+        "description": "Assunto do e-mail."
+      },
+      "body": {
+        "type": "string",
+        "description": "Corpo do e-mail em texto simples."
+      },
+      "body_html": {
+        "type": "string",
+        "description": "Corpo alternativo em HTML. Se omitido, o e-mail é enviado apenas em texto simples."
+      }
+    },
+    "required": ["to", "subject", "body"]
+  },
+  "execution": {
+    "kind": "subprocess",
+    "command": ["python3", "run.py"],
+    "timeout_seconds": 60,
+    "output": "json"
+  },
+  "permissions": {
+    "filesystem": "none",
+    "network": true,
+    "runs_external_binary": true
+  },
+  "requirements": {
+    "binaries": ["python3"],
+    "python_packages": []
+  }
+}
