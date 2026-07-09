@@ -38,9 +38,9 @@ export function Composer(): JSX.Element {
   const rootRef = useRef<HTMLDivElement>(null);
   const flashTimerRef = useRef<number | null>(null);
 
-  // Publica a altura de REPOUSO do composer (texto vazio, sem menções) em --composer-h,
-  // para o rodapé da sidebar (.sidebar-foot) espelhar a mesma altura — os dois "docks"
-  // inferiores ficam alinhados independentemente de fonte/plataforma.
+  // Publica a altura de REPOUSO do composer (texto vazio, sem menções) em --composer-h.
+  // O CSS usa max(--composer-h, --sidebar-foot-h) nos dois docks inferiores (ver Sidebar.tsx),
+  // então o mais alto dos dois "vence" e os topos ficam alinhados, independente de fonte/plataforma.
   useEffect(() => {
     const el = rootRef.current;
     if (!el) return;

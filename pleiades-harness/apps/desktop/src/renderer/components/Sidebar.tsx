@@ -63,6 +63,22 @@ export function Sidebar(): JSX.Element {
   const [deletingProject, setDeletingProject] = useState<Project | null>(null);
   const [archivingProject, setArchivingProject] = useState<Project | null>(null);
   const [deletingSession, setDeletingSession] = useState<Session | null>(null);
+  const footRef = useRef<HTMLDivElement>(null);
+
+  // Publica a altura de repouso do rodapé de status (--sidebar-foot-h) para o composer poder
+  // espelhá-la de volta — os dois docks inferiores (sidebar-foot e composer) ficam com a mesma
+  // altura (o maior dos dois), então seus topos ficam alinhados. Ver efeito simétrico em Composer.
+  useEffect(() => {
+    const el = footRef.current;
+    if (!el) return;
+    const publish = (): void => {
+      document.documentElement.style.setProperty('--sidebar-foot-h', `${el.getBoundingClientRect().height}px`);
+    };
+    publish();
+    const ro = new ResizeObserver(publish);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [status]);
 
   const toggleShowArchived = (): void => {
     setShowArchived((v) => {
@@ -270,7 +286,7 @@ export function Sidebar(): JSX.Element {
         )}
       </div>
 
-      <div className="sidebar-foot">
+      <div className="sidebar-foot" ref={footRef}>
         {status && (
           <>
             <StatusFootRow label={statusLabel('Nodo', status.node.detail)} state={status.node.state} />
