@@ -2062,7 +2062,7 @@ pre.data-sql {
   margin: 2px 2px 0;
 }
 
-/* folder title row with a floating refresh button that only appears on hover */
+/* folder title row, with an actions row (open/refresh/expand/collapse) below it */
 .ctx-files-head {
   display: flex;
   align-items: center;
@@ -2075,24 +2075,26 @@ pre.data-sql {
   white-space: nowrap;
   min-width: 0;
 }
+.ctx-files-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  margin: 2px 0 8px;
+}
 .ctx-files-refresh {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  padding: 2px;
+  padding: 4px;
   border: 0;
   border-radius: 5px;
   background: transparent;
   color: var(--muted);
   cursor: pointer;
-  opacity: 0;
-  transition: opacity 0.12s ease, background 0.12s ease, color 0.12s ease;
-}
-.ctx-files-head:hover .ctx-files-refresh,
-.ctx-files-refresh:focus-visible,
-.ctx-files-refresh--always {
   opacity: 1;
+  transition: background 0.12s ease, color 0.12s ease;
 }
 .ctx-files-refresh:hover {
   background: var(--hover, rgba(0, 0, 0, 0.06));
