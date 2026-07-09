@@ -1,6 +1,6 @@
 # F11 — Colar imagem da área de transferência como contexto (estilo Claude Code/Codex)
 
-**Status:** Proposta — pronta para detalhamento (⚠️ depende de spike, ver §8)
+**Status:** Implementada (Fases 1–4; `pleiades_server` segue fora de escopo) — spike do §8 respondido em 2026-07-09, ver §8.1
 **Data:** 2026-07-08
 **Ordem de implementação:** independente da sequência corporativa F1–F10 (thread de capacidade multimodal do
 Composer); sem dependência das features de colaboração.
@@ -165,6 +165,27 @@ Perguntas a responder antes de fechar o desenho de `pi_provider`:
 
 O resultado decide entre reaproveitar 100% o mecanismo `@relative_path` já existente (melhor caso, zero código
 novo de transporte) ou implementar um mecanismo alternativo para anexos de imagem no Pi.
+
+### 8.1 Resultado do spike (2026-07-09 — inspeção estática do Pi 0.80.3 embutido)
+
+Respondido lendo o código-fonte do pacote embutido (`dist/cli/file-processor.js`, `dist/utils/image-*.js`,
+`docs/usage.md`, `docs/models.md`, `@earendil-works/pi-ai/dist/api/transform-messages.js`) — sem chamadas reais:
+
+- **(a) Sim — melhor caso.** `processFileArguments` detecta imagem por *sniffing de conteúdo* (não extensão)
+  em qualquer `@arquivo` e a converte em anexo multimodal real (`{type:'image', mimeType, data:base64}`).
+  Documentado oficialmente: `pi -p @screenshot.png "What's in this image?"`. O transporte reaproveita 100%
+  o mecanismo `@relative_path`.
+- **(b) Sim.** `pi --list-models` expõe a coluna `images`, que o harness **já** mapeia para a capability
+  `'vision'` em `parsePiModelLine` (piHarness.ts) — a tabela estática curada do §7 é desnecessária.
+  Para modelos custom do `models.json` (ex.: Ollama via Pi), o campo `input: ["text","image"]` por modelo
+  declara visão; `ensureOllamaProvider` agora o preenche a partir das capabilities do `/api/tags`.
+- **(c) Sem limite bloqueante.** PNG/JPEG/GIF/WebP nativos; BMP é convertido a PNG; PNG animado é rejeitado.
+  O Pi auto-redimensiona para ≤2000×2000 px e ≤4,5 MB base64 (folga sob o limite de 5 MB da Anthropic),
+  reduzindo qualidade/dimensões progressivamente — nunca falha por tamanho, degrada a resolução.
+- **(d) Pior caso confirmado: degradação silenciosa.** Com modelo sem visão o Pi substitui a imagem pelo
+  placeholder `(image omitted: model does not support images)` sem erro. Isso torna **obrigatório** o
+  bloqueio no harness (§7) — implementado em duas camadas: banner bloqueante no Composer e checagem
+  defensiva em `runInference` antes de qualquer rota.
 
 ## 9. Governança e segurança
 

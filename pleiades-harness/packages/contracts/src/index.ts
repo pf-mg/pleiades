@@ -540,12 +540,35 @@ export const FileMention = z.object({
 });
 export type FileMention = z.infer<typeof FileMention>;
 
+/** Limite por imagem colada (F11) — evita estourar contexto/custo sem o usuário perceber. */
+export const IMAGE_ATTACHMENT_MAX_BYTES = 8 * 1024 * 1024; // 8 MB
+
+export const ImageAttachmentMime = z.enum(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
+export type ImageAttachmentMime = z.infer<typeof ImageAttachmentMime>;
+
+/** F11 — imagem colada no Composer, persistida como arquivo real (ver savePastedImage). */
+export const ImageAttachment = z.object({
+  image_id: z.string(),
+  /** Relativo ao workspace do projeto OU ao cwd standalone do Pi. */
+  relative_path: z.string(),
+  mime_type: ImageAttachmentMime,
+  width: z.number().int().positive().nullable().default(null),
+  height: z.number().int().positive().nullable().default(null),
+  size_bytes: z.number().int().nonnegative(),
+  /** Enum já pronto para 'drop' numa iteração futura. */
+  source: z.enum(['clipboard']).default('clipboard'),
+  created_at: z.string(),
+});
+export type ImageAttachment = z.infer<typeof ImageAttachment>;
+
 export const ChatMessage = z.object({
   message_id: z.string(),
   session_id: z.string(),
   role: z.enum(['user', 'assistant', 'system']),
   content: z.string(),
   mentions: z.array(FileMention).default([]),
+  /** F11 — imagens coladas enviadas com a mensagem (miniatura no histórico ao reabrir). */
+  images: z.array(ImageAttachment).optional(),
   inference_path: InferencePath.optional(),
   model: z.string().optional(),
   /**
@@ -1485,6 +1508,8 @@ export interface SendMessageInput {
   session_id: string;
   content: string;
   mentions: FileMention[];
+  /** F11 — imagens coladas no Composer; ausente/vazio em turnos sem imagem. */
+  images?: ImageAttachment[];
 }
 
 export interface CreateProjectInput {
@@ -1663,6 +1688,18 @@ export interface PleiadesClient {
 
   getMessages(sessionId: string): Promise<ChatMessage[]>;
   sendMessage(input: SendMessageInput): Promise<void>;
+  /**
+   * F11 — grava os bytes de uma imagem colada como arquivo em `.pleiades/pasted-images/`
+   * (projeto) ou `~/.pleiades/pi-standalone/pasted-images/` (avulsa) e devolve o attachment.
+   */
+  savePastedImage(sessionId: string, bytesBase64: string, mimeType: string): Promise<ImageAttachment>;
+  /** F11 — remove do disco uma imagem colada ainda não enviada (chip removido antes do envio). */
+  discardPastedImage(imageId: string): Promise<void>;
+  /**
+   * F11 — lê uma imagem colada de volta como data URL, para a miniatura no histórico após
+   * reload (o renderer sandboxado não lê o disco). Null quando o arquivo não existe mais.
+   */
+  readPastedImage(sessionId: string, relativePath: string): Promise<string | null>;
   /** Interrompe o turno em andamento nesta sessão (mata o subprocesso Pi / aborta o request). */
   stopGeneration(sessionId: string): Promise<void>;
   deleteMessagesFrom(sessionId: string, messageId: string): Promise<ChatMessage[]>;

@@ -16,6 +16,7 @@ import type {
   CreateProjectInput,
   DiffProposal,
   FileMention,
+  ImageAttachment,
   HarnessEvent,
   ModelEndpoint,
   PermissionRequest,
@@ -102,7 +103,7 @@ interface AppState {
   createProject(input: CreateProjectInput): Promise<Project>;
   updateProject(id: string, patch: Partial<Project>): Promise<Project>;
   deleteProject(id: string): Promise<void>;
-  sendMessage(content: string, mentions: FileMention[]): Promise<void>;
+  sendMessage(content: string, mentions: FileMention[], images?: ImageAttachment[]): Promise<void>;
   /** Interrompe o turno em andamento na sessão indicada (botão "Parar" da Composer). */
   stopGeneration(sessionId: string): Promise<void>;
   deleteMessagesFrom(messageId: string): Promise<void>;
@@ -526,7 +527,7 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
   );
 
   const sendMessage = useCallback(
-    async (content: string, mentions: FileMention[]) => {
+    async (content: string, mentions: FileMention[], images: ImageAttachment[] = []) => {
       const sid = activeSessionId;
       if (!sid) return;
       const userMsg: UiMessage = {
@@ -535,6 +536,7 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
         role: 'user',
         content,
         mentions,
+        ...(images.length > 0 ? { images } : {}),
         streaming: false,
         created_at: new Date().toISOString(),
         tool_call_ids: [],
@@ -544,7 +546,7 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
       };
       setMessages((all) => ({ ...all, [sid]: [...(all[sid] ?? []), userMsg] }));
       setGeneratingSessions((prev) => new Set(prev).add(sid));
-      await client.sendMessage({ session_id: sid, content, mentions });
+      await client.sendMessage({ session_id: sid, content, mentions, ...(images.length > 0 ? { images } : {}) });
     },
     [activeSessionId, client],
   );

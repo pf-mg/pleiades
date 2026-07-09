@@ -25,6 +25,12 @@ export interface OllamaSecurity {
 export interface ChatTurn {
   role: 'user' | 'assistant' | 'system';
   content: string;
+  /**
+   * F11 — imagens do turno em base64 (sem prefixo data:), no formato nativo do
+   * `/api/chat` do Ollama. Só faz sentido em turnos de usuário com modelo de visão;
+   * o payload segue verbatim, então o campo ausente não muda nada nos turnos comuns.
+   */
+  images?: string[];
 }
 
 interface TagModel {

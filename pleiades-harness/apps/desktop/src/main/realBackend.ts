@@ -7,6 +7,9 @@
  * via the same HarnessEvent contract (see piHarness.ts). The mock backend remains for
  * `preview:web` browser design review.
  */
+import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { isAbsolute, join as joinPath, relative as relativePathFs, resolve as resolvePath } from 'node:path';
 import {
   type AppSettings,
   type AuditEvent,
@@ -31,6 +34,9 @@ import {
   type GitProjectState,
   handoffTruncationNotice,
   type FileMention,
+  IMAGE_ATTACHMENT_MAX_BYTES,
+  type ImageAttachment,
+  ImageAttachmentMime,
   type HarnessEvent,
   type HarnessEventType,
   KnowledgeBundle,
@@ -118,6 +124,26 @@ import {
 let n = 0;
 const uid = (p: string): string => `${p}_${Date.now().toString(36)}${(n++).toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
+/* ── F11 — imagens coladas no Composer, persistidas como arquivo real (§5 da spec) ──── */
+
+const PASTED_IMAGES_DIRNAME = 'pasted-images';
+const IMAGE_EXT_BY_MIME: Record<ImageAttachmentMime, string> = {
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/webp': 'webp',
+  'image/gif': 'gif',
+};
+const IMAGE_MIME_BY_EXT: Record<string, ImageAttachmentMime> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  webp: 'image/webp',
+  gif: 'image/gif',
+};
+
+/** Mesmo diretório usado como cwd do Pi em modo standalone (piHarness.standaloneCwd). */
+const standaloneImagesRoot = (): string => joinPath(homedir(), '.pleiades', 'pi-standalone');
+
 export function createRealBackend(): Backend {
   const store = new JsonStore();
   const ollama = new OllamaClient(process.env.OLLAMA_URL || 'http://127.0.0.1:11434');
@@ -153,6 +179,20 @@ export function createRealBackend(): Backend {
   // Turno em andamento por sessão — cada rota de inferência registra como pará-lo (matar o
   // subprocesso Pi, abortar o request do Ollama/Server), e stopGeneration() só invoca.
   const activeStops = new Map<string, () => void>();
+
+  // F11 — imagem colada ainda não enviada: image_id → caminho absoluto no disco. Alimenta
+  // discardPastedImage (remover o chip antes do envio apaga o arquivo); enviar remove a
+  // entrada sem apagar (o Pi lê o arquivo por @caminho e o histórico mostra a miniatura).
+  const pastedImageAbsPaths = new Map<string, string>();
+
+  /** Raiz e subpasta (§5 da spec F11) onde as imagens coladas desta sessão viram arquivo. */
+  function pastedImageBase(session: Session): { baseDir: string; relDir: string } {
+    const project = session.project_id ? store.getProject(session.project_id) : undefined;
+    if (project) {
+      return { baseDir: resolveRoot(project.root_path), relDir: joinPath('.pleiades', PASTED_IMAGES_DIRNAME) };
+    }
+    return { baseDir: standaloneImagesRoot(), relDir: PASTED_IMAGES_DIRNAME };
+  }
 
   const localModelIds = (): string[] => models.filter((m) => m.provider === 'local').map((m) => m.model_id);
 
@@ -243,7 +283,10 @@ export function createRealBackend(): Backend {
     const turns: ChatTurn[] = [{ role: 'system', content: system }];
     for (const m of history) {
       if (m.role === 'user' || m.role === 'assistant') {
-        turns.push({ role: m.role, content: m.content });
+        // F11 — imagens de turnos anteriores voltam ao contexto (o Ollama aceita
+        // `images` por mensagem do histórico); leitura best-effort do disco.
+        const histImages = m.role === 'user' ? imagesAsBase64(session, m.images) : undefined;
+        turns.push({ role: m.role, content: m.content, ...(histImages ? { images: histImages } : {}) });
       } else if (m.role === 'system') {
         // Resumo de transição (F5 §5.4): primeira mensagem da sessão continuada — entra
         // no contexto de todos os turnos seguintes como instrução de sistema.
@@ -274,8 +317,24 @@ export function createRealBackend(): Backend {
       }
       content = `${content}\n\n[Arquivos anexados]\n${blocks.join('\n\n')}`;
     }
-    turns.push({ role: 'user', content });
+    const turnImages = imagesAsBase64(session, input.images);
+    turns.push({ role: 'user', content, ...(turnImages ? { images: turnImages } : {}) });
     return turns;
+  }
+
+  /** F11 — lê imagens coladas do disco como base64 puro (formato do `/api/chat` do Ollama). */
+  function imagesAsBase64(session: Session, images: ImageAttachment[] | undefined): string[] | undefined {
+    if (!images || images.length === 0) return undefined;
+    const { baseDir } = pastedImageBase(session);
+    const out: string[] = [];
+    for (const img of images) {
+      try {
+        out.push(readFileSync(joinPath(baseDir, img.relative_path)).toString('base64'));
+      } catch {
+        /* arquivo removido do disco — segue sem a imagem; o texto do turno permanece */
+      }
+    }
+    return out.length > 0 ? out : undefined;
   }
 
   /**
@@ -543,6 +602,28 @@ export function createRealBackend(): Backend {
   const riskLabel = (risk: PromptInjectionScanResult['risk']): string =>
     risk === 'high' ? 'alto' : risk === 'medium' ? 'médio' : risk === 'low' ? 'baixo' : 'limpo';
 
+  /**
+   * F11 — motivo (mensagem pronta para a conversa) pelo qual um turno com imagem colada
+   * não pode ir à rota/modelo desta sessão; null quando o envio é permitido. Regra §7 da
+   * spec: capacidade desconhecida = sem visão (bloqueia, nunca envia às cegas).
+   */
+  async function imageSendBlockReason(session: Session): Promise<string | null> {
+    if (session.inference_path === 'pleiades_server' || session.inference_path === 'openshift_ai') {
+      return '⚠️ Esta rota ainda não suporta imagens. Troque para um modelo local ou provedor externo, ou remova a imagem colada.';
+    }
+    const endpoint =
+      session.inference_path === 'pi_provider'
+        ? (await pi.listProviderModels()).find((m) => m.model_id === session.model)
+        : (models.length > 0 ? models : await ensureModels()).find((m) => m.model_id === session.model);
+    if (!endpoint || !endpoint.capabilities.includes('vision')) {
+      return `⚠️ O modelo \`${session.model}\` não declara suporte a imagens (visão). A imagem não foi enviada — troque para um modelo com visão (ex.: llava, qwen2.5vl, gemma3) ou remova a imagem colada.`;
+    }
+    if (session.inference_path === 'local_only' && endpoint.runtime === 'lm_studio') {
+      return '⚠️ O envio de imagens ainda não é suportado para modelos do LM Studio. Use um modelo do Ollama com visão ou remova a imagem colada.';
+    }
+    return null;
+  }
+
   async function runInference(session: Session, input: SendMessageInput): Promise<void> {
     const sid = session.session_id;
     const project = session.project_id ? store.getProject(session.project_id) : undefined;
@@ -614,6 +695,20 @@ export function createRealBackend(): Backend {
         return;
       }
       attachmentBlocks = guard.attachmentBlocks;
+    }
+
+    // F11 — imagens coladas: última linha de defesa espelhando o bloqueio da UI. Nunca
+    // envia silenciosamente nem degrada para texto quando a rota/modelo não suporta visão
+    // (o Pi, por exemplo, substituiria a imagem por um placeholder sem avisar).
+    if ((input.images?.length ?? 0) > 0) {
+      const blockNote = await imageSendBlockReason(session);
+      if (blockNote) {
+        emit(sid, 'message', { message_id: messageId, role: 'assistant', streaming: false, model: session.model, inference_path: path });
+        emit(sid, 'message', { message_id: messageId, content: blockNote });
+        persistAssistant(sid, messageId, blockNote, session, personaHash);
+        emit(sid, 'done', { message_id: messageId });
+        return;
+      }
     }
 
     // Project sessions always go through Pi: the project/folder is the harness boundary.
@@ -1382,18 +1477,96 @@ export function createRealBackend(): Backend {
     async sendMessage(input: SendMessageInput): Promise<void> {
       const session = store.getSession(input.session_id);
       if (!session) throw new Error('session not found');
+      const images = input.images ?? [];
       store.appendMessage({
         message_id: uid('msg'),
         session_id: input.session_id,
         role: 'user',
         content: input.content,
         mentions: input.mentions,
+        ...(images.length > 0 ? { images } : {}),
         streaming: false,
         created_at: new Date().toISOString(),
         tool_call_ids: [],
         diff_proposal_id: null,
       });
+      if (images.length > 0) {
+        // Enviadas de fato: não são mais candidatas a descarte pelo chip do Composer.
+        for (const img of images) pastedImageAbsPaths.delete(img.image_id);
+        store.pushAudit(
+          'image.send',
+          `${images.length} imagem(ns) colada(s) enviada(s) no turno (rota ${session.inference_path})`,
+          'info',
+        );
+      }
       void runInference(session, input);
+    },
+
+    async savePastedImage(sessionId: string, bytesBase64: string, mimeType: string): Promise<ImageAttachment> {
+      const session = store.getSession(sessionId);
+      if (!session) throw new Error('Conversa não encontrada.');
+      const mime = ImageAttachmentMime.safeParse(mimeType.toLowerCase() === 'image/jpg' ? 'image/jpeg' : mimeType.toLowerCase());
+      if (!mime.success) {
+        throw new Error(`Formato de imagem não suportado: ${mimeType}. Use PNG, JPEG, WebP ou GIF.`);
+      }
+      const bytes = Buffer.from(bytesBase64, 'base64');
+      if (bytes.length === 0) throw new Error('A imagem colada está vazia.');
+      if (bytes.length > IMAGE_ATTACHMENT_MAX_BYTES) {
+        const mb = (bytes.length / (1024 * 1024)).toFixed(1);
+        const maxMb = Math.round(IMAGE_ATTACHMENT_MAX_BYTES / (1024 * 1024));
+        throw new Error(`Imagem de ${mb} MB excede o limite de ${maxMb} MB por imagem colada.`);
+      }
+      const { baseDir, relDir } = pastedImageBase(session);
+      const image_id = uid('img');
+      const fileName = `${image_id}.${IMAGE_EXT_BY_MIME[mime.data]}`;
+      const dir = joinPath(baseDir, relDir);
+      mkdirSync(dir, { recursive: true });
+      const abs = joinPath(dir, fileName);
+      writeFileSync(abs, bytes);
+      pastedImageAbsPaths.set(image_id, abs);
+      const relative_path = `${relDir.split('\\').join('/')}/${fileName}`;
+      store.pushAudit('image.paste', `Imagem colada gravada em ${relative_path} (${bytes.length} bytes)`, 'info');
+      return {
+        image_id,
+        relative_path,
+        mime_type: mime.data,
+        width: null,
+        height: null,
+        size_bytes: bytes.length,
+        source: 'clipboard',
+        created_at: new Date().toISOString(),
+      };
+    },
+
+    async discardPastedImage(imageId: string): Promise<void> {
+      const abs = pastedImageAbsPaths.get(imageId);
+      pastedImageAbsPaths.delete(imageId);
+      if (!abs) return;
+      try {
+        unlinkSync(abs);
+        store.pushAudit('image.discard', `Imagem colada descartada antes do envio (${imageId})`, 'info');
+      } catch {
+        /* já removida/inacessível — descarte é best-effort */
+      }
+    },
+
+    async readPastedImage(sessionId: string, relativePath: string): Promise<string | null> {
+      const session = store.getSession(sessionId);
+      if (!session) return null;
+      if (!relativePath.trim() || relativePath.includes('\0')) return null;
+      const { baseDir } = pastedImageBase(session);
+      const base = resolvePath(baseDir);
+      const target = resolvePath(base, relativePath);
+      const rel = relativePathFs(base, target);
+      if (!rel || rel.startsWith('..') || isAbsolute(rel)) return null;
+      const ext = target.slice(target.lastIndexOf('.') + 1).toLowerCase();
+      const mime = IMAGE_MIME_BY_EXT[ext];
+      if (!mime) return null;
+      try {
+        return `data:${mime};base64,${readFileSync(target).toString('base64')}`;
+      } catch {
+        return null;
+      }
     },
 
     async stopGeneration(sessionId: string): Promise<void> {

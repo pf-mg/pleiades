@@ -20,6 +20,7 @@ const INVOKABLE = [
   'getSystemStatus', 'listModels', 'refreshModels', 'getSettings', 'saveSettings', 'setOpenRouterKey', 'setProviderKey', 'saveServerConfig', 'testServerConnection', 'reconnectServer', 'saveLmStudioConfig', 'testLmStudioConnection', 'getGlobalInstructions', 'saveGlobalInstructions', 'getProjectInstructions', 'saveProjectInstructions', 'listProjects', 'createProject', 'updateProject', 'deleteProject', 'getGitState', 'gitInit', 'gitCommit',
   'listWorkspaceFiles', 'searchWorkspaceFiles', 'readWorkspaceFile', 'listSessions', 'getSession', 'createSession', 'updateSession',
   'deleteSession', 'getMessages', 'sendMessage', 'stopGeneration', 'summarizeAndContinue',
+  'savePastedImage', 'discardPastedImage', 'readPastedImage',
   'deleteMessagesFrom',
   'listPersonas', 'savePersona', 'deletePersona',
   'listPromptTemplates', 'savePromptTemplate', 'deletePromptTemplate', 'markTemplateUsed', 'importPromptTemplates',
