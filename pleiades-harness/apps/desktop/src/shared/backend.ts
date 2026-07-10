@@ -596,6 +596,11 @@ export function createBackend(): Backend {
       store.deletePersona(personaId);
       store.pushAudit('persona.delete', `Persona ${personaId} removida`, 'notice');
     },
+    async importPersonas(json: string): Promise<Persona[]> {
+      const list = store.importPersonas(json);
+      store.pushAudit('persona.import', 'Personas importadas de arquivo JSON', 'notice');
+      return list;
+    },
 
     async listPromptTemplates(): Promise<PromptTemplate[]> {
       return store.listPromptTemplates();

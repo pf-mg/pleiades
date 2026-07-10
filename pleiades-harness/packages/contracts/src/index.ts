@@ -743,6 +743,36 @@ export type Persona = z.infer<typeof Persona>;
 /** Patch de criação/edição: nome e instruções são obrigatórios; o resto tem default. */
 export type SavePersonaInput = Partial<Persona> & { name: string; system_prompt: string };
 
+/** Formato do arquivo de exportação/importação de personas (F9 fase 1 — espelha F2). */
+export const PERSONA_EXPORT_FORMAT = 'pleiades-personas';
+
+export const PersonaExport = z.object({
+  format: z.literal(PERSONA_EXPORT_FORMAT),
+  version: z.literal(1),
+  personas: z.array(Persona),
+});
+export type PersonaExport = z.infer<typeof PersonaExport>;
+
+export function serializePersonas(personas: Persona[]): string {
+  const payload: PersonaExport = { format: PERSONA_EXPORT_FORMAT, version: 1, personas };
+  return JSON.stringify(payload, null, 2);
+}
+
+/** Valida um JSON de exportação; lança Error com mensagem acionável (pt-BR) se inválido. */
+export function parsePersonasExport(json: string): Persona[] {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(json);
+  } catch {
+    throw new Error('O arquivo não é um JSON válido.');
+  }
+  const parsed = PersonaExport.safeParse(raw);
+  if (!parsed.success) {
+    throw new Error('O arquivo não é uma exportação de personas do PLEIADES (formato pleiades-personas v1).');
+  }
+  return parsed.data.personas;
+}
+
 /* ────────────────────────────────────────────────────────────────────────────
  * Ferramentas e persona de sistema para análise de dados (F4)
  * ──────────────────────────────────────────────────────────────────────────── */
@@ -1710,11 +1740,13 @@ export interface PleiadesClient {
    */
   summarizeAndContinue(sessionId: string): Promise<{ from: Session; to: Session }>;
 
-  /** Personas — assistentes restritos (F1). Export/import JSON chega na fase 4. */
+  /** Personas — assistentes restritos (F1). Exportação é client-side via serializePersonas. */
   listPersonas(): Promise<Persona[]>;
   /** Cria (sem persona_id) ou atualiza (com persona_id) uma persona. */
   savePersona(input: SavePersonaInput): Promise<Persona>;
   deletePersona(personaId: string): Promise<void>;
+  /** Importa um JSON de exportação (F9 fase 1; valida formato); retorna a lista atualizada. */
+  importPersonas(json: string): Promise<Persona[]>;
 
   /** Biblioteca de prompts (F2). Exportação é client-side via serializePromptTemplates. */
   listPromptTemplates(): Promise<PromptTemplate[]>;

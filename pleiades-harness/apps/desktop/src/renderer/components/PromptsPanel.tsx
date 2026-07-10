@@ -27,7 +27,7 @@ import {
 } from '@pleiades/contracts';
 import { useApp } from '../store';
 import { APP_EYEBROW } from '@shared/brand';
-import { relativeTime } from '../util';
+import { downloadJson, relativeTime, slugify } from '../util';
 import { TemplateFormModal, effectiveFields } from './TemplateForm';
 
 const FIELD_TYPE_LABEL: Record<PromptFieldType, string> = {
@@ -520,23 +520,3 @@ function slugifyFieldName(value: string): string {
     .replace(/^_+/, '');
 }
 
-function slugify(value: string): string {
-  return (
-    value
-      .toLowerCase()
-      .normalize('NFD')
-      .replace(/[̀-ͯ]/g, '')
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-+|-+$/g, '') || 'template'
-  );
-}
-
-function downloadJson(filename: string, content: string): void {
-  const blob = new Blob([content], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  a.click();
-  URL.revokeObjectURL(url);
-}

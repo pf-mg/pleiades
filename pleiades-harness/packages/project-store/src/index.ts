@@ -22,6 +22,7 @@ import {
   type DataSource,
   KnowledgeBundle,
   effectiveAllowedPaths,
+  parsePersonasExport,
   parsePromptTemplatesExport,
   type SecrecyProfile,
   type Session,
@@ -386,6 +387,16 @@ export class ProjectStore {
   }
   deletePersona(personaId: string): void {
     this.personas = this.personas.filter((p) => p.persona_id !== personaId);
+  }
+  importPersonas(json: string): Persona[] {
+    const incoming = parsePersonasExport(json);
+    const known = new Set(this.personas.map((p) => p.persona_id));
+    for (const persona of incoming) {
+      const id = known.has(persona.persona_id) ? uid('psn') : persona.persona_id;
+      known.add(id);
+      this.personas.unshift({ ...persona, persona_id: id, origin: 'imported', updated_at: iso() });
+    }
+    return this.listPersonas();
   }
 
   /* ── prompt templates (F2 — biblioteca de prompts) ─────────────────────────── */

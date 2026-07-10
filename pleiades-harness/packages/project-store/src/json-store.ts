@@ -27,6 +27,7 @@ import {
   type DataSource,
   type KnowledgeBundle,
   effectiveAllowedPaths,
+  parsePersonasExport,
   parsePromptTemplatesExport,
   type SecrecyProfile,
   type Session,
@@ -416,6 +417,19 @@ export class JsonStore {
     if (target?.origin === 'system') throw new Error('Persona do sistema não pode ser removida.');
     this.state.personas = (this.state.personas ?? []).filter((p) => p.persona_id !== personaId);
     this.persist();
+  }
+  /** Importa um JSON de exportação; ids em conflito ganham id novo. Retorna a lista completa. */
+  importPersonas(json: string): Persona[] {
+    const incoming = parsePersonasExport(json);
+    const list = (this.state.personas ??= []);
+    const known = new Set(list.map((p) => p.persona_id));
+    for (const persona of incoming) {
+      const id = known.has(persona.persona_id) ? uid('psn') : persona.persona_id;
+      known.add(id);
+      list.unshift({ ...persona, persona_id: id, origin: 'imported', updated_at: iso() });
+    }
+    this.persist();
+    return this.listPersonas();
   }
 
   /* ── fontes de dados (F4 — metadados; as views vivem no DuckDB do projeto) ──── */

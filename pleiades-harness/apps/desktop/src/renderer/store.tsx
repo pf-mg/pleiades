@@ -100,6 +100,8 @@ interface AppState {
   startPersonaChat(personaId: string): Promise<void>;
   savePersona(input: SavePersonaInput): Promise<Persona>;
   deletePersona(personaId: string): Promise<void>;
+  /** Importa personas de um JSON exportado; retorna quantas foram adicionadas. */
+  importPersonas(json: string): Promise<number>;
   createProject(input: CreateProjectInput): Promise<Project>;
   updateProject(id: string, patch: Partial<Project>): Promise<Project>;
   deleteProject(id: string): Promise<void>;
@@ -763,6 +765,17 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
     [client, reloadAudit],
   );
 
+  const importPersonas = useCallback(
+    async (json: string): Promise<number> => {
+      const before = personas.length;
+      const list = await client.importPersonas(json);
+      setPersonas(list);
+      void reloadAudit();
+      return list.length - before;
+    },
+    [client, reloadAudit, personas.length],
+  );
+
   const importTemplates = useCallback(
     async (json: string): Promise<number> => {
       const before = templates.length;
@@ -850,6 +863,7 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
     startPersonaChat,
     savePersona,
     deletePersona,
+    importPersonas,
     createProject,
     updateProject,
     deleteProject,
