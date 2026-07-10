@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import type { Project, ServiceStatus, Session } from '@pleiades/contracts';
 import { useApp } from '../store';
-import { relativeTime, pathClass } from '../util';
+import { fullTimestamp, relativeTime, pathClass } from '../util';
 import { PathPill, SecrecyDot, StatusDot } from './common';
 import { NewProjectModal } from './NewProjectModal';
 import { EditProjectModal } from './EditProjectModal';
@@ -193,7 +193,8 @@ export function Sidebar(): JSX.Element {
           {standalone.length > 0 && <span className="count">{standalone.length}</span>}
           <button
             className="group-action"
-            title="Nova conversa avulsa"
+            data-tip="Nova conversa avulsa"
+            data-tip-align="right"
             aria-label="Nova conversa avulsa"
             onClick={() => {
               if (!standaloneOpen) toggleStandalone();
@@ -222,7 +223,7 @@ export function Sidebar(): JSX.Element {
           <span className="eyebrow">Projetos</span>
           <button
             className="group-action"
-            title="Colapsar todos"
+            data-tip="Colapsar todos"
             aria-label="Colapsar todos os projetos"
             onClick={() => setOpen(() => Object.fromEntries(visibleProjects.map((p) => [p.project_id, false])))}
           >
@@ -230,7 +231,7 @@ export function Sidebar(): JSX.Element {
           </button>
           <button
             className="group-action"
-            title="Expandir todos"
+            data-tip="Expandir todos"
             aria-label="Expandir todos os projetos"
             onClick={() => setOpen(() => Object.fromEntries(visibleProjects.map((p) => [p.project_id, true])))}
           >
@@ -238,7 +239,8 @@ export function Sidebar(): JSX.Element {
           </button>
           <button
             className="group-action"
-            title="Adicionar projeto (pasta)"
+            data-tip="Adicionar projeto (pasta)"
+            data-tip-align="right"
             aria-label="Adicionar projeto"
             onClick={() => setShowNew(true)}
           >
@@ -262,7 +264,7 @@ export function Sidebar(): JSX.Element {
                 >
                   <ChevronRight size={14} className="chev" />
                   <SecrecyDot profile={p.secrecy_profile} />
-                  <span className="pname" title={p.root_path}>
+                  <span className="pname" title={`${p.name} · Pasta: ${p.root_path}`}>
                     {p.name}
                     {p.archived && <span className="archived-tag"> (arquivado)</span>}
                   </span>
@@ -276,7 +278,8 @@ export function Sidebar(): JSX.Element {
                 />
                 <button
                   className="project-new"
-                  title="Nova conversa neste projeto"
+                  data-tip="Nova conversa neste projeto"
+                  data-tip-align="right"
                   aria-label={`Nova conversa em ${p.name}`}
                   onClick={() => {
                     setOpen((o) => ({ ...o, [p.project_id]: true }));
@@ -463,7 +466,8 @@ function ProjectMenuButton({
     <div className="project-menu" ref={ref}>
       <button
         className="project-menu-trigger"
-        title="Mais ações"
+        data-tip="Mais ações"
+        data-tip-align="right"
         aria-label={`Mais ações em ${project.name}`}
         onClick={() => setOpen((o) => !o)}
       >
@@ -523,7 +527,8 @@ function SessionMenuButton({ session, onDelete }: { session: Session; onDelete: 
     <div className="project-menu session-menu" ref={ref}>
       <button
         className="project-menu-trigger"
-        title="Mais ações"
+        data-tip="Mais ações"
+        data-tip-align="right"
         aria-label={`Mais ações em ${session.title}`}
         onClick={() => setOpen((o) => !o)}
       >
@@ -584,7 +589,7 @@ function SessionRow({
         }
       }}
     >
-      <span className="stitle">
+      <span className="stitle" title={s.title}>
         {s.continued_from_session_id && (
           <span className="chain" title="Continuação de outra conversa (resumo de transição)">
             ⤷{' '}
@@ -598,10 +603,16 @@ function SessionRow({
           {menu}
         </span>
       )}
-      <span className="stime">{relativeTime(s.last_activity_at)}</span>
+      <span className="stime" title={`Última atividade: ${fullTimestamp(s.last_activity_at)}`}>
+        {relativeTime(s.last_activity_at)}
+      </span>
       <span className="spath">
         <PathPill path={s.inference_path} xs />
-        <span className="mono" style={{ fontSize: 10.5, color: 'var(--faint)' }}>
+        <span
+          className="mono"
+          style={{ fontSize: 10.5, color: 'var(--faint)' }}
+          title={`Modelo: ${s.model}`}
+        >
           {s.model}
         </span>
       </span>
