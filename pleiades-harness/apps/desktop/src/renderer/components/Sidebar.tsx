@@ -114,6 +114,31 @@ export function Sidebar(): JSX.Element {
     });
   };
 
+  // projeto dono da conversa ativa (null = avulsa ou nada ativo) — usado para
+  // destacar o cabeçalho do projeto e garantir que o grupo esteja expandido
+  const activeProjectId = useMemo(
+    () => sessions.find((s) => s.session_id === activeSessionId)?.project_id ?? null,
+    [sessions, activeSessionId],
+  );
+
+  // ao trocar a conversa ativa, expande o grupo que a contém para que ela fique visível
+  useEffect(() => {
+    if (!activeSessionId) return;
+    if (activeProjectId) {
+      setOpen((o) => (o[activeProjectId] ? o : { ...o, [activeProjectId]: true }));
+    } else {
+      setStandaloneOpen((v) => {
+        if (v) return v;
+        try {
+          localStorage.setItem('pleiades.standalone_open', '1');
+        } catch {
+          /* preferência não crítica */
+        }
+        return true;
+      });
+    }
+  }, [activeSessionId, activeProjectId]);
+
   const q = query.trim().toLowerCase();
   const match = (s: Session): boolean => !q || s.title.toLowerCase().includes(q);
 
@@ -232,6 +257,7 @@ export function Sidebar(): JSX.Element {
                 <button
                   className="project-head"
                   data-open={isOpen}
+                  data-active={p.project_id === activeProjectId || undefined}
                   onClick={() => setOpen((o) => ({ ...o, [p.project_id]: !isOpen }))}
                 >
                   <ChevronRight size={14} className="chev" />
