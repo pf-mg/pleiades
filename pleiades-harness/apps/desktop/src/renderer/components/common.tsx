@@ -4,7 +4,7 @@ import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import type { InferencePath, SecrecyProfile, ServiceStatus, WorkspaceFile } from '@pleiades/contracts';
 import type { WorkspaceFileAction } from '../../preload';
-import { PATH_IMPLICATION, PATH_LABEL, pathClass } from '../util';
+import { PATH_IMPLICATION, PATH_LABEL, SECRECY_LABEL, pathClass } from '../util';
 import { VegaChart } from './VegaChart';
 
 /** Parse tolerante de JSON (aceita cercas de código já removidas); nulo se inválido. */
@@ -34,7 +34,13 @@ const SECRECY_HUE: Record<SecrecyProfile, string> = {
 };
 
 export function SecrecyDot({ profile }: { profile: SecrecyProfile }): JSX.Element {
-  return <span className="secrecy-dot" style={{ background: SECRECY_HUE[profile] }} />;
+  return (
+    <span
+      className="secrecy-dot"
+      style={{ background: SECRECY_HUE[profile] }}
+      title={`Perfil de sigilo: ${SECRECY_LABEL[profile]}`}
+    />
+  );
 }
 
 const STATE_CLASS: Record<ServiceStatus, string> = {
@@ -63,6 +69,23 @@ export function Toast({ message }: { message: string | null }): JSX.Element | nu
       <Check size={14} />
       {message}
     </div>
+  );
+}
+
+/** Link externo em texto de mensagem: http(s) e mailto abrem no app padrão do sistema. */
+function ExternalTextLink({ href, children }: { href?: string; children: React.ReactNode }): JSX.Element {
+  if (!href || !/^(https?:|mailto:)/i.test(href)) return <span>{children}</span>;
+  const isMail = href.toLowerCase().startsWith('mailto:');
+  return (
+    <a
+      className="ext-link"
+      href={href}
+      target="_blank"
+      rel="noreferrer noopener"
+      data-tip={isMail ? `Escrever e-mail para ${href.slice(7).split('?')[0]}` : 'Abrir no navegador padrão'}
+    >
+      {children}
+    </a>
   );
 }
 
@@ -98,7 +121,9 @@ export function Md({
     <Markdown
       remarkPlugins={[remarkGfm]}
       components={{
-        a: ({ children: c }) => <span>{c}</span>,
+        // Links (inclusive URLs/e-mails soltos autolinkados pelo remark-gfm) abrem no
+        // navegador/app de e-mail padrão via setWindowOpenHandler → shell.openExternal.
+        a: ({ href, children: c }) => <ExternalTextLink href={href}>{c}</ExternalTextLink>,
         // A CSP bloqueia imagens externas; um `![gráfico](url)` viraria ícone quebrado.
         // Degradamos para uma legenda discreta (o texto alternativo), sem <img>.
         img: ({ alt }) => (alt ? <span className="md-img-caption">🖼 {alt}</span> : <></>),

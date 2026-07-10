@@ -325,7 +325,12 @@ export function Conversation(): JSX.Element {
               </div>
               <div className="convo-actions no-drag">
                 {list.length > 0 && (
-                  <button className="icon-btn" title="Copiar conversa como Markdown" onClick={() => void copyAsMarkdown()}>
+                  <button
+                    className="icon-btn"
+                    data-tip="Copiar conversa como Markdown"
+                    aria-label="Copiar conversa como Markdown"
+                    onClick={() => void copyAsMarkdown()}
+                  >
                     <ClipboardCopy size={16} />
                   </button>
                 )}
@@ -333,16 +338,28 @@ export function Conversation(): JSX.Element {
                 {list.length > 0 && (
                   <button
                     className="icon-btn"
-                    title="Resumir e continuar em nova conversa"
+                    data-tip="Resumir e continuar em nova conversa"
+                    aria-label="Resumir e continuar em nova conversa"
                     onClick={() => setShowHandoff(true)}
                   >
                     <Forward size={16} />
                   </button>
                 )}
-                <button className="icon-btn" title="Renomear conversa" onClick={openRenameDialog}>
+                <button
+                  className="icon-btn"
+                  data-tip="Renomear conversa"
+                  aria-label="Renomear conversa"
+                  onClick={openRenameDialog}
+                >
                   <Pencil size={16} />
                 </button>
-                <button className="icon-btn danger" title="Excluir conversa" onClick={() => setConfirmDelete(true)}>
+                <button
+                  className="icon-btn danger"
+                  data-tip="Excluir conversa"
+                  data-tip-align="right"
+                  aria-label="Excluir conversa"
+                  onClick={() => setConfirmDelete(true)}
+                >
                   <Trash2 size={16} />
                 </button>
               </div>

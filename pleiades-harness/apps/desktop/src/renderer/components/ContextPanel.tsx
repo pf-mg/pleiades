@@ -130,7 +130,8 @@ function FilesTab({
           type="button"
           className="ctx-files-refresh ctx-files-refresh--always"
           onClick={collapseAll}
-          title="Recolher todas as pastas"
+          data-tip="Recolher todas as pastas"
+          data-tip-align="right"
           aria-label="Recolher todas as pastas"
         >
           <ChevronsDownUp size={13} />
@@ -139,7 +140,8 @@ function FilesTab({
           type="button"
           className="ctx-files-refresh ctx-files-refresh--always"
           onClick={expandAll}
-          title="Expandir todas as pastas"
+          data-tip="Expandir todas as pastas"
+          data-tip-align="right"
           aria-label="Expandir todas as pastas"
         >
           <ChevronsUpDown size={13} />
@@ -149,7 +151,8 @@ function FilesTab({
           className="ctx-files-refresh ctx-files-refresh--always"
           onClick={openInFileManager}
           disabled={!canOpenNative}
-          title={canOpenNative ? 'Abrir pasta do projeto no navegador de arquivos' : 'Disponível no app desktop'}
+          data-tip={canOpenNative ? 'Abrir pasta do projeto no navegador de arquivos' : 'Disponível no app desktop'}
+          data-tip-align="right"
           aria-label="Abrir pasta do projeto no navegador de arquivos"
         >
           <FolderOpen size={13} />
@@ -160,7 +163,8 @@ function FilesTab({
             className="ctx-files-refresh ctx-files-refresh--always"
             onClick={refresh}
             disabled={refreshing}
-            title="Recarregar lista de arquivos"
+            data-tip="Recarregar lista de arquivos"
+            data-tip-align="right"
             aria-label="Recarregar lista de arquivos"
           >
             <RefreshCw size={13} className={refreshing ? 'spin' : undefined} />
@@ -450,7 +454,8 @@ function SkillsTab({ project }: { project: Project }): JSX.Element {
           className="ctx-files-refresh ctx-files-refresh--always"
           onClick={() => void refresh()}
           disabled={refreshing}
-          title="Recarregar skills instaladas (ex.: arquivos copiados manualmente)"
+          data-tip="Recarregar skills instaladas (ex.: arquivos copiados manualmente)"
+          data-tip-align="right"
           aria-label="Recarregar skills instaladas"
         >
           <RefreshCw size={13} className={refreshing ? 'spin' : undefined} />
@@ -903,7 +908,8 @@ function ToolsTab({ project }: { project: Project }): JSX.Element {
           className="ctx-files-refresh ctx-files-refresh--always"
           onClick={() => void refresh()}
           disabled={refreshing}
-          title="Recarregar ferramentas instaladas (ex.: arquivos copiados manualmente)"
+          data-tip="Recarregar ferramentas instaladas (ex.: arquivos copiados manualmente)"
+          data-tip-align="right"
           aria-label="Recarregar ferramentas instaladas"
         >
           <RefreshCw size={13} className={refreshing ? 'spin' : undefined} />
