@@ -1,8 +1,8 @@
 {
   "name": "send_email",
   "title": "Enviar e-mail",
-  "description": "Envia um e-mail simples (texto e opcionalmente HTML) via SMTP para um ou mais destinatários. A configuração do servidor SMTP é fixa no código da ferramenta (constantes no topo de run.py).",
-  "version": "1.0.0",
+  "description": "Envia um e-mail via SMTP para um ou mais destinatários, com suporte a imagens embutidas no corpo. Sempre que possível, escreva o e-mail em body_html usando HTML responsivo (layout fluido, max-width ~600px, estilos inline) e com visual bonito e profissional — tipografia agradável, espaçamento generoso e cores harmônicas; use body como versão alternativa em texto simples. A configuração do servidor SMTP é fixa no código da ferramenta (constantes no topo de run.py).",
+  "version": "1.1.0",
   "parameters": {
     "type": "object",
     "properties": {
@@ -19,11 +19,30 @@
       },
       "body": {
         "type": "string",
-        "description": "Corpo do e-mail em texto simples."
+        "description": "Corpo do e-mail em texto simples (fallback para clientes sem HTML)."
       },
       "body_html": {
         "type": "string",
-        "description": "Corpo alternativo em HTML. Se omitido, o e-mail é enviado apenas em texto simples."
+        "description": "Corpo em HTML responsivo e visualmente bem cuidado (estilos inline, largura máxima ~600px). Para exibir uma imagem embutida, referencie-a como <img src=\"cid:NOME\">, onde NOME é o campo cid do item correspondente em images."
+      },
+      "images": {
+        "type": "array",
+        "maxItems": 10,
+        "description": "Imagens a embutir no corpo HTML. Cada item aponta para um arquivo de imagem no workspace e define o cid usado no atributo src do HTML.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "description": "Caminho, relativo ao workspace, do arquivo de imagem (png, jpg, gif ou webp)."
+            },
+            "cid": {
+              "type": "string",
+              "description": "Identificador usado no HTML como src=\"cid:...\". Apenas letras, números, hífen e sublinhado."
+            }
+          },
+          "required": ["path", "cid"]
+        }
       }
     },
     "required": ["to", "subject", "body"]
@@ -35,7 +54,7 @@
     "output": "json"
   },
   "permissions": {
-    "filesystem": "none",
+    "filesystem": "workspace_read",
     "network": true,
     "runs_external_binary": true
   },
