@@ -1,8 +1,12 @@
 # send_email — ferramenta de exemplo
 
 Ferramenta de referência para o motor de ferramentas do harness. Envia um e-mail
-simples (texto e opcionalmente HTML) via SMTP para até 10 destinatários, a partir
-de um prompt em linguagem natural.
+via SMTP para até 10 destinatários, a partir de um prompt em linguagem natural,
+com suporte a imagens embutidas no corpo HTML.
+
+A descrição em `tool.json` orienta o modelo a escrever o e-mail em **HTML
+responsivo e com visual bonito** (estilos inline, largura máxima ~600px,
+tipografia e espaçamento cuidados), usando `body` apenas como fallback em texto.
 
 Inspirada no `EmailSender` do projeto Ro-dou, porém reduzida ao essencial: sem
 templates, sem anexos e sem dependências externas (usa apenas `smtplib` da
@@ -50,8 +54,22 @@ Pergunte ao assistente:
 | ----------- | ------------------ | ----------- | ------------------------------------------ |
 | `to`        | lista de strings   | sim         | Destinatários (máx. 10).                   |
 | `subject`   | string             | sim         | Assunto do e-mail.                         |
-| `body`      | string             | sim         | Corpo em texto simples.                    |
-| `body_html` | string             | não         | Corpo alternativo em HTML.                 |
+| `body`      | string             | sim         | Corpo em texto simples (fallback).         |
+| `body_html` | string             | não         | Corpo em HTML responsivo e bem cuidado.    |
+| `images`    | lista de objetos   | não         | Imagens embutidas: `{path, cid}` (máx. 10, 5 MB cada; png/jpg/gif/webp). |
+
+### Imagens embutidas
+
+Cada item de `images` aponta para um arquivo de imagem no workspace (`path`) e
+define um identificador (`cid`) que o HTML referencia:
+
+```html
+<img src="cid:grafico1" alt="Gráfico de vendas" style="max-width:100%;height:auto;">
+```
+
+A ferramenta valida que cada `cid` declarado é de fato referenciado no
+`body_html` e monta a mensagem como `multipart/related`, de modo que as imagens
+aparecem embutidas no corpo, não como anexos.
 
 ## Requisitos
 
@@ -61,5 +79,5 @@ Pergunte ao assistente:
 ## Limitações
 
 - Credenciais hardcoded (ver seção Configuração).
-- Sem anexos, CC/BCC ou templates.
+- Sem anexos convencionais, CC/BCC ou templates (imagens só como embutidas no HTML).
 - O remetente é sempre o definido em `FROM_EMAIL`.
