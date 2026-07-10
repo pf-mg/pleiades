@@ -339,6 +339,15 @@ select {
 .project-head[data-open='true'] .chev {
   transform: rotate(90deg);
 }
+/* projeto que contém a conversa ativa: fundo elevado + nome em destaque */
+.project-head[data-active] {
+  background: var(--raise);
+  box-shadow: var(--shadow-soft);
+}
+.project-head[data-active] .pname {
+  font-weight: 700;
+  color: var(--ink);
+}
 .project-head .pname {
   flex: 1;
   min-width: 0;
@@ -411,6 +420,9 @@ select {
   background: var(--raise);
   border-left-color: var(--path, var(--green));
   box-shadow: var(--shadow-soft);
+}
+.session-row[data-active='true'] .stitle {
+  font-weight: 700;
 }
 .session-row .stitle {
   min-width: 0;
