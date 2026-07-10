@@ -22,7 +22,7 @@ const INVOKABLE = [
   'deleteSession', 'getMessages', 'sendMessage', 'stopGeneration', 'summarizeAndContinue',
   'savePastedImage', 'discardPastedImage', 'readPastedImage',
   'deleteMessagesFrom',
-  'listPersonas', 'savePersona', 'deletePersona',
+  'listPersonas', 'savePersona', 'deletePersona', 'importPersonas',
   'listPromptTemplates', 'savePromptTemplate', 'deletePromptTemplate', 'markTemplateUsed', 'importPromptTemplates',
   'listSkillPackages', 'installSkillPackage',
   'setSkillPackageEnabled', 'removeSkillPackage', 'listImportableSkills', 'importSkill',

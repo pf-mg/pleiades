@@ -78,6 +78,7 @@ function ipcClient(bridge: PleiadesBridge): PleiadesClient {
     listPersonas: () => inv('listPersonas'),
     savePersona: (input) => inv('savePersona', input),
     deletePersona: (id) => inv('deletePersona', id),
+    importPersonas: (json) => inv('importPersonas', json),
     listPromptTemplates: () => inv('listPromptTemplates'),
     savePromptTemplate: (input) => inv('savePromptTemplate', input),
     deletePromptTemplate: (id) => inv('deletePromptTemplate', id),

@@ -4,20 +4,22 @@
  * Persona = assistente restrito: instruções de sistema + teto de sigilo + skills +
  * quebra-gelos (spec docs/feature-f1-personas.md). "Conversar" cria conversa avulsa já
  * com a persona; em conversas de projeto a persona é escolhida no cabeçalho da thread.
- * Ordenação alfabética + busca (decisão §11.3); export/import JSON chega na fase 4.
+ * Ordenação alfabética + busca (decisão §11.3); export/import JSON (F9 fase 1) espelha
+ * a biblioteca de prompts (PromptsPanel): export client-side, import validado com origem.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Bot, Copy, Eye, Lock, MessageSquarePlus, Pencil, Plus, Trash2 } from 'lucide-react';
+import { Bot, Copy, Download, Eye, Lock, MessageSquarePlus, Pencil, Plus, Trash2, Upload } from 'lucide-react';
 import {
   PERSONA_COLORS,
   effectiveAllowedPaths,
+  serializePersonas,
   type ModelEndpoint,
   type Persona,
   type SavePersonaInput,
   type SecrecyProfile,
 } from '@pleiades/contracts';
 import { useApp } from '../store';
-import { SECRECY_LABEL, personaColorVar, relativeTime } from '../util';
+import { SECRECY_LABEL, downloadJson, personaColorVar, relativeTime, slugify } from '../util';
 import { APP_EYEBROW } from '@shared/brand';
 
 const COLOR_LABEL: Record<(typeof PERSONA_COLORS)[number], string> = {
@@ -37,9 +39,10 @@ const SECRECY_HELP: Record<SecrecyProfile, string> = {
 };
 
 export function AssistantsPanel(): JSX.Element {
-  const { personas, deletePersona, startPersonaChat } = useApp();
+  const { personas, deletePersona, importPersonas, startPersonaChat } = useApp();
   const [search, setSearch] = useState('');
   const [editor, setEditor] = useState<{ draft: SavePersonaInput; readOnly: boolean } | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -61,6 +64,29 @@ export function AssistantsPanel(): JSX.Element {
     }
   };
 
+  const exportOne = (persona: Persona): void => {
+    downloadJson(`${slugify(persona.name, 'persona')}.pleiades-personas.json`, serializePersonas([persona]));
+  };
+
+  // Exporta só as personas do usuário: as de sistema são semeadas em todo harness.
+  const exportAll = (): void => {
+    const own = personas.filter((p) => p.origin !== 'system');
+    if (own.length === 0) return;
+    downloadJson('assistentes.pleiades-personas.json', serializePersonas(own));
+  };
+
+  const onImportFile = async (file: File | undefined): Promise<void> => {
+    if (!file) return;
+    try {
+      const added = await importPersonas(await file.text());
+      window.alert(added > 0 ? `${added} persona(s) importada(s).` : 'Nenhuma persona nova no arquivo.');
+    } catch (err) {
+      window.alert(`Falha ao importar: ${(err as Error).message}`);
+    } finally {
+      if (fileInput.current) fileInput.current.value = '';
+    }
+  };
+
   return (
     <div className="panel-view">
       <div className="pv-inner">
@@ -74,6 +100,19 @@ export function AssistantsPanel(): JSX.Element {
             </p>
           </div>
           <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
+            <input
+              ref={fileInput}
+              type="file"
+              accept="application/json,.json"
+              style={{ display: 'none' }}
+              onChange={(e) => void onImportFile(e.target.files?.[0])}
+            />
+            <button className="btn ghost" onClick={() => fileInput.current?.click()}>
+              <Upload size={15} /> Importar…
+            </button>
+            <button className="btn ghost" onClick={exportAll} disabled={!personas.some((p) => p.origin !== 'system')}>
+              <Download size={15} /> Exportar tudo
+            </button>
             <button className="btn" onClick={() => setEditor({ draft: { name: '', system_prompt: '' }, readOnly: false })}>
               <Plus size={15} /> Nova persona
             </button>
@@ -120,6 +159,7 @@ export function AssistantsPanel(): JSX.Element {
                   onEdit={() => setEditor({ draft: { ...p }, readOnly: false })}
                   onView={() => setEditor({ draft: { ...p }, readOnly: true })}
                   onDuplicate={() => setEditor({ draft: { ...p, persona_id: undefined, name: `${p.name} (cópia)` }, readOnly: false })}
+                  onExport={() => exportOne(p)}
                   onDelete={() => void remove(p)}
                 />
               )}
@@ -137,6 +177,7 @@ export function AssistantsPanel(): JSX.Element {
                     onEdit={() => setEditor({ draft: { ...p }, readOnly: false })}
                     onView={() => setEditor({ draft: { ...p }, readOnly: true })}
                     onDuplicate={() => setEditor({ draft: { ...p, persona_id: undefined, name: `${p.name} (cópia)` }, readOnly: false })}
+                    onExport={() => exportOne(p)}
                     onDelete={() => void remove(p)}
                   />
                 )}
@@ -237,6 +278,7 @@ function PersonaCard({
   onEdit,
   onView,
   onDuplicate,
+  onExport,
   onDelete,
 }: {
   persona: Persona;
@@ -244,6 +286,7 @@ function PersonaCard({
   onEdit: () => void;
   onView: () => void;
   onDuplicate: () => void;
+  onExport: () => void;
   onDelete: () => void;
 }): JSX.Element {
   const isSystem = persona.origin === 'system';
@@ -292,6 +335,9 @@ function PersonaCard({
         )}
         <button className="icon-btn" title="Duplicar" aria-label={`Duplicar ${persona.name}`} onClick={onDuplicate}>
           <Copy size={15} />
+        </button>
+        <button className="icon-btn" title="Exportar JSON" aria-label={`Exportar ${persona.name}`} onClick={onExport}>
+          <Download size={15} />
         </button>
         {!isSystem && (
           <button className="icon-btn danger" title="Excluir" aria-label={`Excluir ${persona.name}`} onClick={onDelete}>
