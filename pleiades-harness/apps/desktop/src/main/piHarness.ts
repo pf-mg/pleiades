@@ -27,7 +27,7 @@ import {
   MIN_PI_TIMEOUT_SECONDS,
   loadSettings,
 } from '@pleiades/project-store/settings';
-import { piConfigDir, resolvePiRuntime, type PiRuntime } from './piRuntime';
+import { getProviderKeyForTools, piConfigDir, resolvePiRuntime, type PiRuntime } from './piRuntime';
 import { ensureToolsExtension, writeSessionToolRegistry } from './piToolsShim';
 import { analysisDbPath, duckdbModuleDir } from './analysisEngine';
 
@@ -212,6 +212,12 @@ export class PiHarness {
       extraEnv.PLEIADES_ANALYSIS_TIMEOUT_MS = String(
         1000 * (analysisSettings.analysisTimeoutSeconds ?? DEFAULT_ANALYSIS_TIMEOUT_SECONDS),
       );
+      // F7 — ferramentas que chamam o OpenRouter diretamente (ex.: gerar_imagem) recebem a
+      // chave já configurada em Ajustes via env PLEIADES_* (o shim repassa ao subprocess).
+      // O Pi em si já lê essa chave do auth.json, então não há exposição nova no spawn;
+      // refinamento futuro: repassar só quando alguma ferramenta do turno declarar precisar.
+      const openRouterKey = getProviderKeyForTools('openrouter');
+      if (openRouterKey) extraEnv.PLEIADES_OPENROUTER_API_KEY = openRouterKey;
     }
     const toolCallId = `pi_${Date.now().toString(36)}`;
     let full = '';

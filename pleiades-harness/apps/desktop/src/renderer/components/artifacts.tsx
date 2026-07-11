@@ -17,7 +17,14 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
-import type { ApprovalScope, ChartArtifact, DataTableArtifact, DiffProposal, PermissionRequest } from '@pleiades/contracts';
+import type {
+  ApprovalScope,
+  ChartArtifact,
+  DataTableArtifact,
+  DiffProposal,
+  ImageArtifact,
+  PermissionRequest,
+} from '@pleiades/contracts';
 import type { PermView, ToolCallView } from '../store';
 import { Spinner } from './common';
 import { VegaChart, type VegaChartHandle } from './VegaChart';
@@ -56,6 +63,63 @@ export function ChartCard({ artifact }: { artifact: ChartArtifact }): JSX.Elemen
         </button>
       </div>
       {showSql && <pre className="tool-log data-sql">{artifact.sql}</pre>}
+    </div>
+  );
+}
+
+/** Artefato de imagem gerada (F7 — gerar_imagem): render via data URL + toggle do prompt. */
+export function ImageCard({ artifact }: { artifact: ImageArtifact }): JSX.Element {
+  const [showPrompt, setShowPrompt] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  const copyImage = async (): Promise<void> => {
+    const blob = await (await fetch(artifact.data_url)).blob();
+    const ClipItem = (window as unknown as { ClipboardItem: typeof ClipboardItem }).ClipboardItem;
+    await navigator.clipboard.write([new ClipItem({ [blob.type || 'image/png']: blob })]);
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 1500);
+  };
+
+  const exportPng = (): void => {
+    const a = document.createElement('a');
+    a.href = artifact.data_url;
+    a.download = artifact.relative_path.split('/').pop() ?? 'imagem.png';
+    a.click();
+  };
+
+  return (
+    <div className="data-artifact">
+      <div className="tool-head" style={{ borderBottom: '1px solid var(--line)' }}>
+        <ImageIcon size={15} color="var(--blue)" />
+        <span className="tn">Imagem</span>
+        <span className="targs">
+          {artifact.relative_path}
+          {artifact.model ? ` · ${artifact.model}` : ''}
+        </span>
+        <div style={{ marginLeft: 'auto', display: 'flex', gap: 6, flexShrink: 0 }}>
+          <button className="btn ghost sm" onClick={() => void copyImage()}>
+            {copied ? <Check size={13} /> : <ImageIcon size={13} />} {copied ? 'Copiada' : 'Copiar imagem'}
+          </button>
+          <button className="btn ghost sm" onClick={exportPng}>
+            <Download size={13} /> PNG
+          </button>
+        </div>
+      </div>
+      <img
+        src={artifact.data_url}
+        alt={artifact.prompt}
+        style={{ display: 'block', maxWidth: '100%', margin: '0 auto' }}
+      />
+      <div className="data-table-foot">
+        <button className="sql-toggle" onClick={() => setShowPrompt((v) => !v)} aria-expanded={showPrompt}>
+          <ChevronRight
+            size={12}
+            style={{ transform: showPrompt ? 'rotate(90deg)' : 'none', transition: 'transform .2s' }}
+          />
+          Prompt
+        </button>
+      </div>
+      {showPrompt && <pre className="tool-log data-sql">{artifact.prompt}</pre>}
     </div>
   );
 }

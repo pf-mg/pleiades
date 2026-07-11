@@ -21,6 +21,10 @@ let n = 0;
 const id = (p: string) => `${p}_${(++n).toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
+/** PNG 320×200 (gradiente) usado pelo mock de gerar_imagem no preview (ImageCard). */
+const MOCK_IMAGE_PNG_B64 =
+  'iVBORw0KGgoAAAANSUhEUgAAAUAAAADICAIAAAAWZq/8AAAEBklEQVR42u3TA5IlWBQFwLucsW0b1bZtd5fxy7Y1S523jROREbmFrNe6/gNC1Wtdh0Coer3rEAglMCQHfuPIIRCq3jxyCIRqgQ+AUPXW0QMglMCQHPjtowdAqHrn2AEQqgXeB0LVu8f2gVACQ3Lg947vA6Hq/eP7QKgWeA8IVR+c2ANCCQzJgT88sQeEqo9O7gGhWuBdIFR9fHIXCCUwJAf+5NQuEKo+PbULhGqBd4BQ9dnpHSCUwJAc+PPTO0Co+uLMDhCqBd4GQtWXZ7aBUAJDcuCvzm4Doerrs9tAqBZ4CwhV35zbAkIJDMmBvz23BYSq785vAaFa4E0gVH1/fhMIJTAkB/7hwiYQqn68sAmEaoE3gFD108UNIJTAkBz454sbQKj65dIGEKoFXgdC1a+X1oFQAkNy4N8urwOh6vfL60CoFngNCFV/XFkDQgkMyYH/vLIGhKq/rq4BoVrgVSBU/X11FQglMCQH/ufaKhCq/r22CoRqgVeAUNV1fQUIJTAkBz5yfQUIVUdvrAChWuBlIFQdu7EMhBIYkgMfv7kMhKoTN5eBUC3wEhCqTt5aAkIJDMmBT91aAkLV6dtLQKgWeBEIVWduLwKhBIbkwGfvLAKh6tydRSBUC7wAhKrzdxeAUAJDcuALdxeAUHXx3gIQqgWeB0LVpXvzQCiBITnw5fvzQKi6cn8eCNUCzwGh6uqDOSCUwJAc+NqDOSBUXX84B4RqgWeBUHXj4SwQSmBIDnzz0SwQqm49mgVCtcAzQKi6/XgGCCUwJAe+83gGCFV3n8wAoVrgaSBU3XsyDYQSGJID3386DYSqB0+ngVAt8BQQqh4+mwJCCQzJgR89mwJC1ePnU0CoFngSCFVPnk8CoQSG5MBPX0wCoerZi0kgVAs8AYSq5y8ngFACQ3LgFy8ngFD18tUEEKoFHgdC1atX40AogSE5cHf3OBCqerrHgVAt8BgQqnp7xoBQAkNy4L6eMSBU9feOAaFa4FEgVA30jgKhBIbkwIN9o0CoGuobBUK1wB0gVA33d4BQAkNy4JH+DhCqOgMdIFQLPAKEqtGBESCUwJAceGxwBAhV44MjQKgWeBgIVRNDw0AogSE58OTQMBCqpoaHgVAt8BAQqqaHh4BQAkNy4JmRISBUzY4MAaFa4EEgVM11BoFQAkNy4PnOIBCqFkYHgVAt8AAQqhZHB4BQAkNy4KWxASBULY8NAKFa4H4gVK2M9wOhBIbkwKvj/UCoWpvoB0K1wH1AqFqf6ANCCQzJgTcm+4BQtTnZB4RqgXuBULU11QuEEhiSA29P9QKhame6FwjVAvcAoWp3ugcIJTAkB96b6QFC1f5MDxCqBe4GQtXBbDcQSmBIDnw42w2E+h8Ahk/tCs9N/AAAAABJRU5ErkJggg==';
+
 type Listener = (e: HarnessEvent) => void;
 
 export interface MessageStartPayload {
@@ -97,10 +101,15 @@ export class HarnessAdapter {
     const agentic = this.isAgentic(session, content, mentions);
     const dataQuestion = !!session.project_id && this.isDataQuestion(content);
     const inlineChart = /\binline\b/i.test(content);
+    // F7 — mock de gerar_imagem: pedido de imagem tem precedência sobre os demais ramos
+    // (os regexes de agentic/dados capturam "gere"/"gerar" e esconderiam este fluxo).
+    const imageRequest = !!session.project_id && /\b(imagem|ilustra\w*|desenh\w*)\b/i.test(content);
 
     try {
       if (inlineChart) {
         await this.stream(session.session_id, messageId, this.inlineChartReply());
+      } else if (imageRequest) {
+        await this.runImageGeneration(session, messageId, content, streams);
       } else if (dataQuestion) {
         await this.runDataAnalysis(session, messageId, streams);
       } else if (agentic) {
@@ -217,6 +226,41 @@ export class HarnessAdapter {
     });
 
     const closing = '\n\n**Manaus** lidera com 900 autos em 2024, seguida de Santarém e Belém. A distribuição cai de forma aproximadamente linear no top 10.';
+    if (streams) await this.stream(sid, messageId, closing);
+    else this.emit(sid, 'message', { message_id: messageId, content: preamble + closing });
+  }
+
+  /** Mock F7: emite um tool call gerar_imagem + artefato de imagem (ImageCard). */
+  private async runImageGeneration(session: Session, messageId: string, content: string, streams: boolean): Promise<void> {
+    const sid = session.session_id;
+    const preamble = 'Vou gerar a imagem com o Nano Banana 2 via OpenRouter.';
+    if (streams) await this.stream(sid, messageId, preamble);
+    else this.emit(sid, 'message', { message_id: messageId, content: preamble });
+
+    const prompt = content.trim();
+    const tcId = id('tc');
+    this.emit(sid, 'tool_call_start', {
+      tool_call_id: tcId,
+      tool_name: 'gerar_imagem',
+      arguments_payload: { prompt },
+      status: 'running',
+      requires_approval: false,
+    });
+    await sleep(900);
+    this.emit(sid, 'tool_call_end', { tool_call_id: tcId, status: 'succeeded', log_lines: ['imagem salva em generated/'] });
+    this.emit(sid, 'artifact', {
+      tool_call_id: tcId,
+      artifact: {
+        kind: 'image',
+        artifact_id: id('art'),
+        relative_path: 'generated/img-20260711-120000-mock.png',
+        data_url: `data:image/png;base64,${MOCK_IMAGE_PNG_B64}`,
+        prompt,
+        model: 'google/gemini-3-pro-image-preview',
+      },
+    });
+
+    const closing = '\n\nImagem gerada e salva em `generated/img-20260711-120000-mock.png` (mock do preview).';
     if (streams) await this.stream(sid, messageId, closing);
     else this.emit(sid, 'message', { message_id: messageId, content: preamble + closing });
   }

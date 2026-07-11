@@ -445,7 +445,26 @@ export const ChartArtifact = z.object({
 });
 export type ChartArtifact = z.infer<typeof ChartArtifact>;
 
-export const DataArtifact = z.discriminatedUnion('kind', [DataTableArtifact, ChartArtifact]);
+/**
+ * Artefato de imagem gerada por ferramenta (ex.: gerar_imagem via OpenRouter). O PNG é
+ * gravado no workspace (`relative_path`) e a `data_url` embutida permite exibir na conversa
+ * sem depender de acesso a file:// (CSP: img-src 'self' data:).
+ */
+export const ImageArtifact = z.object({
+  kind: z.literal('image'),
+  artifact_id: z.string(),
+  /** Caminho do arquivo salvo, relativo ao workspace (ex.: generated/img-….png). */
+  relative_path: z.string(),
+  /** Data URL (data:image/png;base64,…) para render direto na UI. */
+  data_url: z.string(),
+  /** Prompt usado na geração — sempre exibível (transparência, mesmo espírito do SQL no F4). */
+  prompt: z.string(),
+  /** Identificador do modelo gerador (ex.: google/gemini-3-pro-image-preview). */
+  model: z.string().default(''),
+});
+export type ImageArtifact = z.infer<typeof ImageArtifact>;
+
+export const DataArtifact = z.discriminatedUnion('kind', [DataTableArtifact, ChartArtifact, ImageArtifact]);
 export type DataArtifact = z.infer<typeof DataArtifact>;
 
 /* ────────────────────────────────────────────────────────────────────────────
