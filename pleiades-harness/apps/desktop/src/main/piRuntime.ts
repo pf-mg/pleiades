@@ -95,6 +95,16 @@ export function setProviderKey(providerId: string, key: string | null): void {
   }
 }
 
+/**
+ * Lê a chave de `providerId` do auth.json isolado, para o harness REPASSAR a subprocessos
+ * de ferramentas (env PLEIADES_*). Exceção deliberada à regra "write-only": o valor nunca
+ * cruza o IPC para o renderer nem aparece em logs — só entra no env do spawn do Pi.
+ */
+export function getProviderKeyForTools(providerId: string): string | null {
+  const cred = readPiAuth()[providerId] as { type?: string; key?: unknown } | undefined;
+  return cred && cred.type === 'api_key' && typeof cred.key === 'string' && cred.key.length > 0 ? cred.key : null;
+}
+
 /** Compat: a chave do OpenRouter é só mais um provedor. */
 export function isOpenRouterKeyConfigured(): boolean {
   return isProviderKeyConfigured('openrouter');

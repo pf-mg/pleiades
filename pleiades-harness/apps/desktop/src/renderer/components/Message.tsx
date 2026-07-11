@@ -5,7 +5,7 @@ import { ImageThumb } from '../imageAttachments';
 import { useActiveSession, useApp, type UiMessage } from '../store';
 import { durationBetween, fullTimestamp, messageTimestamp, personaColorVar } from '../util';
 import { Md, PathPill, WorkspaceFileActions, type FileReferenceContext } from './common';
-import { ChartCard, DataTableCard, DiffCard, PermissionCard, ToolCallCard } from './artifacts';
+import { ChartCard, DataTableCard, DiffCard, ImageCard, PermissionCard, ToolCallCard } from './artifacts';
 
 function CopyButton({ text }: { text: string }): JSX.Element {
   const [copied, setCopied] = useState(false);
@@ -300,11 +300,9 @@ export function Message({
           {m.artifact_ids.map((id) => {
             const a = artifacts[id];
             if (!a) return null;
-            return a.kind === 'data_table' ? (
-              <DataTableCard key={id} artifact={a} />
-            ) : (
-              <ChartCard key={id} artifact={a} />
-            );
+            if (a.kind === 'data_table') return <DataTableCard key={id} artifact={a} />;
+            if (a.kind === 'image') return <ImageCard key={id} artifact={a} />;
+            return <ChartCard key={id} artifact={a} />;
           })}
         </div>
       )}
