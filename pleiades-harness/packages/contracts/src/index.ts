@@ -415,6 +415,32 @@ export interface ToolRegistryFile {
   tools: ToolRegistryEntry[];
 }
 
+/**
+ * Gates de execução (F7 Fase 3): antes de executar uma ferramenta com
+ * `workspace_write` ou `network: true`, o shim grava `<request_id>.request.json`
+ * no diretório apontado por `PLEIADES_TOOL_APPROVALS_DIR` e aguarda o harness
+ * gravar `<request_id>.decision.json`. Sem diretório ou sem decisão → nega
+ * (fail closed) e o modelo recebe erro estruturado, sem executar nada.
+ */
+export interface ToolApprovalRequestFile {
+  version: 1;
+  request_id: string;
+  tool_package_id: string;
+  tool_name: string;
+  tool_title: string;
+  /** 'write' = por chamada; 'network' = uma vez por sessão (o harness cacheia). */
+  kind: 'write' | 'network';
+  /** Caminhos do workspace afetados (derivados de path_arguments). */
+  affected_paths: string[];
+  created_at: string;
+}
+
+export interface ToolApprovalDecisionFile {
+  version: 1;
+  request_id: string;
+  decision: 'approved' | 'denied';
+}
+
 /** Parseia e valida um `tool.json`, com erros acionáveis em pt-BR. */
 export function parseToolManifest(json: string): ToolManifest {
   let raw: unknown;

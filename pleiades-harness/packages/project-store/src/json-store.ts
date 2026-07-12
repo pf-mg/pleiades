@@ -8,6 +8,7 @@
  * Imported only by the Electron main process.
  */
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -97,6 +98,8 @@ interface ToolOverride {
   enabled?: boolean;
   origin?: ToolPackage['origin'];
   installed_at?: string;
+  /** SHA-256 do conteúdo do pacote no momento da instalação (F7 Fase 3 — selo de origem). */
+  hash?: string;
   /** Valores de configuração não-secretos gravados pelo usuário (schema no manifesto). */
   config?: Record<string, string | number | boolean>;
 }
@@ -580,36 +583,7 @@ export class JsonStore {
       source.kind === 'folder' ? 'local' : source.kind === 'git' ? 'repository' : 'manual';
 
     try {
-      if (source.kind === 'folder') {
-        const src = location.startsWith('~') ? path.join(os.homedir(), location.slice(1)) : location;
-        const stat = fs.statSync(src);
-        if (!stat.isDirectory()) throw new Error('A origem precisa ser uma pasta.');
-        fs.cpSync(src, dest, { recursive: true });
-      } else if (source.kind === 'git') {
-        execFileSync('git', ['clone', '--depth', '1', location, dest], {
-          stdio: 'pipe',
-          timeout: 120_000,
-        });
-        fs.rmSync(path.join(dest, '.git'), { recursive: true, force: true });
-      } else {
-        // npm: pack the package into a tarball, then extract its contents into dest.
-        fs.mkdirSync(dest, { recursive: true });
-        const out = execFileSync('npm', ['pack', location, '--pack-destination', dest], {
-          cwd: dest,
-          stdio: 'pipe',
-          timeout: 180_000,
-        })
-          .toString()
-          .trim();
-        const tarball = out.split(/\r?\n/).pop()?.trim();
-        if (!tarball) throw new Error('npm pack não produziu um pacote.');
-        const tarPath = path.join(dest, tarball);
-        execFileSync('tar', ['-xzf', tarPath, '-C', dest, '--strip-components', '1'], {
-          stdio: 'pipe',
-          timeout: 60_000,
-        });
-        fs.rmSync(tarPath, { force: true });
-      }
+      materializeInstallSource(source, dest);
     } catch (err) {
       fs.rmSync(dest, { recursive: true, force: true });
       throw new Error(installErrorMessage(source.kind, err));
@@ -713,36 +687,16 @@ export class JsonStore {
           enabled: pkg.enabled && (ov.enabled ?? true),
           origin: ov.origin ?? pkg.origin,
           installed_at: ov.installed_at ?? pkg.installed_at,
+          hash: ov.hash ?? pkg.hash,
         };
       })
       .sort((a, b) => a.name.localeCompare(b.name));
   }
 
-  /** Instala uma ferramenta por pasta (Git/npm ficam para a próxima fase — feature-f7 §7). */
+  /** Instala uma ferramenta por pasta, Git ou npm (F7 Fase 3 — feature-f7 §7). */
   installToolPackage(source: SkillInstallSource): ToolPackage {
     const location = source.location.trim();
     if (!location) throw new Error('Informe a origem do pacote.');
-    if (source.kind !== 'folder') {
-      throw new Error('Instalação de ferramentas por Git/npm chega na próxima fase — use uma pasta local.');
-    }
-
-    const src = location.startsWith('~') ? path.join(os.homedir(), location.slice(1)) : location;
-    let stat: fs.Stats;
-    try {
-      stat = fs.statSync(src);
-    } catch {
-      throw new Error(`Pasta não encontrada: ${src}`);
-    }
-    if (!stat.isDirectory()) throw new Error('A origem precisa ser uma pasta.');
-
-    // Valida o manifesto ANTES de copiar: pacote quebrado nunca entra no dir gerenciado.
-    let manifestJson: string;
-    try {
-      manifestJson = fs.readFileSync(path.join(src, 'tool.json'), 'utf8');
-    } catch {
-      throw new Error('A pasta não contém um tool.json (manifesto obrigatório de ferramenta).');
-    }
-    parseToolManifest(manifestJson);
 
     const destName = sanitizeSkillDirName(skillDirNameFor(source));
     const dest = path.join(this.toolsDir, destName);
@@ -750,18 +704,33 @@ export class JsonStore {
       throw new Error(`Já existe uma ferramenta instalada em "${destName}". Remova-a antes de reinstalar.`);
     }
 
+    // Materializa em staging DENTRO do dir gerenciado (mesmo filesystem → rename atômico)
+    // e valida o manifesto ANTES de mover: pacote quebrado nunca vira instalação.
+    fs.mkdirSync(this.toolsDir, { recursive: true });
+    const staging = fs.mkdtempSync(path.join(this.toolsDir, '.staging-'));
     try {
-      fs.cpSync(src, dest, { recursive: true });
+      materializeInstallSource(source, staging);
+      let manifestJson: string;
+      try {
+        manifestJson = fs.readFileSync(path.join(staging, 'tool.json'), 'utf8');
+      } catch {
+        throw new Error('O pacote não contém um tool.json (manifesto obrigatório de ferramenta).');
+      }
+      parseToolManifest(manifestJson);
+      fs.renameSync(staging, dest);
     } catch (err) {
-      fs.rmSync(dest, { recursive: true, force: true });
-      throw new Error(installErrorMessage('folder', err));
+      fs.rmSync(staging, { recursive: true, force: true });
+      throw new Error(installErrorMessage(source.kind, err));
     }
 
+    const origin: ToolPackage['origin'] =
+      source.kind === 'folder' ? 'local' : source.kind === 'git' ? 'repository' : 'manual';
+    const hash = hashPackageDir(dest);
     const pkg = readToolPackage(dest, destName);
     const overrides = (this.state.toolOverrides ??= {});
-    overrides[pkg.tool_package_id] = { enabled: true, origin: 'local', installed_at: iso() };
+    overrides[pkg.tool_package_id] = { enabled: true, origin, installed_at: iso(), hash };
     this.persist();
-    return { ...pkg, origin: 'local', enabled: true };
+    return { ...pkg, origin, enabled: true, hash };
   }
 
   setToolPackageEnabled(toolId: string, enabled: boolean): ToolPackage[] {
@@ -1081,6 +1050,84 @@ function readSkillFrontmatter(file: string): { name?: string; description?: stri
     out[kv[1] as 'name' | 'description' | 'version'] = value;
   }
   return out;
+}
+
+/**
+ * Materializa a origem (pasta local, clone Git raso ou tarball npm) dentro de `dest`,
+ * que deve existir vazio ou não existir. Compartilhada por skills e ferramentas.
+ */
+function materializeInstallSource(source: SkillInstallSource, dest: string): void {
+  const location = source.location.trim();
+  if (source.kind === 'folder') {
+    const src = location.startsWith('~') ? path.join(os.homedir(), location.slice(1)) : location;
+    let stat: fs.Stats;
+    try {
+      stat = fs.statSync(src);
+    } catch {
+      throw new Error(`Pasta não encontrada: ${src}`);
+    }
+    if (!stat.isDirectory()) throw new Error('A origem precisa ser uma pasta.');
+    fs.cpSync(src, dest, { recursive: true });
+  } else if (source.kind === 'git') {
+    execFileSync('git', ['clone', '--depth', '1', location, dest], {
+      stdio: 'pipe',
+      timeout: 120_000,
+    });
+    fs.rmSync(path.join(dest, '.git'), { recursive: true, force: true });
+  } else {
+    // npm: pack the package into a tarball, then extract its contents into dest.
+    fs.mkdirSync(dest, { recursive: true });
+    const out = execFileSync('npm', ['pack', location, '--pack-destination', dest], {
+      cwd: dest,
+      stdio: 'pipe',
+      timeout: 180_000,
+    })
+      .toString()
+      .trim();
+    const tarball = out.split(/\r?\n/).pop()?.trim();
+    if (!tarball) throw new Error('npm pack não produziu um pacote.');
+    const tarPath = path.join(dest, tarball);
+    execFileSync('tar', ['-xzf', tarPath, '-C', dest, '--strip-components', '1'], {
+      stdio: 'pipe',
+      timeout: 60_000,
+    });
+    fs.rmSync(tarPath, { force: true });
+  }
+}
+
+/**
+ * SHA-256 determinístico do conteúdo de um pacote instalado (F7 Fase 3): caminhos
+ * relativos ordenados + bytes de cada arquivo regular. Symlinks e diretórios vazios
+ * entram só pelo caminho; falha de leitura entra como marcador (nunca lança).
+ */
+export function hashPackageDir(dir: string): string {
+  const hash = createHash('sha256');
+  const walk = (rel: string): string[] => {
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(path.join(dir, rel), { withFileTypes: true });
+    } catch {
+      return [];
+    }
+    const files: string[] = [];
+    for (const e of entries) {
+      const childRel = rel ? `${rel}/${e.name}` : e.name;
+      if (e.isDirectory()) files.push(...walk(childRel));
+      else files.push(childRel);
+    }
+    return files;
+  };
+  for (const rel of walk('').sort()) {
+    hash.update(rel);
+    hash.update('\0');
+    try {
+      hash.update(fs.readFileSync(path.join(dir, rel)));
+    } catch {
+      hash.update('<unreadable>');
+    }
+    hash.update('\0');
+  }
+  return hash.digest('hex');
 }
 
 /** Derive the install directory name from the source location. */

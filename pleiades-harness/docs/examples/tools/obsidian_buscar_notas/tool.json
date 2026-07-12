@@ -1,0 +1,52 @@
+{
+  "name": "obsidian_buscar_notas",
+  "title": "Buscar notas no Obsidian",
+  "description": "Busca texto no vault Obsidian associado ao projeto (somente leitura). Use quando o usuário perguntar sobre o conteúdo das notas, quiser localizar onde um termo aparece ou pedir um levantamento no vault. Requer o aplicativo Obsidian aberto.",
+  "version": "0.1.0",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "consulta": {
+        "type": "string",
+        "minLength": 1,
+        "description": "Texto a buscar nas notas do vault"
+      },
+      "limite": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 50,
+        "description": "Máximo de notas retornadas (padrão: 20)"
+      }
+    },
+    "required": ["consulta"],
+    "additionalProperties": false
+  },
+  "execution": {
+    "kind": "subprocess",
+    "command": ["node", "run.mjs"],
+    "timeout_seconds": 30,
+    "output": "json",
+    "path_arguments": []
+  },
+  "permissions": {
+    "filesystem": "none",
+    "network": false,
+    "runs_external_binary": true
+  },
+  "requirements": {
+    "binaries": ["node"],
+    "python_packages": []
+  },
+  "config": {
+    "vault": {
+      "type": "string",
+      "required": true,
+      "description": "Nome do vault Obsidian consultado (fixado pelo projeto; o modelo não escolhe outro vault)"
+    },
+    "binario": {
+      "type": "string",
+      "required": false,
+      "description": "Caminho do executável da CLI do Obsidian, se não estiver no PATH (macOS: /Applications/Obsidian.app/Contents/MacOS/Obsidian)"
+    }
+  }
+}

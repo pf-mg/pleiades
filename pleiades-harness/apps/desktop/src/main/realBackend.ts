@@ -111,6 +111,7 @@ import {
 } from './promptInjectionGuard';
 import { PiHarness, augmentedPath } from './piHarness';
 import { ensureToolsExtension, pruneToolRegistries } from './piToolsShim';
+import { pruneToolApprovals } from './toolApprovals';
 import { dataToolsDir, describeFile, refreshView, registerView } from './analysisEngine';
 import { configuredProviderKeys, isOpenRouterKeyConfigured, isProviderKeyConfigured, setProviderKey } from './piRuntime';
 import { deleteToolSecrets, setToolSecrets, toolSecretsSet } from './toolSecrets';
@@ -160,6 +161,7 @@ export function createRealBackend(): Backend {
   // F7 — instala/atualiza a extensão-shim de ferramentas e poda registros antigos.
   ensureToolsExtension();
   pruneToolRegistries();
+  pruneToolApprovals();
 
   /** Build the UI-facing settings snapshot (status-only fields, never secrets). */
   const appSettings = (): AppSettings => {
@@ -1725,7 +1727,11 @@ export function createRealBackend(): Backend {
     async installToolPackage(source) {
       try {
         const pkg = store.installToolPackage(source);
-        store.pushAudit('tool.install', `Ferramenta "${pkg.name}" instalada (${source.kind})`, 'notice');
+        store.pushAudit(
+          'tool.install',
+          `Ferramenta "${pkg.name}" instalada (${source.kind}, origem ${pkg.origin}, sha256 ${pkg.hash.slice(0, 12) || 'n/d'})`,
+          'notice',
+        );
         return { ok: true, pkg, packages: store.listToolPackages() };
       } catch (err) {
         return { ok: false, error: (err as Error).message, packages: store.listToolPackages() };

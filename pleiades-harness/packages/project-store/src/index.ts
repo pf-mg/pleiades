@@ -26,6 +26,7 @@ import {
   parsePromptTemplatesExport,
   type SecrecyProfile,
   type Session,
+  sha256Hex,
   type ImportableSkill,
   type SkillInstallSource,
   type SkillPackage,
@@ -501,15 +502,19 @@ export class ProjectStore {
   installToolPackage(source: SkillInstallSource): ToolPackage {
     const loc = source.location.trim();
     if (!loc) throw new Error('Informe a origem do pacote.');
-    if (source.kind !== 'folder') {
-      throw new Error('Instalação de ferramentas por Git/npm chega na próxima fase — use uma pasta local.');
-    }
-    const base = loc.replace(/[/\\]+$/, '').split(/[/\\]/).pop() ?? 'ferramenta';
+    const base = (source.kind === 'git' ? loc.replace(/\.git$/i, '') : loc)
+      .replace(/[/\\]+$/, '')
+      .split(/[/\\]/)
+      .pop() ?? 'ferramenta';
     const name = base.toLowerCase().replace(/[^a-z0-9_]/g, '_') || 'ferramenta';
     if (this.tools.some((t) => t.name === name)) {
       throw new Error(`Já existe uma ferramenta "${name}".`);
     }
-    const pkg = this.tool(`tool_${name}`, name, base, '0.1.0', 'workspace_read', false, ['python3']);
+    const pkg = {
+      ...this.tool(`tool_${name}`, name, base, '0.1.0', 'workspace_read', false, ['python3']),
+      origin: (source.kind === 'folder' ? 'local' : source.kind === 'git' ? 'repository' : 'manual') as ToolPackage['origin'],
+      hash: sha256Hex(`${source.kind}:${loc}`),
+    };
     this.tools = [...this.tools, pkg].sort((a, b) => a.name.localeCompare(b.name));
     return structuredClone(pkg);
   }
