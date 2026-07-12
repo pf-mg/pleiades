@@ -37,6 +37,8 @@ import {
   type ToolManifest,
   type ToolPackage,
   type ToolRegistryEntry,
+  effectiveToolConfig,
+  missingToolConfig,
   parseToolManifest,
   Routine,
   type BatchRun,
@@ -95,6 +97,8 @@ interface ToolOverride {
   enabled?: boolean;
   origin?: ToolPackage['origin'];
   installed_at?: string;
+  /** Valores de configuração não-secretos gravados pelo usuário (schema no manifesto). */
+  config?: Record<string, string | number | boolean>;
 }
 
 interface Persisted {
@@ -783,25 +787,55 @@ export class JsonStore {
     return this.listToolPackages();
   }
 
+  /** Valores de configuração não-secretos gravados para a ferramenta (sem defaults). */
+  getToolConfigValues(toolId: string): Record<string, string | number | boolean> {
+    return { ...(this.state.toolOverrides?.[toolId]?.config ?? {}) };
+  }
+
+  /** Grava valores de configuração não-secretos (merge por campo; segredos ficam no main). */
+  setToolConfigValues(toolId: string, values: Record<string, string | number | boolean>): void {
+    const overrides = (this.state.toolOverrides ??= {});
+    overrides[toolId] = { ...overrides[toolId], config: { ...overrides[toolId]?.config, ...values } };
+    this.persist();
+  }
+
   /**
    * Ferramentas visíveis para um turno da sessão: habilitadas globalmente E na thread
    * (`session.enabled_tool_ids`, semeado do projeto/persona na criação). Entradas com
    * `kind: 'http'` (reservado) ficam fora do registro do shim.
+   *
+   * `secretsSetFor` (injetado pelo main, que é quem guarda o cofre) informa quais campos
+   * secret têm valor; ferramenta com config `required` faltante fica FORA do turno — a UI
+   * mostra "requer configuração" e o registro nunca oferece ao modelo uma tool quebrada.
    */
-  resolveSessionTools(session: Session, systemEntries: ToolRegistryEntry[] = []): ToolRegistryEntry[] {
+  resolveSessionTools(
+    session: Session,
+    systemEntries: ToolRegistryEntry[] = [],
+    secretsSetFor: (toolId: string, fields: string[]) => Record<string, boolean> = () => ({}),
+  ): ToolRegistryEntry[] {
     const userTools = this.listToolPackages()
       .filter((pkg) => pkg.enabled && session.enabled_tool_ids.includes(pkg.tool_package_id))
       .filter((pkg) => pkg.manifest.execution.kind === 'subprocess')
-      .map((pkg) => ({
-        tool_package_id: pkg.tool_package_id,
-        name: pkg.manifest.name,
-        title: pkg.manifest.title,
-        description: pkg.manifest.description,
-        parameters: pkg.manifest.parameters,
-        execution: pkg.manifest.execution,
-        permissions: pkg.manifest.permissions,
-        tool_dir: pkg.install_path,
-      }));
+      .map((pkg) => {
+        const schema = pkg.manifest.config;
+        const secretKeys = Object.keys(schema).filter((f) => schema[f]!.secret);
+        const config = effectiveToolConfig(schema, this.getToolConfigValues(pkg.tool_package_id));
+        const missing = missingToolConfig(schema, config, secretsSetFor(pkg.tool_package_id, secretKeys));
+        if (missing.length > 0) return null;
+        return {
+          tool_package_id: pkg.tool_package_id,
+          name: pkg.manifest.name,
+          title: pkg.manifest.title,
+          description: pkg.manifest.description,
+          parameters: pkg.manifest.parameters,
+          execution: pkg.manifest.execution,
+          permissions: pkg.manifest.permissions,
+          tool_dir: pkg.install_path,
+          config,
+          secret_config_keys: secretKeys,
+        };
+      })
+      .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
     // F4 — ferramentas do sistema (não são pacotes em disco): o chamador decide quais entram
     // (habilitadas pela persona ou auto-incluídas quando o projeto tem fontes de dados).
     return [...userTools, ...systemEntries];
@@ -1006,6 +1040,7 @@ function readToolPackage(dir: string, dirName: string): ToolPackage {
     execution: { kind: 'subprocess', command: ['false'], timeout_seconds: 1, output: 'text', path_arguments: [] },
     permissions: { filesystem: 'none', network: false, runs_external_binary: false },
     requirements: { binaries: [], python_packages: [] },
+    config: {},
   };
 
   return {

@@ -95,6 +95,8 @@ function ipcClient(bridge: PleiadesBridge): PleiadesClient {
     setToolPackageEnabled: (id, enabled) => inv('setToolPackageEnabled', id, enabled),
     removeToolPackage: (id) => inv('removeToolPackage', id),
     checkToolRequirements: (id) => inv('checkToolRequirements', id),
+    getToolConfig: (id) => inv('getToolConfig', id),
+    setToolConfig: (id, values, secrets) => inv('setToolConfig', id, values, secrets),
     listRoutines: () => inv('listRoutines'),
     saveRoutine: (input) => inv('saveRoutine', input),
     deleteRoutine: (id) => inv('deleteRoutine', id),

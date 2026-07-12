@@ -15,7 +15,15 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { promisify } from 'node:util';
-import type { HarnessEventType, ModelEndpoint, Project, SendMessageInput, Session, ToolRegistryEntry } from '@pleiades/contracts';
+import {
+  toolSecretEnvName,
+  type HarnessEventType,
+  type ModelEndpoint,
+  type Project,
+  type SendMessageInput,
+  type Session,
+  type ToolRegistryEntry,
+} from '@pleiades/contracts';
 import { OllamaClient } from '@pleiades/core/ollama';
 import { resolveRoot } from '@pleiades/project-store/fs-workspace';
 import {
@@ -28,6 +36,7 @@ import {
   loadSettings,
 } from '@pleiades/project-store/settings';
 import { getProviderKeyForTools, piConfigDir, resolvePiRuntime, type PiRuntime } from './piRuntime';
+import { getToolSecretsForSpawn } from './toolSecrets';
 import { ensureToolsExtension, writeSessionToolRegistry } from './piToolsShim';
 import { analysisDbPath, duckdbModuleDir } from './analysisEngine';
 
@@ -218,6 +227,17 @@ export class PiHarness {
       // refinamento futuro: repassar só quando alguma ferramenta do turno declarar precisar.
       const openRouterKey = getProviderKeyForTools('openrouter');
       if (openRouterKey) extraEnv.PLEIADES_OPENROUTER_API_KEY = openRouterKey;
+      // Config F7 — segredos declarados no manifesto (campos `secret`): entram como env
+      // PLEIADES_TOOL_<NOME>_<CAMPO>. O shim (v3) filtra por prefixo, então cada subprocess
+      // só enxerga os segredos da própria ferramenta. Valores nunca vão a logs.
+      for (const entry of tools ?? []) {
+        const secretKeys = entry.secret_config_keys ?? [];
+        if (secretKeys.length === 0) continue;
+        const secrets = getToolSecretsForSpawn(entry.tool_package_id);
+        for (const key of secretKeys) {
+          if (secrets[key]) extraEnv[toolSecretEnvName(entry.name, key)] = secrets[key];
+        }
+      }
     }
     const toolCallId = `pi_${Date.now().toString(36)}`;
     let full = '';

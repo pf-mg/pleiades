@@ -42,6 +42,9 @@ import {
   type SendMessageInput,
   type Session,
   type SkillPackage,
+  type ToolConfigStatus,
+  effectiveToolConfig,
+  missingToolConfig,
   type SystemStatus,
   type WorkspaceFile,
   type WorkspaceFileContent,
@@ -119,6 +122,17 @@ export function createBackend(): Backend {
   });
 
   const findSessionForEvent = (sid: string): Session | null => store.getSession(sid);
+
+  /** Config F7 no mock: mesmo formato do backend real, com o cofre simulado do store. */
+  function mockToolConfigStatus(toolId: string): ToolConfigStatus {
+    const pkg = store.listToolPackages().find((p) => p.tool_package_id === toolId);
+    if (!pkg) throw new Error('Ferramenta não encontrada.');
+    const schema = pkg.manifest.config;
+    const secretKeys = Object.keys(schema).filter((f) => schema[f]!.secret);
+    const values = effectiveToolConfig(schema, store.getToolConfigValues(toolId));
+    const secretsSet = store.toolSecretsSet(toolId, secretKeys);
+    return { schema, values, secrets_set: secretsSet, missing: missingToolConfig(schema, values, secretsSet) };
+  }
 
   /* ── F6 — runner mock de rotinas em batch (serial; 1 sessão por item) ─────── */
   const batchStopRequests = new Set<string>();
@@ -679,6 +693,15 @@ export function createBackend(): Backend {
     },
     async checkToolRequirements(toolId) {
       return store.checkToolRequirements(toolId);
+    },
+    async getToolConfig(toolId) {
+      return mockToolConfigStatus(toolId);
+    },
+    async setToolConfig(toolId, values, secrets) {
+      store.setToolConfigValues(toolId, values);
+      if (secrets && Object.keys(secrets).length > 0) store.setToolSecretsMock(toolId, secrets);
+      store.pushAudit('tool.config', `Configuração da ferramenta ${toolId} atualizada`, 'info');
+      return mockToolConfigStatus(toolId);
     },
 
     async describeDataFile(projectId, relativePath) {

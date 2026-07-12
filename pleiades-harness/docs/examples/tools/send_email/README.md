@@ -2,37 +2,35 @@
 
 Ferramenta de referência para o motor de ferramentas do harness. Envia um e-mail
 via SMTP para até 10 destinatários, a partir de um prompt em linguagem natural,
-com suporte a imagens embutidas no corpo HTML.
+com suporte a imagens embutidas no corpo HTML e a arquivos anexos do workspace.
 
 A descrição em `tool.json` orienta o modelo a escrever o e-mail em **HTML
 responsivo e com visual bonito** (estilos inline, largura máxima ~600px,
 tipografia e espaçamento cuidados), usando `body` apenas como fallback em texto.
 
 Inspirada no `EmailSender` do projeto Ro-dou, porém reduzida ao essencial: sem
-templates, sem anexos e sem dependências externas (usa apenas `smtplib` da
-biblioteca padrão do Python).
+templates e sem dependências externas (usa apenas a biblioteca padrão do Python).
 
 ## Configuração
 
-Por enquanto não há mecanismo de configuração no harness, então os dados do
-servidor SMTP ficam **hardcoded** nas constantes no topo de `run.py`:
+A ferramenta declara sua configuração na seção `config` do `tool.json` e o
+harness gera o formulário automaticamente: **Skills & Ferramentas → Ferramentas →
+send_email → Configurar**.
 
-```python
-SMTP_HOST = "smtp.gmail.com"
-SMTP_PORT = 587
-SMTP_USE_SSL = False
-SMTP_USER = "seu-usuario@gmail.com"
-SMTP_PASSWORD = "sua-senha-de-app"
-FROM_NAME = "Pleiades Harness"
-FROM_EMAIL = SMTP_USER
-```
+| Campo           | Tipo    | Obrigatório | Descrição                                    |
+| --------------- | ------- | ----------- | -------------------------------------------- |
+| `smtp_host`     | string  | sim         | Servidor SMTP (default `smtp.gmail.com`).    |
+| `smtp_port`     | integer | não         | Porta (default 587 = STARTTLS; 465 = SSL).   |
+| `smtp_use_ssl`  | boolean | não         | SSL direto em vez de STARTTLS.               |
+| `smtp_user`     | string  | sim         | Usuário SMTP (também usado como remetente).  |
+| `smtp_password` | secret  | sim         | Senha (para Gmail, [senha de app](https://support.google.com/accounts/answer/185833)). |
+| `from_name`     | string  | não         | Nome exibido do remetente.                   |
 
-Edite esses valores antes de instalar o pacote. Para Gmail, gere uma
-[senha de app](https://support.google.com/accounts/answer/185833).
-
-> ⚠️ **Atenção:** a senha fica em texto plano dentro do pacote da ferramenta.
-> Este é um exemplo didático — futuramente a ideia é mover essas credenciais
-> para um cofre de variáveis globais do pleiades-harness.
+Os campos comuns chegam ao script via stdin (`payload["config"]`); a senha, por
+ser `secret`, fica no cofre local do harness (write-only na UI) e chega apenas
+via env `PLEIADES_TOOL_SEND_EMAIL_SMTP_PASSWORD` — nunca em texto plano no
+pacote nem em logs. Enquanto os campos obrigatórios não estiverem preenchidos,
+a ferramenta não é oferecida ao modelo e o card mostra "requer configuração".
 
 ## Instalação no app
 
@@ -57,6 +55,7 @@ Pergunte ao assistente:
 | `body`      | string             | sim         | Corpo em texto simples (fallback).         |
 | `body_html` | string             | não         | Corpo em HTML responsivo e bem cuidado.    |
 | `images`    | lista de objetos   | não         | Imagens embutidas: `{path, cid}` (máx. 10, 5 MB cada; png/jpg/gif/webp). |
+| `attachments` | lista de strings | não         | Caminhos (relativos ao workspace) de anexos convencionais — qualquer formato (máx. 10, 10 MB cada, 25 MB no total). |
 
 ### Imagens embutidas
 
@@ -71,6 +70,16 @@ A ferramenta valida que cada `cid` declarado é de fato referenciado no
 `body_html` e monta a mensagem como `multipart/related`, de modo que as imagens
 aparecem embutidas no corpo, não como anexos.
 
+### Anexos convencionais
+
+Cada item de `attachments` é um caminho de arquivo do workspace (mesma regra das
+imagens: caminhos que resolvem fora do workspace são bloqueados). O tipo MIME é
+inferido pela extensão (fallback `application/octet-stream`) e a mensagem passa a
+ser `multipart/mixed`, com os anexos após o corpo:
+
+> Envie o relatório para fulano@example.com com o assunto "Fechamento" e anexe
+> `relatorio.md` e `dados/empresas.csv`.
+
 ## Requisitos
 
 - `python3` disponível no `PATH`.
@@ -78,6 +87,5 @@ aparecem embutidas no corpo, não como anexos.
 
 ## Limitações
 
-- Credenciais hardcoded (ver seção Configuração).
-- Sem anexos convencionais, CC/BCC ou templates (imagens só como embutidas no HTML).
-- O remetente é sempre o definido em `FROM_EMAIL`.
+- Sem CC/BCC ou templates.
+- O remetente é sempre o `smtp_user` configurado.

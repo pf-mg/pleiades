@@ -1,4 +1,4 @@
-// pleiades-shim-version: 2
+// pleiades-shim-version: 3
 /**
  * Extensão-shim do PLEIADES para o Pi embarcado (F7 — feature-f7-ferramentas.md §3).
  *
@@ -31,6 +31,8 @@ interface ShimRegistryEntry {
   parameters: Record<string, unknown>;
   execution: ShimExecution;
   tool_dir: string;
+  /** Config F7: valores não-secretos efetivos (defaults + usuário) — entregues via stdin. */
+  config?: Record<string, unknown>;
 }
 
 interface ShimRegistry {
@@ -48,11 +50,18 @@ type OnUpdate = ((update: ToolResult) => void) | undefined;
 
 const log = (message: string): void => console.error(`[pleiades-tools] ${message}`);
 
-/** Variáveis PLEIADES_* a repassar ao subprocess (ex.: F4 aponta o DuckDB do projeto). */
-function forwardPleiadesEnv(): Record<string, string> {
+/**
+ * Variáveis PLEIADES_* a repassar ao subprocess (ex.: F4 aponta o DuckDB do projeto).
+ * Segredos de configuração (PLEIADES_TOOL_<NOME>_*) são filtrados por dono: cada
+ * ferramenta só enxerga os do próprio prefixo — nunca os das demais ferramentas do turno.
+ */
+function forwardPleiadesEnv(toolName: string): Record<string, string> {
+  const prefix = `PLEIADES_TOOL_${toolName.replace(/[^a-zA-Z0-9]+/g, '_').toUpperCase()}_`;
   const out: Record<string, string> = {};
   for (const [key, value] of Object.entries(process.env)) {
-    if (key.startsWith('PLEIADES_') && typeof value === 'string') out[key] = value;
+    if (!key.startsWith('PLEIADES_') || typeof value !== 'string') continue;
+    if (key.startsWith('PLEIADES_TOOL_') && !key.startsWith(prefix)) continue;
+    out[key] = value;
   }
   return out;
 }
@@ -143,7 +152,7 @@ function executeSubprocess(
         LANG: process.env.LANG ?? '',
         TMPDIR: process.env.TMPDIR ?? '',
         ...(process.env.ELECTRON_RUN_AS_NODE ? { ELECTRON_RUN_AS_NODE: process.env.ELECTRON_RUN_AS_NODE } : {}),
-        ...forwardPleiadesEnv(),
+        ...forwardPleiadesEnv(entry.name),
       },
       stdio: ['pipe', 'pipe', 'pipe'],
     });
@@ -209,7 +218,9 @@ function executeSubprocess(
     });
 
     try {
-      child.stdin.write(JSON.stringify({ arguments: params, workspace_root: workspaceRoot }));
+      child.stdin.write(
+        JSON.stringify({ arguments: params, workspace_root: workspaceRoot, config: entry.config ?? {} }),
+      );
       child.stdin.end();
     } catch (err) {
       child.kill('SIGKILL');

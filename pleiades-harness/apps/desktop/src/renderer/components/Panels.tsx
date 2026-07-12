@@ -15,6 +15,7 @@ import {
   Plus,
   RefreshCw,
   Server,
+  Settings2,
   ShieldAlert,
   ShieldCheck,
   Terminal,
@@ -31,6 +32,7 @@ import {
   type SkillInstallSource,
   type SkillPackage,
   type SystemStatus,
+  type ToolConfigStatus,
   type ToolPackage,
   type ToolRequirementsResult,
 } from '@pleiades/contracts';
@@ -455,6 +457,143 @@ function ToolRequirementsStatus({ toolId }: { toolId: string }): JSX.Element {
   );
 }
 
+/**
+ * Configuração global da ferramenta (F7): formulário auto-gerado da seção `config` do
+ * manifesto. Campos `secret` são write-only — a UI só sabe se há valor gravado
+ * (`secrets_set`); digitar substitui, limpar e salvar remove.
+ */
+function ToolConfigSection({ tool }: { tool: ToolPackage }): JSX.Element | null {
+  const { getToolConfig, setToolConfig } = useApp();
+  const [status, setStatus] = useState<ToolConfigStatus | null>(null);
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState<Record<string, string>>({});
+  const [secretDraft, setSecretDraft] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    getToolConfig(tool.tool_package_id)
+      .then((s) => alive && setStatus(s))
+      .catch(() => alive && setStatus(null));
+    return () => {
+      alive = false;
+    };
+  }, [getToolConfig, tool.tool_package_id]);
+
+  if (!status || Object.keys(status.schema).length === 0) return null;
+
+  const fieldValue = (field: string): string =>
+    field in draft ? draft[field]! : String(status.values[field] ?? '');
+
+  const save = async (): Promise<void> => {
+    setBusy(true);
+    try {
+      const values: Record<string, string | number | boolean> = {};
+      for (const [field, raw] of Object.entries(draft)) {
+        const spec = status.schema[field];
+        if (!spec || spec.secret) continue;
+        if (spec.type === 'integer' || spec.type === 'number') {
+          const n = Number(raw);
+          if (Number.isFinite(n)) values[field] = spec.type === 'integer' ? Math.trunc(n) : n;
+        } else if (spec.type === 'boolean') {
+          values[field] = raw === 'true';
+        } else {
+          values[field] = raw;
+        }
+      }
+      // Segredos: só os campos que o usuário digitou nesta sessão de edição.
+      const secrets: Record<string, string | null> = {};
+      for (const [field, raw] of Object.entries(secretDraft)) secrets[field] = raw.trim() || null;
+      const updated = await setToolConfig(
+        tool.tool_package_id,
+        values,
+        Object.keys(secrets).length > 0 ? secrets : undefined,
+      );
+      setStatus(updated);
+      setDraft({});
+      setSecretDraft({});
+      setSaved(true);
+      window.setTimeout(() => setSaved(false), 1800);
+    } catch (err) {
+      window.alert(`Falha ao salvar configuração: ${(err as Error).message}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div style={{ marginTop: 8 }}>
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+        <button className="btn ghost sm" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
+          <Settings2 size={13} /> Configurar
+          <ChevronRight size={12} style={{ transform: open ? 'rotate(90deg)' : 'none', transition: 'transform .2s' }} />
+        </button>
+        {status.missing.length > 0 && (
+          <span className="tag" style={{ color: 'var(--amber-ink)' }}>
+            <ShieldAlert size={12} /> requer configuração: {status.missing.join(', ')}
+          </span>
+        )}
+        {status.missing.length === 0 && (
+          <span style={{ fontSize: 11.5, color: 'var(--green-ink)', display: 'inline-flex', gap: 4, alignItems: 'center' }}>
+            <CircleCheck size={12} /> configurada
+          </span>
+        )}
+      </div>
+      {open && (
+        <div className="card" style={{ marginTop: 8, display: 'grid', gap: 10, padding: 12 }}>
+          {Object.entries(status.schema).map(([field, spec]) =>
+            spec.secret ? (
+              <label key={field} style={{ display: 'grid', gap: 4, fontSize: 12 }}>
+                <span>
+                  <b className="mono">{field}</b>
+                  {spec.required && ' *'}
+                  {spec.description && <span style={{ color: 'var(--muted)' }}> — {spec.description}</span>}
+                </span>
+                <input
+                  type="password"
+                  autoComplete="new-password"
+                  placeholder={status.secrets_set[field] ? 'configurado ✓ — digite para substituir' : 'não configurado'}
+                  value={secretDraft[field] ?? ''}
+                  onChange={(e) => setSecretDraft((d) => ({ ...d, [field]: e.target.value }))}
+                />
+              </label>
+            ) : (
+              <label key={field} style={{ display: 'grid', gap: 4, fontSize: 12 }}>
+                <span>
+                  <b className="mono">{field}</b>
+                  {spec.required && ' *'}
+                  {spec.description && <span style={{ color: 'var(--muted)' }}> — {spec.description}</span>}
+                </span>
+                {spec.type === 'boolean' ? (
+                  <select value={fieldValue(field) || 'false'} onChange={(e) => setDraft((d) => ({ ...d, [field]: e.target.value }))}>
+                    <option value="true">sim</option>
+                    <option value="false">não</option>
+                  </select>
+                ) : (
+                  <input
+                    type={spec.type === 'integer' || spec.type === 'number' ? 'number' : 'text'}
+                    value={fieldValue(field)}
+                    onChange={(e) => setDraft((d) => ({ ...d, [field]: e.target.value }))}
+                  />
+                )}
+              </label>
+            ),
+          )}
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            <button className="btn sm" onClick={() => void save()} disabled={busy}>
+              {saved ? <CircleCheck size={13} /> : null} {saved ? 'Salvo' : 'Salvar'}
+            </button>
+            <span style={{ fontSize: 11, color: 'var(--faint)' }}>
+              Segredos ficam no cofre local (nunca no pacote da ferramenta nem em logs).
+            </span>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function ToolCard({ tool }: { tool: ToolPackage }): JSX.Element {
   const { setToolEnabled, removeTool } = useApp();
   const [busy, setBusy] = useState(false);
@@ -515,6 +654,7 @@ function ToolCard({ tool }: { tool: ToolPackage }): JSX.Element {
         <div style={{ marginTop: 6 }}>
           <ToolRequirementsStatus toolId={tool.tool_package_id} />
         </div>
+        <ToolConfigSection tool={tool} />
       </div>
       <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexShrink: 0 }}>
         {isElectron && (
