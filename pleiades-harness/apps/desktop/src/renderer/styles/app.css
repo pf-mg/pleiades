@@ -982,6 +982,16 @@ select {
   background: transparent;
   color: var(--muted);
 }
+/* variação para URLs (em crases ou links): mesma mecânica, acento azul */
+.url-ref code {
+  border-color: color-mix(in srgb, var(--blue) 22%, transparent);
+  background: color-mix(in srgb, var(--blue) 10%, transparent);
+  color: var(--blue-ink);
+}
+.url-ref .file-ref-action:hover {
+  background: color-mix(in srgb, var(--blue) 13%, transparent);
+  color: var(--blue-ink);
+}
 .file-ref-copy {
   position: relative;
   display: inline-flex;
