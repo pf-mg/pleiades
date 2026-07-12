@@ -1,4 +1,4 @@
-// pleiades-shim-version: 3
+// pleiades-shim-version: 4
 /**
  * Extensão-shim do PLEIADES para o Pi embarcado (F7 — feature-f7-ferramentas.md §3).
  *
@@ -12,7 +12,8 @@
  * em modo --print. Tudo aqui degrada para "sem ferramentas" com log no stderr.
  */
 import { spawn } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 
 interface ShimExecution {
@@ -23,6 +24,11 @@ interface ShimExecution {
   path_arguments: string[];
 }
 
+interface ShimPermissions {
+  filesystem?: 'none' | 'workspace_read' | 'workspace_write';
+  network?: boolean;
+}
+
 interface ShimRegistryEntry {
   tool_package_id: string;
   name: string;
@@ -30,6 +36,7 @@ interface ShimRegistryEntry {
   description: string;
   parameters: Record<string, unknown>;
   execution: ShimExecution;
+  permissions?: ShimPermissions;
   tool_dir: string;
   /** Config F7: valores não-secretos efetivos (defaults + usuário) — entregues via stdin. */
   config?: Record<string, unknown>;
@@ -97,7 +104,7 @@ export default function (pi: {
             params: Record<string, unknown>,
             signal: AbortSignal | undefined,
             onUpdate: OnUpdate,
-          ) => executeSubprocess(entry, params, registry.workspace_root, signal, onUpdate),
+          ) => executeGated(entry, params, registry.workspace_root, signal, onUpdate),
         });
       } catch (err) {
         log(`falha ao registrar "${entry.name}": ${(err as Error).message}`);
@@ -105,6 +112,106 @@ export default function (pi: {
     }
   } catch (err) {
     log(`falha inesperada na inicialização: ${(err as Error).message}`);
+  }
+}
+
+/** Intervalo de poll e teto de espera por uma decisão de gate (F7 Fase 3). */
+const APPROVAL_POLL_MS = 250;
+const APPROVAL_TIMEOUT_MS = 300_000;
+
+/**
+ * Gates de execução (F7 Fase 3): `workspace_write` pede aprovação a cada chamada;
+ * `network: true` pede uma vez por sessão (o harness cacheia e auto-aprova as
+ * seguintes). O handshake é por arquivos no dir de PLEIADES_TOOL_APPROVALS_DIR:
+ * o shim grava `<id>.request.json` e aguarda `<id>.decision.json`. Sem canal de
+ * aprovação ou sem resposta → nega e NADA é executado (fail closed).
+ */
+async function executeGated(
+  entry: ShimRegistryEntry,
+  params: Record<string, unknown>,
+  workspaceRoot: string,
+  signal: AbortSignal | undefined,
+  onUpdate: OnUpdate,
+): Promise<ToolResult> {
+  const gates: Array<'write' | 'network'> = [];
+  if (entry.permissions?.network) gates.push('network');
+  if (entry.permissions?.filesystem === 'workspace_write') gates.push('write');
+
+  if (gates.length > 0) {
+    const approvalsDir = process.env.PLEIADES_TOOL_APPROVALS_DIR;
+    if (!approvalsDir) {
+      throw new Error(
+        `Ferramenta "${entry.name}" exige aprovação (${gates.join(', ')}), mas este turno não tem canal de aprovação — execução negada.`,
+      );
+    }
+    for (const kind of gates) {
+      onUpdate?.({
+        content: [{ type: 'text', text: `Aguardando aprovação do usuário (${kind === 'write' ? 'escrita no workspace' : 'acesso à rede'})...` }],
+        details: {},
+      });
+      await requestApproval(approvalsDir, entry, kind, params, signal);
+    }
+  }
+  return executeSubprocess(entry, params, workspaceRoot, signal, onUpdate);
+}
+
+async function requestApproval(
+  approvalsDir: string,
+  entry: ShimRegistryEntry,
+  kind: 'write' | 'network',
+  params: Record<string, unknown>,
+  signal: AbortSignal | undefined,
+): Promise<void> {
+  const requestId = `perm_${randomUUID()}`;
+  const affectedPaths = entry.execution.path_arguments
+    .map((name) => params[name])
+    .filter((v): v is string => typeof v === 'string' && v.length > 0);
+  const requestFile = join(approvalsDir, `${requestId}.request.json`);
+  const decisionFile = join(approvalsDir, `${requestId}.decision.json`);
+  writeFileSync(
+    requestFile,
+    JSON.stringify({
+      version: 1,
+      request_id: requestId,
+      tool_package_id: entry.tool_package_id,
+      tool_name: entry.name,
+      tool_title: entry.title,
+      kind,
+      affected_paths: affectedPaths,
+      created_at: new Date().toISOString(),
+    }),
+    'utf8',
+  );
+
+  const startedAt = Date.now();
+  try {
+    for (;;) {
+      if (signal?.aborted) throw new Error(`Ferramenta "${entry.name}" cancelada durante a aprovação.`);
+      if (Date.now() - startedAt > APPROVAL_TIMEOUT_MS) {
+        throw new Error(`Aprovação de ${kind === 'write' ? 'escrita' : 'rede'} para "${entry.name}" não respondida a tempo — execução negada.`);
+      }
+      if (existsSync(decisionFile)) {
+        let decision: { decision?: string };
+        try {
+          decision = JSON.parse(readFileSync(decisionFile, 'utf8')) as { decision?: string };
+        } catch {
+          // Escrita do harness pode estar em andamento; tenta de novo no próximo tick.
+          decision = {};
+        }
+        if (decision.decision === 'approved') return;
+        if (decision.decision === 'denied') {
+          throw new Error(`Usuário negou a permissão de ${kind === 'write' ? 'escrita' : 'rede'} para "${entry.name}" — nada foi executado.`);
+        }
+      }
+      await new Promise((r) => setTimeout(r, APPROVAL_POLL_MS));
+    }
+  } finally {
+    try {
+      rmSync(requestFile, { force: true });
+      rmSync(decisionFile, { force: true });
+    } catch {
+      /* best-effort */
+    }
   }
 }
 

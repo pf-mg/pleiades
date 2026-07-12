@@ -1,6 +1,6 @@
 # F7 — Ferramentas (function calling gerenciado pelo harness)
 
-**Status:** Fases 0–2 implementadas (2026-07-04); fases 3–4 (gates, Git/npm, biblioteca) pendentes
+**Status:** Fases 0–3 implementadas (Fase 3 em 2026-07-12: gates de escrita/rede, instalação Git/npm, hash e selo de origem); fase 4 (biblioteca) pendente
 **Data:** 2026-07-03
 **Ordem de implementação:** 4 de 7
 **Requisitos relacionados:** RF-012 (ferramentas locais), RF-013 (permission gates), RF-014 (sandbox), RF-015 (pacotes globais), RF-020 (Python não embarcado)
@@ -232,6 +232,27 @@ checkToolRequirements(toolId: string): Promise<{ ok: boolean; issues: string[] }
 - **Testes**: `npm test` (vitest) cobre `parseToolManifest` e `checkToolRequirements`;
   E2E manual validado com `docs/examples/tools/hash_arquivo/` (fixture viva) nos caminhos
   OpenRouter e Ollama, incluindo o bloqueio de `../fora.txt`.
+
+## 10A. Notas de implementação (Fase 3 — 2026-07-12)
+
+- **Gates de escrita/rede:** o shim (v4) não fala IPC com o Electron, então o handshake é
+  por arquivos num dir por sessão (`<PI_CONFIG>/tool-approvals/<session_id>`, env
+  `PLEIADES_TOOL_APPROVALS_DIR`): antes de executar tool com `workspace_write` ou
+  `network: true`, grava `<id>.request.json` e aguarda `<id>.decision.json` (poll 250ms,
+  teto 300s). O main (`toolApprovals.ts` + `piHarness`) observa o dir, emite o
+  `permission_request` (UI existente) e `resolvePermission` grava a decisão. **Fail
+  closed:** sem canal, sem resposta ou negado → erro estruturado ao modelo, nada executa.
+  Escrita pede a cada chamada; rede vale pela sessão (cache `sessionNetworkGrants` no
+  harness auto-aprova as seguintes). Contratos do protocolo: `ToolApprovalRequestFile` /
+  `ToolApprovalDecisionFile`. Atenção: a espera pela aprovação consome o timeout global do
+  turno do Pi (`piTimeoutSeconds`).
+- **Git/npm:** `installToolPackage` aceita `git`/`npm` reutilizando a materialização de
+  skills (`materializeInstallSource`), mas via staging dentro do dir gerenciado: valida o
+  `tool.json` ANTES do `rename` atômico; falha nunca deixa pacote quebrado ou lixo.
+- **Hash/selo:** `hashPackageDir` (SHA-256 determinístico: caminhos relativos ordenados +
+  bytes) calculado na instalação, persistido em `toolOverrides.hash`, exposto em
+  `ToolPackage.hash`, exibido no card (prefixo de 12 chars, hash completo no tooltip) e
+  gravado no `AuditEvent` de instalação junto com a origem.
 
 ## 11. Direção da biblioteca para a Polícia Federal (decisões de 2026-07-12)
 

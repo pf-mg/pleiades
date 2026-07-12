@@ -1,6 +1,6 @@
 # F12 — Importação de CLIs como ferramentas governadas
 
-**Status:** proposta detalhada para spike e implementação futura  
+**Status:** Fase 0 (spike Obsidian read-only) implementada em 2026-07-12 — ver §14A; fases 1–4 pendentes (dependem de decisões de contrato)  
 **Data:** 2026-07-12  
 **Ordem de implementação:** após F7 Fase 3 (gates, origem e hash); o spike read-only pode ser antecipado  
 **Requisitos relacionados:** RF-012 (ferramentas locais), RF-013 (permission gates),
@@ -581,6 +581,35 @@ Para ferramentas forenses, resultados tabulares seguem a proveniência definida 
 3. Expor somente busca, leitura e links pendentes.
 4. Forçar JSON quando disponível, limitar saída e testar cancelamento.
 5. Validar execução em projeto-vault e erro acionável quando app/binário estiver ausente.
+
+### 14A. Notas do spike (Fase 0 — 2026-07-12)
+
+Implementado como três pacotes F7 comuns em `docs/examples/tools/` (adaptador Node sobre
+o protocolo stdin JSON, sem mudança de contrato): `obsidian_buscar_notas` (search,
+`format=json`, tabela `data_table`), `obsidian_ler_nota` (read, truncado em 60k chars) e
+`obsidian_links_pendentes` (unresolved verbose). Achados:
+
+1. **A CLI é o próprio binário do app** (`/Applications/Obsidian.app/Contents/MacOS/Obsidian`
+   no macOS); um comando `obsidian` no PATH só existe se o instalador registrar. O adaptador
+   resolve: config `binario` → PATH → caminho padrão da plataforma.
+2. **Interface confirmada como a spec previu:** argumentos `chave=valor` em posições
+   separadas de argv (binding `key_value`), `vault=<nome>` para mirar o vault,
+   `format=json` em search/unresolved. `spawn` sem shell funciona.
+3. **App bridge com modo de falha silencioso:** com instalador desatualizado (ou app
+   fechado/vault errado), a ponte responde **vazio com exit 0** — não há erro da CLI.
+   O adaptador converte saída vazia em erro acionável (app aberto? vault exato? instalador
+   atualizado?). Validado nesta máquina: instalador antigo + pacote 1.12.7 → só `help` e
+   `vaults` funcionam; comandos de ponte exigem reinstalar com o instalador atual.
+4. **Boilerplate no stdout:** a CLI mistura log do asar e aviso de instalador à saída (em
+   stdout E stderr); o adaptador filtra essas linhas antes de parsear.
+5. **Vault fixo via config F7** (campo `required`, invisível ao modelo) já cobre a
+   necessidade de contexto injetado do MVP — sem contrato novo.
+6. **Cancelamento:** o shim SIGKILLa o processo `node` do adaptador; como o adaptador usa
+   `spawnSync`, o processo da CLI pode sobreviver como órfão por alguns segundos. Aceito no
+   spike (chamadas curtas); o `executeCli` da Fase 1 deve matar a árvore de processos.
+7. Erros acionáveis de vault ausente, caminho com `..` e binário inexistente validados via
+   protocolo stdin; manifestos validados por teste vivo em `packages/contracts`
+   (`tool-manifest.test.ts`).
 
 ### Fase 1 — contratos e executor CLI
 

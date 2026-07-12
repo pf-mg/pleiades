@@ -638,6 +638,11 @@ function ToolCard({ tool }: { tool: ToolPackage }): JSX.Element {
           <span className="tag" style={{ fontSize: 10 }}>
             {tool.origin}
           </span>
+          {tool.hash && (
+            <span className="mono" title={`sha256 ${tool.hash}`} style={{ fontSize: 10.5, color: 'var(--faint)' }}>
+              sha256 {tool.hash.slice(0, 12)}
+            </span>
+          )}
         </div>
         {tool.description && (
           <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 4 }}>{tool.description}</div>
@@ -689,9 +694,10 @@ function ToolCard({ tool }: { tool: ToolPackage }): JSX.Element {
   );
 }
 
-/** Instala uma ferramenta por pasta local (Git/npm chegam na próxima fase — feature-f7 §7). */
+/** Instala uma ferramenta por pasta local, Git ou npm (F7 Fase 3). */
 function InstallToolForm({ onClose }: { onClose: () => void }): JSX.Element {
   const { installTool } = useApp();
+  const [kind, setKind] = useState<SkillInstallSource['kind']>('folder');
   const [location, setLocation] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -706,13 +712,13 @@ function InstallToolForm({ onClose }: { onClose: () => void }): JSX.Element {
 
   const install = async (): Promise<void> => {
     if (!location.trim()) {
-      setError('Informe a pasta da ferramenta.');
+      setError('Informe a origem da ferramenta.');
       return;
     }
     setBusy(true);
     setError(null);
     try {
-      const result = await installTool({ kind: 'folder', location: location.trim() });
+      const result = await installTool({ kind, location: location.trim() });
       if (result.ok) {
         onClose();
       } else {
@@ -736,29 +742,62 @@ function InstallToolForm({ onClose }: { onClose: () => void }): JSX.Element {
         </button>
       </div>
 
+      <div className="seg" style={{ marginTop: 10 }}>
+        {INSTALL_KINDS.map(({ kind: k, label, Icon }) => (
+          <button
+            key={k}
+            data-on={kind === k}
+            onClick={() => {
+              setKind(k);
+              setLocation('');
+              setError(null);
+            }}
+            disabled={busy}
+          >
+            <Icon size={13} /> {label}
+          </button>
+        ))}
+      </div>
+
       <div className="form-field" style={{ marginTop: 12 }}>
-        <label>Pasta da ferramenta (com tool.json)</label>
-        <div style={{ display: 'flex', gap: 8 }}>
+        <label>
+          {kind === 'folder' ? 'Pasta da ferramenta (com tool.json)' : kind === 'git' ? 'URL do repositório' : 'Pacote npm (nome[@versão])'}
+        </label>
+        {kind === 'folder' ? (
+          <div style={{ display: 'flex', gap: 8 }}>
+            <input
+              type="text"
+              value={location}
+              placeholder="~/ferramentas/hash_arquivo"
+              onChange={(e) => setLocation(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') void install();
+              }}
+              disabled={busy}
+              style={{ flex: 1 }}
+            />
+            <button className="btn subtle" onClick={() => void pickFolder()} disabled={busy}>
+              <FolderInput size={14} /> Escolher…
+            </button>
+          </div>
+        ) : (
           <input
             type="text"
             value={location}
-            placeholder="~/ferramentas/hash_arquivo"
+            placeholder={kind === 'git' ? 'https://github.com/org/ferramenta.git' : '@scope/ferramenta ou ferramenta@1.2.3'}
             onChange={(e) => setLocation(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter') void install();
             }}
             disabled={busy}
-            style={{ flex: 1 }}
           />
-          <button className="btn subtle" onClick={() => void pickFolder()} disabled={busy}>
-            <FolderInput size={14} /> Escolher…
-          </button>
-        </div>
+        )}
       </div>
 
       <p style={{ color: 'var(--faint)', fontSize: 12, marginTop: 8 }}>
-        O manifesto é validado antes da cópia; permissões declaradas aparecem como selos no card.
-        Instalação via Git/npm chega na próxima fase.
+        O tool.json é validado antes de o pacote entrar no diretório gerenciado; permissões
+        declaradas aparecem como selos no card, e o hash sha256 do conteúdo fica registrado
+        para auditoria.
       </p>
 
       {error && (

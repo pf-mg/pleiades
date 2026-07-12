@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parseToolManifest } from './index';
 
@@ -23,6 +25,17 @@ const valid = {
 };
 
 describe('parseToolManifest', () => {
+  it('valida os manifestos dos pacotes obsidian_* (fixtures vivas — F12 Fase 0)', () => {
+    const toolsDir = join(__dirname, '..', '..', '..', 'docs', 'examples', 'tools');
+    for (const pkg of ['obsidian_buscar_notas', 'obsidian_ler_nota', 'obsidian_links_pendentes']) {
+      const manifest = parseToolManifest(readFileSync(join(toolsDir, pkg, 'tool.json'), 'utf8'));
+      expect(manifest.name).toBe(pkg);
+      expect(manifest.permissions.filesystem).toBe('none');
+      expect(manifest.permissions.network).toBe(false);
+      expect(manifest.config.vault?.required).toBe(true);
+    }
+  });
+
   it('aceita um manifesto válido e aplica defaults', () => {
     const manifest = parseToolManifest(JSON.stringify(valid));
     expect(manifest.name).toBe('hash_arquivo');

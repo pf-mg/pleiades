@@ -38,6 +38,7 @@ import {
 import { getProviderKeyForTools, piConfigDir, resolvePiRuntime, type PiRuntime } from './piRuntime';
 import { getToolSecretsForSpawn } from './toolSecrets';
 import { ensureToolsExtension, writeSessionToolRegistry } from './piToolsShim';
+import { ToolApprovalWatcher, prepareSessionApprovalsDir, writeApprovalDecision } from './toolApprovals';
 import { analysisDbPath, duckdbModuleDir } from './analysisEngine';
 
 const run = promisify(execFile);
@@ -64,6 +65,8 @@ export class PiHarness {
   private runtime: PiRuntime = resolvePiRuntime();
   private cachedModels: ModelEndpoint[] | null = null;
   private pendingPermissions = new Map<string, (d: 'approved' | 'denied') => void>();
+  /** F7 Fase 3 — gate de rede vale pela sessão: tools já aprovadas não perguntam de novo. */
+  private sessionNetworkGrants = new Map<string, Set<string>>();
   /** Child process currently running a turn, keyed by session — lets `stopGeneration` reach it. */
   private runningProcesses = new Map<string, ChildProcess>();
   /** Sessions whose process was killed by an explicit user Stop (vs. a real crash/timeout). */
@@ -200,9 +203,45 @@ export class PiHarness {
     // F7 — ferramentas por sessão: o registro é regravado a cada turno (mesmo vazio,
     // para não ressuscitar ferramentas desabilitadas) e o shim o lê via env var.
     const extraEnv: NodeJS.ProcessEnv = {};
+    let approvalWatcher: ToolApprovalWatcher | null = null;
+    const turnApprovalIds = new Set<string>();
     if (project) {
       ensureToolsExtension();
       extraEnv.PLEIADES_TOOLS_REGISTRY = writeSessionToolRegistry(session.session_id, cwd, tools ?? []);
+      // F7 Fase 3 — gates de escrita/rede: o shim pede aprovação por arquivos neste dir;
+      // o watcher entrega o pedido à UI (permission_request) e resolvePermission decide.
+      const approvalsDir = prepareSessionApprovalsDir(session.session_id);
+      extraEnv.PLEIADES_TOOL_APPROVALS_DIR = approvalsDir;
+      approvalWatcher = new ToolApprovalWatcher(approvalsDir, (req) => {
+        const sid = session.session_id;
+        if (req.kind === 'network' && this.sessionNetworkGrants.get(sid)?.has(req.tool_name)) {
+          writeApprovalDecision(approvalsDir, req.request_id, 'approved');
+          return;
+        }
+        turnApprovalIds.add(req.request_id);
+        this.pendingPermissions.set(req.request_id, (decision) => {
+          if (decision === 'approved' && req.kind === 'network') {
+            const grants = this.sessionNetworkGrants.get(sid) ?? new Set<string>();
+            grants.add(req.tool_name);
+            this.sessionNetworkGrants.set(sid, grants);
+          }
+          writeApprovalDecision(approvalsDir, req.request_id, decision);
+          turnApprovalIds.delete(req.request_id);
+        });
+        this.emit(sid, 'permission_request', {
+          request_id: req.request_id,
+          session_id: sid,
+          kind: req.kind,
+          summary:
+            req.kind === 'write'
+              ? `A ferramenta "${req.tool_title}" quer escrever no workspace.`
+              : `A ferramenta "${req.tool_title}" quer acessar a rede (vale para o resto da sessão).`,
+          destination: req.kind === 'network' ? 'rede declarada no manifesto da ferramenta' : null,
+          affected_paths: req.affected_paths,
+          reason: `Permissão "${req.kind === 'write' ? 'workspace_write' : 'network'}" declarada no manifesto de ${req.tool_name}.`,
+          command: null,
+        });
+      });
       // F4 — ferramentas de análise: o subprocess read-only precisa do DuckDB do projeto e do
       // caminho absoluto do módulo nativo (o shim repassa toda variável PLEIADES_*).
       extraEnv.PLEIADES_ANALYSIS_DB = analysisDbPath(project.project_id);
@@ -271,6 +310,7 @@ export class PiHarness {
       requires_approval: false,
     });
 
+    try {
     await new Promise<void>((resolve, reject) => {
       const child = this.spawnPi(args, cwd, extraEnv);
       this.runningProcesses.set(session.session_id, child);
@@ -405,6 +445,12 @@ export class PiHarness {
         }
       });
     });
+    } finally {
+      // F7 Fase 3 — o turno acabou (sucesso, falha ou stop): fecha o watcher e descarta
+      // aprovações pendentes deste turno (o shim que as pediu já morreu com o Pi).
+      approvalWatcher?.dispose();
+      for (const id of turnApprovalIds) this.pendingPermissions.delete(id);
+    }
 
     const content = full.trimEnd() || 'Pi terminou a execução sem emitir uma mensagem final em texto. Verifique os logs de ferramenta acima para detalhes.';
     persist(content);
