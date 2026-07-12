@@ -41,6 +41,26 @@ com modelo real e o smoke test da build empacotada (§9) — inclui agora valida
   spatial do DuckDB.
 - Conexão a bancos externos (Postgres institucional etc.) — pós-MVP, com gates de rede.
 
+### 2.1 Fontes estruturadas derivadas de ferramentas F7
+
+Além de arquivos tabulares fornecidos diretamente pelo usuário, o F4 deve aceitar datasets
+produzidos por ferramentas locais: OCR, extração de entidades, metadados forenses,
+inventário de arquivos e transcrição de mídia. Esse fluxo não transforma o motor SQL em
+ETL: a ferramenta F7 produz um artefato tabular com proveniência, o harness o exporta para
+CSV/JSONL/Parquet sob gate de escrita, e o arquivo resultante é registrado como uma fonte
+normal do projeto.
+
+O caminho de integração é:
+
+```text
+arquivo não tabular → ferramenta F7 → data_table → exportação governada → fonte F4 → DuckDB
+```
+
+Campos mínimos de proveniência devem acompanhar cada linha quando aplicáveis:
+`source_file`, `source_sha256`, página ou intervalo temporal, método/modelo de extração e
+confiança. Em processamento batch (F6), o harness pode consolidar os artefatos por item em
+um único dataset sem enviar o conteúdo completo ao modelo.
+
 ## 3. Arquitetura
 
 ```
