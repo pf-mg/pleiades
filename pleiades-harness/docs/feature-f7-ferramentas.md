@@ -4,7 +4,7 @@
 **Data:** 2026-07-03
 **Ordem de implementação:** 4 de 7
 **Requisitos relacionados:** RF-012 (ferramentas locais), RF-013 (permission gates), RF-014 (sandbox), RF-015 (pacotes globais), RF-020 (Python não embarcado)
-**Documentos relacionados:** `features-overview.md`, `feature-f4-analise-de-dados.md`, `feature-f3-conhecimento-local-okf.md`, `embedded-pi-spec.md` (§2.5 — isolamento do agent dir)
+**Documentos relacionados:** `features-overview.md`, `feature-f4-analise-de-dados.md`, `feature-f3-conhecimento-local-okf.md`, `feature-f12-importacao-de-clis.md`, `embedded-pi-spec.md` (§2.5 — isolamento do agent dir)
 
 ---
 
@@ -29,7 +29,9 @@
 | `ocr_documento` | arquivo, idioma | Python (tesseract/PyMuPDF) |
 | `hash_arquivo` | arquivo, algoritmo | Node/CLI |
 | `extrair_entidades` | texto, tipos (CPF, CNPJ, IP...) | Python/regex |
-| `converter_docx_pdf` | arquivo | CLI (libreoffice) |
+| `extrair_metadados_forenses` | arquivo, categorias | ExifTool/ffprobe/Python |
+| `transcrever_midia` | arquivo, idioma | whisper.cpp/serviço de transcrição |
+| `renderizar_laudo` | modelo, dados, formato | Python/CLI de escritório |
 | `consultar_api_interna` | endpoint permitido, parâmetros | HTTP (allowlist) |
 | `executar_sql` / `descrever_esquema` | consulta | interna (ver F4) |
 
@@ -180,8 +182,10 @@ checkToolRequirements(toolId: string): Promise<{ ok: boolean; issues: string[] }
 3. **Fase 3 — gates e origens:** gates de escrita/rede + instalação via Git/npm + hash e
    selo de origem.
 4. **Fase 4 — biblioteca inicial:** empacotar 3–4 ferramentas periciais de referência
-   (`ocr_documento`, `hash_arquivo`, `extrair_entidades`, `converter_docx_pdf`) como
-   exemplos vivos e material de demonstração.
+   (`ocr_documento`, `hash_arquivo`, `extrair_entidades`, `extrair_metadados_forenses`)
+   como exemplos vivos e material de demonstração. Conversão/renderização de laudos fica
+   para depois do gate de escrita; integrações com sistemas corporativos ficam para depois
+   dos gates de escrita/rede e do modelo de autenticação institucional.
 
 ## 8. Critérios de aceite
 
@@ -228,3 +232,129 @@ checkToolRequirements(toolId: string): Promise<{ ok: boolean; issues: string[] }
 - **Testes**: `npm test` (vitest) cobre `parseToolManifest` e `checkToolRequirements`;
   E2E manual validado com `docs/examples/tools/hash_arquivo/` (fixture viva) nos caminhos
   OpenRouter e Ollama, incluindo o bloqueio de `../fora.txt`.
+
+## 11. Direção da biblioteca para a Polícia Federal (decisões de 2026-07-12)
+
+O catálogo inicial deve privilegiar capacidades determinísticas, locais e reutilizáveis
+pelas áreas policial, pericial e administrativa. A ordem recomendada é:
+
+| Onda | Ferramentas | Observação |
+|---|---|---|
+| A — leitura local | `extrair_texto_documento`, `extrair_metadados_forenses`, `extrair_entidades_indicadores`, `inventariar_arquivos`, `comparar_documentos` | Maior alcance com menor risco; sem rede e sem alterar o workspace. |
+| B — análise especializada | `transcrever_midia`, `analisar_geodados` | Exigem modelos/binários e novos artefatos de UI (`transcript`, `map`). |
+| C — efeitos governados | `renderizar_laudo`, conectores read-only de sistemas corporativos e `buscar_microsoft_365` | Somente após gates, allowlists, autenticação e auditoria adequados. |
+
+Skills/personas continuam responsáveis pelo conhecimento procedural (como analisar,
+redigir ou aplicar uma norma). Ferramentas devem executar operações verificáveis:
+extração, transformação, validação, cálculo, renderização e integração.
+
+### 11.1 Produção documental: recorte para laudos
+
+`renderizar_documento_oficial` não deve ser uma ferramenta genérica. Na prática:
+
+- **laudos** ainda podem ser produzidos manualmente em série no Microsoft Word ou
+  OpenOffice; para eles faz sentido uma ferramenta `renderizar_laudo`, que recebe um
+  modelo institucional e dados estruturados e gera DOCX/ODT/PDF com layout determinístico;
+- **ofícios e documentos investigativos** são normalmente produzidos no SEI ou no ePol;
+  gerar arquivos Word locais para esses documentos duplicaria o fluxo institucional e
+  aumentaria o risco de versões divergentes;
+- uma futura automação desses documentos deve ser um **conector específico do SEI/ePol**,
+  inicialmente capaz de consultar dados ou preparar rascunhos/campos, nunca uma automação
+  genérica de navegador nem uma API cujo endpoint seja escolhido livremente pelo modelo;
+- renderização de laudo exige `workspace_write` e aprovação de escrita. Criação ou envio em
+  SEI/ePol constitui efeito externo e deve exigir aprovação por chamada, destino e operação
+  exibidos ao usuário e trilha de auditoria.
+
+O conteúdo técnico do laudo continua sendo responsabilidade do usuário e do fluxo
+agêntico governado; a ferramenta apenas valida os campos e materializa o documento.
+
+### 11.2 Extração estruturada como fonte para análise de dados
+
+As ferramentas de documentos, mídia e metadados devem poder produzir, além de um resumo
+compacto para o modelo, **linhas estruturadas** reutilizáveis pelo F4:
+
+```text
+documentos/mídia
+  → OCR, metadados, entidades, transcrição ou inventário
+  → artefato tabular com proveniência
+  → exportação CSV/JSONL/Parquet no workspace
+  → registro como fonte de dados do projeto
+  → DuckDB (`descrever_esquema`, `executar_sql`, `gerar_grafico`)
+```
+
+Para não inflar o contexto, o subprocesso deve usar o envelope já suportado
+`{ model_text, artifact }`: `model_text` contém contagens, avisos e uma amostra; as linhas
+completas seguem como `data_table`. A exportação deve ser feita pelo harness, sob gate de
+escrita, e não silenciosamente pela ferramenta. Em Rotinas F6, o harness pode consolidar
+as linhas de vários itens em um único dataset.
+
+Toda linha derivada deve preservar proveniência suficiente para revisão, conforme o tipo
+de entrada: `source_file`, `source_sha256`, página ou intervalo temporal, método/modelo de
+extração, confiança quando disponível e mensagens de erro. CSV é o formato de
+interoperabilidade mais simples; JSONL ou Parquet devem ser oferecidos quando houver
+campos aninhados, grande volume ou necessidade de preservar tipos.
+
+Exemplos de datasets resultantes:
+
+- uma linha por entidade encontrada em documentos, com tipo, valor normalizado e contexto;
+- uma linha por arquivo inventariado, com MIME, tamanho, datas, hashes e duplicidades;
+- uma linha por segmento de transcrição, com início, fim, locutor, texto e confiança;
+- uma linha por documento, página ou achado de metadados, conforme a granularidade escolhida.
+
+### 11.3 Transcrição com modelos locais ou remotos
+
+`transcrever_midia` deve ser uma ferramenta com provedores intercambiáveis, seguindo a
+mesma ideia de configuração usada por `gerar_imagem`, mas respeitando a política de sigilo
+do projeto. A configuração global proposta é:
+
+```jsonc
+{
+  "rota_preferida": "auto",        // auto | local | remota
+  "provedor_local": "whisper_cpp", // CLI ou endpoint local compatível
+  "modelo_local": "...",           // apenas modelos detectados/instalados
+  "provedor_remoto": "openrouter", // ou outro adaptador aprovado
+  "modelo_remoto": "..."           // apenas modelos com capacidade de áudio
+}
+```
+
+Regras de seleção e segurança:
+
+1. `auto` tenta uma opção local compatível primeiro. Ausência ou falha local **não** autoriza
+   envio remoto silencioso; o fallback externo depende da política do projeto e de aprovação.
+2. Projetos `local_strict` nunca oferecem nem acionam provedor remoto.
+3. A UI deve listar apenas provedores/modelos detectados e compatíveis com áudio; o modelo
+   conversacional não fornece URL, token ou identificador arbitrário a cada chamada.
+4. Credenciais remotas usam o cofre de segredos. Áudio enviado, provedor, modelo, duração,
+   hash do arquivo e rota efetiva ficam visíveis na confirmação e na auditoria.
+5. O manifesto declara a capacidade máxima; a permissão efetiva varia com a rota:
+   CLI local = `network: false`; serviço loopback = rede local; provedor remoto = rede externa.
+   Isso exige evoluir o gate para distinguir loopback de destino externo.
+6. O retorno completo é um artefato `transcript` e/ou tabela de segmentos. O modelo recebe
+   apenas trecho/amostra e metadados, evitando colocar transcrições extensas no contexto.
+
+Parâmetros por chamada devem permanecer objetivos: `arquivo`, `idioma`, `timestamps`,
+`diarizacao` e, quando autorizado pela UI, uma rota entre as opções configuradas. A escolha
+do modelo e das credenciais é configuração administrativa, não decisão livre do agente.
+
+## 12. CLIs como backend de ferramentas
+
+O protocolo de subprocesso desta feature já torna possível escrever manualmente um wrapper
+para qualquer CLI. A evolução proposta em `feature-f12-importacao-de-clis.md` elimina a
+necessidade de um wrapper por comando: um adaptador declarativo traduz parâmetros tipados
+para `argv`, normaliza a saída e expõe comandos selecionados como tools F7 comuns.
+
+Invariantes:
+
+- a CLI é implementação da tool, não uma alternativa ao contrato de tool;
+- o agente nunca recebe shell, comando livre ou acesso indistinto a todos os subcomandos;
+- uma CLI pode gerar várias tools atômicas, agrupadas numa integração;
+- `--help` auxilia descoberta, mas não define permissões ou efeitos de forma confiável;
+- execução usa `spawn(binary, argv, { shell: false })`, bindings estruturados e contexto
+  injetado pelo harness;
+- adaptador e binário têm origem, versão e hash independentes;
+- distribuição compartilha o adaptador, nunca credenciais, estado local ou binário de
+  terceiros por padrão.
+
+Essa camada é especialmente relevante para os pacotes `pleiades-knowledge` (Obsidian CLI)
+e `pleiades-cyber` (CLIs maduras de análise e inteligência), desde que gates e sandbox do
+Core sejam aplicados antes de escrita, rede ou processamento de conteúdo hostil.
