@@ -8,13 +8,13 @@ const NAV_TOP: { view: View; label: string; Icon: typeof MessagesSquare }[] = [
   { view: 'assistentes', label: 'Assistentes', Icon: Bot },
   { view: 'prompts', label: 'Prompts', Icon: BookOpen },
   { view: 'rotinas', label: 'Rotinas', Icon: ListChecks },
-  { view: 'modelos', label: 'Modelos', Icon: Boxes },
   { view: 'skills', label: 'Skills', Icon: Puzzle },
 ];
 
 // Itens utilitários no rodapé, entre o tema e Configurações.
 const NAV_BOTTOM: { view: View; label: string; Icon: typeof MessagesSquare }[] = [
   { view: 'nodo', label: 'Nodo', Icon: Server },
+  { view: 'modelos', label: 'Modelos', Icon: Boxes },
   { view: 'atividade', label: 'Atividade', Icon: Activity },
 ];
 

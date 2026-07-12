@@ -77,17 +77,70 @@ function ExternalTextLink({ href, children }: { href?: string; children: React.R
   if (!href || !/^(https?:|mailto:)/i.test(href)) return <span>{children}</span>;
   const isMail = href.toLowerCase().startsWith('mailto:');
   return (
-    <a
-      className="ext-link"
-      href={href}
-      target="_blank"
-      rel="noreferrer noopener"
-      data-tip={isMail ? `Escrever e-mail para ${href.slice(7).split('?')[0]}` : 'Abrir no navegador padrão'}
-    >
-      {children}
-    </a>
+    <span className="file-ref url-ref">
+      <a className="ext-link" href={href} target="_blank" rel="noreferrer noopener">
+        {children}
+      </a>
+      <UrlActions url={href} isMail={isMail} />
+    </span>
   );
 }
+
+/**
+ * Menu flutuante de URL (mesmo padrão visual das referências de arquivo):
+ * Copiar + Abrir no navegador padrão. window.open é interceptado no processo
+ * principal (setWindowOpenHandler → shell.openExternal), então "abrir" delega
+ * ao navegador/app de e-mail padrão do sistema.
+ */
+function UrlActions({ url, isMail = false }: { url: string; isMail?: boolean }): JSX.Element {
+  const [copied, setCopied] = useState(false);
+  // Para mailto, o que se quer copiar é o endereço, não o esquema com parâmetros.
+  const copyText = isMail ? url.slice(7).split('?')[0] ?? url : url;
+
+  const onCopy = (event: MouseEvent<HTMLButtonElement>): void => {
+    event.preventDefault();
+    event.stopPropagation();
+    void navigator.clipboard
+      .writeText(copyText)
+      .then(() => {
+        setCopied(true);
+        window.setTimeout(() => setCopied(false), 1400);
+      })
+      .catch((err: Error) => console.warn(`Falha ao copiar: ${err.message}`));
+  };
+
+  const onOpen = (event: MouseEvent<HTMLButtonElement>): void => {
+    event.preventDefault();
+    event.stopPropagation();
+    window.open(url, '_blank', 'noopener,noreferrer');
+  };
+
+  return (
+    <span className="file-ref-actions">
+      <button
+        type="button"
+        className="file-ref-action"
+        title={isMail ? 'Copiar e-mail' : 'Copiar URL'}
+        aria-label={`Copiar ${copyText}`}
+        onClick={onCopy}
+      >
+        {copied ? <Check size={13} color="var(--green)" /> : <Copy size={13} />}
+      </button>
+      <button
+        type="button"
+        className="file-ref-action"
+        title={isMail ? 'Escrever e-mail' : 'Abrir no navegador padrão'}
+        aria-label={isMail ? `Escrever e-mail para ${copyText}` : `Abrir ${url} no navegador padrão`}
+        onClick={onOpen}
+      >
+        <ExternalLink size={13} />
+      </button>
+    </span>
+  );
+}
+
+const INLINE_URL_RE = /^https?:\/\/\S+$/i;
+const INLINE_EMAIL_RE = /^(mailto:)?[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
 
 export interface FileReferenceContext {
   rootPath: string;
@@ -152,6 +205,27 @@ export function Md({
           const text = String(c);
           const isBlock = !!className || text.includes('\n');
           if (isBlock) return <code className={className}>{c}</code>;
+
+          // URL ou e-mail entre crases (`https://…`, `nome@dominio`) ganha o mesmo
+          // menu flutuante das referências de arquivo: Copiar + Abrir no app padrão.
+          const trimmed = text.trim();
+          if (INLINE_URL_RE.test(trimmed)) {
+            return (
+              <span className="file-ref url-ref">
+                <code>{text}</code>
+                <UrlActions url={trimmed} />
+              </span>
+            );
+          }
+          if (INLINE_EMAIL_RE.test(trimmed)) {
+            const href = trimmed.toLowerCase().startsWith('mailto:') ? trimmed : `mailto:${trimmed}`;
+            return (
+              <span className="file-ref url-ref">
+                <code>{text}</code>
+                <UrlActions url={href} isMail />
+              </span>
+            );
+          }
 
           const target = resolveFileReference(fileLookup, text);
           if (target) return <FileReferenceCode label={text} target={target} />;
