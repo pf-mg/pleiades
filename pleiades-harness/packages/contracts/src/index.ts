@@ -264,6 +264,70 @@ export const ToolManifestRequirements = z.object({
 });
 export type ToolManifestRequirements = z.infer<typeof ToolManifestRequirements>;
 
+/**
+ * Campo de configuração declarado no manifesto (seção `config`). Configuração é o que o
+ * usuário define uma vez na UI e o modelo nunca vê; parâmetro (`parameters`) é o que o
+ * modelo decide a cada chamada. Campos `secret` são write-only através do IPC: guardados
+ * no cofre do main (tool-secrets.json, mode 600) e entregues ao subprocess só por env
+ * `PLEIADES_TOOL_<NOME>_<CAMPO>`; os demais viajam no registro por sessão e chegam via stdin.
+ */
+export const ToolManifestConfigField = z.object({
+  type: z.enum(['string', 'integer', 'number', 'boolean']).default('string'),
+  description: z.string().default(''),
+  default: z.union([z.string(), z.number(), z.boolean()]).optional(),
+  /** Sem valor (nem default) → a ferramenta fica fora do registro do turno até configurar. */
+  required: z.boolean().default(false),
+  /** Vai para o cofre do main; a UI só exibe "configurado ✓", nunca o valor. */
+  secret: z.boolean().default(false),
+});
+export type ToolManifestConfigField = z.infer<typeof ToolManifestConfigField>;
+
+/** Nome da env var de um campo secret: PLEIADES_TOOL_<NOME>_<CAMPO> (fonte única harness/shim). */
+export function toolSecretEnvName(toolName: string, field: string): string {
+  const clean = (s: string): string => s.replace(/[^a-zA-Z0-9]+/g, '_').toUpperCase();
+  return `PLEIADES_TOOL_${clean(toolName)}_${clean(field)}`;
+}
+
+/** Config efetiva não-secreta: defaults do manifesto sobrescritos pelos valores gravados. */
+export function effectiveToolConfig(
+  schema: Record<string, ToolManifestConfigField>,
+  stored: Record<string, string | number | boolean> = {},
+): Record<string, string | number | boolean> {
+  const out: Record<string, string | number | boolean> = {};
+  for (const [field, spec] of Object.entries(schema)) {
+    if (spec.secret) continue;
+    if (field in stored) out[field] = stored[field]!;
+    else if (spec.default !== undefined) out[field] = spec.default;
+  }
+  return out;
+}
+
+/** Campos required ainda sem valor (secrets contam via secretsSet). */
+export function missingToolConfig(
+  schema: Record<string, ToolManifestConfigField>,
+  effective: Record<string, string | number | boolean>,
+  secretsSet: Record<string, boolean>,
+): string[] {
+  const missing: string[] = [];
+  for (const [field, spec] of Object.entries(schema)) {
+    if (!spec.required) continue;
+    const has = spec.secret ? !!secretsSet[field] : effective[field] !== undefined && effective[field] !== '';
+    if (!has) missing.push(field);
+  }
+  return missing;
+}
+
+/** Estado de configuração de uma ferramenta para a UI (valores de secret nunca saem do main). */
+export interface ToolConfigStatus {
+  schema: Record<string, ToolManifestConfigField>;
+  /** Valores efetivos não-secretos (defaults do manifesto + gravados pelo usuário). */
+  values: Record<string, string | number | boolean>;
+  /** Por campo secret: há valor gravado no cofre? */
+  secrets_set: Record<string, boolean>;
+  /** Campos required ainda sem valor (a ferramenta não entra em turnos enquanto houver). */
+  missing: string[];
+}
+
 /** Manifesto `tool.json` de um pacote de ferramenta (feature-f7 §2). */
 export const ToolManifest = z
   .object({
@@ -277,6 +341,8 @@ export const ToolManifest = z
     execution: ToolManifestExecution,
     permissions: ToolManifestPermissions.default({}),
     requirements: ToolManifestRequirements.default({}),
+    /** Configuração global da ferramenta, editada na UI (não vista pelo modelo). */
+    config: z.record(ToolManifestConfigField).default({}),
   })
   .superRefine((manifest, ctx) => {
     if ((manifest.parameters as { type?: unknown }).type !== 'object') {
@@ -336,6 +402,10 @@ export interface ToolRegistryEntry {
   permissions: ToolManifestPermissions;
   /** Pasta instalada da ferramenta (para resolver tokens do command). */
   tool_dir: string;
+  /** Config efetiva não-secreta (defaults + valores do usuário) — o shim entrega via stdin. */
+  config?: Record<string, string | number | boolean>;
+  /** Campos secret declarados — o harness injeta como env PLEIADES_TOOL_<NOME>_<CAMPO>. */
+  secret_config_keys?: string[];
 }
 
 /** Envelope do registro por sessão — protocolo harness ↔ shim. */
@@ -1797,6 +1867,18 @@ export interface PleiadesClient {
   removeToolPackage(toolId: string): Promise<ToolPackage[]>;
   /** Diagnóstico: verifica requirements (binários, pacotes python) com resultado acionável (RF-020). */
   checkToolRequirements(toolId: string): Promise<ToolRequirementsResult>;
+  /** Estado de configuração da ferramenta (schema + valores não-secretos + secrets_set). */
+  getToolConfig(toolId: string): Promise<ToolConfigStatus>;
+  /**
+   * Grava configuração. `values` = campos não-secretos; `secrets` = campos secret
+   * (string grava, null/'' remove; omitido preserva). Write-only: valores de secret
+   * nunca voltam pelo IPC — o retorno traz apenas secrets_set atualizado.
+   */
+  setToolConfig(
+    toolId: string,
+    values: Record<string, string | number | boolean>,
+    secrets?: Record<string, string | null>,
+  ): Promise<ToolConfigStatus>;
 
   /** Rotinas em batch (F6) — a rotina define o quê; o disparo define sobre o quê. */
   listRoutines(): Promise<Routine[]>;

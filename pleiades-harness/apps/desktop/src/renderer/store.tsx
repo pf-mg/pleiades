@@ -31,6 +31,7 @@ import type {
   SkillInstallSource,
   SkillPackage,
   SystemStatus,
+  ToolConfigStatus,
   ToolInstallResult,
   ToolPackage,
   ToolRequirementsResult,
@@ -130,6 +131,12 @@ interface AppState {
   setToolEnabled(toolId: string, enabled: boolean): Promise<void>;
   removeTool(toolId: string): Promise<void>;
   checkToolRequirements(toolId: string): Promise<ToolRequirementsResult>;
+  getToolConfig(toolId: string): Promise<ToolConfigStatus>;
+  setToolConfig(
+    toolId: string,
+    values: Record<string, string | number | boolean>,
+    secrets?: Record<string, string | null>,
+  ): Promise<ToolConfigStatus>;
   resolvePermission(id: string, decision: 'approved' | 'denied', scope: ApprovalScope): Promise<void>;
   resolveDiff(proposalId: string, decisions: Record<string, 'approved' | 'rejected'>): Promise<void>;
   reloadAudit(): Promise<void>;
@@ -718,6 +725,17 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
     [client],
   );
 
+  const getToolConfig = useCallback((toolId: string) => client.getToolConfig(toolId), [client]);
+
+  const setToolConfig = useCallback(
+    async (toolId: string, values: Record<string, string | number | boolean>, secrets?: Record<string, string | null>) => {
+      const status = await client.setToolConfig(toolId, values, secrets);
+      void reloadAudit();
+      return status;
+    },
+    [client, reloadAudit],
+  );
+
   const resolvePermission = useCallback(
     async (id: string, decision: 'approved' | 'denied', scope: ApprovalScope) => {
       setPerms((m) => (m[id] ? { ...m, [id]: { ...m[id]!, resolved: decision } } : m));
@@ -887,6 +905,8 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
     setToolEnabled,
     removeTool,
     checkToolRequirements,
+    getToolConfig,
+    setToolConfig,
     resolvePermission,
     resolveDiff,
     reloadAudit,

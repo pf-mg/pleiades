@@ -15,6 +15,7 @@ function manifest(binaries: string[], pythonPackages: string[] = []): ToolManife
     execution: { kind: 'subprocess', command: ['true'], timeout_seconds: 5, output: 'text', path_arguments: [] },
     permissions: { filesystem: 'workspace_read', network: false, runs_external_binary: true },
     requirements: { binaries, python_packages: pythonPackages },
+    config: {},
   };
 }
 

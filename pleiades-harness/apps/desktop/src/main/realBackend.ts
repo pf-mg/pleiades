@@ -58,9 +58,12 @@ import {
   type Session,
   type SkillPackage,
   type SystemStatus,
+  type ToolConfigStatus,
   type ToolPackage,
   type WorkspaceFile,
   type WorkspaceFileContent,
+  effectiveToolConfig,
+  missingToolConfig,
 } from '@pleiades/contracts';
 import { OllamaClient, type ChatTurn } from '@pleiades/core/ollama';
 import { LmStudioClient } from '@pleiades/core/lmstudio';
@@ -110,6 +113,7 @@ import { PiHarness, augmentedPath } from './piHarness';
 import { ensureToolsExtension, pruneToolRegistries } from './piToolsShim';
 import { dataToolsDir, describeFile, refreshView, registerView } from './analysisEngine';
 import { configuredProviderKeys, isOpenRouterKeyConfigured, isProviderKeyConfigured, setProviderKey } from './piRuntime';
+import { deleteToolSecrets, setToolSecrets, toolSecretsSet } from './toolSecrets';
 import { ServerConnector } from './serverConnector';
 import { pingHealth } from '@pleiades/core/server';
 import { readGlobalInstructions, writeGlobalInstructions, readProjectInstructions, writeProjectInstructions } from './instructions';
@@ -358,7 +362,20 @@ export function createRealBackend(): Backend {
     const systemEntries = allSystem.filter(
       (e) => hasData || session.enabled_tool_ids.includes(e.tool_package_id),
     );
-    return store.resolveSessionTools(session, systemEntries);
+    // Config F7: o cofre de segredos vive no main — o store consulta via callback para
+    // excluir do turno ferramentas com config required faltante.
+    return store.resolveSessionTools(session, systemEntries, toolSecretsSet);
+  }
+
+  /** Estado de configuração para a UI (valores de secret nunca saem do main). */
+  function toolConfigStatus(toolId: string): ToolConfigStatus {
+    const pkg = store.listToolPackages().find((p) => p.tool_package_id === toolId);
+    if (!pkg) throw new Error('Ferramenta não encontrada.');
+    const schema = pkg.manifest.config;
+    const secretKeys = Object.keys(schema).filter((f) => schema[f]!.secret);
+    const values = effectiveToolConfig(schema, store.getToolConfigValues(toolId));
+    const secretsSet = toolSecretsSet(toolId, secretKeys);
+    return { schema, values, secrets_set: secretsSet, missing: missingToolConfig(schema, values, secretsSet) };
   }
 
   const AUTO_REGISTER_LIMIT = 25;
@@ -1721,6 +1738,7 @@ export function createRealBackend(): Backend {
     },
     async removeToolPackage(toolId) {
       const list = store.removeToolPackage(toolId);
+      deleteToolSecrets(toolId);
       store.pushAudit('tool.remove', `Ferramenta ${toolId} removida`, 'notice');
       return list;
     },
@@ -1728,6 +1746,15 @@ export function createRealBackend(): Backend {
       const pkg = store.listToolPackages().find((p) => p.tool_package_id === toolId);
       if (!pkg) return { ok: false, issues: ['Ferramenta não encontrada.'] };
       return checkToolRequirements(pkg.manifest, augmentedPath());
+    },
+    async getToolConfig(toolId) {
+      return toolConfigStatus(toolId);
+    },
+    async setToolConfig(toolId, values, secrets) {
+      store.setToolConfigValues(toolId, values);
+      if (secrets && Object.keys(secrets).length > 0) setToolSecrets(toolId, secrets);
+      store.pushAudit('tool.config', `Configuração da ferramenta ${toolId} atualizada`, 'info');
+      return toolConfigStatus(toolId);
     },
 
     async describeDataFile(projectId, relativePath) {

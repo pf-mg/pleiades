@@ -103,6 +103,8 @@ export class ProjectStore {
   private messages = new Map<string, ChatMessage[]>();
   private skills: SkillPackage[] = [];
   private tools: ToolPackage[] = [];
+  private toolConfigValues: Record<string, Record<string, string | number | boolean>> = {};
+  private toolSecretsStore: Record<string, Set<string>> = {};
   private audit: AuditEvent[] = [];
   private promptTemplates: PromptTemplate[] = [];
   private personas: Persona[] = [];
@@ -521,6 +523,26 @@ export class ProjectStore {
     this.tools = this.tools.filter((t) => t.tool_package_id !== toolId);
     return structuredClone(this.tools);
   }
+  /** Valores de configuração não-secretos gravados (mock em memória — espelha JsonStore). */
+  getToolConfigValues(toolId: string): Record<string, string | number | boolean> {
+    return { ...(this.toolConfigValues[toolId] ?? {}) };
+  }
+  setToolConfigValues(toolId: string, values: Record<string, string | number | boolean>): void {
+    this.toolConfigValues[toolId] = { ...this.toolConfigValues[toolId], ...values };
+  }
+  /** Mock do cofre de segredos (no app real ele vive no main — toolSecrets.ts). */
+  setToolSecretsMock(toolId: string, secrets: Record<string, string | null>): void {
+    const current = (this.toolSecretsStore[toolId] ??= new Set<string>());
+    for (const [field, value] of Object.entries(secrets)) {
+      if (value?.trim()) current.add(field);
+      else current.delete(field);
+    }
+  }
+  toolSecretsSet(toolId: string, fields: string[]): Record<string, boolean> {
+    const current = this.toolSecretsStore[toolId];
+    return Object.fromEntries(fields.map((f) => [f, !!current?.has(f)]));
+  }
+
   /** Mock: resultados fixos para exercitar a UI de diagnóstico sem depender da máquina. */
   checkToolRequirements(toolId: string): ToolRequirementsResult {
     if (toolId === 'tool_ocr_documento') {
@@ -776,6 +798,14 @@ export class ProjectStore {
     this.tools = [
       this.tool('tool_hash_arquivo', 'hash_arquivo', 'Hash de arquivo', '1.0.0', 'workspace_read', false, ['python3']),
       this.tool('tool_ocr_documento', 'ocr_documento', 'OCR de documento', '1.2.0', 'workspace_read', false, ['python3', 'tesseract']),
+      // Exercita a UI de configuração (F7): campos comuns + secret, com um required faltando.
+      this.tool('tool_send_email', 'send_email', 'Enviar e-mail', '1.3.0', 'workspace_read', true, ['python3'], {
+        smtp_host: { type: 'string', description: 'Servidor SMTP', default: 'smtp.gmail.com', required: true, secret: false },
+        smtp_port: { type: 'integer', description: 'Porta (587 = STARTTLS)', default: 587, required: false, secret: false },
+        smtp_user: { type: 'string', description: 'Usuário/remetente', required: true, secret: false },
+        smtp_password: { type: 'string', description: 'Senha (para Gmail, senha de app)', required: true, secret: true },
+        from_name: { type: 'string', description: 'Nome do remetente', default: 'Pleiades Harness', required: false, secret: false },
+      }),
     ];
 
     // Seed standalone chats + project chats.
@@ -965,6 +995,7 @@ export class ProjectStore {
     filesystem: ToolManifest['permissions']['filesystem'],
     network: boolean,
     binaries: string[],
+    config: ToolManifest['config'] = {},
   ): ToolPackage {
     const manifest: ToolManifest = {
       name,
@@ -985,6 +1016,7 @@ export class ProjectStore {
       },
       permissions: { filesystem, network, runs_external_binary: binaries.length > 0 },
       requirements: { binaries, python_packages: [] },
+      config,
     };
     return {
       tool_package_id: id,

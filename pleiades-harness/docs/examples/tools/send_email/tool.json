@@ -1,8 +1,8 @@
 {
   "name": "send_email",
   "title": "Enviar e-mail",
-  "description": "Envia um e-mail via SMTP para um ou mais destinatários, com suporte a imagens embutidas no corpo. Sempre que possível, escreva o e-mail em body_html usando HTML responsivo (layout fluido, max-width ~600px, estilos inline) e com visual bonito e profissional — tipografia agradável, espaçamento generoso e cores harmônicas; use body como versão alternativa em texto simples. A configuração do servidor SMTP é fixa no código da ferramenta (constantes no topo de run.py).",
-  "version": "1.1.0",
+  "description": "Envia um e-mail via SMTP para um ou mais destinatários, com suporte a imagens embutidas no corpo e a arquivos anexos do workspace. Sempre que possível, escreva o e-mail em body_html usando HTML responsivo (layout fluido, max-width ~600px, estilos inline) e com visual bonito e profissional — tipografia agradável, espaçamento generoso e cores harmônicas; use body como versão alternativa em texto simples. Para anexar arquivos do workspace, liste seus caminhos em attachments. O servidor SMTP é configurado pelo usuário na aba Ferramentas (não peça esses dados no chat).",
+  "version": "2.0.0",
   "parameters": {
     "type": "object",
     "properties": {
@@ -43,9 +43,49 @@
           },
           "required": ["path", "cid"]
         }
+      },
+      "attachments": {
+        "type": "array",
+        "maxItems": 10,
+        "items": { "type": "string" },
+        "description": "Caminhos, relativos ao workspace, de arquivos a enviar como anexos convencionais (qualquer formato; máx. 10 arquivos, 10 MB cada, 25 MB no total)."
       }
     },
     "required": ["to", "subject", "body"]
+  },
+  "config": {
+    "smtp_host": {
+      "type": "string",
+      "description": "Servidor SMTP",
+      "default": "smtp.gmail.com",
+      "required": true
+    },
+    "smtp_port": {
+      "type": "integer",
+      "description": "Porta (587 = STARTTLS, 465 = SSL direto)",
+      "default": 587
+    },
+    "smtp_use_ssl": {
+      "type": "boolean",
+      "description": "SSL direto (porta 465) em vez de STARTTLS",
+      "default": false
+    },
+    "smtp_user": {
+      "type": "string",
+      "description": "Usuário SMTP (também usado como remetente)",
+      "required": true
+    },
+    "smtp_password": {
+      "type": "string",
+      "description": "Senha SMTP (para Gmail, use uma senha de app)",
+      "required": true,
+      "secret": true
+    },
+    "from_name": {
+      "type": "string",
+      "description": "Nome exibido do remetente",
+      "default": "Pleiades Harness"
+    }
   },
   "execution": {
     "kind": "subprocess",
