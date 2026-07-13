@@ -1682,6 +1682,7 @@ export const PROVIDER_KEY_OPTIONS = [
   { id: 'together', label: 'Together AI' },
   { id: 'fireworks', label: 'Fireworks' },
   { id: 'cerebras', label: 'Cerebras' },
+  { id: 'nvidia', label: 'NVIDIA (NIM)' },
 ] as const;
 export type ProviderKeyId = (typeof PROVIDER_KEY_OPTIONS)[number]['id'];
 export const PROVIDER_KEY_IDS = PROVIDER_KEY_OPTIONS.map((p) => p.id) as readonly ProviderKeyId[];

@@ -76,19 +76,23 @@ export function ModelsPanel(): JSX.Element {
       title: 'Remoto · Pleiades',
       items: models.filter((m) => m.provider === 'pleiades_server' || m.provider === 'openshift_ai'),
     },
-    {
-      title: 'Remoto · OpenRouter',
+    // APIs configuradas por chave (tarifadas por token) — um grupo por provedor.
+    // Só as assinaturas subsidiadas (login via terminal, ex.: openai-codex) ficam em "Assinaturas Pi".
+    ...PROVIDER_KEY_OPTIONS.map((p) => ({
+      title: `Remoto · ${p.label.replace(/\s*\(.*\)$/, '')}`,
       items: models.filter(
-        (m) => m.provider === 'pi_authenticated_provider' && m.model_id.startsWith('openrouter/'),
+        (m) => m.provider === 'pi_authenticated_provider' && m.model_id.startsWith(`${p.id}/`),
       ),
-    },
+    })),
     {
       title: 'Remoto · Assinaturas Pi',
       items: models.filter(
-        (m) => m.provider === 'pi_authenticated_provider' && !m.model_id.startsWith('openrouter/'),
+        (m) =>
+          m.provider === 'pi_authenticated_provider' &&
+          !PROVIDER_KEY_OPTIONS.some((p) => m.model_id.startsWith(`${p.id}/`)),
       ),
     },
-  ];
+  ].filter((g) => g.title === 'Local · Ollama' || g.title === 'Remoto · Pleiades' || g.items.length > 0);
   const grouped = new Set(groups.flatMap((g) => g.items.map((m) => m.model_id)));
   const others = models.filter((m) => !grouped.has(m.model_id));
   if (others.length > 0) groups.push({ title: 'Outros', items: others });
