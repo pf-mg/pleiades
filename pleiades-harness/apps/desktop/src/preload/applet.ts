@@ -29,4 +29,15 @@ contextBridge.exposeInMainWorld('pleiades', {
   context: {
     get: () => call('context.get'),
   },
+  // Bridge v1 de leitura (Fase 1). O preload não decide nada: capabilities, boundary,
+  // quota e auditoria são aplicados no main; aqui só repassamos.
+  workspace: {
+    list: () => call('workspace.list'),
+    read: (path: string) => call('workspace.read', { path }),
+  },
+  storage: {
+    get: (key: string) => call('storage.get', { key }),
+    set: (key: string, value: unknown) => call('storage.set', { key, value }),
+    keys: () => call('storage.keys'),
+  },
 });

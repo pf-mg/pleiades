@@ -99,6 +99,18 @@ describe('face applet (F13)', () => {
     permissions: { filesystem: 'workspace_read', network: false },
   };
 
+
+  it('valida o manifesto do applet de exemplo (fixture viva — F13 Fase 1)', () => {
+    const dir = join(__dirname, '..', '..', '..', 'docs', 'examples', 'applets', 'navegador_arquivos');
+    const manifest = parseToolManifest(readFileSync(join(dir, 'tool.json'), 'utf8'));
+    expect(manifest.name).toBe('navegador_arquivos');
+    expect(manifest.execution).toBeUndefined();
+    expect(manifest.applet?.entry).toBe('applet/index.html');
+    expect(manifest.applet?.storage_quota_kb).toBe(8);
+    expect(manifest.permissions.filesystem).toBe('workspace_read');
+    expect(manifest.permissions.network).toBe(false);
+  });
+
   it('aceita pacote só-applet (execution opcional) e aplica defaults do bloco', () => {
     const manifest = parseToolManifest(JSON.stringify(appletOnly));
     expect(manifest.execution).toBeUndefined();

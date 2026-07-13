@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <title>Navegador de arquivos</title>
+  <style>
+    /* Guia de estilo de applet: use as variáveis --pleiades-* injetadas pelo host
+       (com fallback) e o applet fica com cara nativa nos temas claro e escuro. */
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; height: 100vh; display: flex; overflow: hidden;
+      font-family: var(--pleiades-font-ui, system-ui, sans-serif);
+      background: var(--pleiades-paper, #f6f3ea);
+      color: var(--pleiades-ink, #1c231e);
+      font-size: 13px;
+    }
+    aside {
+      width: 280px; flex: 0 0 auto; overflow: auto; padding: 14px 10px;
+      border-right: 1px solid var(--pleiades-line, #d8d0bd);
+      background: var(--pleiades-panel, #fbf9f2);
+    }
+    main { flex: 1; overflow: auto; padding: 18px 22px; }
+    h1 { font-size: 14px; margin: 0 0 10px; display: flex; gap: 6px; align-items: center; }
+    .item {
+      display: flex; gap: 6px; align-items: center; width: 100%;
+      padding: 3px 6px; border: 0; background: none; cursor: pointer;
+      font: inherit; color: inherit; text-align: left; border-radius: var(--pleiades-r-sm, 6px);
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .item:hover { background: var(--pleiades-panel-2, #f1ecdd); }
+    .item[data-active='true'] { background: var(--pleiades-panel-2, #f1ecdd); font-weight: 600; }
+    .dir { color: var(--pleiades-muted, #6a766c); font-weight: 600; }
+    .size { margin-left: auto; color: var(--pleiades-faint, #9aa298); font-size: 11px; }
+    pre {
+      font-family: var(--pleiades-font-mono, monospace); font-size: 12px; line-height: 1.55;
+      background: var(--pleiades-panel, #fbf9f2); border: 1px solid var(--pleiades-line-soft, #e6dfce);
+      border-radius: var(--pleiades-r-md, 10px); padding: 14px 16px; white-space: pre-wrap;
+      word-break: break-word; margin: 10px 0 0;
+    }
+    .meta { color: var(--pleiades-muted, #6a766c); font-size: 12px; }
+    .aviso { color: var(--pleiades-amber, #b9751a); }
+    .erro { color: var(--pleiades-red, #a4342b); }
+  </style>
+</head>
+<body>
+  <aside>
+    <h1>🗂️ <span id="projeto">…</span></h1>
+    <div id="arvore" role="tree"></div>
+  </aside>
+  <main>
+    <div class="meta" id="status">Escolha um arquivo de texto à esquerda.</div>
+    <pre id="conteudo" hidden></pre>
+  </main>
+
+  <script>
+    'use strict';
+    // Exemplo mínimo de applet governado: só usa o bridge (window.pleiades) — nada de
+    // rede, Node ou filesystem. Renderização SEMPRE via textContent (nunca innerHTML):
+    // conteúdo de arquivo é dado não confiável (F8/F13 §7.3).
+    const $ = (id) => document.getElementById(id);
+    const TEXT_EXTS = ['.md', '.txt', '.json', '.csv', '.html', '.js', '.ts', '.py', '.yml', '.yaml', '.xml', '.log'];
+    let ativo = null;
+
+    function ehTexto(nome) {
+      const n = nome.toLowerCase();
+      return TEXT_EXTS.some((e) => n.endsWith(e));
+    }
+
+    async function abrir(rel, btn) {
+      const status = $('status'), pre = $('conteudo');
+      status.textContent = 'Lendo ' + rel + '…';
+      status.className = 'meta';
+      pre.hidden = true;
+      if (ativo) ativo.dataset.active = 'false';
+      ativo = btn; btn.dataset.active = 'true';
+      try {
+        const r = await window.pleiades.workspace.read(rel);
+        pre.textContent = r.text;
+        pre.hidden = false;
+        status.textContent = rel + (r.truncated ? ' — TRUNCADO no limite de leitura' : '');
+        if (r.truncated) status.className = 'meta aviso';
+        // storage próprio do applet: lembra o último arquivo aberto (por projeto).
+        window.pleiades.storage.set('ultimo_arquivo', rel).catch(() => {});
+      } catch (err) {
+        status.textContent = 'Não foi possível ler ' + rel + ': ' + err.message + ' [' + (err.code || '?') + ']';
+        status.className = 'meta erro';
+      }
+    }
+
+    function render(nos, container, prof) {
+      for (const no of nos) {
+        if (no.kind === 'more') continue;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'item' + (no.kind === 'dir' ? ' dir' : '');
+        btn.style.paddingLeft = 6 + prof * 14 + 'px';
+        const nome = document.createElement('span');
+        nome.textContent = (no.kind === 'dir' ? '▸ ' : '') + no.name;
+        btn.appendChild(nome);
+        if (no.kind === 'file' && no.size_bytes != null) {
+          const s = document.createElement('span');
+          s.className = 'size';
+          s.textContent = no.size_bytes < 1024 ? no.size_bytes + ' B' : Math.round(no.size_bytes / 1024) + ' KB';
+          btn.appendChild(s);
+        }
+        container.appendChild(btn);
+        if (no.kind === 'dir') {
+          const filhos = document.createElement('div');
+          filhos.hidden = prof >= 1;
+          nome.textContent = (filhos.hidden ? '▸ ' : '▾ ') + no.name;
+          btn.addEventListener('click', () => {
+            filhos.hidden = !filhos.hidden;
+            nome.textContent = (filhos.hidden ? '▸ ' : '▾ ') + no.name;
+          });
+          container.appendChild(filhos);
+          render(no.children || [], filhos, prof + 1);
+        } else if (ehTexto(no.name)) {
+          btn.addEventListener('click', () => abrir(no.relative_path, btn));
+        } else {
+          btn.disabled = true;
+          btn.title = 'Só arquivos de texto neste exemplo';
+          btn.style.opacity = '0.5';
+        }
+      }
+    }
+
+    (async () => {
+      try {
+        const ctx = await window.pleiades.context.get();
+        $('projeto').textContent = ctx.project.name;
+        document.title = 'Navegador — ' + ctx.project.name;
+        const arquivos = await window.pleiades.workspace.list();
+        render(arquivos, $('arvore'), 0);
+        const ultimo = await window.pleiades.storage.get('ultimo_arquivo');
+        if (ultimo) $('status').textContent = 'Último arquivo aberto aqui: ' + ultimo;
+      } catch (err) {
+        $('status').textContent = 'Erro do bridge: ' + err.message;
+        $('status').className = 'meta erro';
+      }
+    })();
+  </script>
+</body>
+</html>
