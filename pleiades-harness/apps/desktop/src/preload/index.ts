@@ -44,6 +44,10 @@ const api = {
   openProjectFolder(rootPath: string): Promise<WorkspaceFileActionResult> {
     return ipcRenderer.invoke('pleiades:open-project-folder', rootPath) as Promise<WorkspaceFileActionResult>;
   },
+  /** F13 Fase 0 — abre o applet de teste do spike (sala de vidro) numa janela própria. */
+  openAppletSpike(): Promise<WorkspaceFileActionResult> {
+    return ipcRenderer.invoke('pleiades:applet-spike-open') as Promise<WorkspaceFileActionResult>;
+  },
   onEvent(cb: (event: HarnessEvent) => void): () => void {
     const handler = (_e: unknown, event: HarnessEvent): void => cb(event);
     ipcRenderer.on('pleiades:event', handler);

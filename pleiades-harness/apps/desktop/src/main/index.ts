@@ -9,8 +9,12 @@ import type { Backend } from '@shared/backend';
 import { embeddedPiSkillsDir, embeddedPiToolsDir } from '@pleiades/project-store/json-store';
 import { createRealBackend } from './realBackend';
 import { registerPiLoginTerminalIpc } from './piLoginTerminal';
+import { registerAppletSchemePrivileges, registerAppletSpike } from './appletHost';
 
 const dir = fileURLToPath(new URL('.', import.meta.url));
+
+// F13 Fase 0 — precisa rodar antes de app.whenReady (privilégios de esquema).
+registerAppletSchemePrivileges();
 
 /**
  * Promise-returning surface of the backend exposed over IPC. Streaming is delivered
@@ -216,6 +220,7 @@ function createWindow(backend: Backend): void {
 app.whenReady().then(() => {
   const backend = createRealBackend();
   registerIpc(backend);
+  registerAppletSpike(() => BrowserWindow.getAllWindows()[0]);
   createWindow(backend);
 
   app.on('activate', () => {
