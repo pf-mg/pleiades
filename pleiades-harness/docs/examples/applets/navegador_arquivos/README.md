@@ -1,8 +1,9 @@
 # Navegador de arquivos — applet de exemplo (F13)
 
 Exemplo mínimo de **applet governado**: um pacote de ferramenta com só a face visual
-(sem `execution`), que navega pelos arquivos do workspace e mostra o conteúdo dos
-arquivos de texto. Serve como documentação viva de "como escrever um applet".
+(sem `execution`), que navega pelos arquivos do workspace, mostra o conteúdo dos
+arquivos de texto e grava **anotações por arquivo** — passando pelo gate de escrita do
+harness. Serve como documentação viva de "como escrever um applet".
 
 ## Como instalar e abrir
 
@@ -17,10 +18,12 @@ arquivos de texto. Serve como documentação viva de "como escrever um applet".
 | Conceito | Onde |
 |---|---|
 | Pacote só-applet (`execution` ausente, bloco `applet` presente) | `tool.json` |
-| Permissão mínima necessária (`workspace_read`; sem rede, sem escrita) | `tool.json` → `permissions` |
+| Permissões declaradas (`workspace_write`; sem rede) | `tool.json` → `permissions` |
 | Contexto e capabilities (`window.pleiades.context.get()`) | `applet/index.html`, boot |
 | Listagem e leitura do workspace pelo bridge (`workspace.list/read`) | árvore + painel de conteúdo |
 | Storage próprio com quota (`storage.get/set`) — lembra o último arquivo aberto | `abrir()` |
+| **Escrita gated** (`workspace.write`): o gate abre FORA da janela do applet; negar → `PERMISSION_DENIED` e nada é gravado; "permitir neste arquivo até fechar" cobre as gravações seguintes | `salvarNota()` |
+| Dado do usuário em arquivo do workspace (visível/versionável), não no storage | `anotacoes-do-navegador.md` |
 | Tema herdado: variáveis `--pleiades-*` com fallback | bloco `<style>` |
 | Renderização segura: `textContent` sempre, nunca `innerHTML` | todo o script |
 | Erros estruturados do bridge (`err.code`, ex.: `OUT_OF_WORKSPACE`) | `catch` de `abrir()` |
@@ -31,6 +34,8 @@ arquivos de texto. Serve como documentação viva de "como escrever um applet".
 - Node nenhum: `require`/`process` não existem.
 - Disco nenhum: só `workspace.list/read` via bridge, dentro do workspace do projeto,
   com auditoria; `filesystem: none` no manifesto desligaria até isso.
-- Escrita, inferência e `tools.run` exigem as fases seguintes da F13 (com gates).
+- Escrita só via `workspace.write`, que SEMPRE passa pelo gate do harness (Fase 2);
+  inferência e `tools.run` exigem declaração no manifesto — este pacote não declara,
+  então `capabilities` chegam fechadas e chamadas falham com `PERMISSION_DENIED`.
 
 Spec completa: `docs/feature-f13-applets-governados.md`.

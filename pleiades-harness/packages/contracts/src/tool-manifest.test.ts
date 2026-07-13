@@ -107,7 +107,7 @@ describe('face applet (F13)', () => {
     expect(manifest.execution).toBeUndefined();
     expect(manifest.applet?.entry).toBe('applet/index.html');
     expect(manifest.applet?.storage_quota_kb).toBe(8);
-    expect(manifest.permissions.filesystem).toBe('workspace_read');
+    expect(manifest.permissions.filesystem).toBe('workspace_write');
     expect(manifest.permissions.network).toBe(false);
   });
 
