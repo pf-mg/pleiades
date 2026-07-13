@@ -1,10 +1,20 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Project, SecrecyProfile } from '@pleiades/contracts';
 import { useApp } from '../store';
 import { getClient } from '../client';
 import { SECRECY } from './NewProjectModal';
+import { KnowledgeSection } from './KnowledgeSection';
 
-export function EditProjectModal({ project, onClose }: { project: Project; onClose: () => void }): JSX.Element {
+export function EditProjectModal({
+  project,
+  onClose,
+  initialFocus,
+}: {
+  project: Project;
+  onClose: () => void;
+  /** 'knowledge' rola direto para a seção de wikis (atalho da aba Arquivos). */
+  initialFocus?: 'knowledge';
+}): JSX.Element {
   const { updateProject } = useApp();
   const [name, setName] = useState(project.name);
   const [secrecy, setSecrecy] = useState<SecrecyProfile>(project.secrecy_profile);
@@ -12,6 +22,14 @@ export function EditProjectModal({ project, onClose }: { project: Project; onClo
   const [instructions, setInstructions] = useState('');
   const [instructionsLoaded, setInstructionsLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
+  const knowledgeRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (initialFocus === 'knowledge') {
+      knowledgeRef.current?.scrollIntoView({ block: 'start' });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -93,6 +111,15 @@ export function EditProjectModal({ project, onClose }: { project: Project; onClo
               onChange={(e) => setInstructions(e.target.value)}
               placeholder="ex.: este caso trata de documentos do Cartório X; sempre cite página e trecho ao citar um documento…"
             />
+          </div>
+
+          <div className="form-field" ref={knowledgeRef}>
+            <label>Conhecimento (wikis)</label>
+            <p style={{ color: 'var(--faint)', fontSize: 12, margin: '2px 0 6px' }}>
+              Pastas Markdown que o assistente consulta nas conversas deste projeto. Registrar e remover
+              aplicam na hora, independentemente do botão Salvar.
+            </p>
+            <KnowledgeSection project={project} />
           </div>
         </div>
         <div className="modal-foot">
