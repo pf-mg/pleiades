@@ -1,0 +1,67 @@
+# Spike F13 Fase 0 — host de applets ("sala de vidro")
+
+**Status:** implementado — aguardando validação manual no desktop (roteiro no §3)
+**Data:** 2026-07-13
+**Spec:** `feature-f13-applets-governados.md` §6 (host), §14 Fase 0
+
+## 1. O que o spike implementa
+
+| Peça | Arquivo | O que prova |
+|---|---|---|
+| Protocolo `pleiades-applet://` | `src/main/appletProtocol.ts` (puro) + `src/main/appletHost.ts` | serve **só** arquivos da pasta do applet registrado; traversal/absoluto/encoding → 404; CSP injetada em todo HTML |
+| Webview sandboxed | `appletHost.ts` → `openAppletWindow` | `sandbox: true`, `contextIsolation: true`, sem Node, session própria por applet (`applet:<id>`, in-memory) que **cancela qualquer request** fora do protocolo; navegação e `window.open` negados |
+| Preload do bridge | `src/preload/applet.ts` | "burro de propósito": só serializa `context.get()` por IPC; validação toda no main; método desconhecido → erro estruturado (`METHOD_NOT_FOUND`); sender que não é applet → `PERMISSION_DENIED` |
+| Tema herdado | `appletHost.ts` (`THEME_VARS`) | host injeta `:root { --pleiades-* }` + `data-theme` conforme tema do SO |
+| Applet de teste | `resources/applets/spike-teste/applet/index.html` | roda as checagens (a)–(d) da Fase 0 sozinho e mostra PASS/FAIL na tela |
+
+Testes unitários do boundary: `src/main/appletProtocol.test.ts` (rodam no `npm test`).
+
+Fora do spike (Fases 1+): manifesto `applet` no `tool.json`, galeria/launcher, workspace.*,
+`infer`, `tools.run`, `storage`, gates e auditoria.
+
+## 2. Como abrir o applet de teste
+
+Duas formas, no app desktop (`apps/desktop`):
+
+1. **Variável de ambiente** — abre sozinho ao iniciar:
+   ```bash
+   PLEIADES_APPLET_SPIKE=1 npm run dev
+   ```
+2. **Console do DevTools** da janela principal (View → Toggle Developer Tools):
+   ```js
+   await window.pleiades.openAppletSpike()
+   ```
+
+## 3. Roteiro de validação manual (critérios da Fase 0)
+
+Abrindo o applet de teste, a própria página executa e exibe as checagens. Validar:
+
+- [ ] Janela "Applet — spike-teste (spike F13)" abre e renderiza com fundo/cores do tema
+      (claro ou escuro conforme o SO).
+- [ ] Todas as linhas da tabela terminam em **PASS**, cobrindo:
+  - (a) `require` e `process` indefinidos (Node inacessível);
+  - (b) `fetch` externo, `fetch` loopback, XHR e WebSocket **bloqueados**;
+  - (c) controle: `ok.svg` do próprio pacote **carrega**; path traversal
+        (`../..`, `%2e%2e`) e `file://` **bloqueados**;
+  - (d) tema herdado presente (`--pleiades-green` e `data-theme` não vazios);
+  - (e) `context.get()` responde com `applet`, `project` stub, `theme`, `locale`,
+        `capabilities` fechadas (`filesystem: 'none'`, `inference: false`, `tools: []`).
+- [ ] O bloco `context.get()` mostra o JSON completo.
+- [ ] Extra (DevTools **da janela do applet**): `window.pleiades.context` existe, mas
+      `await window.pleiades.context.get.call(null)` funciona e qualquer outro método não
+      existe; `fetch('pleiades-applet://spike-teste/../../x')` falha.
+
+**Se alguma linha der FAIL**, anotar qual e me reportar — o resultado do spike confirma
+ou ajusta o desenho do §6 da spec antes da Fase 1.
+
+## 4. Decisões/observações do spike (a confirmar na validação)
+
+- Esquema registrado como `standard` + `secure` e `supportsFetchAPI: false` — o `'self'`
+  da CSP funciona e fetch para o próprio protocolo fica fora do contrato (applet carrega
+  recursos via tags; dados virão pelo bridge nas próximas fases).
+- O host da URL (`pleiades-applet://<applet_id>/…`) é o id do applet; ids devem ser
+  lowercase (o hostname normaliza) — coerente com a regra `[a-z0-9_]+` da spec.
+- Bloqueio de rede em **duas camadas** independentes: CSP (`connect-src 'none'`) e
+  `webRequest.onBeforeRequest` da session (cancela tudo que não é o protocolo).
+- Janela própria no spike (mais simples de validar); na Fase 1 o mesmo host passa a ser
+  embutido na área principal com o chrome de confiança, conforme spec §10 + launcher.
