@@ -11,6 +11,8 @@ import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join as joinPath, relative as relativePathFs, resolve as resolvePath } from 'node:path';
 import {
+  type AppletSessionInfo,
+  type AppletSummary,
   type AppSettings,
   type AuditEvent,
   type BatchInput,
@@ -115,6 +117,7 @@ import { pruneToolApprovals } from './toolApprovals';
 import { dataToolsDir, describeFile, refreshView, registerView } from './analysisEngine';
 import { configuredProviderKeys, isOpenRouterKeyConfigured, isProviderKeyConfigured, setProviderKey } from './piRuntime';
 import { deleteToolSecrets, setToolSecrets, toolSecretsSet } from './toolSecrets';
+import { closeGovernedApplet, openGovernedApplet, setAppletAudit } from './appletHost';
 import { ServerConnector } from './serverConnector';
 import { pingHealth } from '@pleiades/core/server';
 import { readGlobalInstructions, writeGlobalInstructions, readProjectInstructions, writeProjectInstructions } from './instructions';
@@ -1970,6 +1973,41 @@ export function createRealBackend(): Backend {
       const updated = store.updateBatchRun(runId, { status: 'running' });
       void executeBatchRun(runId);
       return updated;
+    },
+
+    /* ── F13 — applets governados (galeria + sessão de uso) ─────────────────── */
+    async listApplets(projectId: string): Promise<AppletSummary[]> {
+      const session = null; // habilitação por thread é aplicada na UI (session em mãos do renderer)
+      void session;
+      void projectId;
+      return store
+        .listToolPackages()
+        .filter((pkg) => !!pkg.manifest.applet)
+        .map((pkg) => ({
+          tool_package_id: pkg.tool_package_id,
+          name: pkg.name,
+          title: pkg.title,
+          description: pkg.description,
+          version: pkg.version,
+          icon: pkg.manifest.applet?.display?.icon ?? null,
+          category: pkg.manifest.applet?.display?.category ?? null,
+          permissions: pkg.manifest.permissions,
+          has_inference: !!pkg.manifest.applet?.inference,
+          enabled: pkg.enabled,
+          disabled_reason: pkg.enabled ? null : 'desabilitado em Skills & Ferramentas',
+        }));
+    },
+    async openApplet(projectId: string, appletId: string): Promise<AppletSessionInfo> {
+      const project = store.getProject(projectId);
+      if (!project) throw new Error('Projeto não encontrado.');
+      const pkg = store.listToolPackages().find((p) => p.tool_package_id === appletId);
+      if (!pkg?.manifest.applet) throw new Error('Applet não encontrado.');
+      if (!pkg.enabled) throw new Error('Applet desabilitado em Skills & Ferramentas.');
+      setAppletAudit((kind, summary, severity) => store.pushAudit(kind, summary, severity ?? 'info'));
+      return openGovernedApplet(pkg, project);
+    },
+    async closeApplet(sessionToken: string): Promise<void> {
+      closeGovernedApplet(sessionToken);
     },
 
     async listAuditEvents(): Promise<AuditEvent[]> {

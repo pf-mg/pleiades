@@ -39,7 +39,7 @@ describe('parseToolManifest', () => {
   it('aceita um manifesto válido e aplica defaults', () => {
     const manifest = parseToolManifest(JSON.stringify(valid));
     expect(manifest.name).toBe('hash_arquivo');
-    expect(manifest.execution.timeout_seconds).toBe(30);
+    expect(manifest.execution?.timeout_seconds).toBe(30);
   });
 
   it('aplica defaults de execution/permissions/requirements omitidos', () => {
@@ -52,8 +52,8 @@ describe('parseToolManifest', () => {
     };
     const manifest = parseToolManifest(JSON.stringify(minimal));
     expect(manifest.version).toBe('0.0.0');
-    expect(manifest.execution.timeout_seconds).toBe(120);
-    expect(manifest.execution.output).toBe('json');
+    expect(manifest.execution?.timeout_seconds).toBe(120);
+    expect(manifest.execution?.output).toBe('json');
     expect(manifest.permissions.filesystem).toBe('workspace_read');
     expect(manifest.requirements.binaries).toEqual([]);
   });
@@ -76,7 +76,7 @@ describe('parseToolManifest', () => {
     const manifest = parseToolManifest(
       JSON.stringify({ ...valid, execution: { ...valid.execution, kind: 'http' } }),
     );
-    expect(manifest.execution.kind).toBe('http');
+    expect(manifest.execution?.kind).toBe('http');
   });
 
   it('rejeita command vazio e timeout fora do limite', () => {
@@ -85,6 +85,76 @@ describe('parseToolManifest', () => {
     ).toThrow(/tool\.json inválido/);
     expect(() =>
       parseToolManifest(JSON.stringify({ ...valid, execution: { ...valid.execution, timeout_seconds: 601 } })),
+    ).toThrow(/tool\.json inválido/);
+  });
+});
+
+describe('face applet (F13)', () => {
+  const appletOnly = {
+    name: 'triagem_entidades',
+    title: 'Triagem de entidades',
+    description: 'Revisa entidades extraídas com aprovação item a item.',
+    version: '1.0.0',
+    applet: { entry: 'applet/index.html' },
+    permissions: { filesystem: 'workspace_read', network: false },
+  };
+
+  it('aceita pacote só-applet (execution opcional) e aplica defaults do bloco', () => {
+    const manifest = parseToolManifest(JSON.stringify(appletOnly));
+    expect(manifest.execution).toBeUndefined();
+    expect(manifest.applet?.entry).toBe('applet/index.html');
+    expect(manifest.applet?.uses_tools).toEqual([]);
+    expect(manifest.applet?.storage_quota_kb).toBe(64);
+  });
+
+  it('aceita pacote com as duas faces', () => {
+    const manifest = parseToolManifest(
+      JSON.stringify({ ...valid, applet: { entry: 'applet/index.html', uses_tools: ['hash_arquivo'] } }),
+    );
+    expect(manifest.execution?.kind).toBe('subprocess');
+    expect(manifest.applet?.uses_tools).toEqual(['hash_arquivo']);
+  });
+
+  it('rejeita pacote sem nenhuma face', () => {
+    const semFace = { ...appletOnly } as Record<string, unknown>;
+    delete semFace.applet;
+    expect(() => parseToolManifest(JSON.stringify(semFace))).toThrow(/pelo menos uma face/);
+  });
+
+  it('rejeita applet puro com network: true', () => {
+    expect(() =>
+      parseToolManifest(
+        JSON.stringify({ ...appletOnly, permissions: { filesystem: 'none', network: true } }),
+      ),
+    ).toThrow(/network/);
+  });
+
+  it('rejeita entry que tenta escapar da pasta do pacote', () => {
+    for (const entry of ['../fora/index.html', '/abs/index.html', 'applet/../../x.html']) {
+      expect(() => parseToolManifest(JSON.stringify({ ...appletOnly, applet: { entry } }))).toThrow(
+        /applet\.entry/,
+      );
+    }
+  });
+
+  it('rejeita uses_tools com nome inválido e quota acima do teto', () => {
+    expect(() =>
+      parseToolManifest(
+        JSON.stringify({ ...appletOnly, applet: { entry: 'a.html', uses_tools: ['Maiuscula'] } }),
+      ),
+    ).toThrow(/tool\.json inválido/);
+    expect(() =>
+      parseToolManifest(
+        JSON.stringify({ ...appletOnly, applet: { entry: 'a.html', storage_quota_kb: 2048 } }),
+      ),
+    ).toThrow(/tool\.json inválido/);
+  });
+
+  it('exige purpose quando o bloco inference está presente', () => {
+    expect(() =>
+      parseToolManifest(
+        JSON.stringify({ ...appletOnly, applet: { entry: 'a.html', inference: {} } }),
+      ),
     ).toThrow(/tool\.json inválido/);
   });
 });

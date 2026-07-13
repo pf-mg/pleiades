@@ -784,7 +784,8 @@ export class JsonStore {
   ): ToolRegistryEntry[] {
     const userTools = this.listToolPackages()
       .filter((pkg) => pkg.enabled && session.enabled_tool_ids.includes(pkg.tool_package_id))
-      .filter((pkg) => pkg.manifest.execution.kind === 'subprocess')
+      // Pacote só-applet (F13) não tem face tool: fica fora do registro do shim.
+      .filter((pkg) => pkg.manifest.execution?.kind === 'subprocess')
       .map((pkg) => {
         const schema = pkg.manifest.config;
         const secretKeys = Object.keys(schema).filter((f) => schema[f]!.secret);
@@ -797,7 +798,7 @@ export class JsonStore {
           title: pkg.manifest.title,
           description: pkg.manifest.description,
           parameters: pkg.manifest.parameters,
-          execution: pkg.manifest.execution,
+          execution: pkg.manifest.execution!,
           permissions: pkg.manifest.permissions,
           tool_dir: pkg.install_path,
           config,

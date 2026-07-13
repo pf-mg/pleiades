@@ -36,6 +36,7 @@ const INVOKABLE = [
   'listBatchRuns', 'getBatchRun', 'listBatchRunItems', 'stopBatchRun', 'resumeBatchRun',
   'describeDataFile',
   'listKnowledgeBundles', 'registerKnowledgeBundle', 'removeKnowledgeBundle',
+  'listApplets', 'openApplet', 'closeApplet',
   'listAuditEvents',
   'resolvePermission', 'resolveDiff',
 ] as const;

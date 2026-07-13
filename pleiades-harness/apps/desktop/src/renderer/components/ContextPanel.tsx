@@ -765,6 +765,11 @@ function ToolsSection({ project }: { project: Project }): JSX.Element {
               <b className="mono" style={{ fontSize: 12.5 }}>{tool.name}</b>
               <div className="sm">
                 <span className="mono">{tool.version}</span>
+                {tool.manifest.applet && (
+                  <span className="tag" style={{ fontSize: 10 }} title="Pacote com face visual — abra pelo launcher de applets na barra da conversa">
+                    applet
+                  </span>
+                )}
                 {risky && (
                   <span className="tag" style={{ fontSize: 10, color: 'var(--amber-ink)' }}>
                     {tool.manifest.permissions.network ? 'rede' : 'escrita'}

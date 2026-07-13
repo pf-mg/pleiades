@@ -7,6 +7,8 @@
  */
 import {
   type AppSettings,
+  type AppletSessionInfo,
+  type AppletSummary,
   type AuditEvent,
   type BatchInput,
   type BatchRun,
@@ -889,6 +891,42 @@ export function createBackend(): Backend {
       void runMockBatch(runId);
       return updated;
     },
+
+    /* ── F13 — applets governados (mock: galeria para o preview web) ────────── */
+    async listApplets(): Promise<AppletSummary[]> {
+      return [
+        {
+          tool_package_id: 'applet_demo_painel',
+          name: 'painel_de_dados',
+          title: 'Painel de dados',
+          description: 'Dashboard com tabelas e gráficos fixados das conversas (F4), re-executados ao abrir.',
+          version: '0.1.0',
+          icon: '📊',
+          category: 'análise',
+          permissions: { filesystem: 'workspace_read', network: false, runs_external_binary: false },
+          has_inference: false,
+          enabled: true,
+          disabled_reason: null,
+        },
+        {
+          tool_package_id: 'applet_demo_triagem',
+          name: 'triagem_entidades',
+          title: 'Triagem de entidades',
+          description: 'Revisa entidades extraídas (CPF, CNPJ, IP…) com aprovação item a item.',
+          version: '1.0.0',
+          icon: '🔍',
+          category: 'análise',
+          permissions: { filesystem: 'workspace_write', network: false, runs_external_binary: false },
+          has_inference: true,
+          enabled: false,
+          disabled_reason: 'desabilitado em Skills & Ferramentas',
+        },
+      ];
+    },
+    async openApplet(): Promise<AppletSessionInfo> {
+      throw new Error('Applets abrem no app desktop — o preview web mostra só a galeria.');
+    },
+    async closeApplet(): Promise<void> {},
 
     async listAuditEvents(): Promise<AuditEvent[]> {
       return store.listAuditEvents();
