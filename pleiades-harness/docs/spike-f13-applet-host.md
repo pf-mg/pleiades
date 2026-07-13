@@ -65,3 +65,25 @@ ou ajusta o desenho do §6 da spec antes da Fase 1.
   `webRequest.onBeforeRequest` da session (cancela tudo que não é o protocolo).
 - Janela própria no spike (mais simples de validar); na Fase 1 o mesmo host passa a ser
   embutido na área principal com o chrome de confiança, conforme spec §10 + launcher.
+
+## 5. Fase 1 — estado da implementação (2026-07-13)
+
+Sobre o host validado do spike, a Fase 1 acrescentou:
+
+- **Manifesto:** bloco `applet` no `tool.json` (`AppletManifest` em contracts), `execution`
+  opcional quando há face applet, validações do §5 (pelo menos uma face; entry contido;
+  `network: true` rejeitado em pacote só-applet; `uses_tools` `[a-z0-9_]+`; quotas em
+  `APPLET_LIMITS`). Testes em `packages/contracts/src/tool-manifest.test.ts`.
+- **Sessão de uso + bridge de leitura** (`appletHost.ts`): `openApplet`/`closeApplet` no
+  `PleiadesClient`; bridge `context.get`, `workspace.list`, `workspace.read` (boundary +
+  20 MB), `storage.get/set/keys` (quota do manifesto); capabilities fail-closed
+  (inferência e tools fechadas até a Fase 2); auditoria de abertura/fechamento e de
+  acessos negados.
+- **UI:** launcher (ícone de grade) na barra da conversa quando o projeto tem ≥ 1 applet
+  instalado; galeria em overlay com selos e estados esmaecidos; selo `applet` na aba
+  Recursos; mock do `preview:web` com galeria demonstrativa.
+
+Pendências deliberadas para as próximas fases: applet embutido na área principal com o
+chrome de confiança (hoje abre em janela sandboxed, sem topmost), `workspace.write` com
+diff, `infer` com gate, `tools.run`, verificação de hash ao abrir e applets do sistema
+(painel de dados / formulário).

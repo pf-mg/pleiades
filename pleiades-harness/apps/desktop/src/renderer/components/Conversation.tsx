@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { AlertTriangle, Bot, ChevronDown, ClipboardCopy, Folder, Forward, Pencil, Trash2 } from 'lucide-react';
+import { AlertTriangle, Bot, ChevronDown, ClipboardCopy, Folder, Forward, LayoutGrid, Pencil, Trash2 } from 'lucide-react';
 import {
   effectiveAllowedPaths,
   SYSTEM_PERSONA_ANALISTA_ID,
   SYSTEM_PERSONA_ANALISTA_PUBLICOS_ID,
   TABULAR_DATA_EXTS,
+  type AppletSummary,
   type ChatMessage,
   type Persona,
   type Session,
@@ -18,6 +19,7 @@ import { Message } from './Message';
 import { Composer } from './Composer';
 import { ContextPanel } from './ContextPanel';
 import { ContinuationBanner, HandoffModal } from './Handoff';
+import { AppletGalleryOverlay } from './AppletGallery';
 
 const SUGGESTIONS = [
   'Resuma os pontos centrais de um documento',
@@ -67,6 +69,26 @@ export function Conversation(): JSX.Element {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [showHandoff, setShowHandoff] = useState(false);
   const [workspaceFiles, setWorkspaceFiles] = useState<WorkspaceFile[]>([]);
+  const [applets, setApplets] = useState<AppletSummary[]>([]);
+  const [showApplets, setShowApplets] = useState(false);
+
+  // F13 — applets do projeto: alimenta o launcher (visível só quando há ≥ 1 instalado).
+  useEffect(() => {
+    setApplets([]);
+    setShowApplets(false);
+    if (!project) return;
+    let alive = true;
+    void getClient()
+      .listApplets(project.project_id)
+      .then((list) => {
+        if (alive) setApplets(list);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [project?.project_id]);
 
   const list = activeSessionId ? messages[activeSessionId] ?? [] : [];
 
@@ -324,6 +346,16 @@ export function Conversation(): JSX.Element {
                 </div>
               </div>
               <div className="convo-actions no-drag">
+                {project && applets.length > 0 && (
+                  <button
+                    className="icon-btn"
+                    data-tip="Applets do projeto"
+                    aria-label="Applets do projeto"
+                    onClick={() => setShowApplets(true)}
+                  >
+                    <LayoutGrid size={16} />
+                  </button>
+                )}
                 {list.length > 0 && (
                   <button
                     className="icon-btn"
@@ -439,6 +471,15 @@ export function Conversation(): JSX.Element {
       </div>
 
       {showHandoff && <HandoffModal onClose={() => setShowHandoff(false)} />}
+
+      {showApplets && project && (
+        <AppletGalleryOverlay
+          project={project}
+          session={session}
+          applets={applets}
+          onClose={() => setShowApplets(false)}
+        />
+      )}
 
       {showRenameDialog && (
         <div className="scrim" onMouseDown={() => setShowRenameDialog(false)}>
