@@ -126,6 +126,11 @@ export function openAppletWindow(appletId: string, entry: string, parent?: Brows
     width: 980,
     height: 720,
     parent,
+    // Topmost SÓ no spike (conveniência de validação). Não levar para a Fase 1:
+    // os gates verdadeiros renderizam na janela principal (§3.5) e uma janela de
+    // applet always-on-top poderia cobri-los (A4/A9) — no MVP o applet ocupa a
+    // área principal, sem janela própria (§16.8).
+    alwaysOnTop: true,
     title: `Applet — ${appletId} (spike F13)`,
     backgroundColor: theme === 'dark' ? '#14181a' : '#f4f1e8',
     webPreferences: {
