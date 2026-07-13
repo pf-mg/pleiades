@@ -34,6 +34,11 @@ contextBridge.exposeInMainWorld('pleiades', {
   workspace: {
     list: () => call('workspace.list'),
     read: (path: string) => call('workspace.read', { path }),
+    write: (path: string, content: string) => call('workspace.write', { path, content }),
+  },
+  infer: (req: unknown) => call('infer', req),
+  tools: {
+    run: (name: string, args: unknown) => call('tools.run', { name, args }),
   },
   storage: {
     get: (key: string) => call('storage.get', { key }),
