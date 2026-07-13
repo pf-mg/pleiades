@@ -109,3 +109,22 @@ vez dos cards da conversa — o invariante §8.2.5 (gate fora da webview, em chr
 app) vale; a unificação visual com a UI de gates da conversa e o diff completo
 linha a linha ficam para a Fase 3, junto com o contador de inferência na barra do
 applet e o ponto colorido de rota.
+
+## 7. Fase 3 — estado da implementação (2026-07-13)
+
+- **Hash ao abrir (A7):** `openApplet` recomputa o SHA-256 do pacote
+  (`hashPackageDir`, o mesmo da instalação F7 Fase 3); divergência → applet não abre,
+  erro acionável ("reinstale o pacote") e evento `applet_hash_mismatch` (warning).
+- **Selos:** view Skills & Ferramentas mostra `applet` (e `applet (só visual)` para
+  pacote sem face tool), além do selo na aba Recursos.
+- **Trilha de atividade filtrável:** painel Atividade ganhou escopo "Tudo | Applets"
+  (eventos `applet_*`) + filtro de texto livre.
+- **Validação por método do bridge:** tabela zod pura (`BRIDGE_ARG_SCHEMAS` em
+  `appletProtocol.ts`) aplicada ANTES de qualquer recurso; método fora da tabela →
+  `METHOD_NOT_FOUND` (com `hasOwnProperty`, imune a `__proto__`); testes cobrindo
+  todos os métodos + `diffStat`.
+
+Fica para depois (registrado): gates unificados com os cards da conversa + diff
+completo linha a linha; contador de inferência/ponto de rota num chrome de confiança
+próprio (hoje a janela usa o título); applets do sistema (painel de dados F4,
+formulário JSON) — Fase 4 junto com export/import F9 e registro F10.
