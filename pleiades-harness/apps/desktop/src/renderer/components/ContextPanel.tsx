@@ -10,19 +10,18 @@ import {
   GitBranch,
   GitCommitHorizontal,
   MessageSquarePlus,
-  Puzzle,
+  Package,
   RefreshCw,
   ShieldCheck,
-  Trash2,
-  Wrench,
 } from 'lucide-react';
 import { TABULAR_DATA_EXTS, type DataFileSchema, type GitProjectState, type KnowledgeBundle, type Project, type Session, type SkillPackage, type ToolPackage, type WorkspaceFile } from '@pleiades/contracts';
 import { getClient } from '../client';
 import { useApp, useActiveSession } from '../store';
 import { fileSize } from '../util';
 import { WorkspaceFileActions } from './common';
+import { EditProjectModal } from './EditProjectModal';
 
-type Tab = 'arquivos' | 'git' | 'dados' | 'conhecimento' | 'skills' | 'tools';
+type Tab = 'arquivos' | 'git' | 'dados' | 'recursos';
 
 const DATA_EXTS = TABULAR_DATA_EXTS;
 const PROMPT_EXTS = ['.md', '.txt'];
@@ -53,9 +52,7 @@ export function ContextPanel({
         {tab === 'arquivos' && <FilesTab files={files} project={project} onRefresh={onRefreshFiles} />}
         {tab === 'git' && <GitTab git={git} project={project} onChanged={setGit} />}
         {tab === 'dados' && <DadosTab project={project} files={files} />}
-        {tab === 'conhecimento' && <ConhecimentoTab project={project} files={files} />}
-        {tab === 'skills' && <SkillsTab project={project} />}
-        {tab === 'tools' && <ToolsTab project={project} />}
+        {tab === 'recursos' && <RecursosTab project={project} />}
       </div>
     </section>
   );
@@ -66,10 +63,9 @@ function Tabs({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => void }): JSX.Elem
     { id: 'arquivos', label: 'Arquivos', Icon: FolderOpen },
     { id: 'git', label: 'Git', Icon: GitBranch },
     { id: 'dados', label: 'Dados', Icon: Database },
-    // "Wiki" (não "Conhecimento"): rótulo curto para as 6 abas caberem no painel.
-    { id: 'conhecimento', label: 'Wiki', title: 'Conhecimento — wikis OKF do projeto', Icon: BookOpen },
-    { id: 'skills', label: 'Skills', Icon: Puzzle },
-    { id: 'tools', label: 'Tools', Icon: Wrench },
+    // Conhecimento (wikis) saiu do painel: agora é seção das configurações do projeto,
+    // com atalho na aba Arquivos (docs/feature-conhecimento-config-projeto.md).
+    { id: 'recursos', label: 'Recursos', title: 'Recursos — skills, workflows e ferramentas', Icon: Package },
   ];
   return (
     <>
@@ -93,7 +89,21 @@ function FilesTab({
 }): JSX.Element {
   const [refreshing, setRefreshing] = useState(false);
   const [expandSignal, setExpandSignal] = useState<{ version: number; open: boolean } | null>(null);
+  const [wikisOpen, setWikisOpen] = useState(false);
+  const [wikiBundles, setWikiBundles] = useState<KnowledgeBundle[]>([]);
   const canOpenNative = typeof window !== 'undefined' && !!window.pleiades?.openProjectFolder;
+
+  const reloadWikis = (): void => {
+    void getClient()
+      .listKnowledgeBundles(project.project_id)
+      .then(setWikiBundles)
+      .catch(() => setWikiBundles([]));
+  };
+
+  // Indicador de wiki nas pastas registradas (docs/feature-conhecimento-config-projeto.md).
+  useEffect(reloadWikis, [project.project_id]);
+
+  const wikiByPath = new Map(wikiBundles.map((b) => [b.root_relative_path, b.name]));
 
   const refresh = async (): Promise<void> => {
     if (!onRefresh || refreshing) return;
@@ -126,6 +136,16 @@ function FilesTab({
         <span className="ctx-files-path">{project.root_path}</span>
       </div>
       <div className="ctx-files-actions">
+        <button
+          type="button"
+          className="ctx-files-refresh ctx-files-refresh--always"
+          onClick={() => setWikisOpen(true)}
+          data-tip="Wikis do projeto (conhecimento) — gerenciar nas configurações"
+          data-tip-align="right"
+          aria-label="Gerenciar wikis do projeto"
+        >
+          <BookOpen size={13} />
+        </button>
         <button
           type="button"
           className="ctx-files-refresh ctx-files-refresh--always"
@@ -172,12 +192,22 @@ function FilesTab({
         )}
       </div>
       {files.map((f) => (
-        <TreeNode key={f.file_id} node={f} depth={0} project={project} expandSignal={expandSignal} />
+        <TreeNode key={f.file_id} node={f} depth={0} project={project} expandSignal={expandSignal} wikiByPath={wikiByPath} />
       ))}
       <p style={{ color: 'var(--faint)', fontSize: 11.5, marginTop: 14, lineHeight: 1.5 }}>
         Cite arquivos com <span className="mono">@</span> no compositor. O agente só acessa esta pasta;
         nada fora dela sem permissão explícita.
       </p>
+      {wikisOpen && (
+        <EditProjectModal
+          project={project}
+          initialFocus="knowledge"
+          onClose={() => {
+            setWikisOpen(false);
+            reloadWikis();
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -187,11 +217,13 @@ function TreeNode({
   depth,
   project,
   expandSignal,
+  wikiByPath,
 }: {
   node: WorkspaceFile;
   depth: number;
   project: Project;
   expandSignal?: { version: number; open: boolean } | null;
+  wikiByPath?: Map<string, string>;
 }): JSX.Element {
   const [open, setOpen] = useState(depth < 1);
   const { insertToComposer } = useApp();
@@ -242,6 +274,15 @@ function TreeNode({
           />
           <FolderOpen size={14} color="var(--amber)" />
           <span className="fname">{node.name}</span>
+          {wikiByPath?.has(node.relative_path) && (
+            <BookOpen
+              size={12}
+              style={{ flexShrink: 0, color: 'var(--faint)' }}
+              aria-label={`Wiki do projeto: ${wikiByPath.get(node.relative_path)}`}
+            >
+              <title>{`Wiki do projeto: ${wikiByPath.get(node.relative_path)}`}</title>
+            </BookOpen>
+          )}
           <WorkspaceFileActions
             className="tree-node-actions"
             rootPath={project.root_path}
@@ -252,7 +293,7 @@ function TreeNode({
         {open && node.children && (
           <div className="tree-children">
             {node.children.map((c) => (
-              <TreeNode key={c.file_id} node={c} depth={depth + 1} project={project} expandSignal={expandSignal} />
+              <TreeNode key={c.file_id} node={c} depth={depth + 1} project={project} expandSignal={expandSignal} wikiByPath={wikiByPath} />
             ))}
           </div>
         )}
@@ -414,11 +455,54 @@ const PROJECT_FIELD_BY_KIND: Record<SkillPackage['kind'], keyof Pick<Project, 'd
   tool_bundle: 'default_tool_ids',
 };
 
-function SkillsTab({ project }: { project: Project }): JSX.Element {
-  const { skills, patchSession, refreshSkills } = useApp();
+/**
+ * Aba Recursos — consolidação de Skills + Tools (ver docs/feature-aba-recursos.md):
+ * mesma mecânica de herança projeto → thread das abas antigas, agora em duas seções
+ * com um refresh único que recarrega skills e ferramentas.
+ */
+function RecursosTab({ project }: { project: Project }): JSX.Element {
+  const { refreshSkills, refreshTools } = useApp();
+  const [refreshing, setRefreshing] = useState(false);
+
+  const refresh = async (): Promise<void> => {
+    if (refreshing) return;
+    setRefreshing(true);
+    try {
+      await Promise.all([refreshSkills(), refreshTools()]);
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  return (
+    <div>
+      <div className="ctx-section-title eyebrow ctx-files-head">
+        <span className="ctx-files-path">Skills e workflows — herança da thread (§12A.5)</span>
+        <button
+          type="button"
+          className="ctx-files-refresh ctx-files-refresh--always"
+          onClick={() => void refresh()}
+          disabled={refreshing}
+          data-tip="Recarregar skills e ferramentas instaladas (ex.: arquivos copiados manualmente)"
+          data-tip-align="right"
+          aria-label="Recarregar skills e ferramentas instaladas"
+        >
+          <RefreshCw size={13} className={refreshing ? 'spin' : undefined} />
+        </button>
+      </div>
+      <SkillsSection project={project} />
+      <div className="ctx-section-title eyebrow" style={{ marginTop: 16 }}>
+        Ferramentas
+      </div>
+      <ToolsSection project={project} />
+    </div>
+  );
+}
+
+function SkillsSection({ project }: { project: Project }): JSX.Element {
+  const { skills, patchSession } = useApp();
   const session = useActiveSession();
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [refreshing, setRefreshing] = useState(false);
 
   const toggle = async (sk: SkillPackage, enabled: boolean): Promise<void> => {
     if (!session) return;
@@ -435,32 +519,8 @@ function SkillsTab({ project }: { project: Project }): JSX.Element {
     }
   };
 
-  const refresh = async (): Promise<void> => {
-    if (refreshing) return;
-    setRefreshing(true);
-    try {
-      await refreshSkills();
-    } finally {
-      setRefreshing(false);
-    }
-  };
-
   return (
     <div>
-      <div className="ctx-section-title eyebrow ctx-files-head">
-        <span className="ctx-files-path">Herança da thread (§12A.5)</span>
-        <button
-          type="button"
-          className="ctx-files-refresh ctx-files-refresh--always"
-          onClick={() => void refresh()}
-          disabled={refreshing}
-          data-tip="Recarregar skills instaladas (ex.: arquivos copiados manualmente)"
-          data-tip-align="right"
-          aria-label="Recarregar skills instaladas"
-        >
-          <RefreshCw size={13} className={refreshing ? 'spin' : undefined} />
-        </button>
-      </div>
       {!session && (
         <p style={{ color: 'var(--faint)', fontSize: 11.5, lineHeight: 1.5 }}>
           Abra ou crie uma conversa para selecionar skills nesta thread.
@@ -661,220 +721,12 @@ function DadosTab({ project, files }: { project: Project; files: WorkspaceFile[]
   );
 }
 
-/** Achata os diretórios da árvore em caminhos relativos (sugestões do registro de wiki). */
-function collectDirPaths(nodes: WorkspaceFile[], acc: string[] = []): string[] {
-  for (const n of nodes) {
-    if (n.kind === 'dir') {
-      acc.push(n.relative_path);
-      if (n.children) collectDirPaths(n.children, acc);
-    }
-  }
-  return acc;
-}
-
-/**
- * F3 — aba Conhecimento: wikis OKF do projeto. Registrar aponta uma pasta do workspace
- * com index.md na raiz (validação mínima D6, feita no backend com erro acionável);
- * a wiki registrada fica ativa automaticamente nas conversas do projeto (D1).
- */
-function ConhecimentoTab({ project, files }: { project: Project; files: WorkspaceFile[] }): JSX.Element {
-  const [bundles, setBundles] = useState<KnowledgeBundle[] | null>(null);
-  const [relPath, setRelPath] = useState('');
-  const [name, setName] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const [loadError, setLoadError] = useState<string | null>(null);
-
-  const reload = async (): Promise<void> => {
-    try {
-      setBundles(await getClient().listKnowledgeBundles(project.project_id));
-      setLoadError(null);
-    } catch (err) {
-      setBundles([]);
-      setLoadError((err as Error).message);
-    }
-  };
-
-  useEffect(() => {
-    setBundles(null);
-    setError(null);
-    setLoadError(null);
-    void getClient()
-      .listKnowledgeBundles(project.project_id)
-      .then(setBundles)
-      .catch((err) => {
-        setBundles([]);
-        setLoadError((err as Error).message);
-      });
-  }, [project.project_id]);
-
-  const register = async (): Promise<void> => {
-    if (!relPath.trim() || busy) return;
-    setBusy(true);
-    setError(null);
-    const input = {
-      project_id: project.project_id,
-      root_relative_path: relPath,
-      name,
-    };
-    try {
-      await getClient().registerKnowledgeBundle(input);
-      setRelPath('');
-      setName('');
-      await reload();
-    } catch (err) {
-      const message = (err as Error).message;
-      if (message.startsWith('Pasta não encontrada no projeto:')) {
-        const rel = relPath.trim();
-        const ok = window.confirm(
-          `A pasta "${rel}" ainda não existe no projeto. Criar a pasta com um index.md inicial e registrar como wiki?`,
-        );
-        if (ok) {
-          try {
-            await getClient().registerKnowledgeBundle({ ...input, create_if_missing: true });
-            setRelPath('');
-            setName('');
-            await reload();
-            return;
-          } catch (createErr) {
-            setError((createErr as Error).message);
-            return;
-          }
-        }
-      }
-      setError(message);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const remove = async (bundle: KnowledgeBundle): Promise<void> => {
-    const ok = window.confirm(
-      `Remover a wiki "${bundle.name}" do projeto? Os arquivos em ${bundle.root_relative_path}/ não serão apagados.`,
-    );
-    if (!ok) return;
-    await getClient().removeKnowledgeBundle(bundle.bundle_id);
-    await reload();
-  };
-
-  const dirs = collectDirPaths(files);
-
-  return (
-    <div>
-      <div className="ctx-section-title eyebrow">Wikis do projeto</div>
-
-      {bundles === null && (
-        <p style={{ color: 'var(--faint)', fontSize: 11.5 }}>Carregando…</p>
-      )}
-      {loadError && (
-        <div className="card" style={{ textAlign: 'center', marginBottom: 8 }}>
-          <p style={{ color: 'var(--red, #b3462f)', fontSize: 12, lineHeight: 1.5 }}>
-            Não foi possível carregar as wikis: {loadError}
-          </p>
-          <button className="btn ghost sm" style={{ marginTop: 8 }} onClick={() => void reload()}>
-            Tentar de novo
-          </button>
-        </div>
-      )}
-      {bundles?.length === 0 && !loadError && (
-        <div className="card kb-empty">
-          <BookOpen size={20} />
-          <p>
-            Nenhuma wiki registrada. Aponte uma pasta Markdown do projeto — como{' '}
-            <span className="mono">docs/wiki</span> ou <span className="mono">.llm-wiki</span> — e o
-            assistente passa a consultá-la nas conversas.
-          </p>
-        </div>
-      )}
-      {bundles?.map((b) => (
-        <div className="card kb-card" key={b.bundle_id}>
-          <div className="kb-card-head">
-            <BookOpen size={14} className="kb-card-icon" />
-            <b className="kb-card-name" title={b.name}>{b.name}</b>
-            <span className="kb-card-actions">
-              <WorkspaceFileActions
-                className="tree-node-actions-inner"
-                rootPath={project.root_path}
-                relativePath={b.root_relative_path}
-                kind="dir"
-              />
-              <button
-                type="button"
-                className="file-ref-action"
-                title="Remover a wiki do projeto (arquivos preservados)"
-                aria-label={`Remover a wiki ${b.name}`}
-                onClick={() => void remove(b)}
-              >
-                <Trash2 size={13} />
-              </button>
-            </span>
-          </div>
-          <div className="mono kb-card-path" title={b.root_relative_path}>
-            {b.root_relative_path}/
-          </div>
-          <div className="kb-card-meta">
-            <span>{b.doc_count} {b.doc_count === 1 ? 'página' : 'páginas'}</span>
-            <span>·</span>
-            <span>desde {new Date(b.registered_at).toLocaleDateString('pt-BR')}</span>
-            <span className="tag">
-              {b.validation.status === 'unvalidated' ? 'não validada' : b.validation.status}
-            </span>
-          </div>
-        </div>
-      ))}
-
-      <div className="ctx-section-title eyebrow" style={{ marginTop: 16 }}>Adicionar wiki</div>
-      <div className="kb-form">
-        <input
-          type="text"
-          list="kb-dir-suggestions"
-          value={relPath}
-          onChange={(e) => setRelPath(e.target.value)}
-          placeholder="Pasta no projeto (ex.: docs/wiki)"
-        />
-        <datalist id="kb-dir-suggestions">
-          {dirs.map((d) => (
-            <option key={d} value={d} />
-          ))}
-        </datalist>
-        <input
-          type="text"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          placeholder="Nome (opcional)"
-        />
-        <button
-          className="btn subtle sm"
-          disabled={!relPath.trim() || busy}
-          onClick={() => void register()}
-        >
-          <BookOpen size={14} /> {busy ? 'Registrando…' : 'Registrar wiki'}
-        </button>
-        <p className="kb-form-hint">
-          Se a pasta não existir, o app pode criar um esqueleto com <span className="mono">index.md</span>.
-        </p>
-        {error && <p className="kb-form-error">{error}</p>}
-      </div>
-
-      <p className="ctx-footnote">
-        <ShieldCheck size={14} />
-        <span>
-          O assistente consulta a wiki pelo <span className="mono">index.md</span>, cita os
-          arquivos lidos no bloco 📚 Fontes e avisa quando a resposta não está na base.
-        </span>
-      </p>
-    </div>
-  );
-}
-
-/** F7 — ferramentas instaladas: herança do projeto + sobrescrita por thread (como SkillsTab). */
-function ToolsTab({ project }: { project: Project }): JSX.Element {
-  const { tools, patchSession, refreshTools } = useApp();
+/** F7 — ferramentas instaladas: herança do projeto + sobrescrita por thread (como SkillsSection). */
+function ToolsSection({ project }: { project: Project }): JSX.Element {
+  const { tools, patchSession } = useApp();
   const session = useActiveSession();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [showNative, setShowNative] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
 
   const toggle = async (tool: ToolPackage, enabled: boolean): Promise<void> => {
     if (!session) return;
@@ -889,32 +741,8 @@ function ToolsTab({ project }: { project: Project }): JSX.Element {
     }
   };
 
-  const refresh = async (): Promise<void> => {
-    if (refreshing) return;
-    setRefreshing(true);
-    try {
-      await refreshTools();
-    } finally {
-      setRefreshing(false);
-    }
-  };
-
   return (
     <div>
-      <div className="ctx-section-title eyebrow ctx-files-head">
-        <span className="ctx-files-path">Ferramentas ativas</span>
-        <button
-          type="button"
-          className="ctx-files-refresh ctx-files-refresh--always"
-          onClick={() => void refresh()}
-          disabled={refreshing}
-          data-tip="Recarregar ferramentas instaladas (ex.: arquivos copiados manualmente)"
-          data-tip-align="right"
-          aria-label="Recarregar ferramentas instaladas"
-        >
-          <RefreshCw size={13} className={refreshing ? 'spin' : undefined} />
-        </button>
-      </div>
       {!session && (
         <p style={{ color: 'var(--faint)', fontSize: 11.5, lineHeight: 1.5 }}>
           Abra ou crie uma conversa para selecionar ferramentas nesta thread.

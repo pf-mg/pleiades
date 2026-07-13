@@ -111,8 +111,11 @@ pacote pode ter só a face tool, só a face applet, ou as duas (ex.: o pacote
    workspace, escrita gated com diff, inferência governada, execução de ferramentas F7
    habilitadas, armazenamento próprio do applet (chave/valor pequeno).
 3. **Extensão do manifesto F7:** bloco `applet` no `tool.json`, com `execution` opcional.
-4. **UI:** aba **Applets** por projeto (galeria de cards + abertura em tela cheia),
-   selos de permissão iguais aos de ferramentas, tema claro/escuro herdado.
+4. **UI:** galeria de applets do projeto (cards + abertura em tela cheia), selos de
+   permissão iguais aos de ferramentas, tema claro/escuro herdado.
+   > **Emenda 2026-07-13:** a "aba Applets" original foi substituída por um **launcher
+   > na barra do projeto** (galeria em overlay) + gestão na aba **Recursos** — ver
+   > `feature-aba-recursos.md`.
 5. **Applets do sistema:** 2–3 applets embutidos que provam o conceito e viram material
    de demonstração (painel de dados F4 persistente; formulário sobre JSON do projeto).
 6. **Auditoria completa:** toda chamada de bridge relevante gera `AuditEvent` com applet,
@@ -413,9 +416,11 @@ applet": abrir o applet cria a sessão; fechar (ou fechar o app) revoga tudo.
 
 ## 10. UI
 
-- **Aba "Applets" do projeto:** galeria de cards (ícone, título, descrição, selos de
-  permissão iguais aos de ferramentas + selo de inferência quando houver, status de
-  hash/origem). Card de applet desabilitado no projeto aparece esmaecido com o motivo.
+- **Galeria de applets do projeto** *(emenda 2026-07-13 — era "aba Applets"; abre por
+  um launcher na barra do projeto, ver `feature-aba-recursos.md`)*: cards com ícone,
+  título, descrição, selos de permissão iguais aos de ferramentas + selo de inferência
+  quando houver, status de hash/origem. Card de applet desabilitado no projeto aparece
+  esmaecido com o motivo.
 - **Applet aberto:** ocupa a área principal com uma **barra do harness** no topo (fora
   da webview): nome + ícone, selos ativos, contador de chamadas de inferência da sessão,
   ponto colorido da rota usada, botão "Atividade" (audit trail filtrado por este applet)

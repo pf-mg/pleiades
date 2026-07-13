@@ -31,6 +31,7 @@ export function NewProjectModal({
   const [perm, setPerm] = useState<PermissionProfile>('trusted_workspace');
   const [autoCommit, setAutoCommit] = useState(false);
   const [instructions, setInstructions] = useState('');
+  const [wikiPath, setWikiPath] = useState('');
 
   const chooseFolder = async (): Promise<void> => {
     const selected = await window.pleiades?.selectDirectory?.();
@@ -53,6 +54,23 @@ export function NewProjectModal({
     await newSession(project.project_id);
     if (instructions.trim()) {
       await getClient().saveProjectInstructions(project.project_id, instructions);
+    }
+    if (wikiPath.trim()) {
+      // Erro no registro da wiki não desfaz a criação do projeto — só avisa
+      // (docs/feature-conhecimento-config-projeto.md).
+      try {
+        await getClient().registerKnowledgeBundle({
+          project_id: project.project_id,
+          root_relative_path: wikiPath,
+          name: '',
+          create_if_missing: true,
+        });
+      } catch (err) {
+        window.alert(
+          `Projeto criado, mas não foi possível registrar a wiki "${wikiPath.trim()}": ${(err as Error).message}\n` +
+            'Você pode registrá-la depois em Editar projeto → Conhecimento (wikis).',
+        );
+      }
     }
     onCreated?.(project.project_id);
     onClose();
@@ -136,6 +154,21 @@ export function NewProjectModal({
               value={instructions}
               onChange={(e) => setInstructions(e.target.value)}
               placeholder="ex.: este caso trata de documentos do Cartório X; sempre cite página e trecho ao citar um documento…"
+            />
+          </div>
+
+          <div className="form-field">
+            <label>Pasta de wiki (opcional)</label>
+            <p style={{ color: 'var(--faint)', fontSize: 12, margin: '2px 0 6px' }}>
+              Pasta Markdown que o assistente consulta nas conversas (conhecimento do projeto). Se não
+              existir, será criada com um <span className="mono">index.md</span> inicial. Gerencie depois em
+              Editar projeto → Conhecimento (wikis).
+            </p>
+            <input
+              type="text"
+              value={wikiPath}
+              onChange={(e) => setWikiPath(e.target.value)}
+              placeholder="docs/wiki"
             />
           </div>
         </div>
