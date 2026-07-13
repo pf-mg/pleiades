@@ -1,6 +1,6 @@
 import { resolve, sep } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { APPLET_CSP, contentTypeFor, isHtmlPath, resolveAppletFile } from './appletProtocol';
+import { APPLET_CSP, contentTypeFor, diffStat, isBridgeMethod, isHtmlPath, parseBridgeArgs, resolveAppletFile } from './appletProtocol';
 
 const ROOT = resolve('/tmp/pacotes/spike-teste');
 
@@ -72,5 +72,50 @@ describe('CSP do applet (F13 §6.3)', () => {
     expect(APPLET_CSP).toContain("connect-src 'none'");
     expect(APPLET_CSP).not.toContain('http:');
     expect(APPLET_CSP).not.toContain('https:');
+  });
+});
+
+describe('validação zod por método do bridge (F13 Fase 3, §9)', () => {
+  it('método desconhecido não é bridge method (fail closed)', () => {
+    expect(isBridgeMethod('workspace.read')).toBe(true);
+    expect(isBridgeMethod('workspace.delete')).toBe(false);
+    expect(isBridgeMethod('__proto__')).toBe(false);
+    expect(isBridgeMethod(42)).toBe(false);
+  });
+
+  it('workspace.read/write exigem path válido', () => {
+    expect(parseBridgeArgs('workspace.read', { path: 'a.txt' }).ok).toBe(true);
+    expect(parseBridgeArgs('workspace.read', {}).ok).toBe(false);
+    expect(parseBridgeArgs('workspace.read', { path: '' }).ok).toBe(false);
+    expect(parseBridgeArgs('workspace.write', { path: 'a.txt', content: 'x' }).ok).toBe(true);
+    expect(parseBridgeArgs('workspace.write', { path: 'a.txt' }).ok).toBe(false);
+    expect(parseBridgeArgs('workspace.write', { path: 'a.txt', content: 7 }).ok).toBe(false);
+  });
+
+  it('infer exige messages não vazias com roles válidos', () => {
+    expect(parseBridgeArgs('infer', { messages: [{ role: 'user', content: 'oi' }] }).ok).toBe(true);
+    expect(parseBridgeArgs('infer', { messages: [] }).ok).toBe(false);
+    expect(parseBridgeArgs('infer', { messages: [{ role: 'system', content: 'x' }] }).ok).toBe(false);
+    expect(parseBridgeArgs('infer', {}).ok).toBe(false);
+  });
+
+  it('tools.run exige nome [a-z0-9_] e defaulta args', () => {
+    const ok = parseBridgeArgs('tools.run', { name: 'hash_arquivo' });
+    expect(ok.ok).toBe(true);
+    if (ok.ok) expect(ok.args.args).toEqual({});
+    expect(parseBridgeArgs('tools.run', { name: 'Maiuscula' }).ok).toBe(false);
+  });
+
+  it('storage.set aceita valor arbitrário; storage.get exige key', () => {
+    expect(parseBridgeArgs('storage.set', { key: 'k', value: { a: [1] } }).ok).toBe(true);
+    expect(parseBridgeArgs('storage.get', {}).ok).toBe(false);
+  });
+});
+
+describe('diffStat (texto do gate de escrita)', () => {
+  it('conta linhas adicionadas e removidas', () => {
+    expect(diffStat('a\nb\nc', 'a\nX\nc\nd')).toBe('+2 −1 linhas (3 → 4)');
+    expect(diffStat('', 'a\nb')).toContain('+2');
+    expect(diffStat('igual', 'igual')).toBe('+0 −0 linhas (1 → 1)');
   });
 });

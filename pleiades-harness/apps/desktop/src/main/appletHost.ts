@@ -9,7 +9,7 @@ import type { Session } from 'electron';
 import type { AppletSessionInfo, AuditEvent, Project, ToolPackage } from '@pleiades/contracts';
 import { APPLET_LIMITS } from '@pleiades/contracts';
 import { listWorkspaceFiles, readMention, writeWorkspaceFile, resolveRoot } from '@pleiades/project-store/fs-workspace';
-import { APPLET_CSP, APPLET_SCHEME, contentTypeFor, isHtmlPath, resolveAppletFile } from './appletProtocol';
+import { APPLET_CSP, APPLET_SCHEME, contentTypeFor, diffStat, isBridgeMethod, isHtmlPath, parseBridgeArgs, resolveAppletFile } from './appletProtocol';
 
 /**
  * F13 Fase 0 — spike do host de applets (docs/feature-f13-applets-governados.md §6, §14).
@@ -103,23 +103,6 @@ async function askGate(
       })
     : { response: 0 };
   return result.response === 2 ? 'session' : result.response === 1 ? 'once' : 'deny';
-}
-
-/** Estatística de diff simples (±linhas) para o texto do gate de escrita. */
-function diffStat(before: string, after: string): string {
-  const a = before.split('\n');
-  const b = after.split('\n');
-  const setA = new Map<string, number>();
-  for (const l of a) setA.set(l, (setA.get(l) ?? 0) + 1);
-  let same = 0;
-  for (const l of b) {
-    const n = setA.get(l) ?? 0;
-    if (n > 0) {
-      same += 1;
-      setA.set(l, n - 1);
-    }
-  }
-  return `+${b.length - same} −${a.length - same} linhas (${a.length} → ${b.length})`;
 }
 
 function bridgeError(code: string, message: string): { ok: false; error: { code: string; message: string } } {
@@ -323,7 +306,13 @@ function registerBridgeIpc(): void {
 
 /** Bridge v1 (F13 §7). Fail closed: tudo que não está aqui, erro estruturado. */
 async function handleGovernedCall(s: AppletUseSession, method: unknown, args: unknown): Promise<unknown> {
-  const a = (args ?? {}) as Record<string, unknown>;
+  // Fase 3 — validação zod por método (fail closed) ANTES de tocar qualquer recurso.
+  if (!isBridgeMethod(method)) {
+    return bridgeError('METHOD_NOT_FOUND', `método desconhecido: ${String(method)}`);
+  }
+  const validated = parseBridgeArgs(method, args);
+  if (!validated.ok) return bridgeError('INVALID_ARGS', validated.message);
+  const a = validated.args;
   switch (method) {
     case 'context.get':
       return {

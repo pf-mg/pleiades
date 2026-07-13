@@ -69,7 +69,7 @@ import {
 } from '@pleiades/contracts';
 import { OllamaClient, type ChatTurn } from '@pleiades/core/ollama';
 import { LmStudioClient } from '@pleiades/core/lmstudio';
-import { JsonStore } from '@pleiades/project-store/json-store';
+import { JsonStore, hashPackageDir } from '@pleiades/project-store/json-store';
 import {
   createKnowledgeSkeleton,
   inspectKnowledgeDir,
@@ -2003,6 +2003,22 @@ export function createRealBackend(): Backend {
       const pkg = store.listToolPackages().find((p) => p.tool_package_id === appletId);
       if (!pkg?.manifest.applet) throw new Error('Applet não encontrado.');
       if (!pkg.enabled) throw new Error('Applet desabilitado em Skills & Ferramentas.');
+      // F13 Fase 3 (A7) — pacote adulterado após instalação: hash divergente → não abre.
+      if (pkg.hash) {
+        const current = hashPackageDir(pkg.install_path);
+        if (current !== pkg.hash) {
+          store.pushAudit(
+            'applet_hash_mismatch',
+            `Applet ${pkg.name} NÃO aberto: conteúdo no disco difere do instalado ` +
+              `(sha256 ${pkg.hash.slice(0, 12)} → ${current.slice(0, 12)})`,
+            'warning',
+          );
+          throw new Error(
+            'O conteúdo deste applet mudou no disco desde a instalação (hash divergente). ' +
+              'Reinstale o pacote em Skills & Ferramentas para voltar a abri-lo.',
+          );
+        }
+      }
       setAppletAudit((kind, summary, severity) => store.pushAudit(kind, summary, severity ?? 'info'));
       // Fase 2 — inferência do applet: SEMPRE rota local (o mais restritivo por
       // construção no MVP; rotas institucionais/Pi entram quando a política RF-017
