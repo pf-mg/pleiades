@@ -10,11 +10,10 @@ import {
   GitBranch,
   GitCommitHorizontal,
   MessageSquarePlus,
-  Puzzle,
+  Package,
   RefreshCw,
   ShieldCheck,
   Trash2,
-  Wrench,
 } from 'lucide-react';
 import { TABULAR_DATA_EXTS, type DataFileSchema, type GitProjectState, type KnowledgeBundle, type Project, type Session, type SkillPackage, type ToolPackage, type WorkspaceFile } from '@pleiades/contracts';
 import { getClient } from '../client';
@@ -22,7 +21,7 @@ import { useApp, useActiveSession } from '../store';
 import { fileSize } from '../util';
 import { WorkspaceFileActions } from './common';
 
-type Tab = 'arquivos' | 'git' | 'dados' | 'conhecimento' | 'skills' | 'tools';
+type Tab = 'arquivos' | 'git' | 'dados' | 'conhecimento' | 'recursos';
 
 const DATA_EXTS = TABULAR_DATA_EXTS;
 const PROMPT_EXTS = ['.md', '.txt'];
@@ -54,8 +53,7 @@ export function ContextPanel({
         {tab === 'git' && <GitTab git={git} project={project} onChanged={setGit} />}
         {tab === 'dados' && <DadosTab project={project} files={files} />}
         {tab === 'conhecimento' && <ConhecimentoTab project={project} files={files} />}
-        {tab === 'skills' && <SkillsTab project={project} />}
-        {tab === 'tools' && <ToolsTab project={project} />}
+        {tab === 'recursos' && <RecursosTab project={project} />}
       </div>
     </section>
   );
@@ -66,10 +64,9 @@ function Tabs({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => void }): JSX.Elem
     { id: 'arquivos', label: 'Arquivos', Icon: FolderOpen },
     { id: 'git', label: 'Git', Icon: GitBranch },
     { id: 'dados', label: 'Dados', Icon: Database },
-    // "Wiki" (não "Conhecimento"): rótulo curto para as 6 abas caberem no painel.
+    // "Wiki" (não "Conhecimento"): rótulo curto para as abas caberem no painel.
     { id: 'conhecimento', label: 'Wiki', title: 'Conhecimento — wikis OKF do projeto', Icon: BookOpen },
-    { id: 'skills', label: 'Skills', Icon: Puzzle },
-    { id: 'tools', label: 'Tools', Icon: Wrench },
+    { id: 'recursos', label: 'Recursos', title: 'Recursos — skills, workflows e ferramentas', Icon: Package },
   ];
   return (
     <>
@@ -414,11 +411,54 @@ const PROJECT_FIELD_BY_KIND: Record<SkillPackage['kind'], keyof Pick<Project, 'd
   tool_bundle: 'default_tool_ids',
 };
 
-function SkillsTab({ project }: { project: Project }): JSX.Element {
-  const { skills, patchSession, refreshSkills } = useApp();
+/**
+ * Aba Recursos — consolidação de Skills + Tools (ver docs/feature-aba-recursos.md):
+ * mesma mecânica de herança projeto → thread das abas antigas, agora em duas seções
+ * com um refresh único que recarrega skills e ferramentas.
+ */
+function RecursosTab({ project }: { project: Project }): JSX.Element {
+  const { refreshSkills, refreshTools } = useApp();
+  const [refreshing, setRefreshing] = useState(false);
+
+  const refresh = async (): Promise<void> => {
+    if (refreshing) return;
+    setRefreshing(true);
+    try {
+      await Promise.all([refreshSkills(), refreshTools()]);
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  return (
+    <div>
+      <div className="ctx-section-title eyebrow ctx-files-head">
+        <span className="ctx-files-path">Skills e workflows — herança da thread (§12A.5)</span>
+        <button
+          type="button"
+          className="ctx-files-refresh ctx-files-refresh--always"
+          onClick={() => void refresh()}
+          disabled={refreshing}
+          data-tip="Recarregar skills e ferramentas instaladas (ex.: arquivos copiados manualmente)"
+          data-tip-align="right"
+          aria-label="Recarregar skills e ferramentas instaladas"
+        >
+          <RefreshCw size={13} className={refreshing ? 'spin' : undefined} />
+        </button>
+      </div>
+      <SkillsSection project={project} />
+      <div className="ctx-section-title eyebrow" style={{ marginTop: 16 }}>
+        Ferramentas
+      </div>
+      <ToolsSection project={project} />
+    </div>
+  );
+}
+
+function SkillsSection({ project }: { project: Project }): JSX.Element {
+  const { skills, patchSession } = useApp();
   const session = useActiveSession();
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [refreshing, setRefreshing] = useState(false);
 
   const toggle = async (sk: SkillPackage, enabled: boolean): Promise<void> => {
     if (!session) return;
@@ -435,32 +475,8 @@ function SkillsTab({ project }: { project: Project }): JSX.Element {
     }
   };
 
-  const refresh = async (): Promise<void> => {
-    if (refreshing) return;
-    setRefreshing(true);
-    try {
-      await refreshSkills();
-    } finally {
-      setRefreshing(false);
-    }
-  };
-
   return (
     <div>
-      <div className="ctx-section-title eyebrow ctx-files-head">
-        <span className="ctx-files-path">Herança da thread (§12A.5)</span>
-        <button
-          type="button"
-          className="ctx-files-refresh ctx-files-refresh--always"
-          onClick={() => void refresh()}
-          disabled={refreshing}
-          data-tip="Recarregar skills instaladas (ex.: arquivos copiados manualmente)"
-          data-tip-align="right"
-          aria-label="Recarregar skills instaladas"
-        >
-          <RefreshCw size={13} className={refreshing ? 'spin' : undefined} />
-        </button>
-      </div>
       {!session && (
         <p style={{ color: 'var(--faint)', fontSize: 11.5, lineHeight: 1.5 }}>
           Abra ou crie uma conversa para selecionar skills nesta thread.
@@ -868,13 +884,12 @@ function ConhecimentoTab({ project, files }: { project: Project; files: Workspac
   );
 }
 
-/** F7 — ferramentas instaladas: herança do projeto + sobrescrita por thread (como SkillsTab). */
-function ToolsTab({ project }: { project: Project }): JSX.Element {
-  const { tools, patchSession, refreshTools } = useApp();
+/** F7 — ferramentas instaladas: herança do projeto + sobrescrita por thread (como SkillsSection). */
+function ToolsSection({ project }: { project: Project }): JSX.Element {
+  const { tools, patchSession } = useApp();
   const session = useActiveSession();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [showNative, setShowNative] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
 
   const toggle = async (tool: ToolPackage, enabled: boolean): Promise<void> => {
     if (!session) return;
@@ -889,32 +904,8 @@ function ToolsTab({ project }: { project: Project }): JSX.Element {
     }
   };
 
-  const refresh = async (): Promise<void> => {
-    if (refreshing) return;
-    setRefreshing(true);
-    try {
-      await refreshTools();
-    } finally {
-      setRefreshing(false);
-    }
-  };
-
   return (
     <div>
-      <div className="ctx-section-title eyebrow ctx-files-head">
-        <span className="ctx-files-path">Ferramentas ativas</span>
-        <button
-          type="button"
-          className="ctx-files-refresh ctx-files-refresh--always"
-          onClick={() => void refresh()}
-          disabled={refreshing}
-          data-tip="Recarregar ferramentas instaladas (ex.: arquivos copiados manualmente)"
-          data-tip-align="right"
-          aria-label="Recarregar ferramentas instaladas"
-        >
-          <RefreshCw size={13} className={refreshing ? 'spin' : undefined} />
-        </button>
-      </div>
       {!session && (
         <p style={{ color: 'var(--faint)', fontSize: 11.5, lineHeight: 1.5 }}>
           Abra ou crie uma conversa para selecionar ferramentas nesta thread.
