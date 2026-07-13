@@ -1,0 +1,32 @@
+import { contextBridge, ipcRenderer } from 'electron';
+
+/**
+ * F13 Fase 0 — preload do applet ("sala de vidro"). Burro de propósito: só serializa a
+ * chamada e repassa por IPC ao main. TODA validação, política, gate e auditoria vivem
+ * no main (appletHost.ts) — este renderer é considerado hostil por padrão.
+ *
+ * v1 do bridge no spike: apenas `context.get()`. workspace/infer/tools/storage entram
+ * nas Fases 1–2 (docs/feature-f13-applets-governados.md §7, §14).
+ */
+
+interface BridgeResult {
+  ok: boolean;
+  value?: unknown;
+  error?: { code: string; message: string };
+}
+
+async function call(method: string, args?: unknown): Promise<unknown> {
+  const res = (await ipcRenderer.invoke('applet-bridge:call', { method, args })) as BridgeResult;
+  if (!res.ok) {
+    const err = new Error(res.error?.message ?? 'erro do bridge') as Error & { code?: string };
+    err.code = res.error?.code ?? 'BRIDGE_ERROR';
+    throw err;
+  }
+  return res.value;
+}
+
+contextBridge.exposeInMainWorld('pleiades', {
+  context: {
+    get: () => call('context.get'),
+  },
+});

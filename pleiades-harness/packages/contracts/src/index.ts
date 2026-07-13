@@ -328,7 +328,87 @@ export interface ToolConfigStatus {
   missing: string[];
 }
 
-/** Manifesto `tool.json` de um pacote de ferramenta (feature-f7 §2). */
+/* ────────────────────────────────────────────────────────────────────────────
+ * Applets governados — face visual de um ToolPackage (F13)
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+/** Tetos e defaults do bridge de applets (F13 §16.7) — fonte única para ajuste futuro. */
+export const APPLET_LIMITS = {
+  /** Teto do storage por applet declarável no manifesto (KB). */
+  storage_quota_max_kb: 1024,
+  /** Default do storage quando o manifesto omite (KB). */
+  storage_quota_default_kb: 64,
+  /** Limite de leitura de arquivo do workspace pelo bridge (MB). */
+  workspace_read_max_mb: 20,
+  /** Teto global de chamadas de inferência por minuto. */
+  inference_max_calls_per_minute: 6,
+} as const;
+
+/** Bloco `applet` do tool.json — a face visual do pacote (F13 §5). */
+export const AppletManifest = z.object({
+  /** Entrada HTML, relativa à pasta do pacote (validação anti-escape no parse). */
+  entry: z.string().min(1),
+  display: z
+    .object({
+      /** Emoji ou arquivo dentro do pacote. */
+      icon: z.string().optional(),
+      /** Agrupamento livre na galeria. */
+      category: z.string().optional(),
+    })
+    .optional(),
+  /** Ferramentas F7 invocáveis via bridge (∩ habilitadas no projeto/thread em runtime). */
+  uses_tools: z.array(z.string().regex(/^[a-z0-9_]+$/)).default([]),
+  /** Ausente = o applet não chama modelo nenhum. */
+  inference: z
+    .object({
+      /** Exibido no gate e no card. */
+      purpose: z.string().min(1),
+      max_calls_per_minute: z
+        .number()
+        .int()
+        .min(1)
+        .max(APPLET_LIMITS.inference_max_calls_per_minute * 10)
+        .default(APPLET_LIMITS.inference_max_calls_per_minute),
+    })
+    .optional(),
+  storage_quota_kb: z
+    .number()
+    .int()
+    .min(1)
+    .max(APPLET_LIMITS.storage_quota_max_kb)
+    .default(APPLET_LIMITS.storage_quota_default_kb),
+});
+export type AppletManifest = z.infer<typeof AppletManifest>;
+
+/** Card da galeria de applets de um projeto (pacotes com face applet). */
+export interface AppletSummary {
+  tool_package_id: string;
+  name: string;
+  title: string;
+  description: string;
+  version: string;
+  icon: string | null;
+  category: string | null;
+  permissions: ToolManifestPermissions;
+  has_inference: boolean;
+  /** Habilitado na thread/projeto atual? Cards desabilitados aparecem esmaecidos. */
+  enabled: boolean;
+  /** Motivo quando desabilitado (globalmente, no projeto…), para o card esmaecido. */
+  disabled_reason: string | null;
+}
+
+/** Sessão de uso de um applet aberto (F13 §9) — delimita aprovações "até fechar". */
+export interface AppletSessionInfo {
+  session_token: string;
+  applet: { tool_package_id: string; name: string; title: string; version: string };
+  capabilities: {
+    filesystem: 'none' | 'workspace_read' | 'workspace_write';
+    inference: boolean;
+    tools: string[];
+  };
+}
+
+/** Manifesto `tool.json` de um pacote de ferramenta (feature-f7 §2; face applet F13 §5). */
 export const ToolManifest = z
   .object({
     /** Nome visto pelo modelo. */
@@ -337,20 +417,49 @@ export const ToolManifest = z
     description: z.string(),
     version: z.string().default('0.0.0'),
     /** JSON Schema (subset draft-07) dos argumentos; deve ser um schema de objeto. */
-    parameters: z.record(z.unknown()),
-    execution: ToolManifestExecution,
+    parameters: z.record(z.unknown()).default({ type: 'object', properties: {} }),
+    /** Face tool (F7) — opcional quando houver face `applet` (F13 §3.1). */
+    execution: ToolManifestExecution.optional(),
+    /** Face applet (F13) — opcional quando houver `execution`. */
+    applet: AppletManifest.optional(),
     permissions: ToolManifestPermissions.default({}),
     requirements: ToolManifestRequirements.default({}),
     /** Configuração global da ferramenta, editada na UI (não vista pelo modelo). */
     config: z.record(ToolManifestConfigField).default({}),
   })
   .superRefine((manifest, ctx) => {
-    if ((manifest.parameters as { type?: unknown }).type !== 'object') {
+    if (!manifest.execution && !manifest.applet) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['execution'],
+        message: 'o pacote precisa de pelo menos uma face: "execution" (tool) ou "applet" (F13)',
+      });
+    }
+    if (manifest.execution && (manifest.parameters as { type?: unknown }).type !== 'object') {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['parameters'],
         message: 'parameters deve ser um JSON Schema com "type": "object"',
       });
+    }
+    // Rede é privilégio de face tool, e mesmo lá com gate (F13 §5): applet puro não tem rede.
+    if (manifest.applet && !manifest.execution && manifest.permissions.network) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['permissions', 'network'],
+        message: 'pacote só-applet não pode declarar network: true (F13 §5)',
+      });
+    }
+    // Entry não pode tentar escapar da pasta do pacote (checagem sintática; o host revalida).
+    if (manifest.applet) {
+      const entry = manifest.applet.entry.replace(/\\/g, '/');
+      if (entry.startsWith('/') || entry.split('/').includes('..') || entry.includes('\0')) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['applet', 'entry'],
+          message: 'applet.entry deve ser um caminho relativo dentro da pasta do pacote',
+        });
+      }
     }
   });
 export type ToolManifest = z.infer<typeof ToolManifest>;
@@ -1940,6 +2049,13 @@ export interface PleiadesClient {
   registerKnowledgeBundle(input: RegisterKnowledgeBundleInput): Promise<KnowledgeBundle>;
   /** Remove o registro (os arquivos da wiki não são tocados). */
   removeKnowledgeBundle(bundleId: string): Promise<void>;
+
+  /** Applets governados (F13) — pacotes com face applet, para a galeria do projeto. */
+  listApplets(projectId: string): Promise<AppletSummary[]>;
+  /** Abre o applet numa sessão de uso (valida habilitação, resolve capabilities). */
+  openApplet(projectId: string, appletId: string): Promise<AppletSessionInfo>;
+  /** Encerra a sessão de uso (revoga aprovações "até fechar"). */
+  closeApplet(sessionToken: string): Promise<void>;
 
   listAuditEvents(): Promise<AuditEvent[]>;
 

@@ -33,7 +33,15 @@ export default defineConfig({
   },
   preload: {
     plugins: [externalizeDepsPlugin()],
-    build: { rollupOptions: { input: resolve(dir, 'src/preload/index.ts') } },
+    build: {
+      rollupOptions: {
+        input: {
+          index: resolve(dir, 'src/preload/index.ts'),
+          // F13 — preload dedicado da "sala de vidro" dos applets (appletHost.ts).
+          applet: resolve(dir, 'src/preload/applet.ts'),
+        },
+      },
+    },
   },
   renderer: {
     root: resolve(dir, 'src/renderer'),
