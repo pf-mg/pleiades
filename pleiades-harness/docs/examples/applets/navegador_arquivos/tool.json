@@ -1,0 +1,21 @@
+{
+  "name": "navegador_arquivos",
+  "title": "Navegador de arquivos",
+  "description": "Navega pelos arquivos do workspace e mostra o conteúdo dos textos — exemplo mínimo de applet governado (F13).",
+  "version": "1.0.0",
+
+  "applet": {
+    "entry": "applet/index.html",
+    "display": {
+      "icon": "🗂️",
+      "category": "exemplo"
+    },
+    "storage_quota_kb": 8
+  },
+
+  "permissions": {
+    "filesystem": "workspace_read",
+    "network": false,
+    "runs_external_binary": false
+  }
+}
