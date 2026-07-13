@@ -38,6 +38,20 @@
       word-break: break-word; margin: 10px 0 0;
     }
     .meta { color: var(--pleiades-muted, #6a766c); font-size: 12px; }
+    #nota-box { margin-top: 16px; display: none; }
+    #nota-box label { display: block; font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--pleiades-faint, #9aa298); margin-bottom: 4px; }
+    #nota {
+      width: 100%; min-height: 64px; resize: vertical; font: inherit; padding: 8px 10px;
+      color: inherit; background: var(--pleiades-panel, #fbf9f2);
+      border: 1px solid var(--pleiades-line, #d8d0bd); border-radius: var(--pleiades-r-md, 10px);
+    }
+    #salvar {
+      margin-top: 6px; padding: 6px 14px; font: inherit; cursor: pointer;
+      color: var(--pleiades-on-accent, #fff); background: var(--pleiades-green, #1d6f52);
+      border: 0; border-radius: var(--pleiades-r-sm, 6px);
+    }
+    #salvar:disabled { opacity: 0.6; cursor: default; }
+    #nota-status { margin-left: 8px; font-size: 12px; }
     .aviso { color: var(--pleiades-amber, #b9751a); }
     .erro { color: var(--pleiades-red, #a4342b); }
   </style>
@@ -50,6 +64,12 @@
   <main>
     <div class="meta" id="status">Escolha um arquivo de texto à esquerda.</div>
     <pre id="conteudo" hidden></pre>
+    <div id="nota-box">
+      <label for="nota">Anotação sobre este arquivo (grava anotacoes-do-navegador.md via gate de escrita)</label>
+      <textarea id="nota" placeholder="ex.: revisar a cláusula 4 com o perito…"></textarea>
+      <button id="salvar" type="button">Salvar anotação</button>
+      <span id="nota-status" class="meta"></span>
+    </div>
   </main>
 
   <script>
@@ -59,7 +79,54 @@
     // conteúdo de arquivo é dado não confiável (F8/F13 §7.3).
     const $ = (id) => document.getElementById(id);
     const TEXT_EXTS = ['.md', '.txt', '.json', '.csv', '.html', '.js', '.ts', '.py', '.yml', '.yaml', '.xml', '.log'];
+    const NOTAS_ARQ = 'anotacoes-do-navegador.md';
     let ativo = null;
+    let arquivoAberto = null;
+    let notas = {}; // caminho relativo -> texto da anotação
+
+    // O arquivo de notas é dado do usuário: vive no workspace, visível e versionável
+    // (F13 §7.5). Formato: seções "## caminho" seguidas do texto.
+    function parseNotas(md) {
+      const out = {};
+      let atual = null;
+      for (const linha of md.split('\n')) {
+        const m = linha.match(/^## (.+)$/);
+        if (m) { atual = m[1].trim(); out[atual] = ''; continue; }
+        if (atual !== null) out[atual] += (out[atual] ? '\n' : '') + linha;
+      }
+      for (const k of Object.keys(out)) out[k] = out[k].trim();
+      return out;
+    }
+    function serializaNotas() {
+      const partes = ['# Anotações do navegador de arquivos', ''];
+      for (const [caminho, texto] of Object.entries(notas)) {
+        if (!texto) continue;
+        partes.push('## ' + caminho, '', texto, '');
+      }
+      return partes.join('\n');
+    }
+
+    async function salvarNota() {
+      if (!arquivoAberto) return;
+      const btn = $('salvar'), st = $('nota-status');
+      btn.disabled = true;
+      st.textContent = 'Aguardando aprovação do harness…';
+      st.className = 'meta';
+      notas[arquivoAberto] = $('nota').value.trim();
+      try {
+        // workspace.write NÃO grava direto: o harness mostra o gate (fora desta
+        // janela) e a Promise só resolve se o usuário aprovar.
+        const r = await window.pleiades.workspace.write(NOTAS_ARQ, serializaNotas());
+        st.textContent = 'Gravado (' + r.diff_stat + ')';
+      } catch (err) {
+        st.textContent = err.code === 'PERMISSION_DENIED'
+          ? 'Negado pelo usuário no gate — nada foi gravado.'
+          : 'Erro: ' + err.message + ' [' + (err.code || '?') + ']';
+        st.className = 'meta erro';
+      } finally {
+        btn.disabled = false;
+      }
+    }
 
     function ehTexto(nome) {
       const n = nome.toLowerCase();
@@ -77,6 +144,10 @@
         const r = await window.pleiades.workspace.read(rel);
         pre.textContent = r.text;
         pre.hidden = false;
+        arquivoAberto = rel;
+        $('nota').value = notas[rel] || '';
+        $('nota-status').textContent = '';
+        $('nota-box').style.display = 'block';
         status.textContent = rel + (r.truncated ? ' — TRUNCADO no limite de leitura' : '');
         if (r.truncated) status.className = 'meta aviso';
         // storage próprio do applet: lembra o último arquivo aberto (por projeto).
@@ -133,6 +204,12 @@
         render(arquivos, $('arvore'), 0);
         const ultimo = await window.pleiades.storage.get('ultimo_arquivo');
         if (ultimo) $('status').textContent = 'Último arquivo aberto aqui: ' + ultimo;
+        $('salvar').addEventListener('click', salvarNota);
+        // Carrega notas existentes (leitura não tem gate; arquivo pode não existir).
+        try {
+          const md = await window.pleiades.workspace.read(NOTAS_ARQ);
+          notas = parseNotas(md.text);
+        } catch { /* sem notas ainda */ }
       } catch (err) {
         $('status').textContent = 'Erro do bridge: ' + err.message;
         $('status').className = 'meta erro';
