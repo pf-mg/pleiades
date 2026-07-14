@@ -69,7 +69,7 @@ import {
 } from '@pleiades/contracts';
 import { OllamaClient, type ChatTurn } from '@pleiades/core/ollama';
 import { LmStudioClient } from '@pleiades/core/lmstudio';
-import { JsonStore } from '@pleiades/project-store/json-store';
+import { JsonStore, hashPackageDir } from '@pleiades/project-store/json-store';
 import {
   createKnowledgeSkeleton,
   inspectKnowledgeDir,
@@ -117,7 +117,7 @@ import { pruneToolApprovals } from './toolApprovals';
 import { dataToolsDir, describeFile, refreshView, registerView } from './analysisEngine';
 import { configuredProviderKeys, isOpenRouterKeyConfigured, isProviderKeyConfigured, setProviderKey } from './piRuntime';
 import { deleteToolSecrets, setToolSecrets, toolSecretsSet } from './toolSecrets';
-import { closeGovernedApplet, openGovernedApplet, setAppletAudit } from './appletHost';
+import { closeGovernedApplet, openGovernedApplet, setAppletAudit, setAppletInfer } from './appletHost';
 import { ServerConnector } from './serverConnector';
 import { pingHealth } from '@pleiades/core/server';
 import { readGlobalInstructions, writeGlobalInstructions, readProjectInstructions, writeProjectInstructions } from './instructions';
@@ -2003,8 +2003,44 @@ export function createRealBackend(): Backend {
       const pkg = store.listToolPackages().find((p) => p.tool_package_id === appletId);
       if (!pkg?.manifest.applet) throw new Error('Applet não encontrado.');
       if (!pkg.enabled) throw new Error('Applet desabilitado em Skills & Ferramentas.');
+      // F13 Fase 3 (A7) — pacote adulterado após instalação: hash divergente → não abre.
+      if (pkg.hash) {
+        const current = hashPackageDir(pkg.install_path);
+        if (current !== pkg.hash) {
+          store.pushAudit(
+            'applet_hash_mismatch',
+            `Applet ${pkg.name} NÃO aberto: conteúdo no disco difere do instalado ` +
+              `(sha256 ${pkg.hash.slice(0, 12)} → ${current.slice(0, 12)})`,
+            'warning',
+          );
+          throw new Error(
+            'O conteúdo deste applet mudou no disco desde a instalação (hash divergente). ' +
+              'Reinstale o pacote em Skills & Ferramentas para voltar a abri-lo.',
+          );
+        }
+      }
       setAppletAudit((kind, summary, severity) => store.pushAudit(kind, summary, severity ?? 'info'));
-      return openGovernedApplet(pkg, project);
+      // Fase 2 — inferência do applet: SEMPRE rota local (o mais restritivo por
+      // construção no MVP; rotas institucionais/Pi entram quando a política RF-017
+      // for exposta como serviço único). O applet nunca escolhe modelo nem rota.
+      setAppletInfer(async (proj, req) => {
+        const models = await ollama.listModels().catch(() => []);
+        const stored = proj.default_model;
+        const model =
+          (stored && models.some((m) => m.model_id === stored) ? stored : models[0]?.model_id) ?? null;
+        if (!model) throw new Error('Nenhum modelo local (Ollama) disponível para a rota do projeto.');
+        const turns = [
+          ...(req.system ? [{ role: 'system' as const, content: req.system }] : []),
+          ...req.messages,
+        ];
+        const text = await ollama.chatStream(model, turns as ChatTurn[], () => {});
+        return { text, route: 'local_only', model };
+      });
+      // Interseção §7.4: uses_tools ∩ pacotes habilitados (global + defaults do projeto).
+      const available = store
+        .listToolPackages()
+        .filter((t) => t.enabled && project.default_tool_ids.includes(t.tool_package_id));
+      return openGovernedApplet(pkg, project, available);
     },
     async closeApplet(sessionToken: string): Promise<void> {
       closeGovernedApplet(sessionToken);
