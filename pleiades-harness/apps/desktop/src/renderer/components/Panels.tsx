@@ -642,6 +642,11 @@ function ToolCard({ tool }: { tool: ToolPackage }): JSX.Element {
           <span className="tag" style={{ fontSize: 10 }}>
             {tool.origin}
           </span>
+          {tool.manifest.applet && (
+            <span className="tag" style={{ fontSize: 10 }} title="Pacote com face visual (F13) — abra pelo launcher de applets na conversa">
+              applet{!tool.manifest.execution ? ' (só visual)' : ''}
+            </span>
+          )}
           {tool.hash && (
             <span className="mono" title={`sha256 ${tool.hash}`} style={{ fontSize: 10.5, color: 'var(--faint)' }}>
               sha256 {tool.hash.slice(0, 12)}
@@ -1118,13 +1123,45 @@ function InstallPackageForm({ onClose }: { onClose: () => void }): JSX.Element {
 /* ── Atividade ───────────────────────────────────────────────────────────── */
 export function ActivityPanel(): JSX.Element {
   const { audit } = useApp();
+  // F13 Fase 3 — trilha filtrável: applets geram eventos com kind "applet_*".
+  const [scope, setScope] = useState<'todos' | 'applets'>('todos');
+  const [query, setQuery] = useState('');
+  const q = query.trim().toLowerCase();
+  const filtered = audit.filter((e) => {
+    if (scope === 'applets' && !e.kind.startsWith('applet')) return false;
+    if (q && !`${e.kind} ${e.summary}`.toLowerCase().includes(q)) return false;
+    return true;
+  });
   return (
     <div className="panel-view">
       <div className="pv-inner">
         <PanelHead title="Atividade e auditoria local" desc="Eventos de segurança e permissões. No MVP o conteúdo técnico pode ficar em claro; com redação ativa, payloads sensíveis não são capturados." />
+        <div style={{ display: 'flex', gap: 8, marginBottom: 10, alignItems: 'center' }}>
+          <button className="btn ghost sm" data-on={scope === 'todos'} onClick={() => setScope('todos')}>
+            Tudo
+          </button>
+          <button
+            className="btn ghost sm"
+            data-on={scope === 'applets'}
+            title="Só eventos gerados por applets (abertura, escrita, inferência, negativas)"
+            onClick={() => setScope('applets')}
+          >
+            Applets
+          </button>
+          <input
+            type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Filtrar por texto (ex.: nome do applet, arquivo…)"
+            style={{ flex: 1, maxWidth: 360 }}
+          />
+        </div>
         <div className="card">
           <div className="timeline">
-            {audit.map((e) => (
+            {filtered.length === 0 && (
+              <p style={{ color: 'var(--faint)', fontSize: 12.5 }}>Nenhum evento para este filtro.</p>
+            )}
+            {filtered.map((e) => (
               <div className="tl-item" key={e.event_id} data-sev={e.severity}>
                 <span className="tl-dot" />
                 <div className="tl-body">

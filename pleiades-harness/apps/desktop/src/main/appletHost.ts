@@ -1,14 +1,15 @@
+import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { app, BrowserWindow, ipcMain, nativeTheme, protocol, session } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme, protocol, session } from 'electron';
 import type { Session } from 'electron';
 import type { AppletSessionInfo, AuditEvent, Project, ToolPackage } from '@pleiades/contracts';
 import { APPLET_LIMITS } from '@pleiades/contracts';
-import { listWorkspaceFiles, readMention } from '@pleiades/project-store/fs-workspace';
-import { APPLET_CSP, APPLET_SCHEME, contentTypeFor, isHtmlPath, resolveAppletFile } from './appletProtocol';
+import { listWorkspaceFiles, readMention, writeWorkspaceFile, resolveRoot } from '@pleiades/project-store/fs-workspace';
+import { APPLET_CSP, APPLET_SCHEME, contentTypeFor, diffStat, isBridgeMethod, isHtmlPath, parseBridgeArgs, resolveAppletFile } from './appletProtocol';
 
 /**
  * F13 Fase 0 — spike do host de applets (docs/feature-f13-applets-governados.md §6, §14).
@@ -44,6 +45,16 @@ interface AppletUseSession {
   project: Project;
   capabilities: AppletSessionInfo['capabilities'];
   win: BrowserWindow;
+  /** Fase 2 — aprovações "até fechar o applet" (F13 §16.3): escrita por arquivo. */
+  writeGrants: Set<string>;
+  /** Fase 2 — gate de inferência aprovado nesta sessão de uso? */
+  inferApproved: boolean;
+  /** Timestamps (ms) das chamadas de inferência, para o rate limit por minuto. */
+  inferTimes: number[];
+  /** Fase 2 — grants de rede por tool (espelha sessionNetworkGrants da F7 Fase 3). */
+  networkGrants: Set<string>;
+  /** Ferramentas F7 invocáveis: uses_tools ∩ habilitadas no projeto (resolvido ao abrir). */
+  tools: Map<string, ToolPackage>;
 }
 
 /** Sessões de uso ativas, por token (delimitam aprovações "até fechar" — F13 §9). */
@@ -51,6 +62,48 @@ const useSessions = new Map<string, AppletUseSession>();
 
 type AuditFn = (kind: string, summary: string, severity?: AuditEvent['severity']) => void;
 let auditFn: AuditFn = () => {};
+
+/** Inferência local governada, injetada pelo realBackend (rota resolvida pela política). */
+type InferFn = (
+  project: Project,
+  req: { system?: string; messages: { role: 'user' | 'assistant'; content: string }[] },
+) => Promise<{ text: string; route: string; model: string }>;
+let inferFn: InferFn | null = null;
+export function setAppletInfer(fn: InferFn): void {
+  inferFn = fn;
+}
+
+/** Janela do harness onde os gates renderizam — NUNCA a janela do applet (§3.5). */
+function harnessWindow(s: AppletUseSession): BrowserWindow | undefined {
+  return BrowserWindow.getAllWindows().find((w) => !w.isDestroyed() && w !== s.win);
+}
+
+/**
+ * Gate nativo do harness (Fase 2): diálogo modal na janela principal, fora da sala de
+ * vidro. A unificação com a UI de gates da conversa (cards com diff completo) é
+ * polimento da Fase 3 — o invariante §8.2.5 (gate fora da webview) vale desde já.
+ */
+async function askGate(
+  s: AppletUseSession,
+  opts: { title: string; message: string; detail: string; sessionLabel?: string },
+): Promise<'once' | 'session' | 'deny'> {
+  const parent = harnessWindow(s);
+  const buttons = ['Negar', 'Permitir uma vez'];
+  if (opts.sessionLabel) buttons.push(opts.sessionLabel);
+  const result = parent
+    ? await dialog.showMessageBox(parent, {
+        type: 'warning',
+        title: opts.title,
+        message: opts.message,
+        detail: opts.detail,
+        buttons,
+        defaultId: 0,
+        cancelId: 0,
+        noLink: true,
+      })
+    : { response: 0 };
+  return result.response === 2 ? 'session' : result.response === 1 ? 'once' : 'deny';
+}
 
 function bridgeError(code: string, message: string): { ok: false; error: { code: string; message: string } } {
   return { ok: false, error: { code, message } };
@@ -251,9 +304,15 @@ function registerBridgeIpc(): void {
   });
 }
 
-/** Bridge v1 de leitura (F13 §7, Fase 1). Fail closed: tudo que não está aqui, erro. */
-function handleGovernedCall(s: AppletUseSession, method: unknown, args: unknown): unknown {
-  const a = (args ?? {}) as Record<string, unknown>;
+/** Bridge v1 (F13 §7). Fail closed: tudo que não está aqui, erro estruturado. */
+async function handleGovernedCall(s: AppletUseSession, method: unknown, args: unknown): Promise<unknown> {
+  // Fase 3 — validação zod por método (fail closed) ANTES de tocar qualquer recurso.
+  if (!isBridgeMethod(method)) {
+    return bridgeError('METHOD_NOT_FOUND', `método desconhecido: ${String(method)}`);
+  }
+  const validated = parseBridgeArgs(method, args);
+  if (!validated.ok) return bridgeError('INVALID_ARGS', validated.message);
+  const a = validated.args;
   switch (method) {
     case 'context.get':
       return {
@@ -330,6 +389,149 @@ function handleGovernedCall(s: AppletUseSession, method: unknown, args: unknown)
       return { ok: true, value: Object.keys(bucket) };
     }
 
+    /* ── Fase 2 — escrita gated com aprovação por arquivo+applet+sessão (§7.2) ── */
+    case 'workspace.write': {
+      if (s.capabilities.filesystem !== 'workspace_write') {
+        auditFn('applet_denied', `Applet ${s.pkg.name}: workspace.write negado (manifesto: ${s.capabilities.filesystem})`, 'warning');
+        return bridgeError('PERMISSION_DENIED', 'este applet não declara workspace_write');
+      }
+      const rel = a.path;
+      const content = a.content;
+      if (typeof rel !== 'string' || !rel.trim() || rel.includes('\0') || typeof content !== 'string') {
+        return bridgeError('INVALID_ARGS', 'workspace.write exige { path: string, content: string }');
+      }
+      const before = readMention(s.project.root_path, rel, APPLET_LIMITS.workspace_read_max_mb * 1024 * 1024);
+      const stat = diffStat(before.ok ? before.text : '', content);
+      if (!s.writeGrants.has(rel)) {
+        const answer = await askGate(s, {
+          title: 'Applet quer gravar arquivo',
+          message: `O applet "${s.pkg.title}" quer gravar ${rel}`,
+          detail: `Projeto: ${s.project.name}\nMudança: ${stat}${before.ok ? '' : '\n(arquivo novo)'}\n\nO gate é do harness — o applet não consegue desenhar este diálogo.`,
+          sessionLabel: 'Permitir neste arquivo até fechar o applet',
+        });
+        if (answer === 'deny') {
+          auditFn('applet_write_denied', `Applet ${s.pkg.name}: escrita em ${rel} NEGADA pelo usuário`, 'notice');
+          return bridgeError('PERMISSION_DENIED', 'o usuário negou a escrita');
+        }
+        if (answer === 'session') s.writeGrants.add(rel);
+      }
+      try {
+        writeWorkspaceFile(s.project.root_path, rel, content);
+      } catch (err) {
+        auditFn('applet_denied', `Applet ${s.pkg.name}: escrita bloqueada (${(err as Error).message})`, 'warning');
+        return bridgeError('OUT_OF_WORKSPACE', (err as Error).message);
+      }
+      auditFn('applet_write', `Applet ${s.pkg.name} gravou ${rel} (${stat})`, 'notice');
+      return { ok: true, value: { path: rel, diff_stat: stat } };
+    }
+
+    /* ── Fase 2 — inferência governada (§7.3): gate na 1ª chamada + rate limit ── */
+    case 'infer': {
+      if (!s.capabilities.inference || !s.pkg.manifest.applet?.inference) {
+        return bridgeError('PERMISSION_DENIED', 'este applet não declara inferência no manifesto');
+      }
+      if (!inferFn) return bridgeError('ROUTE_UNAVAILABLE', 'inferência indisponível neste harness');
+      const messages = a.messages;
+      if (!Array.isArray(messages) || messages.length === 0) {
+        return bridgeError('INVALID_ARGS', 'infer exige { messages: [{role, content}] }');
+      }
+      const limit = Math.min(
+        s.pkg.manifest.applet.inference.max_calls_per_minute,
+        APPLET_LIMITS.inference_max_calls_per_minute,
+      );
+      const now = Date.now();
+      s.inferTimes = s.inferTimes.filter((t) => now - t < 60_000);
+      if (s.inferTimes.length >= limit) {
+        return bridgeError('RATE_LIMITED', `limite de ${limit} chamadas/min atingido`);
+      }
+      if (!s.inferApproved) {
+        const answer = await askGate(s, {
+          title: 'Applet quer usar IA',
+          message: `O applet "${s.pkg.title}" quer usar inferência`,
+          detail: `Propósito declarado: ${s.pkg.manifest.applet.inference.purpose}\nProjeto: ${s.project.name} (perfil ${s.project.secrecy_profile})\nRota: resolvida pela política do projeto (local).\nVale até fechar o applet, com teto de ${limit} chamadas/min.`,
+          sessionLabel: 'Permitir até fechar o applet',
+        });
+        if (answer === 'deny') {
+          auditFn('applet_infer_denied', `Applet ${s.pkg.name}: inferência NEGADA pelo usuário`, 'notice');
+          return bridgeError('PERMISSION_DENIED', 'o usuário negou o uso de IA');
+        }
+        s.inferApproved = answer === 'session';
+      }
+      s.inferTimes.push(now);
+      try {
+        const req = {
+          system: typeof a.system === 'string' ? a.system : undefined,
+          messages: (messages as { role: string; content: string }[])
+            .filter((m) => (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
+            .map((m) => ({ role: m.role as 'user' | 'assistant', content: m.content })),
+        };
+        const started = Date.now();
+        const out = await inferFn(s.project, req);
+        auditFn(
+          'applet_infer',
+          `Applet ${s.pkg.name}: inferência via ${out.route}/${out.model} ` +
+            `(${req.messages.reduce((n, m) => n + m.content.length, 0)}→${out.text.length} chars, ${Date.now() - started}ms)`,
+        );
+        return { ok: true, value: { text: out.text, route: out.route, model: out.model } };
+      } catch (err) {
+        return bridgeError('INFER_ERROR', (err as Error).message);
+      }
+    }
+
+    /* ── Fase 2 — tools.run (§7.4): interseção de habilitação + gates da tool ── */
+    case 'tools.run': {
+      const name = a.name;
+      if (typeof name !== 'string' || !s.capabilities.tools.includes(name)) {
+        auditFn('applet_denied', `Applet ${s.pkg.name}: tools.run('${String(name)}') fora da interseção habilitada`, 'warning');
+        return bridgeError('TOOL_NOT_ENABLED', `ferramenta não habilitada para este applet: ${String(name)}`);
+      }
+      const tool = s.tools.get(name);
+      if (!tool?.manifest.execution) return bridgeError('TOOL_NOT_ENABLED', 'ferramenta sem face executável');
+      const params = (a.args ?? {}) as Record<string, unknown>;
+      if (typeof params !== 'object' || Array.isArray(params)) {
+        return bridgeError('INVALID_ARGS', 'tools.run exige { name, args: object }');
+      }
+      const schema = tool.manifest.parameters as { required?: string[] };
+      for (const req of schema.required ?? []) {
+        if (!(req in params)) return bridgeError('INVALID_ARGS', `argumento obrigatório ausente: ${req}`);
+      }
+      // Os gates da PRÓPRIA tool valem (o applet não lava permissão): escrita a cada
+      // chamada; rede uma vez por sessão de uso (espelha sessionNetworkGrants F7 F3).
+      if (tool.manifest.permissions.filesystem === 'workspace_write') {
+        const answer = await askGate(s, {
+          title: 'Ferramenta quer escrever no workspace',
+          message: `"${tool.title}" (chamada pelo applet ${s.pkg.title}) pode escrever no workspace`,
+          detail: `Permissão workspace_write declarada no manifesto de ${tool.name}.`,
+        });
+        if (answer === 'deny') {
+          auditFn('applet_tool_denied', `Applet ${s.pkg.name}: escrita da tool ${tool.name} negada`, 'notice');
+          return bridgeError('PERMISSION_DENIED', 'o usuário negou a escrita da ferramenta');
+        }
+      }
+      if (tool.manifest.permissions.network && !s.networkGrants.has(tool.name)) {
+        const answer = await askGate(s, {
+          title: 'Ferramenta quer acessar a rede',
+          message: `"${tool.title}" (chamada pelo applet ${s.pkg.title}) quer acessar a rede`,
+          detail: `Permissão network declarada no manifesto de ${tool.name}.`,
+          sessionLabel: 'Permitir até fechar o applet',
+        });
+        if (answer === 'deny') {
+          auditFn('applet_tool_denied', `Applet ${s.pkg.name}: rede da tool ${tool.name} negada`, 'notice');
+          return bridgeError('PERMISSION_DENIED', 'o usuário negou o acesso à rede');
+        }
+        if (answer === 'session') s.networkGrants.add(tool.name);
+      }
+      try {
+        const started = Date.now();
+        const result = await runToolSubprocess(tool, params, resolveRoot(s.project.root_path));
+        auditFn('applet_tool_run', `Applet ${s.pkg.name} executou ${tool.name} (${Date.now() - started}ms)`, 'notice');
+        return { ok: true, value: { result } };
+      } catch (err) {
+        auditFn('applet_tool_error', `Applet ${s.pkg.name}: ${tool.name} falhou — ${(err as Error).message}`, 'warning');
+        return bridgeError('TOOL_ERROR', (err as Error).message);
+      }
+    }
+
     default:
       return bridgeError('METHOD_NOT_FOUND', `método desconhecido: ${String(method)}`);
   }
@@ -338,6 +540,89 @@ function handleGovernedCall(s: AppletUseSession, method: unknown, args: unknown)
 /* ────────────────────────────────────────────────────────────────────────────
  * F13 Fase 1 — abertura/fechamento governados (chamados pelo realBackend)
  * ──────────────────────────────────────────────────────────────────────────── */
+
+/**
+ * Executor de tool para o bridge (Fase 2) — mesma semântica do shim F7
+ * (pleiadesToolsExtension.executeSubprocess): path_arguments boundary-checked,
+ * tokens do command resolvidos na pasta da tool, ambiente mínimo, args via stdin.
+ */
+async function runToolSubprocess(
+  tool: ToolPackage,
+  params: Record<string, unknown>,
+  workspaceRoot: string,
+): Promise<unknown> {
+  const exec = tool.manifest.execution!;
+  if (exec.kind !== 'subprocess') throw new Error("execution.kind 'http' é reservado");
+  for (const argName of exec.path_arguments) {
+    const value = params[argName];
+    if (typeof value !== 'string' || !value) continue;
+    const cleaned = value.startsWith('@') ? value.slice(1) : value;
+    const target = resolve(workspaceRoot, cleaned);
+    if (target !== workspaceRoot && !target.startsWith(workspaceRoot + '/')) {
+      throw new Error(`Caminho fora do workspace bloqueado: ${value}`);
+    }
+    if (cleaned !== value) params[argName] = cleaned;
+  }
+  const [program, ...rest] = exec.command;
+  if (!program) throw new Error('Manifesto sem comando executável.');
+  const argv = rest.map((token) => {
+    const inToolDir = join(tool.install_path, token);
+    return existsSync(inToolDir) ? inToolDir : token;
+  });
+  return new Promise((resolvePromise, reject) => {
+    const child = spawn(program, argv, {
+      cwd: workspaceRoot,
+      env: {
+        PATH: process.env.PATH ?? '',
+        HOME: process.env.HOME ?? '',
+        LANG: process.env.LANG ?? '',
+        TMPDIR: process.env.TMPDIR ?? '',
+      },
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    let stdout = '';
+    let stderr = '';
+    let settled = false;
+    const finish = (fn: () => void): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      fn();
+    };
+    const timer = setTimeout(() => {
+      child.kill('SIGKILL');
+      finish(() => reject(new Error(`Ferramenta "${tool.name}" excedeu ${exec.timeout_seconds}s.`)));
+    }, Math.max(1, exec.timeout_seconds) * 1000);
+    child.stdout.on('data', (c: Buffer) => { stdout += c.toString(); });
+    child.stderr.on('data', (c: Buffer) => { stderr += c.toString(); });
+    child.on('error', (err: Error) => finish(() => reject(new Error(`Não foi possível executar "${program}": ${err.message}`))));
+    child.on('close', (code: number | null) => {
+      finish(() => {
+        if (code !== 0) {
+          reject(new Error(`Ferramenta "${tool.name}" falhou (exit ${code ?? '?'}): ${stderr.slice(-500) || 'sem stderr'}`));
+          return;
+        }
+        const text = stdout.trim();
+        if (exec.output === 'json') {
+          try {
+            resolvePromise(JSON.parse(text));
+          } catch {
+            reject(new Error(`Saída não é JSON válido: ${text.slice(0, 200)}`));
+          }
+        } else {
+          resolvePromise(text);
+        }
+      });
+    });
+    try {
+      child.stdin.write(JSON.stringify({ arguments: params, workspace_root: workspaceRoot, config: {} }));
+      child.stdin.end();
+    } catch (err) {
+      child.kill('SIGKILL');
+      finish(() => reject(new Error(`Falha ao enviar argumentos: ${(err as Error).message}`)));
+    }
+  });
+}
 
 export function setAppletAudit(fn: AuditFn): void {
   auditFn = fn;
@@ -353,7 +638,7 @@ function protocolHostFor(pkg: ToolPackage): string {
  * mais restritivo: no MVP de leitura, filesystem vem do manifesto, inferência e tools
  * ficam fechadas (entram na Fase 2 com gates).
  */
-export function openGovernedApplet(pkg: ToolPackage, project: Project): AppletSessionInfo {
+export function openGovernedApplet(pkg: ToolPackage, project: Project, availableTools: ToolPackage[] = []): AppletSessionInfo {
   const face = pkg.manifest.applet;
   if (!face) throw new Error(`o pacote ${pkg.name} não tem face applet`);
   const entryFile = join(pkg.install_path, face.entry);
@@ -365,10 +650,14 @@ export function openGovernedApplet(pkg: ToolPackage, project: Project): AppletSe
   appletRoots.set(host, pkg.install_path);
 
   const token = `apuse_${randomUUID()}`;
+  // Interseção uses_tools ∩ habilitadas (calculada pelo realBackend) — §7.4.
+  const usable = availableTools.filter(
+    (t) => face.uses_tools.includes(t.manifest.name) && t.enabled && t.manifest.execution?.kind === 'subprocess',
+  );
   const capabilities: AppletSessionInfo['capabilities'] = {
     filesystem: pkg.manifest.permissions.filesystem,
-    inference: false, // Fase 2 (gate de primeira chamada + rate limit)
-    tools: [], // Fase 2 (interseção manifesto ∩ habilitadas na thread)
+    inference: !!face.inference && !!inferFn,
+    tools: usable.map((t) => t.manifest.name),
   };
 
   const win = openAppletWindow(host, face.entry);
@@ -376,7 +665,11 @@ export function openGovernedApplet(pkg: ToolPackage, project: Project): AppletSe
   const wcId = win.webContents.id;
   bridgeSenders.set(wcId, { appletId: host, sessionToken: token });
 
-  const s: AppletUseSession = { token, pkg, project, capabilities, win };
+  const s: AppletUseSession = {
+    token, pkg, project, capabilities, win,
+    writeGrants: new Set(), inferApproved: false, inferTimes: [],
+    networkGrants: new Set(), tools: new Map(usable.map((t) => [t.manifest.name, t])),
+  };
   useSessions.set(token, s);
   win.on('closed', () => {
     if (useSessions.delete(token)) {
