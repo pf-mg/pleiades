@@ -1948,8 +1948,12 @@ export interface PleiadesClient {
    * (projeto) ou `~/.pleiades/pi-standalone/pasted-images/` (avulsa) e devolve o attachment.
    */
   savePastedImage(sessionId: string, bytesBase64: string, mimeType: string): Promise<ImageAttachment>;
-  /** F11 — remove do disco uma imagem colada ainda não enviada (chip removido antes do envio). */
-  discardPastedImage(imageId: string): Promise<void>;
+  /**
+   * F11 — remove do disco uma imagem colada ainda não enviada (chip removido antes do envio).
+   * `origin` permite localizar o arquivo quando a imagem veio de um rascunho restaurado após
+   * reinício do app (o mapa em memória image_id→path não sobrevive entre execuções).
+   */
+  discardPastedImage(imageId: string, origin?: { session_id: string; relative_path: string }): Promise<void>;
   /**
    * F11 — lê uma imagem colada de volta como data URL, para a miniatura no histórico após
    * reload (o renderer sandboxado não lê o disco). Null quando o arquivo não existe mais.

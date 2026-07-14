@@ -1560,9 +1560,21 @@ export function createRealBackend(): Backend {
       };
     },
 
-    async discardPastedImage(imageId: string): Promise<void> {
-      const abs = pastedImageAbsPaths.get(imageId);
+    async discardPastedImage(imageId: string, origin?: { session_id: string; relative_path: string }): Promise<void> {
+      let abs = pastedImageAbsPaths.get(imageId);
       pastedImageAbsPaths.delete(imageId);
+      if (!abs && origin) {
+        // Rascunho restaurado após reinício: o mapa em memória não tem o path — resolve
+        // pelo mesmo esquema (e validações) do readPastedImage.
+        const session = store.getSession(origin.session_id);
+        const rel = origin.relative_path;
+        if (session && rel.trim() && !rel.includes('\0')) {
+          const base = resolvePath(pastedImageBase(session).baseDir);
+          const target = resolvePath(base, rel);
+          const relCheck = relativePathFs(base, target);
+          if (relCheck && !relCheck.startsWith('..') && !isAbsolute(relCheck)) abs = target;
+        }
+      }
       if (!abs) return;
       try {
         unlinkSync(abs);

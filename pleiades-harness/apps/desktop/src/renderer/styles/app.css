@@ -293,6 +293,10 @@ select {
 .project-menu:has(.popover) .project-menu-trigger {
   opacity: 1;
 }
+/* com o menu aberto, o tooltip do gatilho cobriria o popover — esconde */
+.project-menu:has(.popover) .project-menu-trigger::after {
+  display: none;
+}
 .project-menu-trigger:hover {
   color: var(--ink-soft);
   background: color-mix(in srgb, var(--ink) 8%, transparent);
@@ -383,7 +387,13 @@ select {
   grid-template-rows: 0fr;
 }
 .project-children > div {
+  /* o clip é necessário só para a animação de colapso; aberto, precisa ficar
+     visível para não recortar popovers (menu ⋮ das conversas) que escapam
+     do contêiner quando a lista é curta */
   overflow: hidden;
+}
+.project-children[data-open='true'] > div {
+  overflow: visible;
 }
 
 /* session row + menu hover-revelado (mesmo padrão do project-row), à esquerda do horário */
@@ -1913,7 +1923,9 @@ pre.data-sql {
 }
 .popover {
   position: absolute;
-  z-index: 40;
+  /* acima dos tooltips [data-tip] (z 80) e de qualquer conteúdo/sticky da
+     sidebar; abaixo de modais e do gate (z 100) */
+  z-index: 90;
   margin-top: 8px;
   width: 392px;
   max-height: min(70vh, 560px);
