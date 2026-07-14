@@ -749,7 +749,10 @@ select {
 .msg {
   display: grid;
   gap: 7px;
-  animation: rise 0.26s var(--ease) both;
+  /* backwards (não both): fill "both" mantém a animação aplicada para sempre,
+     criando um stacking context permanente que joga menus flutuantes para trás
+     das mensagens seguintes */
+  animation: rise 0.26s var(--ease) backwards;
 }
 /* per-message action bar (copy, …), bottom-right, revealed on hover/focus — like Claude/ChatGPT */
 .msg-actions {
@@ -1010,7 +1013,20 @@ select {
   background: var(--raise);
   box-shadow: var(--shadow-soft);
 }
+/* ponte invisível cobrindo o vão de 5px até o botão, para o hover não cair */
+.file-ref-copy-menu::before {
+  content: '';
+  position: absolute;
+  top: -6px;
+  left: 0;
+  right: 0;
+  height: 6px;
+}
+/* .chip button aplica display:grid + place-items:center; dentro de chips o
+   item do submenu precisa voltar a alinhar à esquerda */
+.chip .file-ref-copy-item,
 .file-ref-copy-item {
+  display: block;
   border: 0;
   border-radius: var(--r-xs);
   background: transparent;

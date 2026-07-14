@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type MouseEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { Check, Copy, ExternalLink, FolderSearch } from 'lucide-react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -278,6 +278,24 @@ export function WorkspaceFileActions({
   const canOpenNative = typeof window !== 'undefined' && !!window.pleiades?.openWorkspacePath;
   const [copyMenuOpen, setCopyMenuOpen] = useState(false);
   const [copied, setCopied] = useState(false);
+  const closeTimerRef = useRef<number | null>(null);
+
+  const cancelCloseTimer = (): void => {
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  };
+
+  const scheduleClose = (): void => {
+    cancelCloseTimer();
+    closeTimerRef.current = window.setTimeout(() => {
+      closeTimerRef.current = null;
+      setCopyMenuOpen(false);
+    }, 350);
+  };
+
+  useEffect(() => cancelCloseTimer, []);
 
   const fileName = relativePath.split('/').filter(Boolean).pop() ?? relativePath;
   const fullPath = `${trimTrailingSlash(rootPath)}/${relativePath}`;
@@ -328,7 +346,8 @@ export function WorkspaceFileActions({
     <span
       className={className}
       aria-hidden={false}
-      onMouseLeave={() => setCopyMenuOpen(false)}
+      onMouseEnter={cancelCloseTimer}
+      onMouseLeave={scheduleClose}
     >
       <span className="file-ref-copy">
         <button
