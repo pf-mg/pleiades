@@ -71,7 +71,7 @@ function ipcClient(bridge: PleiadesBridge): PleiadesClient {
     deleteMessagesFrom: (sessionId, messageId) => inv('deleteMessagesFrom', sessionId, messageId),
     sendMessage: (input) => inv('sendMessage', input),
     savePastedImage: (sessionId, bytesBase64, mimeType) => inv('savePastedImage', sessionId, bytesBase64, mimeType),
-    discardPastedImage: (imageId) => inv('discardPastedImage', imageId),
+    discardPastedImage: (imageId, origin) => inv('discardPastedImage', imageId, origin),
     readPastedImage: (sessionId, relativePath) => inv('readPastedImage', sessionId, relativePath),
     stopGeneration: (sessionId) => inv('stopGeneration', sessionId),
     summarizeAndContinue: (id) => inv('summarizeAndContinue', id),

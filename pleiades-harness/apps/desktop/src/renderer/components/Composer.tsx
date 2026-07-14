@@ -9,6 +9,39 @@ import { ContextMeter } from './Handoff';
 import { ModelSelector } from './ModelSelector';
 import { TemplateFormModal, effectiveFields } from './TemplateForm';
 
+/* Rascunho por conversa: texto + menções + imagens coladas sobrevivem à troca
+   de sessão e ao fechamento do app (localStorage do Electron é persistente em
+   disco). As imagens em si já vivem em arquivo (savePastedImage); o rascunho
+   guarda só os metadados (ImageAttachment) e a miniatura se rehidrata via
+   readPastedImage, como no histórico. */
+const DRAFT_PREFIX = 'pleiades.composer-draft.';
+
+type ComposerDraft = { text: string; mentions: FileMention[]; images: ImageAttachment[] };
+
+function readDraft(sessionId: string): ComposerDraft | null {
+  try {
+    const raw = localStorage.getItem(DRAFT_PREFIX + sessionId);
+    if (!raw) return null;
+    const d = JSON.parse(raw) as Partial<ComposerDraft>;
+    if (typeof d.text !== 'string' || !Array.isArray(d.mentions)) return null;
+    return { text: d.text, mentions: d.mentions, images: Array.isArray(d.images) ? d.images : [] };
+  } catch {
+    return null;
+  }
+}
+
+function writeDraft(sessionId: string, draft: ComposerDraft): void {
+  try {
+    if (!draft.text.trim() && draft.mentions.length === 0 && draft.images.length === 0) {
+      localStorage.removeItem(DRAFT_PREFIX + sessionId);
+    } else {
+      localStorage.setItem(DRAFT_PREFIX + sessionId, JSON.stringify(draft));
+    }
+  } catch {
+    // storage cheio/indisponível: rascunho segue só em memória
+  }
+}
+
 export function Composer(): JSX.Element {
   const { sendMessage, stopGeneration, generatingSessions, templates, pendingInsert, clearPendingInsert, useTemplate, models } =
     useApp();
@@ -61,16 +94,47 @@ export function Composer(): JSX.Element {
     return () => ro.disconnect();
   }, []);
 
+  // Rascunho: espelhos em ref para gravar o estado da sessão anterior no momento
+  // exato da troca (o debounce por efeito já cobre a digitação normal).
+  const textRef = useRef(text);
+  textRef.current = text;
+  const mentionsRef = useRef(mentions);
+  mentionsRef.current = mentions;
+  const imagesRef = useRef(images);
+  imagesRef.current = images;
+  // id da sessão cujo rascunho já foi carregado — evita gravar texto da sessão
+  // antiga sob a chave da nova no commit em que a troca acontece.
+  const draftSessionRef = useRef<string | null>(null);
+
   useEffect(() => {
-    setMentions([]);
-    setText('');
+    // grava o rascunho da sessão que está sendo deixada (imagens incluídas —
+    // os arquivos ficam no disco e voltam como chips quando a sessão reabrir)
+    if (draftSessionRef.current && draftSessionRef.current !== session?.session_id) {
+      writeDraft(draftSessionRef.current, {
+        text: textRef.current,
+        mentions: mentionsRef.current,
+        images: imagesRef.current,
+      });
+    }
+    draftSessionRef.current = session?.session_id ?? null;
+    // restaura o rascunho da sessão que está entrando
+    const draft = session ? readDraft(session.session_id) : null;
+    setText(draft?.text ?? '');
+    setMentions(draft?.mentions ?? []);
+    setImages(draft?.images ?? []);
     setTplPicker({ open: false, query: '', index: 0 });
-    // Imagens coladas e não enviadas na sessão anterior viram lixo em disco — descarta.
-    setImages((prev) => {
-      for (const img of prev) void getClient().discardPastedImage(img.image_id);
-      return [];
-    });
+    requestAnimationFrame(autosize);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session?.session_id]);
+
+  // Auto-grava o rascunho a cada edição. Deps sem session_id de propósito: no
+  // commit da troca de sessão o texto ainda é o antigo — só o efeito acima pode
+  // decidir onde gravá-lo. Aqui só grava quando o texto/menções mudam de fato,
+  // e nesse ponto draftSessionRef já aponta para a sessão dona do conteúdo.
+  useEffect(() => {
+    if (draftSessionRef.current) writeDraft(draftSessionRef.current, { text, mentions, images });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [text, mentions, images]);
 
   useEffect(() => {
     return () => {
@@ -186,7 +250,13 @@ export function Composer(): JSX.Element {
   };
 
   const removeImage = (imageId: string): void => {
-    void getClient().discardPastedImage(imageId);
+    // origin cobre o caso de rascunho restaurado após reinício do app, quando o
+    // backend não tem mais o path desta imagem em memória
+    const img = images.find((i) => i.image_id === imageId);
+    void getClient().discardPastedImage(
+      imageId,
+      session && img ? { session_id: session.session_id, relative_path: img.relative_path } : undefined,
+    );
     setImages((prev) => prev.filter((i) => i.image_id !== imageId));
   };
 

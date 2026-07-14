@@ -613,6 +613,23 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
 
   const deleteSession = useCallback(
     async (id: string) => {
+      // rascunho do composer da sessão excluída não deve sobrar no storage,
+      // e imagens coladas ainda não enviadas não devem sobrar no disco
+      // (descarte antes do deleteSession: o fallback por origin do backend
+      // precisa da sessão ainda existente para resolver o caminho)
+      try {
+        const key = `pleiades.composer-draft.${id}`;
+        const raw = localStorage.getItem(key);
+        if (raw) {
+          const draft = JSON.parse(raw) as { images?: { image_id: string; relative_path: string }[] };
+          for (const img of draft.images ?? []) {
+            void client.discardPastedImage(img.image_id, { session_id: id, relative_path: img.relative_path });
+          }
+        }
+        localStorage.removeItem(key);
+      } catch {
+        /* storage indisponível/corrompido: sem rascunho a limpar */
+      }
       await client.deleteSession(id);
       setSessions((prev) => {
         const next = prev.filter((s) => s.session_id !== id);
