@@ -2400,6 +2400,48 @@ pre.data-sql {
   font-size: 11px;
   color: var(--muted);
 }
+.skill-row .si .ti {
+  display: flex;
+  gap: 7px;
+  align-items: baseline;
+  min-width: 0;
+}
+.skill-row .si .ti b {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.skill-row .si .res-version {
+  font-size: 11px;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+.skill-row .si .res-status {
+  font-size: 11px;
+  white-space: nowrap;
+}
+.skill-row .si .res-desc {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--faint);
+}
+
+/* aba Recursos — folders colapsáveis de Skills e Ferramentas */
+.res-folder-head {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  width: 100%;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+.res-folder-body {
+  padding-left: 14px;
+}
 
 /* toggle switch */
 .toggle {

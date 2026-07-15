@@ -463,6 +463,9 @@ const PROJECT_FIELD_BY_KIND: Record<SkillPackage['kind'], keyof Pick<Project, 'd
 function RecursosTab({ project }: { project: Project }): JSX.Element {
   const { refreshSkills, refreshTools } = useApp();
   const [refreshing, setRefreshing] = useState(false);
+  const [query, setQuery] = useState('');
+  const [skillsOpen, setSkillsOpen] = useState(true);
+  const [toolsOpen, setToolsOpen] = useState(true);
 
   const refresh = async (): Promise<void> => {
     if (refreshing) return;
@@ -490,16 +493,60 @@ function RecursosTab({ project }: { project: Project }): JSX.Element {
           <RefreshCw size={13} className={refreshing ? 'spin' : undefined} />
         </button>
       </div>
-      <SkillsSection project={project} />
-      <div className="ctx-section-title eyebrow" style={{ marginTop: 16 }}>
+      <input
+        type="text"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        placeholder="Buscar skill ou ferramenta (nome ou descrição)…"
+        style={{ width: '100%', marginBottom: 8 }}
+      />
+      <button
+        type="button"
+        className="ctx-section-title eyebrow res-folder-head"
+        onClick={() => setSkillsOpen((v) => !v)}
+        aria-expanded={skillsOpen}
+      >
+        <ChevronRight
+          size={12}
+          style={{ transform: skillsOpen ? 'rotate(90deg)' : 'none', transition: 'transform .2s' }}
+        />
+        Skills
+      </button>
+      {skillsOpen && (
+        <div className="res-folder-body">
+          <SkillsSection project={project} filter={query} />
+        </div>
+      )}
+      <button
+        type="button"
+        className="ctx-section-title eyebrow res-folder-head"
+        style={{ marginTop: 12 }}
+        onClick={() => setToolsOpen((v) => !v)}
+        aria-expanded={toolsOpen}
+      >
+        <ChevronRight
+          size={12}
+          style={{ transform: toolsOpen ? 'rotate(90deg)' : 'none', transition: 'transform .2s' }}
+        />
         Ferramentas
-      </div>
-      <ToolsSection project={project} />
+      </button>
+      {toolsOpen && (
+        <div className="res-folder-body">
+          <ToolsSection project={project} filter={query} />
+        </div>
+      )}
     </div>
   );
 }
 
-function SkillsSection({ project }: { project: Project }): JSX.Element {
+/** Busca textual da aba Recursos — case-insensitive em nome e descrição. */
+function matchesQuery(query: string, ...fields: (string | undefined)[]): boolean {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  return fields.some((f) => f?.toLowerCase().includes(q));
+}
+
+function SkillsSection({ project, filter = '' }: { project: Project; filter?: string }): JSX.Element {
   const { skills, patchSession } = useApp();
   const session = useActiveSession();
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -519,6 +566,8 @@ function SkillsSection({ project }: { project: Project }): JSX.Element {
     }
   };
 
+  const visible = skills.filter((sk) => matchesQuery(filter, sk.name, sk.description));
+
   return (
     <div>
       {!session && (
@@ -531,7 +580,10 @@ function SkillsSection({ project }: { project: Project }): JSX.Element {
           Nenhum pacote instalado. Instale em <b>Skills</b> (painel lateral) para usá-los aqui.
         </p>
       )}
-      {skills.map((sk) => {
+      {skills.length > 0 && visible.length === 0 && (
+        <p style={{ color: 'var(--faint)', fontSize: 11.5, lineHeight: 1.5 }}>Nenhuma skill encontrada com esse termo.</p>
+      )}
+      {visible.map((sk) => {
         const inherited = (project[PROJECT_FIELD_BY_KIND[sk.kind]] as string[]).includes(sk.skill_package_id);
         const enabled = !!session && session[SESSION_FIELD_BY_KIND[sk.kind]].includes(sk.skill_package_id);
         const overridden = !!session && enabled !== inherited;
@@ -539,20 +591,23 @@ function SkillsSection({ project }: { project: Project }): JSX.Element {
         return (
           <div className="skill-row" key={sk.skill_package_id}>
             <div className="si">
-              <b>{sk.name}</b>
-              <div className="sm">
-                <span className="mono">{sk.version}</span>
+              <div className="ti">
+                <b>{sk.name}</b>
+                <span className="mono res-version">{sk.version}</span>
                 <span className="tag" style={{ fontSize: 10 }}>
                   {sk.kind}
                 </span>
                 {!sk.enabled ? (
-                  <span style={{ color: 'var(--amber-ink)' }}>desabilitado globalmente</span>
-                ) : overridden ? (
-                  <span style={{ color: 'var(--amber-ink)' }}>{enabled ? 'ativado na thread' : 'desativado na thread'}</span>
-                ) : inherited ? (
-                  <span style={{ color: 'var(--green-ink)' }}>herdado do projeto</span>
+                  <span className="res-status" style={{ color: 'var(--amber-ink)' }}>desabilitado globalmente</span>
+                ) : overridden ? null : inherited ? (
+                  <span className="res-status" style={{ color: 'var(--green-ink)' }}>herdado do projeto</span>
                 ) : null}
               </div>
+              {sk.description && (
+                <div className="sm res-desc" title={sk.description}>
+                  {sk.description}
+                </div>
+              )}
             </div>
             <button
               type="button"
@@ -722,7 +777,7 @@ function DadosTab({ project, files }: { project: Project; files: WorkspaceFile[]
 }
 
 /** F7 — ferramentas instaladas: herança do projeto + sobrescrita por thread (como SkillsSection). */
-function ToolsSection({ project }: { project: Project }): JSX.Element {
+function ToolsSection({ project, filter = '' }: { project: Project; filter?: string }): JSX.Element {
   const { tools, patchSession } = useApp();
   const session = useActiveSession();
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -741,6 +796,8 @@ function ToolsSection({ project }: { project: Project }): JSX.Element {
     }
   };
 
+  const visibleTools = tools.filter((tool) => matchesQuery(filter, tool.name, tool.title, tool.description));
+
   return (
     <div>
       {!session && (
@@ -753,7 +810,10 @@ function ToolsSection({ project }: { project: Project }): JSX.Element {
           Nenhuma ferramenta instalada. Instale em <b>Skills & Ferramentas</b> (painel lateral) para usá-las aqui.
         </p>
       )}
-      {tools.map((tool) => {
+      {tools.length > 0 && visibleTools.length === 0 && (
+        <p style={{ color: 'var(--faint)', fontSize: 11.5, lineHeight: 1.5 }}>Nenhuma ferramenta encontrada com esse termo.</p>
+      )}
+      {visibleTools.map((tool) => {
         const inherited = project.default_tool_ids.includes(tool.tool_package_id);
         const enabled = !!session && session.enabled_tool_ids.includes(tool.tool_package_id);
         const overridden = !!session && enabled !== inherited;
@@ -762,9 +822,9 @@ function ToolsSection({ project }: { project: Project }): JSX.Element {
         return (
           <div className="skill-row" key={tool.tool_package_id}>
             <div className="si">
-              <b className="mono" style={{ fontSize: 12.5 }}>{tool.name}</b>
-              <div className="sm">
-                <span className="mono">{tool.version}</span>
+              <div className="ti">
+                <b className="mono" style={{ fontSize: 12.5 }}>{tool.name}</b>
+                <span className="mono res-version">{tool.version}</span>
                 {tool.manifest.applet && (
                   <span className="tag" style={{ fontSize: 10 }} title="Pacote com face visual — abra pelo launcher de applets na barra da conversa">
                     applet
@@ -776,13 +836,16 @@ function ToolsSection({ project }: { project: Project }): JSX.Element {
                   </span>
                 )}
                 {!tool.enabled ? (
-                  <span style={{ color: 'var(--amber-ink)' }}>desabilitada globalmente</span>
-                ) : overridden ? (
-                  <span style={{ color: 'var(--amber-ink)' }}>{enabled ? 'ativada na thread' : 'desativada na thread'}</span>
-                ) : inherited ? (
-                  <span style={{ color: 'var(--green-ink)' }}>herdada do projeto</span>
+                  <span className="res-status" style={{ color: 'var(--amber-ink)' }}>desabilitada globalmente</span>
+                ) : overridden ? null : inherited ? (
+                  <span className="res-status" style={{ color: 'var(--green-ink)' }}>herdada do projeto</span>
                 ) : null}
               </div>
+              {tool.description && (
+                <div className="sm res-desc" title={tool.description}>
+                  {tool.description}
+                </div>
+              )}
             </div>
             <button
               type="button"
