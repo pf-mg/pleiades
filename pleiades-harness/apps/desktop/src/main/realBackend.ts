@@ -2049,9 +2049,17 @@ export function createRealBackend(): Backend {
         return { text, route: 'local_only', model };
       });
       // Interseção §7.4: uses_tools ∩ pacotes habilitados (global + defaults do projeto).
+      // A face tool do PRÓPRIO pacote entra pela habilitação como unidade (F13 §16.2):
+      // habilitar um pacote de duas faces habilita as duas — o applet pode chamar a
+      // própria tool sem constar em default_tool_ids (os gates da tool continuam valendo).
       const available = store
         .listToolPackages()
-        .filter((t) => t.enabled && project.default_tool_ids.includes(t.tool_package_id));
+        .filter(
+          (t) =>
+            t.enabled &&
+            (project.default_tool_ids.includes(t.tool_package_id) ||
+              (t.tool_package_id === pkg.tool_package_id && !!t.manifest.execution)),
+        );
       return openGovernedApplet(pkg, project, available);
     },
     async closeApplet(sessionToken: string): Promise<void> {

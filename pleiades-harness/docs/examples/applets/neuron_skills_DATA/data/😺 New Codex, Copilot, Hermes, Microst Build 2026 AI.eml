@@ -1,0 +1,2109 @@
+Delivered-To: agnoldo@gmail.com
+Received: by 2002:a17:906:7142:b0:bcf:b72:a432 with SMTP id z2csp3255969ejj;
+        Wed, 3 Jun 2026 04:08:50 -0700 (PDT)
+X-Received: by 2002:a05:6a00:4c0a:b0:83a:78ac:edb7 with SMTP id d2e1a72fcca58-84284e33a83mr3149178b3a.5.1780484930139;
+        Wed, 03 Jun 2026 04:08:50 -0700 (PDT)
+ARC-Seal: i=1; a=rsa-sha256; t=1780484930; cv=none;
+        d=google.com; s=arc-20240605;
+        b=GEE238efbiTDCgCXMAmMpUc39D4guO0rALI/yPJaMpUDsnMJwzQf+1q+XFrXTDBpr9
+         UlpgOOOg6zDeT1nfWHjUmitcyog/iUA3WB+UUtJmtLLEq9Zo91SuRSOkNoLVU54oetgF
+         tj54T+TvIjdY3NesHK5bhEQTY+qsxp4pBcxSi+hHKbIHwIPMfOI0OheOFJZzPUeBIJV4
+         e4GPXObgiVw18WCTrSxR9/GlqwjMfBeDnlEjkEwqk2z9j465YqM/b+IetX0aGDSPWZrN
+         7ua66ayd4vZBG5T9BJoQVwfVqfoVRar4hNqjN0xrB6Aclfl9dlXxjIcJjYXwl0uymhY8
+         ABXg==
+ARC-Message-Signature: i=1; a=rsa-sha256; c=relaxed/relaxed; d=google.com; s=arc-20240605;
+        h=to:sid:list-unsubscribe-post:list-unsubscribe:feedback-id:reply-to
+         :subject:message-id:mime-version:from:date:dkim-signature
+         :dkim-signature;
+        bh=5QQc/nHA37liJvtyc1ZEtcLcP8OIh9uMHGA/cHLKgJk=;
+        fh=kCpBK0jGjqksdVEtVzEUxa8beMul4bHdD/5nPmicJz8=;
+        b=Oo25TjQh3I4xtjEOZuy+fEkIBKsMi06zp225izA4GU8QZE6U9pIVLOtQ18dqvq8XJX
+         hfNtwhvWp0y/+QHCe6hNCAutWU5kQgZms85Nvcus07Ve9Khs+GItHvmQy/ZgWu8AOoDi
+         KK9FmGa5z25QZd7xqI3RLzA7vRNFXmYBQM9TSa1OwR4yEcY2Kc2qII7U8K9VEQljnSqZ
+         3uLvwnsBAaUfj/83KYtjGnisWq2Y1uphROE3smWFpZr8BfLO4+1zXQVjb3jlYvadPNsR
+         vAFBe1KMD6BWkdaHogDbVVgkcjMG9l5HWtqcmK6U7i8sl65EWVTXqsup2+xk1SrrZwcE
+         Hs1g==;
+        dara=google.com
+ARC-Authentication-Results: i=1; mx.google.com;
+       dkim=pass header.i=@newsletter.theneurondaily.com header.s=336 header.b=Tgtg7tZd;
+       dkim=pass header.i=@sendgrid.info header.s=smtpapi header.b=iGldLhAh;
+       spf=pass (google.com: domain of bounces+31209141-4c26-agnoldo=gmail.com@em7283.newsletter.theneurondaily.com designates 149.72.242.21 as permitted sender) smtp.mailfrom="bounces+31209141-4c26-agnoldo=gmail.com@em7283.newsletter.theneurondaily.com";
+       dmarc=pass (p=QUARANTINE sp=NONE dis=NONE) header.from=theneurondaily.com
+Return-Path: <bounces+31209141-4c26-agnoldo=gmail.com@em7283.newsletter.theneurondaily.com>
+Received: from o73.ptr2459.newsletter.theneurondaily.com (o73.ptr2459.newsletter.theneurondaily.com. [149.72.242.21])
+        by mx.google.com with ESMTPS id d2e1a72fcca58-8428285b03csi5428170b3a.108.2026.06.03.04.08.49
+        for <agnoldo@gmail.com>
+        (version=TLS1_3 cipher=TLS_AES_128_GCM_SHA256 bits=128/128);
+        Wed, 03 Jun 2026 04:08:50 -0700 (PDT)
+Received-SPF: pass (google.com: domain of bounces+31209141-4c26-agnoldo=gmail.com@em7283.newsletter.theneurondaily.com designates 149.72.242.21 as permitted sender) client-ip=149.72.242.21;
+Authentication-Results: mx.google.com;
+       dkim=pass header.i=@newsletter.theneurondaily.com header.s=336 header.b=Tgtg7tZd;
+       dkim=pass header.i=@sendgrid.info header.s=smtpapi header.b=iGldLhAh;
+       spf=pass (google.com: domain of bounces+31209141-4c26-agnoldo=gmail.com@em7283.newsletter.theneurondaily.com designates 149.72.242.21 as permitted sender) smtp.mailfrom="bounces+31209141-4c26-agnoldo=gmail.com@em7283.newsletter.theneurondaily.com";
+       dmarc=pass (p=QUARANTINE sp=NONE dis=NONE) header.from=theneurondaily.com
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=newsletter.theneurondaily.com;
+	h=content-type:date:from:mime-version:subject:reply-to:feedback-id:
+	list-unsubscribe:list-unsubscribe-post:to:cc:content-type:date:feedback-id:from:
+	subject:to;
+	s=336; t=1780484834;
+	bh=5QQc/nHA37liJvtyc1ZEtcLcP8OIh9uMHGA/cHLKgJk=;
+	b=Tgtg7tZd3/3lGO/IxA2d6bFiRQDCS2/XvCzl1KUE78Rdi9ZzdSRqpPoL1CKWzPZmVT0c
+	CdZoiwz3cj8nO8TU8yg9t1X0KqocmBGr8RGth2bJ1yqH/79/aomYknn0E2A8Y74E/whQog
+	BJYt7r+QVFYNtR/evG1GyPtSZ6INigpY7tF5I9IK05tnliqajD7NZmyI10E49kfZyv3Gsd
+	/9SAXkm10LO6MEmM4189WTKuTAlb9YQB61JSzPMtY0MRe9+eIGueZm3rnywi9D4k04aGQ9
+	fu+HD2a0pygEA6uL4+IzN9h2dxswxTgEBqbXz3I9Dser06c2xWlkG+ifyHefk+lQ==
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=sendgrid.info;
+	h=content-type:date:from:mime-version:subject:reply-to:feedback-id:
+	list-unsubscribe:list-unsubscribe-post:to:cc:content-type:date:feedback-id:from:
+	subject:to;
+	s=smtpapi; t=1780484834;
+	bh=5QQc/nHA37liJvtyc1ZEtcLcP8OIh9uMHGA/cHLKgJk=;
+	b=iGldLhAh+s5aattWoLTqgVun0DMDod+tdcYzm1IIsMD7edUeMNVmSWZod5vlxIVxjGOJ
+	BSv55xT0meBW8RDMjVd8YSGoURwTfxFh3XncYCfKy00kedvIwDxS0TQg2hQT8z+h4dtMLI
+	italCmIj0wH76DzhHYe4IOmAmBseZ6lj4=
+Received: by recvd-79446c6496-m4wp9 with SMTP id recvd-79446c6496-m4wp9-1-6A200ADC-11
+	2026-06-03 11:07:07.993891113 +0000 UTC m=+3072566.581662406
+Received: from MzEyMDkxNDE (unknown)
+	by geopod-ismtpd-100 (SG) with HTTP
+	id jCjC9lo8R_agAkyrkByiNw
+	Wed, 03 Jun 2026 11:07:07.951 +0000 (UTC)
+Content-Type: multipart/alternative; boundary=23585003d99824420577c4c487f6158f77569d4fa29c957ebeb356657bb0
+Date: Wed, 03 Jun 2026 11:07:14 +0000 (UTC)
+From: The Neuron <theneuron@newsletter.theneurondaily.com>
+Mime-Version: 1.0
+Message-ID: <jCjC9lo8R_agAkyrkByiNw@geopod-ismtpd-100>
+Subject: =?UTF-8?B?8J+Yug==?= New Codex, Copilot, Hermes, Microst Build 2026
+ AI
+Reply-To: The Neuron <team@theneurondaily.com>
+Feedback-ID: 
+ =?us-ascii?Q?b4e62d50-ec2b-4349-a808-4b4fca08283f=3Anewsletter=3A1ad35aa9-fddd-?=
+ =?us-ascii?Q?4c86-8e1d-8fd53564cb41=3Ad33c964c1096ef0?=
+List-Unsubscribe: 
+ =?us-ascii?Q?=3Cmailto=3A1ad35aa9-fddd-4c86-8e1d-8fd53564cb41+c1af4099-f3a5-40f?=
+ =?us-ascii?Q?5-8f1c-b4210ea71374+b4e62d50-ec2b-4349-?=
+ =?us-ascii?Q?a808-4b4fca08283f=40unsub=2Ebeehiiv=2Ecom=3E=2C?=
+ =?us-ascii?Q?_=3Chttps=3A=2F=2Fwww=2Etheneurondaily=2Ecom=2Funsubscribe=2FeyJ0eXAiOiJKV1QiLC?=
+ =?us-ascii?Q?JhbGciOiJIUzI1NiJ9=2EeyJzdWJzY3JpYmVyX2lk?=
+ =?us-ascii?Q?IjoiYzFhZjQwOTktZjNhNS00MGY1LThmMWMtYjQ?=
+ =?us-ascii?Q?yMTBlYTcxMzc0IiwicG9zdF9pZCI6ImI0ZTYyZD?=
+ =?us-ascii?Q?UwLWVjMmItNDM0OS1hODA4LTRiNGZjYTA4MjgzZ?=
+ =?us-ascii?Q?iIsImxhc3RfcmVzb3VyY2VfZ3VpZCI6IlBvc3Q6?=
+ =?us-ascii?Q?YjRlNjJkNTAtZWMyYi00MzQ5LWE4MDgtNGI0ZmN?=
+ =?us-ascii?Q?hMDgyODNmIn0=2EvOdwEJktvhVID2n5iNc46JsIA=5F?=
+ =?us-ascii?Q?p7nqsM9AbKIrCh2=5F4=3E?=
+List-Unsubscribe-Post: List-Unsubscribe=One-Click
+sId: 1ad35aa9-fddd-4c86-8e1d-8fd53564cb41
+x-beehiiv-ids: 
+ =?us-ascii?Q?{=22account=5Fname=22=3A=22https=3A=2F=2Fwww=2Etheneurondaily=2Ecom=2F=22=2C=22campaign=5Fid?=
+ =?us-ascii?Q?=22=3A=22b4e62d50-ec2b-4349-a808-4b4fca08283f?=
+ =?us-ascii?Q?=22=2C=22category=22=3A=22newsletter=22=2C=22email=5Fgenera?=
+ =?us-ascii?Q?ted=5Fat=22=3A1780484827=2C=22user=5Fid=22=3A=221ad35aa9-?=
+ =?us-ascii?Q?fddd-4c86-8e1d-8fd53564cb41=22}?=
+x-beehiiv-type: newsletter
+x-list-id: 1ad35aa9-fddd-4c86-8e1d-8fd53564cb41
+x-list-owner: <mailto:team@theneurondaily.com>
+x-newsletter: 
+ =?us-ascii?Q?https=3A=2F=2Fwww=2Etheneurondaily=2Ecom=2Fp=2Fnew-codex-copilot-hermes-and-?=
+ =?us-ascii?Q?microst-build-2026-ai-updates?=
+x-newsletter-id: https://www.theneurondaily.com/
+x-newsletter-signup: https://www.theneurondaily.com/subscribe
+X-SG-EID: 
+ =?us-ascii?Q?u001=2EaWlFLzRuH5oMWtDcNX9Zgr6yS1c1YrPrCM6pMK8PwxnZiyq1nMjf4XbSW?=
+ =?us-ascii?Q?SsOjIiXpndJmn=2FfB22ipevkq8j9sjiy=2FmGwpACm?=
+ =?us-ascii?Q?bPT7G6wDaYJyZuRin56amq9DoiL3ZeZp3jnQkYY?=
+ =?us-ascii?Q?hjOkRGZ4ZPSZ32gC9AmcNg4uaVfZO60SjW+l8ec?=
+ =?us-ascii?Q?m6x0yBqXlBBYFdkRz8uPB6lCW=2Fj9TYR4uJMSnjY?=
+ =?us-ascii?Q?NAgYrqOZyIcVdkxRMr01pKAHwaZo7H63Qv4rERf?=
+ =?us-ascii?Q?tNRyK+gxEtg7w7mybhK6vna8DQ=3D=3D?=
+X-SG-ID: 
+ =?us-ascii?Q?u001=2ESdBcvi+Evd=2FbQef8eZF3BpTL9BgbK5wfSJMJGMsmprD1ZcmFObA4po1bG?=
+ =?us-ascii?Q?aUE6gycPpKi2OehpMxEKYpWGfu7kY+koVS2KInU?=
+ =?us-ascii?Q?uwJz6d6nxC9yMv3F8p5G6lHNUfBdVQ2yPewMPxC?=
+ =?us-ascii?Q?wyiRFECcsr9SD4NC57bD5ObF1YnVSOX7GeDcccJ?=
+ =?us-ascii?Q?ezQk80HxBlbsBh9JPavofBAEEXS+ySXQF+u0d61?=
+ =?us-ascii?Q?iz0Xydp2AUrAXfAJKzrvNLDFzC1zL9SPg64WypE?=
+ =?us-ascii?Q?IeF5JF63XhPU6wwl4Ew8IoKOcT9=2FQw4EVvd=2F9Z+?=
+ =?us-ascii?Q?3s7DVsssmrnwC2dv+LomreK0oAOL1lIpaABUt6n?=
+ =?us-ascii?Q?IFRol3tVCQNcfIZkpkA6fKxEa1mmhxbNLMbCWXf?=
+ =?us-ascii?Q?fDZRVZetfEJf7TUnTa2y2VN=2FX69=2Fy8RyXY1y4TU?=
+ =?us-ascii?Q?xnrihBbRiBe4irnNMkkdGcecq6W9uh9EMk8VZlH?=
+ =?us-ascii?Q?ZTjuWYRrDwVN7jKViqdQAwxeQEj=2FQVVIkQWYACn?=
+ =?us-ascii?Q?0DsKc=3D?=
+To: "agnoldo@gmail.com" <agnoldo@gmail.com>
+X-Entity-ID: u001.eKUFUZzc0e3gsE3oZwDwqg==
+
+--23585003d99824420577c4c487f6158f77569d4fa29c957ebeb356657bb0
+Content-Transfer-Encoding: quoted-printable
+Content-Type: text/plain; charset=utf-8
+Mime-Version: 1.0
+
+View image: (https://media.beehiiv.com/cdn-cgi/image/fit=3Dscale-down,forma=
+t=3Dauto,onerror=3Dredirect,quality=3D80/uploads/asset/file/e7fad503-9278-4=
+808-9f6a-26c1e21a45e8/Gemini_Generated_Image_pb4uwgpb4uwgpb4u.png?t=3D17804=
+60251)
+Caption:=20
+
+View image: (https://media.beehiiv.com/cdn-cgi/image/fit=3Dscale-down,forma=
+t=3Dauto,onerror=3Dredirect,quality=3D80/uploads/asset/file/8611f5a4-18fd-4=
+9c4-9321-06af97665646/Untitled_design__6_.png?t=3D1780458087)
+Follow image link: (https://links.outskill.com/NEURON4)
+Caption:=20
+
+Welcome, humans.=20
+
+So, Sen. Bernie Sanders said he planned to introduce a bill giving American=
+s a **50% public ownership stake** in the largest AI companies, arguing tha=
+t the wealth created by AI should flow back to the public whose data helped=
+ build it.
+
+View image: (https://media.beehiiv.com/cdn-cgi/image/fit=3Dscale-down,forma=
+t=3Dauto,onerror=3Dredirect,quality=3D80/uploads/asset/file/176c0792-1221-4=
+4bb-aedc-c746f1a7469c/Screenshot_2026-06-02_at_9.26.54_PM.png?t=3D178046085=
+9)
+Follow image link: (https://www.reddit.com/r/tech_x/comments/1tussu7/bernie=
+_sanders_i_will_soon_be_introducing_a_bill/)
+Caption:=20
+
+_I mean, if it happens, I=E2=80=99m not going to say NO=E2=80=A6. _
+
+**Here=E2=80=99s what happened in AI today: **
+
+* =F0=9F=99=80 Microsoft Build sketched the agent-first computer.
+
+* =F0=9F=93=B0 Trump signed a frontier AI security order.
+
+* =F0=9F=8D=AA Cognition launched Devin Desktop for coding agents.
+
+* =F0=9F=8D=AA Perplexity moved agent compute onto your machine.
+
+* =F0=9F=93=96 AI forecasters moved their timelines forward again.
+
+=E2=80=A6and a [**whole lot more that you can read about here**](https://th=
+eneuron.ai/explainer-articles/everything-that-happened-in-ai-today-tuesday-=
+june-2-2026/).
+
+**Hey: **_Want to reach 700,000+ AI-hungry readers? _[Advertise with us!](h=
+ttps://info.technologyadvice.com/advertise-with-the-neuron?utm_source=3Dwww=
+.theneurondaily.com&utm_medium=3Dreferral&utm_campaign=3Ddiffusion-models-a=
+re-coming-for-text-at-0-80-per-million-flat)_[ ](https://info.technologyadv=
+ice.com/advertise-with-the-neuron?utm_source=3Dwww.theneurondaily.com&utm_m=
+edium=3Dreferral&utm_campaign=3Ddiffusion-models-are-coming-for-text-at-0-8=
+0-per-million-flat)_
+
+View image: (https://media.beehiiv.com/cdn-cgi/image/fit=3Dscale-down,forma=
+t=3Dauto,onerror=3Dredirect,quality=3D80/uploads/asset/file/8fcaf1c4-3238-4=
+39a-bc66-57f7c4a27e05/image.png?t=3D1777310197)
+Caption:=20
+
+# =F0=9F=99=80 Microsoft Build 2026 was a blueprint for the agent-first com=
+puter.
+
+View image: (https://media.beehiiv.com/cdn-cgi/image/fit=3Dscale-down,forma=
+t=3Dauto,onerror=3Dredirect,quality=3D80/uploads/asset/file/2a1e3eaf-f34b-4=
+7fd-b285-c6fb020d4686/Screenshot_2026-06-02_at_8.47.47_PM.png?t=3D178045958=
+8)
+Follow image link: (https://www.youtube.com/watch?v=3Dgw0HBKJlX-w)
+Caption:=20
+
+[FULL BRIEF: Everything Microsoft announced at Build 2026](https://www.then=
+euron.ai/explainer-articles/everything-microsoft-announced-at-microsoft-bui=
+ld-2026-explained/)
+
+Microsoft Build had enough product names to make a developer wonder whether=
+ the keynote came with its own package manager.
+
+So here=E2=80=99s the simple version: Microsoft is trying to build the worl=
+d where AI agents do actual work.
+
+At[ 1:50](https://www.youtube.com/live/HG0twQJ7aG4?si=3D8V6okxv7sBB0wXtM&t=
+=3D110), Satya Nadella framed the new AI stack as compute, models, context,=
+ tools, runtime, and security. Translation: agents need more than a chat bo=
+x. They need chips to run on, company data to use, permissions to follow, t=
+ools to control, and audit trails so IT can see what happened.
+
+Here=E2=80=99s what happened:
+
+* Microsoft announced[ Windows AI API updates](https://aka.ms/Windows-Build=
+2026), including Aion 1.0 Instruct and Aion 1.0 Plan, two local Windows mod=
+els for reasoning, planning, tool use, and on-device agent workflows.
+
+* It unveiled the[ Surface RTX Spark Dev Box](https://aka.ms/SurfaceRTXSpar=
+kDevBox), a local AI dev machine with 1 petaflop of AI compute, 128GB of un=
+ified memory, and support for running up to 120B parameter models locally.
+
+* Microsoft introduced[ Web IQ](https://aka.ms/WebIQ),[ Work IQ](https://ak=
+a.ms/MBJ02yr26),[ Foundry IQ](https://aka.ms/FoundryIQ-GA), and[ Fabric IQ]=
+(https://aka.ms/Azure-Data-Build26), which are basically fresh web data, co=
+mpany context, model-building context, and data context for agents.
+
+* GitHub showed the new[ GitHub Copilot app](https://github.blog/news-insig=
+hts/product-news/github-copilot-app-the-agent-native-desktop-experience/?ut=
+m_source=3Dlive-blog-copilot-app-desktop-blog-cta&utm_medium=3Dblog&utm_cam=
+paign=3Dmsbuild-2026), Microsoft=E2=80=99s answer to Codex and Claude Code,=
+ with access to OpenAI, Anthropic, and Google models.
+
+Why this matters: Microsoft=E2=80=99s bet is that the agent race will be wo=
+n by the company that owns the work environment, not the company with the m=
+ost impressive demo at any given time.
+
+That means Windows needs to become the local agent machine. GitHub must bec=
+ome the coding-agent control center. Foundry becomes the deployment layer. =
+Microsoft 365 becomes the work memory. And[ Agent 365](https://news.microso=
+ft.com/build-2026-live-blog/microsoft-build-2026-live/?live-feed-entry-id=
+=3D4982),[ MXC](https://blogs.windows.com/windowsdeveloper/2026/06/02/windo=
+ws-platform-security-for-ai-agents/), Defender, Entra, and Purview become t=
+he guardrails.
+
+OpenAI is moving in the same direction, now from the other side. Their most=
+ important app,[ Codex, now has more than 5M weekly users](https://openai.c=
+om/index/codex-for-knowledge-work/), and[ OpenAI says](https://openai.com/i=
+ndex/codex-for-every-role-tool-workflow/) non-developers are already about =
+20% of usage and growing more than 3x faster than developers. Its new role-=
+specific plugins package apps, workflows, instructions, and context for sal=
+es, analytics, creative production, product design, investing, and banking.
+
+So a sales team can use Codex with tools like Salesforce, HubSpot, Outreach=
+, Clay, and Slack to prioritize accounts, research buyers, draft follow-ups=
+, update records, and review risky deals. Analysts can connect Snowflake, D=
+atabricks, Hex, and Tableau. Creative teams can use Figma, Canva, Shutterst=
+ock, Picsart, and fal. And Codex also just added[ Sites](https://openai.com=
+/index/codex-for-every-role-tool-workflow/), which are shareable interactiv=
+e websites or apps your team can open with a URL directly inside Codex.
+
+All that might sound like a small leap from where we=E2=80=99ve been until =
+you imagine the normal knowledge-work loop: spreadsheet, deck, Slack thread=
+, meeting, revised deck, and then the ancient ritual of asking, =E2=80=9Cwa=
+it, which version is final?=E2=80=9D Codex is trying to turn that hearty pi=
+le of tool slop into a single working surface.
+
+Our take**: **Meanwhile,[ I couldn=E2=80=99t be more excited about Hermes D=
+esktop](https://hermes-agent.nousresearch.com/desktop) from Nous Research, =
+which has taken the baton from OpenClaw and started sprinting towards somet=
+hing like Open-Codex.=C2=A0
+
+It=E2=80=99s an open-source desktop agent for Mac, Windows, and Linux that =
+connects across Telegram, Discord, Slack, WhatsApp, Signal, email, and the =
+command line with one memory. To [install Hermes prior to this app](https:/=
+/theneuron.ai/explainer-articles/hermes-agent-explained-the-self-improving-=
+personal-agent/), it was scary and confusing. Post-app, it=E2=80=99s easy-p=
+easy. It can learn your projects, auto-generate skills, schedule tasks, bro=
+wse the web, spin up isolated subagents with their own terminals, and run w=
+ork inside sandboxes like Docker, SSH, Singularity, Modal, or local environ=
+ments. _Just _[watch this to check it out](https://youtu.be/IosV3kSxNLE?si=
+=3DQHe-6Crs6lkVe-ot)_._
+
+View image: (https://media.beehiiv.com/cdn-cgi/image/fit=3Dscale-down,forma=
+t=3Dauto,onerror=3Dredirect,quality=3D80/uploads/asset/file/cb85188d-9e8c-4=
+d8f-9a61-4106067d3400/image.png?t=3D1774505086)
+Caption:=20
+
+**FROM OUR PARTNERS **
+
+# [Make Claude Your 2nd Brain That works 24/7 By Mastering In It 16 hours- =
+Here=E2=80=99s How](https://links.outskill.com/NEURON4)
+
+View image: (https://media.beehiiv.com/cdn-cgi/image/fit=3Dscale-down,forma=
+t=3Dauto,onerror=3Dredirect,quality=3D80/uploads/asset/file/46e246c8-dcf2-4=
+5cf-ad33-0b83e7709e0c/Outskill.png?t=3D1780338507)
+Follow image link: (https://links.outskill.com/NEURON4)
+Caption:=20
+
+Claude is currently the most powerful tool of 2026. It's been launching new=
+ features every week- Skills, Connectors, Cowork, vibe coding. Yet almost n=
+o one knows how to actually use them.
+
+Our expert mentors have condensed 800+ hours of Claude research, articles, =
+YouTube content and real-world practice into a focused 16-hour curriculum. =
+Join the 2-Day Claude AI Mastery Workshop: a live, end-to-end deep dive int=
+o Claude plus 10+ AI tools, LLMs and workflows.
+
+It would be silly not to [SIGN UP](https://links.outskill.com/NEURON4)
+
+The professionals who master Claude right now will design carousels in seco=
+nds, ship code without being developers, and have AI working for them while=
+ they sleep.=20
+
+You will learn how to:
+
+* master Claude's three modes : Chat, Cowork and Code.=20
+
+* Set up Skills, Connectors and Plug-ins to automate your desktop, Notion a=
+nd files.=20
+
+* Vibe code apps and dashboards without writing code & 10+ AI tools and wor=
+kflows that pair with Claude.
+
+=F0=9F=A7=A0 Saturday & Sunday
+=F0=9F=95=9C 10 AM =E2=80=93 7 PM EST
+
+[Register NOW!](https://links.outskill.com/NEURON4)
+
+View image: (https://media.beehiiv.com/cdn-cgi/image/fit=3Dscale-down,forma=
+t=3Dauto,onerror=3Dredirect,quality=3D80/uploads/asset/file/e3fc4846-242b-4=
+300-a968-fefe66ec4628/image.png?t=3D1774646505)
+Caption:=20
+
+# =F0=9F=8E=93 AI Skill of the Day: Debug your prompt before you rewrite it
+
+Most =E2=80=9Cbad prompts=E2=80=9D are really untested systems. Anthropic=
+=E2=80=99s[ Prompting Playbook](https://youtu.be/G2B0YWuJUgI?si=3Dm9sRP6ROG=
+XzGjRZz) advice is simple: before you rewrite everything, build a tiny eval=
+ suite (a set of test cases that tells you whether the prompt improved).
+
+Start with three test types: one control case the model should always pass,=
+ edge cases where it failed before, and capability-boundary cases where it =
+should hand off to a human or refuse. Then fix one failure mode at a time.
+
+The best insight: instructions do not add capability. Telling a model =E2=
+=80=9Cdo the math correctly=E2=80=9D does not make it good at math. Give it=
+ a calculator tool. And for agentic workflows, split big prompts into a gen=
+erate =E2=86=92 evaluate =E2=86=92 repair loop instead of asking one prompt=
+ to do everything.
+
+```
+Act as a prompt debugger. Help me improve this prompt without rewriting bli=
+ndly.
+
+Prompt:
+
+[paste prompt]
+
+Task:
+
+[describe what the AI should do]
+
+Build a tiny eval suite with:
+
+1. One control case that should always pass
+
+2. Three edge cases where the prompt could fail
+
+3. One capability-boundary case where the AI should escalate, ask for help,=
+ or refuse
+
+Then diagnose each failure as:
+
+- Prompt issue
+
+- Missing tool or capability
+
+- Harness / workflow issue
+
+Finally, suggest the smallest change to test next.
+```
+**Have a specific skill you want to learn?** [Request it here.](https://doc=
+s.google.com/forms/d/e/1FAIpQLSd_-hSXtB9ytR1HQrU85IJnJw233bNKptiGB5BZh9maPs=
+e1Eg/viewform)=C2=A0
+
+View image: (https://media.beehiiv.com/cdn-cgi/image/fit=3Dscale-down,forma=
+t=3Dauto,onerror=3Dredirect,quality=3D80/uploads/asset/file/8fcaf1c4-3238-4=
+39a-bc66-57f7c4a27e05/image.png?t=3D1777310197)
+Caption:=20
+
+# =F0=9F=8D=AA Treats to Try=20
+
+1. [Devin Desktop](https://devin.ai/download) gives you one desktop surface=
+ for local and cloud coding agents, including Devin, Claude Code, Codex, an=
+d custom agents through the open Agent Client Protocol, free to download to=
+day.
+
+2. [Perplexity Computer](https://www.perplexity.ai/hub/blog/the-data-center=
+-moves-to-your-machine) will split agent tasks between a local model on you=
+r device and frontier models in the cloud, so private data can stay local w=
+hile hard reasoning goes remote, no pricing details.
+
+3. [Odysseus](https://github.com/pewdiepie-archdaemon/odysseus) from YouTub=
+er PewDiePie gives you a self-hosted AI workspace for running your own agen=
+t setup instead of pushing everything through someone else=E2=80=99s cloud,=
+ free to try.
+
+4. [Factory](https://factory.ai/news/factory-router) launched Factory Route=
+r, an enterprise model router that cuts coding-agent token spend by 20-25% =
+while keeping near-frontier performance.
+
+5. [MOSS-TTS](https://github.com/OpenMOSS/MOSS-TTS) is an open-source speec=
+h and sound generation model for long-form narration, multi-speaker dialogu=
+e, voice design, environmental sound effects, and real-time streaming, free=
+ to try.
+
+6. [AtomRetro](https://atomflow-ai.com/) lets you chat with molecules, sket=
+ch structures, generate analogs, and explore interactive retrosynthesis tre=
+es for chemistry workflows.
+
+7. [Invideo Agent One](https://ai.invideo.io/signup) turns your script, tre=
+atment, references, and shot notes into a full video workflow, so you can d=
+irect scenes, casting, camera language, and edits like you=E2=80=99re talki=
+ng to a film crew =E2=80=94limited free plan; paid plans use monthly credit=
+s.
+
+View image: (https://media.beehiiv.com/cdn-cgi/image/fit=3Dscale-down,forma=
+t=3Dauto,onerror=3Dredirect,quality=3D80/uploads/asset/file/e3fc4846-242b-4=
+300-a968-fefe66ec4628/image.png?t=3D1774646505)
+Caption:=20
+
+# **NEW from The Neuron:** AI-Augmented Engineering Explained LIVE
+
+View image: (https://media.beehiiv.com/cdn-cgi/image/fit=3Dscale-down,forma=
+t=3Dauto,onerror=3Dredirect,quality=3D80/uploads/asset/file/97b9d94e-8580-4=
+b12-af06-1c2bdd6bc868/LIVE_Thumbnails__YT___LI___3_.png?t=3D1780430760)
+Follow image link: (https://www.youtube.com/watch?v=3DJeGDoJvute8)
+Caption:=20
+
+Scott Hanselman joined [Corey Noles live from Microsoft Build](https://www.=
+youtube.com/watch?v=3DJeGDoJvute8) for a hands-on episode about engineering=
+ with AI, where the point was less =E2=80=9Cvibe coding=E2=80=9D and more =
+=E2=80=9Cwhat can a thoughtful developer actually build faster now?=E2=80=
+=9D
+
+Scott showed practical examples from his own projects, including _Baby Smas=
+h, Tiny Tool Town_, and even worked on a personal blood sugar tracking app =
+built from an open-source tool for his own diabetes management, live. [Chec=
+k it out here](https://www.youtube.com/watch?v=3DJeGDoJvute8).=20
+
+View image: (https://media.beehiiv.com/cdn-cgi/image/fit=3Dscale-down,forma=
+t=3Dauto,onerror=3Dredirect,quality=3D80/uploads/asset/file/3e18b5e5-17be-4=
+d32-84f0-d3be471494d2/image.png?t=3D1772983496)
+Caption:=20
+
+# =F0=9F=93=B0 Around the Horn=20
+
+* [US President Trump](https://www.whitehouse.gov/presidential-actions/2026=
+/06/promoting-advanced-artificial-intelligence-innovation-and-security/) si=
+gned an AI security order that creates voluntary pre-release government acc=
+ess for covered frontier models, classified cyber benchmarks, and new feder=
+al support for AI vulnerability detection without creating a mandatory mode=
+l-licensing regime.
+
+* [Black Forest Labs](https://bfl.ai/martin-scorsese-bfl-advisor) named Mar=
+tin Scorsese as an advisor after a FLUX storyboarding session, framing visu=
+al AI as a pre-production tool for filmmakers.
+
+* [Anthropic](https://www.anthropic.com/news/expanding-project-glasswing) e=
+xpanded Project Glasswing to roughly 150 organizations in 15+ countries to =
+help critical-infrastructure teams find and patch software vulnerabilities.
+
+* [SK Hynix](https://www.bloomberg.com/news/articles/2026-06-02/sk-hynix-to=
+-double-wafer-capacity-to-ease-memory-chip-crunch?embedded-checkout=3Dtrue)=
+ plans to double memory-chip wafer capacity over five years as AI demand ke=
+eps squeezing the chip supply chain.
+
+* [Adobe Research](https://research.adobe.com/news/superfit-at-cvpr-2026-co=
+mpresses-3d-shapes-into-editable-building-blocks/?linkId=3D100000424761969)=
+ introduced SuperFit, a CVPR 2026 system that compresses 3D shapes into edi=
+table building blocks.
+
+* [Stability AI researchers](https://stability-ai.github.io/stable-layers.g=
+ithub.io/) released Stable-Layers, a reinforcement-learning method for spli=
+tting images into editable layers using vision-model feedback.
+
+View image: (https://media.beehiiv.com/cdn-cgi/image/fit=3Dscale-down,forma=
+t=3Dauto,onerror=3Dredirect,quality=3D80/uploads/asset/file/e3fc4846-242b-4=
+300-a968-fefe66ec4628/image.png?t=3D1777315670)
+Caption:=20
+
+**FROM OUR PARTNERS **
+
+# Your local AI sandbox is ready
+
+View image: (https://media.beehiiv.com/cdn-cgi/image/fit=3Dscale-down,forma=
+t=3Dauto,onerror=3Dredirect,quality=3D80/uploads/asset/file/61aadcbc-322f-4=
+c60-b5ce-c612eff40b3f/image.png?t=3D1780431305)
+Follow image link: (https://www.dell.com/en-us/shop/desktop-computers/dell-=
+pro-max-with-gb10/spd/dell-pro-max-fcm1253-micro/xcto_fcm1253_usx)
+Caption:=20
+
+Want a computer you can _actually_ [train your own AI on? Dell Pro Max with=
+ GB10](https://www.dell.com/en-us/shop/desktop-computers/dell-pro-max-with-=
+gb10/spd/dell-pro-max-fcm1253-micro/xcto_fcm1253_usx) brings NVIDIA Grace B=
+lackwell architecture, 128GB memory, and NVIDIA DGX OS 7 to founders, build=
+ers, and AI enthusiasts testing agents, demos, and model workflows locally.
+
+[Explore Dell Pro Max with GB10 here.](https://www.dell.com/en-us/shop/desk=
+top-computers/dell-pro-max-with-gb10/spd/dell-pro-max-fcm1253-micro/xcto_fc=
+m1253_usx)
+
+View image: (https://media.beehiiv.com/cdn-cgi/image/fit=3Dscale-down,forma=
+t=3Dauto,onerror=3Dredirect,quality=3D80/uploads/asset/file/3e18b5e5-17be-4=
+d32-84f0-d3be471494d2/image.png?t=3D1777315951)
+Caption:=20
+
+# =F0=9F=93=96 Midweek Wisdom:
+
+* [Demis Hassabis told Stanford](https://youtu.be/DsewHeVbL-0?si=3DhKLrTRCb=
+v7X-4g-I&t=3D1602) we may be in =E2=80=9Cthe foothills of the singularity,=
+=E2=80=9D with AGI possibly around 2030, but his more useful point was that=
+ today=E2=80=99s AI tools already have a capability overhang: they can do f=
+ar more when paired with the right workflows, tools, and domain expertise, =
+so students should lean in, preserve their agency, and use the tools to mak=
+e more of what is in their heads.=C2=A0
+
+* [Yoko Li argues](https://a16z.com/the-next-frontier-of-visual-ai-is-code/=
+) the next frontier of visual AI is code, because SVG, HTML, React, Lottie,=
+ and Blender scripts are editable, versionable, and easier to turn into rea=
+l products than flat pixels.
+
+* [Ethan Mollick highlighted](https://papers.ssrn.com/sol3/papers.cfm?abstr=
+act_id=3D6843118) a new study showing AI coding tools produce far more code=
+, but shipping only rises modestly because review, integration, and judgmen=
+t become the bottleneck.
+
+* [Rohin Shah shared](https://80000hours.org/podcast/episodes/rohin-shah-go=
+ogle-deepmind-agi-safety/) what running AGI safety at Google DeepMind actua=
+lly looks like, including why he sees safety work as practical engineering =
+more than abstract doom debate.
+
+* [Kate Deyneka resurfaced](https://x.com/katedeyneka/status/20614941806614=
+16421) a great thread of ML visualizations, from Transformer Explainer to 3=
+D LLM inference, because abstract AI concepts get much easier when you can =
+see them move.
+
+* [NVIDIA researchers](https://research.nvidia.com/labs/eai/blogs/video-gen=
+-is-an-infra-problem/) argued video generation is now an infrastructure pro=
+blem and released LongLive 2.0, a system for longer, more consistent video =
+output.
+
+* [Forecasting Research Institute](https://forecastingresearch.substack.com=
+/p/leap-wave-8-ai-timelines) said experts and superforecasters moved their =
+AI timelines forward, with median AGI forecasts around 2050 for experts and=
+ 2047 for superforecasters.
+
+View image: (https://media.beehiiv.com/cdn-cgi/image/fit=3Dscale-down,forma=
+t=3Dauto,onerror=3Dredirect,quality=3D80/uploads/asset/file/8fcaf1c4-3238-4=
+39a-bc66-57f7c4a27e05/image.png?t=3D1777315698)
+Caption:=20
+
+# A Cat=E2=80=99s Commentary=20
+
+View image: (https://media.beehiiv.com/cdn-cgi/image/fit=3Dscale-down,forma=
+t=3Dauto,onerror=3Dredirect,quality=3D80/uploads/asset/file/6c8ffacd-7ed2-4=
+f6a-aa71-f8e17c1fb0ec/A_Cat_s_Commentary_x_2025__29_.png?t=3D1780459143)
+Caption:=20
+
+View image: (https://media.beehiiv.com/cdn-cgi/image/fit=3Dscale-down,forma=
+t=3Dauto,onerror=3Dredirect,quality=3D80/uploads/asset/file/cb85188d-9e8c-4=
+d8f-9a61-4106067d3400/image.png?t=3D1777315630)
+Caption:=20
+
+View image: (https://media.beehiiv.com/cdn-cgi/image/fit=3Dscale-down,forma=
+t=3Dauto,onerror=3Dredirect,quality=3D80/uploads/asset/file/a91e1dde-2674-4=
+f02-9770-8dc0e804d697/image.png?t=3D1764643057)
+Caption:=20
+
+That=E2=80=99s all for now.=20
+
+
+
+
+**P.S:** Love the newsletter, but only want to get it once per week? Don=E2=
+=80=99t unsubscribe=E2=80=94[update your preferences here](https://www.then=
+eurondaily.com/subscribe/f5596641-9099-4045-9641-731cd9fdcf90/preferences).=
+ =20
+
+
+=E2=80=94=E2=80=94=E2=80=94
+
+You are reading a plain text version of this post. For the best experience,=
+ copy and paste this link in your browser to view the post online:
+https://www.theneurondaily.com/p/new-codex-copilot-hermes-and-microst-build=
+-2026-ai-updates
+
+--23585003d99824420577c4c487f6158f77569d4fa29c957ebeb356657bb0
+Content-Transfer-Encoding: quoted-printable
+Content-Type: text/html; charset=utf-8
+Mime-Version: 1.0
+
+<!DOCTYPE html><html lang=3D"en" xmlns=3D"http://www.w3.org/1999/xhtml" xml=
+ns:v=3D"urn:schemas-microsoft-com:vml" xmlns:o=3D"urn:schemas-microsoft-com=
+:office:office" style=3D"font-size:16px;"><head></head><head><meta charset=
+=3D"utf-8"/><!--[if !mso]><!--><meta http-equiv=3D"X-UA-Compatible" content=
+=3D"IE=3Dedge"/><!--<![endif]--><meta name=3D"viewport" content=3D"width=3D=
+device-width,initial-scale=3D1"/><meta name=3D"x-apple-disable-message-refo=
+rmatting"/><meta name=3D"format-detection" content=3D"telephone=3Dno,addres=
+s=3Dno,email=3Dno,date=3Dno,url=3Dno"/><meta name=3D"color-scheme" content=
+=3D"light"/><meta name=3D"supported-color-schemes" content=3D"light"/><titl=
+e>=F0=9F=98=BA Microsoft Build 2026, Explained</title><!--[if mso]><xml><o:=
+OfficeDocumentSettings><o:AllowPNG/><o:PixelsPerInch>96</o:PixelsPerInch></=
+o:OfficeDocumentSettings></xml><![endif]--><style>
+  :root { color-scheme: light; supported-color-schemes: light; }
+  body { margin: 0; padding: 0; min-width: 100%!important; -ms-text-size-ad=
+just: 100% !important; -webkit-transform: scale(1) !important; -webkit-text=
+-size-adjust: 100% !important; -webkit-font-smoothing: antialiased !importa=
+nt; }
+  .body { word-wrap: normal; word-spacing:normal; }
+  table.mso { width: 100%; border-collapse: collapse; padding: 0; table-lay=
+out: fixed; }
+  img { border: 0; outline: none; }
+  table {  mso-table-lspace: 0px; mso-table-rspace: 0px; }
+  td, a, span {  mso-line-height-rule: exactly; }
+  #root [x-apple-data-detectors=3Dtrue],
+  a[x-apple-data-detectors=3Dtrue],
+  #MessageViewBody a { color: inherit !important; text-decoration: inherit =
+!important; font-size: inherit !important; font-family: inherit !important;=
+ font-weight: inherit !important; line-height: inherit !important; }
+  span.MsoHyperlink { color: inherit !important; mso-style-priority: 99 !im=
+portant; }
+  span.MsoHyperlinkFollowed { color: inherit !important; mso-style-priority=
+: 99 !important; }
+  .a { background-color:#e7dacb; }
+  .b { background-color:#353a1f; }
+  .c  { background-color:#ffffff; }
+  .d { background-color:#fff2e2; }
+  .d2 { background-color:#fff2e2; }
+  .d3 { background-color:#FFFFFF; }
+  h1 a { text-decoration:underline;color:#353a1f !important; }
+  h2 a { text-decoration:underline;color:#353a1f !important; }
+  h3 a { text-decoration:underline;color:#353a1f !important; }
+  h4 a { text-decoration:underline;color:#353a1f !important; }
+  h5 a { text-decoration:underline;color:#353a1f !important; }
+  h6 a { text-decoration:underline;color:#353a1f !important; }
+  h1, h1 a, h2, h2 a, h3, h3 a, h4, h4 a, h5, h5 a, h6, h6 a, ul, li, ol, p=
+, p a { margin: 0;padding: 0; }
+  h1 { font-family:'Lora',Palatino,'Book Antiqua',Georgia,serif;font-weight=
+:700;font-size:28px;color:#353a1f;line-height:1.75;padding-bottom:16px;padd=
+ing-top:16px;mso-margin-top-alt:16px;mso-margin-bottom-alt:16px }
+  h2 { font-family:'Lora',Palatino,'Book Antiqua',Georgia,serif;font-weight=
+:700;font-size:24px;color:#353a1f;line-height:1.5;padding-bottom:4px;paddin=
+g-top:16px;mso-margin-top-alt:16px;mso-margin-bottom-alt:4px }
+  h3 { font-family:'Lora',Palatino,'Book Antiqua',Georgia,serif;font-weight=
+:700;font-size:20px;color:#353a1f;line-height:1.25;padding-bottom:4px;paddi=
+ng-top:16px;mso-margin-top-alt:16px;mso-margin-bottom-alt:4px }
+  h4 { font-family:'Lora',Palatino,'Book Antiqua',Georgia,serif;font-weight=
+:700;font-size:18px;color:#353a1f;line-height:1.125;padding-bottom:4px;padd=
+ing-top:16px;mso-margin-top-alt:16px;mso-margin-bottom-alt:4px }
+  h5 { font-family:'Lora',Palatino,'Book Antiqua',Georgia,serif;font-weight=
+:700;font-size:16px;color:#353a1f;line-height:1;padding-bottom:4px;padding-=
+top:16px;mso-margin-top-alt:16px;mso-margin-bottom-alt:4px }
+  h6 { font-family:'Poppins',Helvetica,sans-serif;font-weight:700;font-size=
+:14px;color:#353a1f;line-height:0.875;padding-bottom:4px;padding-top:16px;m=
+so-margin-top-alt:16px;mso-margin-bottom-alt:4px }
+  p { font-family:'Poppins',Helvetica,sans-serif;font-weight:400;color:#353=
+a1f;font-size:15px;line-height:1.5;padding-bottom:8px;padding-top:8px;mso-m=
+argin-top-alt:8px;mso-margin-bottom-alt:8px; }
+  p a, .e a, ul a, li a, .h a, .h2 a, .h3 a { word-break:break-word;color:#=
+353a1f !important;text-decoration:underline;text-decoration-color:#b04100; =
+}
+  p a span, .e a span, ul a span, li a span { color: inherit }
+  p .bold { font-weight:bold;color:#353a1f; }
+  p span[style*=3D"font-size"] { line-height: 1.6; }
+  .f p { font-size:12px;line-height:15px;color:#353a1f;padding:0; }
+  .f p a { color:#353a1f !important; }
+  .g p { font-family:'Poppins',Helvetica,sans-serif;font-size:12px;line-hei=
+ght:17px;font-weight:normal;margin:0; }
+  .g p a  { text-decoration: none; }
+  .i p { font-family:'Poppins',Helvetica,sans-serif;line-height:1.5;font-si=
+ze:15px;color:#000000; }
+  .i p a { color:#000000 !important; }
+  .i2 p { font-family:'Helvetica',Arial,sans-serif;line-height:1.5;font-siz=
+e:15px;color:#2D2D2D; }
+  .i2 p a { color:#2D2D2D !important; }
+  .i3 p { font-family:'Helvetica',Arial,sans-serif;line-height:1.8;font-siz=
+e:15px;color:#2D2D2D; }
+  .i3 p a { color:#2D2D2D !important; }
+  .h p a { color:#353a1f !important; }
+  .h2 p a { color:#595959 !important; }
+  .h3 p a { color:#595959 !important; }
+  .f p a, .i p a, .i2 p a, .i3 p a, .h p a, .h2 p a, .h3 p a { text-decorat=
+ion:underline; }
+  .j { border-top:3px Dotted #353a1f; }
+  .k p { padding-left:15px;padding-bottom:0px;padding-top:6px;mso-margin-to=
+p-alt:6px;mso-margin-bottom-alt:0px;mso-margin-left-alt:15px; }
+  .o { background-color:#FFFFFF;border:1px solid #F1F1F1;border-radius:5px;=
+ }
+  .o p { font-family:'Poppins',Helvetica,sans-serif;padding:0px;margin:0px;=
+ }
+  .l p,
+  .l p a, .l a { font-size:14px;line-height:20px;font-weight: bold;color:#2=
+D2D2D;padding-bottom:6px;mso-margin-bottom-alt:6px;text-decoration:none; }
+  .m p,
+  .m p a { font-size:13px;line-height:18px;font-weight:400;color:#2D2D2D;pa=
+dding-bottom:6px;mso-margin-bottom-alt:6px;text-decoration:none; }
+  .n p,
+  .n p a { font-size:12px;line-height:17px;font-weight:400;color:#2D2D2D;pa=
+dding-bottom:6px;mso-margin-bottom-alt:6px;text-decoration:none; }
+  .p { background-color:#FFFFFF;max-width:520px;border:1px solid #E1E8ED;bo=
+rder:1px solid rgba(80, 80, 80, 0.3);border-radius:5px; }
+  .q { font-size:16px;font-family:Helvetica,Roboto,Calibri,sans-serif !impo=
+rtant;border:1px solid #e1e8ed;border:1px solid rgba(80, 80, 80, 0.3);borde=
+r-radius:10px;background-color:#FFFFFF; }
+  .q p { font-size:16px;font-family:system-ui,Helvetica,Roboto,Calibri,sans=
+-serif !important;color:#222222;padding:4px 0; }
+  .r { border:1px solid #E1E8ED !important;border-radius:5px; }
+  .s p { font-size: 14px; line-height: 17px; font-weight: 400; color: #6978=
+82; text-decoration: none; }
+  .t p { font-family:'Poppins',Helvetica,sans-serif;font-size:12px;line-hei=
+ght:1.5;font-weight:400;color:#353a1f;font-style:italic;padding:0px; }
+  .v { border-radius:10px;border:solid 2px #353a1f;background-color:#d96d2e=
+;font-family:'Lora',Palatino,'Book Antiqua',Georgia,serif;color:#ffffff; }
+  .v a { text-decoration:none;display:block;color:#ffffff; }
+  .w p { font-size:12px;line-height:15px;font-weight:400;color:#e7dacb; }
+  .w p a { text-decoration: underline !important;color:#e7dacb !important; =
+}
+  ul { font-family:'Poppins',Helvetica,sans-serif;margin:0px 0px 0px 25px !=
+important;padding:0px !important;color:#2D2D2D;line-height:23px;list-style-=
+type:disc !important;font-size:15px; }
+  ul ul { list-style-type:circle !important; }
+  ul ul ul { list-style-type:square !important; }
+  ul ul ul ul { list-style-type:disc !important; }
+  ul ul ul ul ul { list-style-type:circle !important; }
+  ul ul ul ul ul ul { list-style-type:square !important; }
+  ul ul ul ul ul ul ul { list-style-type:disc !important; }
+  ul ul ul ul ul ul ul ul { list-style-type:circle !important; }
+  ul ul ul ul ul ul ul ul ul { list-style-type:square !important; }
+  ul > li { font-family:'Poppins',Helvetica,sans-serif;margin:4px 0px 0px 0=
+px !important;padding: 0px 0px 0px 0px !important; color: #2D2D2D; }
+  .poll-choices > li { margin: 4px 0px 0px 0px !important; }
+  ol { font-family:'Poppins',Helvetica,sans-serif;margin: 0px 0px 0px 25px =
+!important;padding:0px !important;color:#2D2D2D;line-height:23px;list-style=
+:decimal;font-size:15px; }
+  ol > li { font-family:'Poppins',Helvetica,sans-serif;margin:4px 0px 0px 0=
+px !important;padding: 0px 0px 0px 0px !important; color: #2D2D2D; }
+  li > p, li p { font-family:'Poppins',Helvetica,sans-serif;font-size:15px;=
+font-weight:normal;line-height:23px;padding:0px; }
+  .e h3,
+  .e p,
+  .e span { padding-bottom:0px;padding-top:0px;mso-margin-top-alt:0px;mso-m=
+argin-bottom-alt:0px; }
+  .e span,
+  .e li { font-family:'Poppins',Helvetica,sans-serif;font-size:15px;color:#=
+353a1f;line-height:23px; }
+  .rec { font-family:  ui-sans-serif, system-ui, -apple-system, BlinkMacSys=
+temFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-ser=
+if, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color E=
+moji" !important; }
+  .rec__button:hover { background-color: #f9fafb !important; }
+  .copyright a {color: inherit !important; text-decoration: none !important=
+; font-size: inherit !important; font-family: inherit !important; font-weig=
+ht: inherit !important; line-height: inherit !important;}
+  .txt_social p { padding: 0; word-break: break-all; }
+  .table, .table-c, .table-h { border: 1px solid #C0C0C0; }
+  .table-c { padding:5px; background-color:#FFFFFF; }
+  .table-c p { color: #2D2D2D; font-family:'Helvetica',Arial,sans-serif !im=
+portant;overflow-wrap: break-word; }
+  .table-h { padding:5px; background-color:#F1F1F1; }
+  .table-h p { color: #2A2A2A; font-family:'Trebuchet MS','Lucida Grande',T=
+ahoma,sans-serif !important;overflow-wrap: break-word; }
+  @media only screen and (max-width:667px) {
+    .aa, .w100pc { width: 100% !important; }
+    .bb img { width: 100% !important; height: auto !important; max-width: n=
+one !important; }
+    .cc { padding: 0px 8px !important; }
+    .ee { padding-top:10px !important;padding-bottom:10px !important; }
+    .ff ul, .ff ol { margin: 0px 0px 0px 10px !important;padding: 0px !impo=
+rtant; }
+    .ff li { margin:4px 0px 0px 10px !important; }
+    .r {height:140px !important;}
+    .s p { font-size:13px !important;line-height:15px !important; }
+    .mob-hide {display:none !important;}
+    .mob-show {display: block !important; width: auto !important; overflow:=
+ visible !important; float: none !important; max-height: inherit !important=
+; line-height: inherit !important;}
+    .mob-stack {width:100% !important;display:block !important;}
+    .mob-w-full {width:100% !important;}
+    .mob-block {display:block !important;}
+    .embed-img {padding:0px 0px 12px 0px !important;}
+    .socialShare {padding-top:15px !important;}
+    .rec { padding-left:15px!important;padding-right:15px!important; }
+    .bodyWrapper { padding:10px 4px 10px 4px !important; }
+    .social-mobile {float:left !important;margin-top:10px !important;}
+  }
+  @media screen and (max-width: 480px) {
+    u + .a .gg { width: 100% !important; width: 100vw !important; }
+    .tok-heart { padding-top:75% !important; }
+    .tok-play { padding-top: 250px !important; }
+  }
+  @media screen and (max-width: 320px) {
+    .tok-heart { padding-top:65% !important; }
+  }
+  .u { border: 1px solid #CACACA !important; border-radius: 2px !important;=
+ background-color: #ffffff !important; padding: 0px 13px 0px 13px !importan=
+t; font-family:ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Se=
+goe UI",Roboto,"Helvetica Neue",Arial,"Noto Sans",sans-serif !important;fon=
+t-size: 12px !important; color: #767676 !important; }
+  .u a { text-decoration: none; display: block !important; color: #767676 !=
+important; margin: 0px !important; }
+  .u span, .u img { color: #767676 !important;margin:0px !important; max-he=
+ight:32px !important;background-color:#ffffff !important; }
+</style><!--[if mso]><style type=3D"text/css">
+    h1, h2, h3, h4, h5, h6 {font-family: Arial, sans-serif !important;}
+    body, table, td, p, a, span {font-family: Arial, sans-serif !important;=
+}
+    sup { font-size: 100% !important;vertical-align: .5em !important;mso-te=
+xt-raise: -1.5% !important;line-height: 0 !important; }
+    ul { margin-left:0px !important; margin-right:10px !important; margin-t=
+op:20px !important; margin-bottom:20px !important; }
+    ul li { margin-left: 0px !important; mso-special-format: decimal; }
+    ol { margin-left:0px !important; margin-right:10px !important; margin-t=
+op:20px !important; margin-bottom:20px !important; }
+    ol li { margin-left: 0px !important; mso-special-format: decimal; }
+    li.listItem { margin-left:15px !important; margin-top:0px !important; }
+    .paddingDesktop { padding: 10px 0 !important; }
+    .edm_outlooklist { margin-left: -20px !important; }
+    .embedImage { display:none !important; }
+</style><![endif]--><!-- __merge_tags_in_links__ --><style>
+        @font-face {
+          font-family: 'Poppins';
+          font-style: normal;
+          font-weight: 700;
+          font-display: swap;
+          src: url('https://fonts.gstatic.com/s/poppins/v22/pxiByp8kv8JHgFV=
+rLCz7Z1xlFd2JQEk.woff2') format('woff2');
+        }
+
+        @font-face {
+          font-family: 'Poppins';
+          font-style: italic;
+          font-weight: 700;
+          font-display: swap;
+          src: url('https://fonts.gstatic.com/s/poppins/v22/pxiDyp8kv8JHgFV=
+rJJLmy15VF9eOYktMqg.woff2') format('woff2');
+        }
+        @font-face {
+          font-family: 'Poppins';
+          font-style: normal;
+          font-weight: 400;
+          font-display: swap;
+          src: url('https://fonts.gstatic.com/s/poppins/v22/pxiEyp8kv8JHgFV=
+rJJfecnFHGPc.woff2') format('woff2');
+        }
+
+        @font-face {
+          font-family: 'Poppins';
+          font-style: italic;
+          font-weight: 400;
+          font-display: swap;
+          src: url('https://fonts.gstatic.com/s/poppins/v22/pxiGyp8kv8JHgFV=
+rJJLucHtAOvWDSA.woff2') format('woff2');
+        }
+        @font-face {
+          font-family: 'Lora';
+          font-style: normal;
+          font-weight: 700;
+          font-display: swap;
+          src: url('https://fonts.gstatic.com/s/lora/v24/0QIvMX1D_JOuMwr7I_=
+FMl_E.woff2') format('woff2');
+        }
+
+        @font-face {
+          font-family: 'Lora';
+          font-style: italic;
+          font-weight: 700;
+          font-display: swap;
+          src: url('https://fonts.gstatic.com/s/lora/v24/0QIhMX1D_JOuMw_LIf=
+tLtfOm8w.woff2') format('woff2');
+        }
+</style></head><body class=3D"a" style=3D"margin:0px auto;padding:0px;word-=
+wrap:normal;word-spacing:normal;background-color:#e7dacb;"><div role=3D"art=
+icle" aria-roledescription=3D"email" aria-label=3D"email_name" lang=3D"en" =
+style=3D"font-size:1rem"><div style=3D"display:none;max-height:0px;overflow=
+:hidden;"> PLUS: Trump finally signed that AI Executive Order &#160;&#8204;=
+&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#82=
+04;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&=
+#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#16=
+0;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&=
+#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#820=
+4;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#=
+8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160=
+;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#=
+160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204=
+;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8=
+204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;=
+&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#1=
+60;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;=
+&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#82=
+04;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&=
+#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#16=
+0;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&=
+#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#820=
+4;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#=
+8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160=
+;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#=
+160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204=
+;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8=
+204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;=
+&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#1=
+60;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;=
+&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#82=
+04;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&=
+#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#16=
+0;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&=
+#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#820=
+4;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#=
+8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160=
+;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#160;&#8204;&#=
+160;&#8204;&#160;&#8204;&#160;&#8204; </div><table role=3D"none" width=3D"1=
+00%" border=3D"0" cellspacing=3D"0" align=3D"center" cellpadding=3D"0" clas=
+s=3D"gg"><tr><td align=3D"center" valign=3D"top"><table role=3D"none" width=
+=3D"670" border=3D"0" cellspacing=3D"0" cellpadding=3D"0" class=3D"aa" styl=
+e=3D"width:670px;table-layout:fixed;"><tr><td class=3D"bodyWrapper" align=
+=3D"center" valign=3D"top" style=3D"padding:10px 5px 10px 5px;"><table role=
+=3D"none" width=3D"100%" border=3D"0" cellspacing=3D"0" cellpadding=3D"0" a=
+lign=3D"center"><tr><td align=3D"center" valign=3D"top" style=3D"border-wid=
+th:0px 0px 0px 0px;border-style: solid; border-color: #363b1f;border-radius=
+:10px 10px 0px 0px;background-color:#ffffff;" class=3D"c"><table role=3D"no=
+ne" width=3D"100%" border=3D"0" cellspacing=3D"0" cellpadding=3D"0" align=
+=3D"center"><tr id=3D"header"><td style=3D"padding:15px 15px 0px 15px;"><di=
+v style=3D"padding-top:0px;padding-right:0px;padding-bottom:20px;padding-le=
+ft:0px;"><table role=3D"none" width=3D"100%" border=3D"0" cellspacing=3D"0"=
+ cellpadding=3D"0" align=3D"center"><tr><td class=3D"f" align=3D"Right" val=
+ign=3D"top"><p> June 03, 2026 &nbsp; | &nbsp; <a href=3D"https://link.mail.=
+beehiiv.com/ss/c/u001.26HABC69RFxgG0sCL9wUtbDyaAkpHq3Q1LBamkAPlTeIyP1k_jB8N=
+VLCok-CHNb1B6ks_pg4apd8rk6qfYf-2Oo1oy9hqFeTnMIK0Z4gNN07tBTthMW109-uIqcbAm1n=
+GVCTVKOejP-XOfZ29p31wP2eP22cILOMhGPqcmDoKRf2h8G_MLed6NOeH35lfq6Q3TgK0Ipb03U=
+5hugvlLPnFVF2u6hRsDqUUMWTdmzgmGAQZk_f4OnUQ8D8mmzJplOtvIrl0VvIbnlAq8vVOL3tT1=
+UG6w1fLyi5Jd6K0sbmzV1grcH91sUThMy5GhNfrEXaVye60xuSGgILaXDQs_qv4GgZQUvzP5cc2=
+Z8v_BYA29NpE9gQ2Gz04WUBymUGkmIEpGCjEERVE5mFPkOHF43pgz_zOZh9MNI9abtLLw6iiymI=
+9bb2p_NAOstYghBrzYMA33-I_Z_EXSPbDwjCEtJ70L489LPWS4ffzRpV-qhO3UPSn4If4cJSS0f=
+xZDLPnTOXLFPyY0Y0zJfYkfZxz94QNyBRND1UXAEREF2ywjRYpKOhw01PqU0Age-hqmget8rwrO=
+9Q4gCSr6ejeaArCTBlo_qsbL3k5tggb0Zu2AbIgNLEZjh2zJ99-_mPAkUFslSXTCBJe6bZUN1Iu=
+W50izVrLygriU6u-w3kDiD2CVO32n3L243a1OFUB33aafe8r2IKz0M2Nxhw82VS2Xg5TMdazaTo=
+IuMPfQmO6fvU6YIsey_-bmVvLmrPDC3YznDUlEo8eqXEl13qvHYs-iYy76aS__dQ-X7_rqR_Dto=
+SZi9B7hLZ315eyUa8xoIM12TPkeRBDuVA0boZOyJ933TvcsEHbpGRHXjZC1GH7mfzZ3-9lFlmpA=
+25lhByC_bR79Rk-bwN/4r6/PxxrXXbTQ5yR82qL4YAJFg/h0/h001.AERThmmSc_jxJd7bHx4eK=
+VPERDt0_i2M_f6HNzvyrvA">Listen online</a> &nbsp; | &nbsp; <a data-read-onli=
+ne-tooltip=3D"true" href=3D"https://link.mail.beehiiv.com/ss/c/u001.26HABC6=
+9RFxgG0sCL9wUtbDyaAkpHq3Q1LBamkAPlTeIyP1k_jB8NVLCok-CHNb1B6ks_pg4apd8rk6qfY=
+f-2Oo1oy9hqFeTnMIK0Z4gNN07tBTthMW109-uIqcbAm1nGVCTVKOejP-XOfZ29p31wP2eP22cI=
+LOMhGPqcmDoKRf2h8G_MLed6NOeH35lfq6Q3TgK0Ipb03U5hugvlLPnFVF2u6hRsDqUUMWTdmzg=
+mGAQZk_f4OnUQ8D8mmzJplOtvIrl0VvIbnlAq8vVOL3tT1UG6w1fLyi5Jd6K0sbmzV0QMD5snKa=
+JmyK7Bb6XWlG-zCy3rxKu-lmwDOoTmPIRo0rEamAZPOi6hmWbzO4oGakyyrJ163cob57TPYr751=
+YbZIWbpSR6HmaLqL2h5piq_hkcBxNCk-IvuTydtnM6tq6-TwiIcUunX0z46ATRrsv8eS9ZDZPgI=
+oapEzrqGk8wd-3XhGfJS1uvq2RaX2iSxSpBXSypKmYrJMHiWR81UJdxAHTOLWopK9BW-qaBAn17=
+-smBh13lbljo63V27adJb1RwDKTog_EPFok2L8EIed9v_0Z_iHxMHvzQb0oIAeOtGzIpeKHjFwz=
+qtChq9DGofwT8kZ12LbQ8jPsU-XMAHwBsZHqgVMQX_MlfF33GNNWdoTz2oXxSCbTpQoPkz93fuk=
+FndWdeh9S0L5EpUcB8V3ZmytUNQ9bl4El0kYel_cWnXyUDD2SkOIBZOi-l8TdtMHIMIbQi3_fvS=
+nBoxBLuUWo16fr4JpIn0zamLtN0_oIb3DtStMU8CrzIZRgV7-VFz47kbqgY7_zPEzLzHPQ0j3uj=
+gsS-ColB-SqFswaVSRavAw/4r6/PxxrXXbTQ5yR82qL4YAJFg/h1/h001.4r5OJEP3fLFEgEx1e=
+gBouZDpuTGqI_CRbXBswBCFRiQ">Read online</a></p></td></tr><tr><td style=3D"l=
+ine-height:0;"><div data-open-tracking=3D"true"> <img src=3D"https://link.m=
+ail.beehiiv.com/ss/o/u001.0wHLMrGDaOZsbRW-7WO2GA/4r6/PxxrXXbTQ5yR82qL4YAJFg=
+/ho.gif" alt=3D"" width=3D"1" height=3D"1" border=3D"0" style=3D"height:1px=
+ !important;width:1px !important;border-width:0 !important;margin-top:0 !im=
+portant;margin-bottom:0 !important;margin-right:0 !important;margin-left:0 =
+!important;padding-top:0 !important;padding-bottom:0 !important;padding-rig=
+ht:0 !important;padding-left:0 !important;"/> </div></td></tr></table></div=
+></td></tr><tr id=3D"content-blocks"><td class=3D"email-card-body" align=3D=
+"center" valign=3D"top" style=3D"padding-bottom:px;"><table role=3D"none" w=
+idth=3D"100%" border=3D"0" cellspacing=3D"0" cellpadding=3D"0" align=3D"cen=
+ter"><tr><td id=3D"sponsored" align=3D"center" valign=3D"top" style=3D"padd=
+ing-bottom:20px;padding-left:15px;padding-right:15px;padding-top:20px; " cl=
+ass=3D"dd"><table role=3D"none" border=3D"0" cellspacing=3D"0" cellpadding=
+=3D"0" style=3D"margin:0 auto 0 auto;"><tr><td align=3D"center" valign=3D"t=
+op" style=3D"width:630px;"><img src=3D"https://media.beehiiv.com/cdn-cgi/im=
+age/fit=3Dscale-down,format=3Dauto,onerror=3Dredirect,quality=3D80/uploads/=
+asset/file/e7fad503-9278-4808-9f6a-26c1e21a45e8/Gemini_Generated_Image_pb4u=
+wgpb4uwgpb4u.png?t=3D1780460251" alt=3D"" height=3D"auto" width=3D"630" sty=
+le=3D"display:block;width:100%;border-radius:15px;border-style:solid;border=
+-width:2px;box-sizing:border-box;border-color:#d96d2e;" border=3D"0"/></td>=
+</tr></table></td></tr><tr><td id=3D"sponsored" align=3D"center" valign=3D"=
+top" style=3D"padding-bottom:20px;padding-left:15px;padding-right:15px;padd=
+ing-top:20px; " class=3D"dd"><table role=3D"none" border=3D"0" cellspacing=
+=3D"0" cellpadding=3D"0" style=3D"margin:0 auto 0 auto;"><tr><td align=3D"c=
+enter" valign=3D"top" style=3D"width:220px;"><a href=3D"https://link.mail.b=
+eehiiv.com/ss/c/u001.RjKihdSXQJpczgerpPUj1pFbnp2JVh2MaUHYYIAxOsOG5nZ33V_Hkk=
+yFGoZlxE_CmpHY2kLEFmUxTUwCRkGML9Bbja0zCkggRtg-q-o0NyKHyIoLj7jKOTlL6JhlGu65U=
+uS4rot1o3uAiCz8Wa2K_wIZ79_SwPSfAgBtcsXEwV37Hvre8ljr4NA2cFvp1epUV1oi6OXcv9Cx=
+LCsI8lBunhp4o-pf2LY4Z1-ZlMwEuRAaNcZBosJK9gH4RwBdfPs79r4pHgUmC2f4mQflS3CrOR6=
+BbiiLwNJxwfo0blqv37c/4r6/PxxrXXbTQ5yR82qL4YAJFg/h2/h001.m0Xj0pKk9codEieeS5s=
+wJgoE4UwTTjfHWCDvwpMkC5A" rel=3D"noopener noreferrer nofollow" style=3D"tex=
+t-decoration:none;" target=3D"_blank"><img src=3D"https://media.beehiiv.com=
+/cdn-cgi/image/fit=3Dscale-down,format=3Dauto,onerror=3Dredirect,quality=3D=
+80/uploads/asset/file/8611f5a4-18fd-49c4-9321-06af97665646/Untitled_design_=
+_6_.png?t=3D1780458087" alt=3D"" height=3D"auto" width=3D"220" style=3D"dis=
+play:block;width:100%;" border=3D"0"/></a></td></tr></table></td></tr><tr><=
+td id=3D"sponsored" class=3D"dd" align=3D"left" style=3D"padding:0px 15px;t=
+ext-align:left;word-break:break-word;"><p style=3D"mso-line-height-alt:150.=
+0%;"> Welcome, humans. </p></td></tr><tr><td class=3D"dd" align=3D"left" st=
+yle=3D"padding:0px 15px;text-align:left;word-break:break-word;"><p style=3D=
+"mso-line-height-alt:150.0%;"> So, Sen. Bernie Sanders said he planned to i=
+ntroduce a bill giving Americans a <b>50% public ownership stake</b> in the=
+ largest AI companies, arguing that the wealth created by AI should flow ba=
+ck to the public whose data helped build it. </p></td></tr><tr><td align=3D=
+"center" valign=3D"top" style=3D"padding-bottom:20px;padding-left:15px;padd=
+ing-right:15px;padding-top:20px; " class=3D"dd"><table role=3D"none" border=
+=3D"0" cellspacing=3D"0" cellpadding=3D"0" style=3D"margin:0 auto 0 auto;">=
+<tr><td align=3D"center" valign=3D"top" style=3D"width:472px;"><a href=3D"h=
+ttps://link.mail.beehiiv.com/ss/c/u001.26HABC69RFxgG0sCL9wUtQWyqsz4J3DjwFtW=
+lDEWYoct4a4zL7PK-RUrel0tN6F86PETPXlbqYkB8djv4oUnHzjwU-pcmX5xCPzN-qbUKk7AKhf=
+BlJE97mRK0k2gz8C2jWuvXXxYQpYAfTo8uZnJZMNsA1wwj6_2UE0juRGm7ycUrooYkFmysw2zOx=
+t10sBs-9yliB4S6CgxaysmNJhhItx7em8TJvt5IjLtEXj2VLAvMeVYb49negcvFVbgDVo0Q5w5a=
+QRg5fIEDF1jh7L4VD3Wu6jF2etPigMRVNZrWl9qNA8iqczGGd4_tcAhfFBzl3FxKW8EdLP8tQEx=
+TagDFiQaxuT1ybqciBtIwQ6ltlmaVpria7L9Y5hyAO6lrIg5/4r6/PxxrXXbTQ5yR82qL4YAJFg=
+/h3/h001.4Za4yCPkO0BfQN4XIfIe5ibDbu6zInxHTL5VPJYvYB8" rel=3D"noopener noref=
+errer nofollow" style=3D"text-decoration:none;" target=3D"_blank"><img src=
+=3D"https://media.beehiiv.com/cdn-cgi/image/fit=3Dscale-down,format=3Dauto,=
+onerror=3Dredirect,quality=3D80/uploads/asset/file/176c0792-1221-44bb-aedc-=
+c746f1a7469c/Screenshot_2026-06-02_at_9.26.54_PM.png?t=3D1780460859" alt=3D=
+"" height=3D"auto" width=3D"472" style=3D"display:block;width:100%;border-r=
+adius:15px;border-style:solid;border-width:2px;box-sizing:border-box;border=
+-color:#d96d2e;" border=3D"0"/></a></td></tr></table></td></tr><tr><td clas=
+s=3D"dd" align=3D"left" style=3D"padding:0px 15px;text-align:left;word-brea=
+k:break-word;"><p style=3D"mso-line-height-alt:150.0%;"><i>I mean, if it ha=
+ppens, I=E2=80=99m not going to say NO=E2=80=A6. </i></p></td></tr><tr><td =
+class=3D"dd" align=3D"left" style=3D"padding:0px 15px;text-align:left;word-=
+break:break-word;"><p style=3D"mso-line-height-alt:150.0%;"><b>Here=E2=80=
+=99s what happened in AI today: </b></p></td></tr><tr><td style=3D"padding-=
+bottom:8px;padding-left:37px;padding-right:27px;padding-top:8px;" class=3D"=
+ee"><div style=3D"margin-left:0px;" class=3D"edm_outlooklist"><ul style=3D"=
+font-weight:normal;list-style-type:disc;margin-bottom:12px !important;margi=
+n-top:12px !important;padding:0px 0px 0px 0px;"><li class=3D"listItem ultex=
+t"><p style=3D"mso-line-height-alt:150.0%;padding:0px;text-align:left;word-=
+break:break-word;"> =F0=9F=99=80 Microsoft Build sketched the agent-first c=
+omputer. </p></li><li class=3D"listItem ultext"><p style=3D"mso-line-height=
+-alt:150.0%;padding:0px;text-align:left;word-break:break-word;"> =F0=9F=93=
+=B0 Trump signed a frontier AI security order. </p></li><li class=3D"listIt=
+em ultext"><p style=3D"mso-line-height-alt:150.0%;padding:0px;text-align:le=
+ft;word-break:break-word;"> =F0=9F=8D=AA Cognition launched Devin Desktop f=
+or coding agents. </p></li><li class=3D"listItem ultext"><p style=3D"mso-li=
+ne-height-alt:150.0%;padding:0px;text-align:left;word-break:break-word;"> =
+=F0=9F=8D=AA Perplexity moved agent compute onto your machine. </p></li><li=
+ class=3D"listItem ultext"><p style=3D"mso-line-height-alt:150.0%;padding:0=
+px;text-align:left;word-break:break-word;"> =F0=9F=93=96 AI forecasters mov=
+ed their timelines forward again. </p></li></ul></div></td></tr><tr><td cla=
+ss=3D"dd" align=3D"left" style=3D"padding:0px 15px;text-align:left;word-bre=
+ak:break-word;"><p style=3D"mso-line-height-alt:150.0%;"> =E2=80=A6and a <a=
+ class=3D"link" href=3D"https://link.mail.beehiiv.com/ss/c/u001._OugSEw6yWA=
+3TacFS737JjxrLzQKa_-GuPkZIjp1fnlNGQ5GS529ZBqKleagw9dX_9twF3hbEEczv0yX5bMUNx=
+xNuvdtrrYN9fJPng7lKzIqpc2HOMVu4FKCT4VYI7CS4aZtMPjy0jR-VNUpXSgntZ4qSEBXeYfJO=
+0Sj4DGwf6qI7IIV-4bjC1S2_Dey2grsr7ANcryr4ZrucJzMU5RUvFmtbDVIcgaLetiy4ecAI8jd=
+oB-158sS3Lml0PUc1ALMFf0WyAZJ3rn8jQyvu97cQMxZcZdKLinqOKangPxrjL7YdZfYWb6YyRE=
+p53Ld2zUgmkvlkGczlqY852r0ZmbUmeloBD_eWqOQ-4uv2hNvFy2bpEwgwqxM4tnCmA5YfkOn/4=
+r6/PxxrXXbTQ5yR82qL4YAJFg/h4/h001.SP_FiThxM-gpEBxcljakneFONB864bPUZRtjUMQ4L=
+yU" target=3D"_blank" rel=3D"noopener noreferrer nofollow"><span><b>whole l=
+ot more that you can read about here</b></span></a>. </p></td></tr><tr><td =
+class=3D"dd" align=3D"left" style=3D"padding:0px 15px;text-align:left;word-=
+break:break-word;"><p style=3D"mso-line-height-alt:150.0%;"><b>Hey: </b><i>=
+Want to reach 700,000+ AI-hungry readers? </i><a class=3D"link" href=3D"htt=
+ps://link.mail.beehiiv.com/ss/c/u001.cbDz1iJEc6qINGi4wx-kpEaMa00BYQVmgikTdl=
+bsevK4om06SV4LDAFEtKw7c9O56BAfdGQjKugV5IIk6mJEFJp1FlGpJria8J-O4ZUXcsuCi6IXL=
+URdo3YzWXfWwxPAusP6cUGaapKYvZG4m05E4W1zPXv-prHQp9G6oEPt9iOrZjSE1g2R8v0qG-Ou=
+ffXGULwZvPv6uoubY9U2k-dgQ9Vfo7cM8S2OUuLW3MjAIWocXSTz6TpH_-b5a0eQ-Dql4nOdf8P=
+moSOIFvs-ZVI6hlfqx9A8gyqv-YgQwjtROJn3rgNcG3KsI6lxvXfytpIagzDhrjpZfnpjLPpYeT=
+NA8Q/4r6/PxxrXXbTQ5yR82qL4YAJFg/h5/h001.JDZZHSrG5tGZNL6BOjmc_SL3xqludF0F48F=
+-FIVjTZ8" target=3D"_blank" rel=3D"noopener noreferrer nofollow"><span>Adve=
+rtise with us!</span></a><i><a class=3D"link" href=3D"https://link.mail.bee=
+hiiv.com/ss/c/u001.cbDz1iJEc6qINGi4wx-kpEaMa00BYQVmgikTdlbsevK4om06SV4LDAFE=
+tKw7c9O56BAfdGQjKugV5IIk6mJEFJp1FlGpJria8J-O4ZUXcsuCi6IXLURdo3YzWXfWwxPAusP=
+6cUGaapKYvZG4m05E4W1zPXv-prHQp9G6oEPt9iOrZjSE1g2R8v0qG-OuffXGULwZvPv6uoubY9=
+U2k-dgQ9Vfo7cM8S2OUuLW3MjAIWocXSTz6TpH_-b5a0eQ-DqlcOTzLjwUETrAXwCohjqxtGbH1=
+3PUljP-ep1475y2QTZuaCVCfT9CkLPCyJ4fyksLg2ES4O1byYzgd6YzWJghkg/4r6/PxxrXXbTQ=
+5yR82qL4YAJFg/h6/h001.TJ6Yb02hXKnb-_DD8oqJ-ERSdLaYac7b1T3LpQckO7c" target=
+=3D"_blank" rel=3D"noopener noreferrer nofollow"><span>=C2=A0</span></a></i=
+></p></td></tr><tr><td align=3D"center" valign=3D"top" style=3D"padding-bot=
+tom:20px;padding-left:15px;padding-right:15px;padding-top:20px; " class=3D"=
+dd"><table role=3D"none" border=3D"0" cellspacing=3D"0" cellpadding=3D"0" s=
+tyle=3D"margin:0 auto 0 auto;"><tr><td align=3D"center" valign=3D"top" styl=
+e=3D"width:630px;"><img src=3D"https://media.beehiiv.com/cdn-cgi/image/fit=
+=3Dscale-down,format=3Dauto,onerror=3Dredirect,quality=3D80/uploads/asset/f=
+ile/8fcaf1c4-3238-439a-bc66-57f7c4a27e05/image.png?t=3D1777310197" alt=3D""=
+ height=3D"auto" width=3D"630" style=3D"display:block;width:100%;" border=
+=3D"0"/></td></tr></table></td></tr><tr><td id=3D"microsoft-build-2026-was-=
+a-blueprin" class=3D"dd" align=3D"left" valign=3D"top" style=3D"color:#353a=
+1f;font-weight:Bold;padding:0px 15px;text-align:left;"><h1 style=3D"color:#=
+353a1f;font-weight:Bold;mso-line-height-alt:175.0%;">=F0=9F=99=80 Microsoft=
+ Build 2026 was a blueprint for the agent-first computer.</h1></td></tr><tr=
+><td align=3D"center" valign=3D"top" style=3D"padding-bottom:20px;padding-l=
+eft:15px;padding-right:15px;padding-top:20px; " class=3D"dd"><table role=3D=
+"none" border=3D"0" cellspacing=3D"0" cellpadding=3D"0" style=3D"margin:0 a=
+uto 0 auto;"><tr><td align=3D"center" valign=3D"top" style=3D"width:472px;"=
+><a href=3D"https://link.mail.beehiiv.com/ss/c/u001.26HABC69RFxgG0sCL9wUtX9=
+8NaTu7pMBwAEAYDokTpjVLZwDvqF9BcBB3MZ_9V1AAfYl0OJmJg88w5BOiwQp8UQZQzmw3IBRCb=
+1TNETajikL1waYRaztLwZh-kXNfZO7jkaj3ESMM1vzznGSd49dGhF9Mp8px_4LqWdzjRDci4NgT=
+8fNnyeh9RdnjTB9MGnb6VNGV6RMh9qDp5VEfK3zwJ2riDBXFN_yMd3UuWKaVrsqUj25aXtwMh3l=
+aa-aq7O3d1Qq-CQOL2UjVfXOKAIrxTwq1gQv9wMTjexX4YpmD1txKhrXAKbzLgMeLHUAg9Y_/4r=
+6/PxxrXXbTQ5yR82qL4YAJFg/h7/h001.jVXYSEf6zRaUf0IZSXtMqopRskoQEfxZH1pj0IADgX=
+Q" rel=3D"noopener noreferrer nofollow" style=3D"text-decoration:none;" tar=
+get=3D"_blank"><img src=3D"https://media.beehiiv.com/cdn-cgi/image/fit=3Dsc=
+ale-down,format=3Dauto,onerror=3Dredirect,quality=3D80/uploads/asset/file/2=
+a1e3eaf-f34b-47fd-b285-c6fb020d4686/Screenshot_2026-06-02_at_8.47.47_PM.png=
+?t=3D1780459588" alt=3D"" height=3D"auto" width=3D"472" style=3D"display:bl=
+ock;width:100%;border-radius:15px;border-style:solid;border-width:2px;box-s=
+izing:border-box;border-color:#d96d2e;" border=3D"0"/></a></td></tr></table=
+></td></tr><tr><td class=3D"dd" align=3D"left" style=3D"padding:0px 15px;te=
+xt-align:left;word-break:break-word;"><p style=3D"mso-line-height-alt:150.0=
+%;"><a class=3D"link" href=3D"https://link.mail.beehiiv.com/ss/c/u001.26HAB=
+C69RFxgG0sCL9wUtWmvSN7yjS-CyXSLiVgN-9WWP8Ms4A-W_jpllUWt2gwVcRdt74qvNy8MzKzZ=
+6KXc1_850en26fj1cp2i9eWC0fDmxkXuswcE_oA9vZiYVAnTMxJO3sS4gVha6ba5B3vE85u9Jdi=
+wujGxL7xtublroYooC4AMArlwrrAEVUiBWDuwNVp7ITVRS3Cg2Mip5aF5KgrI0IV8V5JS0YqTZM=
+bbKdZeeY3YlKsy-SJNlBwN_8j8P-wmsIM9AOzvWygGRYefEZlgn_kgyx-JsU3iq_vC-Qo4nZNLH=
+hc5r5RIMy-_UPzAWidYnWl55OKub31V1g2GmnhG49f8kDz828UZcFo1tx7IeTng4O1_-GWnZFZ5=
+LbegmrJzxBrPGTRGcIYq8BvJxA/4r6/PxxrXXbTQ5yR82qL4YAJFg/h8/h001.6pcjk6kJaoKvt=
+6kJQj6WkhVfiNhVvvq1qQzXK9T3T4k" target=3D"_blank" rel=3D"noopener noreferre=
+r nofollow"><span>FULL BRIEF: Everything Microsoft announced at Build 2026<=
+/span></a></p></td></tr><tr><td class=3D"dd" align=3D"left" style=3D"paddin=
+g:0px 15px;text-align:left;word-break:break-word;"><p style=3D"mso-line-hei=
+ght-alt:150.0%;"> Microsoft Build had enough product names to make a develo=
+per wonder whether the keynote came with its own package manager. </p></td>=
+</tr><tr><td class=3D"dd" align=3D"left" style=3D"padding:0px 15px;text-ali=
+gn:left;word-break:break-word;"><p style=3D"mso-line-height-alt:150.0%;"> S=
+o here=E2=80=99s the simple version: Microsoft is trying to build the world=
+ where AI agents do actual work. </p></td></tr><tr><td class=3D"dd" align=
+=3D"left" style=3D"padding:0px 15px;text-align:left;word-break:break-word;"=
+><p style=3D"mso-line-height-alt:150.0%;"> At<a class=3D"link" href=3D"http=
+s://link.mail.beehiiv.com/ss/c/u001.26HABC69RFxgG0sCL9wUtYqNIkuLo_OlDD4rKci=
+E9C7_wN-gDfDIaREQ2PbhTzxdwi3JOcCzj_OZAnHTmVUbv4Mq8l01SBj5slHwwFT-xHun4eyAb8=
+e2d67W3cIZ8QHHI4aLQBfyNECjZGfsSdVsKButCOlWe42dbXwfdvn8CEI7k-qgJXNmtzw0UZwKZ=
+7I0GyGEbpQYccQCVqQfwhbxgIuBoKxfgh_ir9D-caeJyHKFgJzLFzA7ze0TQXJhOPmyedlMoz66=
+81yQ_3_bQMsyValMKEn8VTBfBfeQ6WahhlWPRo_MSPTCvhKKI7ojYjraD5xQMHiU5XK07QoaW11=
+CCQ/4r6/PxxrXXbTQ5yR82qL4YAJFg/h9/h001.qDs8uwS3i8IVHu50F61GHQMe3I0URUoLU5O_=
+QmnrBmM" target=3D"_blank" rel=3D"noopener noreferrer nofollow"><span> 1:50=
+</span></a>, Satya Nadella framed the new AI stack as compute, models, cont=
+ext, tools, runtime, and security. Translation: agents need more than a cha=
+t box. They need chips to run on, company data to use, permissions to follo=
+w, tools to control, and audit trails so IT can see what happened. </p></td=
+></tr><tr><td class=3D"dd" align=3D"left" style=3D"padding:0px 15px;text-al=
+ign:left;word-break:break-word;"><p style=3D"mso-line-height-alt:150.0%;"><=
+span style=3D"font-weight:700;">Here=E2=80=99s what happened:</span></p></t=
+d></tr><tr><td style=3D"padding-bottom:8px;padding-left:37px;padding-right:=
+27px;padding-top:8px;" class=3D"ee"><div style=3D"margin-left:0px;" class=
+=3D"edm_outlooklist"><ul style=3D"font-weight:normal;list-style-type:disc;m=
+argin-bottom:12px !important;margin-top:12px !important;padding:0px 0px 0px=
+ 0px;"><li class=3D"listItem ultext"><p style=3D"mso-line-height-alt:150.0%=
+;padding:0px;text-align:left;word-break:break-word;"> Microsoft announced<a=
+ class=3D"link" href=3D"https://link.mail.beehiiv.com/ss/c/u001.FsqOXv9Qp2p=
+1svid1ILW2QAQDMredEE-gXCRYNc27LCHzHtNNU84Z63IBWa0RUs7FErlH8go8JoDk3ca3I-BKY=
+RNGWxYOlTjZ3VYEZry2KYDaeVa-KpBsGIV4ByERnJg67G1skkOpEQN8vyQPEvakit1rsYVI2Xri=
+5BBhzJWz9wuyfUnAYQbR4bxsh98GdnL-FRpn8MZMMJL-Z1_0rhxYHg5uzIwyNlDoAxbXGb76S6I=
+OHwJjBAwqdzOC6XeU4Xtsl7Rniw3SVYA2HncbY9kjWv_jL1IeKqlUYp8S5a6Js4/4r6/PxxrXXb=
+TQ5yR82qL4YAJFg/h10/h001.7EkwrQCgLHti-MonAo7HU_O38vhoWAljwz16vyyAzYw" targe=
+t=3D"_blank" rel=3D"noopener noreferrer nofollow"><span> Windows AI API upd=
+ates</span></a>, including Aion 1.0 Instruct and Aion 1.0 Plan, two local W=
+indows models for reasoning, planning, tool use, and on-device agent workfl=
+ows. </p></li><li class=3D"listItem ultext"><p style=3D"mso-line-height-alt=
+:150.0%;padding:0px;text-align:left;word-break:break-word;"> It unveiled th=
+e<a class=3D"link" href=3D"https://link.mail.beehiiv.com/ss/c/u001.FsqOXv9Q=
+p2p1svid1ILW2QZFPlKpUAu0Em61StRywsLEMKD_88Myu9aKbpfpxETmJ6mNvEecOK8j2qkqutp=
+RQpANSP9dxAOlOjzBHZ8ZHyeKNS67diweLXlS3OlvTTH7Cr_Br-Ysn_CylAgx3RV4BpUXuZ-xG6=
+crINmKC2-XzRf-85anKW06Ifh2wpJ805L9p4U8dnSSNv8dHSoPeP-X6O3E6geT4kAzhUcp0axVc=
+j67xrv1pUiN5S7CXPpIbVwQrfKxnr4t4pKm9bfTN7GJUF5NOyCwICwThhgBvaOVmJo/4r6/Pxxr=
+XXbTQ5yR82qL4YAJFg/h11/h001.XYOmXekhoW61Jnz24Ip1LT9y3X5vctPfRF4sFcfDorQ" ta=
+rget=3D"_blank" rel=3D"noopener noreferrer nofollow"><span> Surface RTX Spa=
+rk Dev Box</span></a>, a local AI dev machine with 1 petaflop of AI compute=
+, 128GB of unified memory, and support for running up to 120B parameter mod=
+els locally. </p></li><li class=3D"listItem ultext"><p style=3D"mso-line-he=
+ight-alt:150.0%;padding:0px;text-align:left;word-break:break-word;"> Micros=
+oft introduced<a class=3D"link" href=3D"https://link.mail.beehiiv.com/ss/c/=
+u001.FsqOXv9Qp2p1svid1ILW2Y0jeorGpE5_4s7aYpF_UgggpTSsy95OmW5voQIw8FCsJmsago=
+JsVq-SvdqKMGDf-p04Eo0uXK2ODpT-Gupz90fYFUt54UZoXMA0uySfLNt5M0RKyi6j6pTaRwMuZ=
+Uu1DkoCFgCGyRRSrWOvfDi3am7Knbd94cpfKTWtWS_PQN8PaUory3grHtRnKnz2CBCtK6qKKlUU=
+tmWx1pDA77lMAIXnWGqhA6LnvtUGWDWH912ECPjSo3eZMuVMQeRSDqb-PQ/4r6/PxxrXXbTQ5yR=
+82qL4YAJFg/h12/h001.H4RrkqvbOToLIXH6faYSnpuqE8TnN6AafxnQ2ra6o_Q" target=3D"=
+_blank" rel=3D"noopener noreferrer nofollow"><span> Web IQ</span></a>,<a cl=
+ass=3D"link" href=3D"https://link.mail.beehiiv.com/ss/c/u001.FsqOXv9Qp2p1sv=
+id1ILW2Rl-A58Fg49YQUXgiuZvU5R1nuAbMQh7l_arePcAxV1RTFnu9PrT061ADPxh6UnxHw_4j=
+9DJ54UA-LnErVUWL197c4s-ABjyK92t3Qqy_PTJzZmcSIaAz8tLCUhqyvGiQgJEMxmjEudNKenw=
+AJybM-BgtT-EqvqFdFCTWPz2sFrTEj4s_5XJvuzKW58miRHfozj2EJ18CG5J1PZpmQ2FXzRpkAt=
+DWYzQ27VtkwPBgDdRUTMeaqEvYTVHpftIibBa_Q/4r6/PxxrXXbTQ5yR82qL4YAJFg/h13/h001=
+.f5eR5OaFE6RUKXoiliM_67BrybHZMsfKKzGDSryT8XA" target=3D"_blank" rel=3D"noop=
+ener noreferrer nofollow"><span> Work IQ</span></a>,<a class=3D"link" href=
+=3D"https://link.mail.beehiiv.com/ss/c/u001.FsqOXv9Qp2p1svid1ILW2eGM8nodBf2=
+7j6yzJ2x-RqTnPFPVo4xvkrx4xxwpY5BdNsjY8KRZWWf1kz198PgBnSrJE-e0jpKUHY0obPqJ5z=
+CLkh4hnt47hs2SRsgJcttfMTfWupXvPHz3aVB6THyhCKowsHp6Cyuq-9eP47oVNf_Sf_fOi3uic=
+o9nmFstxRSOtKUBTjOQ8pWZ7E7eztWauzEK_vCik4gEbEmo8eiYDWYPpmPYwq1oSLMBRTkBEFSo=
+KEw0Xxzz9HUvWqd7n97KHY8_FeLE73spjCnbdFdxT4c/4r6/PxxrXXbTQ5yR82qL4YAJFg/h14/=
+h001.cK7mGVDvLCmg7-VILdzSK9mrO5ypQBgtyonRekSdiHE" target=3D"_blank" rel=3D"=
+noopener noreferrer nofollow"><span> Foundry IQ</span></a>, and<a class=3D"=
+link" href=3D"https://link.mail.beehiiv.com/ss/c/u001.FsqOXv9Qp2p1svid1ILW2=
+RtkX8laqdkGwbkBFz6AQG5h5WsPtKpiqj1yh6fqs9TZfM7KGFkp0w7pDEm3DR1jkt8dMOmpUOMT=
+7uTLZNymi6kqmxn_9VF1Wcfo1nXGC2yEIoO1FFhDyzZP1h0Qq4a_1w-hI5GhojDHFqwIT-VEGgU=
+TjkOdQX8efg04EjtPjDmqyRhKRsGq6vUDOhog-b2JVG5Vxwy4dvLlusmhtG8reDxzNf6eVp0Pwk=
+3sPE0Iju0s7dTxeRTjRfsQo0mJV7ZP87mvt2GRBdhSB9tmZEE-czM/4r6/PxxrXXbTQ5yR82qL4=
+YAJFg/h15/h001.r6LDmrkgWowMoj-WJJYq2YuM0hfXcPGMdLBE013o8Jk" target=3D"_blan=
+k" rel=3D"noopener noreferrer nofollow"><span> Fabric IQ</span></a>, which =
+are basically fresh web data, company context, model-building context, and =
+data context for agents. </p></li><li class=3D"listItem ultext"><p style=3D=
+"mso-line-height-alt:150.0%;padding:0px;text-align:left;word-break:break-wo=
+rd;"> GitHub showed the new<a class=3D"link" href=3D"https://link.mail.beeh=
+iiv.com/ss/c/u001.mO1vJr_3MzyzolZFeFVczhSjXzL87I0IQQi9NaKpyattPbU1P2nMsh0DN=
+uXz-L7vHfgHdqmvu_JVr7lwoaIp65jBUjuZUa9HjyE0g7OCNTzdV5voLPoMnvb-kr6LYiW6l_7O=
+X1Hfi83FCw349T7BGX1muwoXgOpbEbtWC18ZKQOnFq7sSpkCOjpYiRudL25a9U7FFoljUlmJFYN=
+MjveJo9uziVqtCDQZ0NNnFaQWBC5AUZtcSr6SMJJIrjOSkuMUo_9TanJrDNIaXSN-70S0QwoDPV=
+EuhPMKXl4qEXDagEE6FiQ1JjimnJSxUOVCexrI4HFaEqG1OQ5rw06KbUmWDA/4r6/PxxrXXbTQ5=
+yR82qL4YAJFg/h16/h001.lqwEtQO0R2ZgCJ3rkSqlYaWl0BZfY8EEoCFLSVl9VtM" target=
+=3D"_blank" rel=3D"noopener noreferrer nofollow"><span> GitHub Copilot app<=
+/span></a>, Microsoft=E2=80=99s answer to Codex and Claude Code, with acces=
+s to OpenAI, Anthropic, and Google models. </p></li></ul></div></td></tr><t=
+r><td class=3D"dd" align=3D"left" style=3D"padding:0px 15px;text-align:left=
+;word-break:break-word;"><p style=3D"mso-line-height-alt:150.0%;"><span sty=
+le=3D"font-weight:700;">Why this matters:</span> Microsoft=E2=80=99s bet is=
+ that the agent race will be won by the company that owns the work environm=
+ent, not the company with the most impressive demo at any given time. </p><=
+/td></tr><tr><td class=3D"dd" align=3D"left" style=3D"padding:0px 15px;text=
+-align:left;word-break:break-word;"><p style=3D"mso-line-height-alt:150.0%;=
+"> That means Windows needs to become the local agent machine. GitHub must =
+become the coding-agent control center. Foundry becomes the deployment laye=
+r. Microsoft 365 becomes the work memory. And<a class=3D"link" href=3D"http=
+s://link.mail.beehiiv.com/ss/c/u001.61A547iBEE35JFS3SRVcl_lyWNgafHM_qQwm2U_=
+TKqp8QOHhz7a6rsLys0PH_PcWDlOBbpFXDfzjUCUSY422yByp4pXjTJxCYjA3UuEBPM1aejM9TM=
+5_xHmB1uH4sr3K2vZBr_9k4BhaB5TB2jMOucllNmG70UL_IuMKCDfjG8_VjCutUFnbGau8aH7Bt=
+zqdPdTAzv1ksHwKYGgzIF9O1uEaqWuQw51lGox48Frp5hWdWEY_BJn2chCKoFr3oORWUemZsWwG=
+njZ_jGasNQCv21xXuNUq2O6MzbZn8xvy_I4bYfwIG3prNcj8rEya5NrfNk6cJUgbEeo_Gt44m8a=
+G5MaGpLb9hKpU1vXn3YHOuORhgPkD_OxugT2FwmO-aozK/4r6/PxxrXXbTQ5yR82qL4YAJFg/h1=
+7/h001.LUVkZEXHvX5kx4szO3voSbLU4rzA-vJYvka9blpbvDQ" target=3D"_blank" rel=
+=3D"noopener noreferrer nofollow"><span> Agent 365</span></a>,<a class=3D"l=
+ink" href=3D"https://link.mail.beehiiv.com/ss/c/u001.m9bXIF-bUgEYKr_fFoKziJ=
+OiiYCehlqalePxLhIhzFYpGoES9XgxnVfi3zxjg42Rj9ZrtFfe_aEOgwyhDEKHtTDGV3kh6m2al=
+qDcToJmdO7mHWzNFdxsDCHkZB9B-VlV0FN5L5cTEYoHNDq44lRJBzhUG94ej7kHYCukHC3ptKtV=
+WnlKm2jwSYXyB873RkzijcISAulYCItzu284LD4zTRByzjQ3Aara62CFVcMyJYGRrwyfPWom9EU=
+AeQXa2u5tkZ0t6ttE2Rp0lKGrlxksg7JjY0nYPYn9PfOhmAAy_p5NtarR_3U0VFPW7ND_sHIVke=
+e8hYF61Zl1y26mzD9Gl5vebSGWO6NJbE72p3aMCR42o14WKnuNsoCbHwMtSzhN/4r6/PxxrXXbT=
+Q5yR82qL4YAJFg/h18/h001.m6pBoId6DpjTneTBnKFwp0l18egvUXP6MYiTLHidsa8" target=
+=3D"_blank" rel=3D"noopener noreferrer nofollow"><span> MXC</span></a>, Def=
+ender, Entra, and Purview become the guardrails. </p></td></tr><tr><td clas=
+s=3D"dd" align=3D"left" style=3D"padding:0px 15px;text-align:left;word-brea=
+k:break-word;"><p style=3D"mso-line-height-alt:150.0%;"><span style=3D"font=
+-weight:700;">OpenAI is moving in the same direction, now from the other si=
+de</span>. Their most important app,<a class=3D"link" href=3D"https://link.=
+mail.beehiiv.com/ss/c/u001._SR4S8YLPUYanH1JLonj6thjObThIvhnX_9ZLmzm-vC7BTsN=
+9Eubgwuw7yyiJbeM9dVEmTz25QeQsU4wY4xCfkGeUSSBc6ldJqjLaDSshHO7s6DAIjyJ2r6BW_N=
+a0CV_Dn3F1kq2lz6iKflLc6d45ai6y_PFmcWuxyabyMIrtL9uiBIg2AnpyXSoBuvW6cY7cdSMZD=
+QZlKJ4gjcYh3e403wtOiy5kyn7e9iZ18Xi8THoenEiNsfRAA38RRtLwZo1qZnt5UuwQQviZ6K1X=
+oMc0ItxrLjxhkl-ifS1BfALE2alBJwfiOunztHPtO9Qqv75/4r6/PxxrXXbTQ5yR82qL4YAJFg/=
+h19/h001.tybucrnRXhv5JmoBxWEKrXhBumAdsELD22EPLWS4wXM" target=3D"_blank" rel=
+=3D"noopener noreferrer nofollow"><span> Codex, now has more than 5M weekly=
+ users</span></a>, and<a class=3D"link" href=3D"https://link.mail.beehiiv.c=
+om/ss/c/u001._SR4S8YLPUYanH1JLonj6thjObThIvhnX_9ZLmzm-vANyveGjkA6M4B0ZXKa-n=
+6ZwfbnrKdN3YW2MR9oPWnyHxLzhdDhVJSa75knxnJ7JasS6kAQVaUIS7K_vivWLp4vzPNSm9ZV0=
+70sDYDD4TFf_YJS4Fc7q4c4qIz44Xjp-Ei0g46DP6nbRaSIB19zYtYtqcXCe2Qhz2QOm8ndkXqH=
+uW6xpmbePSmIic5I9ANJMs7HjAZl13EgLZeFLlu1_rLllHGUvZiH2UnCZuY6dhFK-kPGJKR2etm=
+vbtDma86agzP9Nz_5UBHdhETdGEDDf_TiuGj6nAvKv0z52JK5nDUwNA/4r6/PxxrXXbTQ5yR82q=
+L4YAJFg/h20/h001.1fgU2a0USTQVTCCmT8Rt8DGczvhuTsQHLRRnBcCFkxs" target=3D"_bl=
+ank" rel=3D"noopener noreferrer nofollow"><span> OpenAI says</span></a> non=
+-developers are already about 20% of usage and growing more than 3x faster =
+than developers. Its new role-specific plugins package apps, workflows, ins=
+tructions, and context for sales, analytics, creative production, product d=
+esign, investing, and banking. </p></td></tr><tr><td class=3D"dd" align=3D"=
+left" style=3D"padding:0px 15px;text-align:left;word-break:break-word;"><p =
+style=3D"mso-line-height-alt:150.0%;"> So a sales team can use Codex with t=
+ools like Salesforce, HubSpot, Outreach, Clay, and Slack to prioritize acco=
+unts, research buyers, draft follow-ups, update records, and review risky d=
+eals. Analysts can connect Snowflake, Databricks, Hex, and Tableau. Creativ=
+e teams can use Figma, Canva, Shutterstock, Picsart, and fal. And Codex als=
+o just added<a class=3D"link" href=3D"https://link.mail.beehiiv.com/ss/c/u0=
+01._SR4S8YLPUYanH1JLonj6thjObThIvhnX_9ZLmzm-vANyveGjkA6M4B0ZXKa-n6ZwfbnrKdN=
+3YW2MR9oPWnyHxLzhdDhVJSa75knxnJ7JasS6kAQVaUIS7K_vivWLp4vzPNSm9ZV070sDYDD4TF=
+f_YJS4Fc7q4c4qIz44Xjp-Ei0g46DP6nbRaSIB19zYtYtqcXCe2Qhz2QOm8ndkXqHuW6xpmbePS=
+mIic5I9ANJMs7HjAZl13EgLZeFLlu1_rLlnQ0-iezNz1VPyB-RX206Josqw0d4mk2jWt0k20rhk=
+-ZI9gqhY71ckIM6rt4e75_fRkuC_PTxxUHZnDY-yVk_-A/4r6/PxxrXXbTQ5yR82qL4YAJFg/h2=
+1/h001._UQIz0NgiOJJH-pSSXQ9yaHffJEZgn2RlKiEXvIFpYM" target=3D"_blank" rel=
+=3D"noopener noreferrer nofollow"><span> Sites</span></a>, which are sharea=
+ble interactive websites or apps your team can open with a URL directly ins=
+ide Codex. </p></td></tr><tr><td class=3D"dd" align=3D"left" style=3D"paddi=
+ng:0px 15px;text-align:left;word-break:break-word;"><p style=3D"mso-line-he=
+ight-alt:150.0%;"> All that might sound like a small leap from where we=E2=
+=80=99ve been until you imagine the normal knowledge-work loop: spreadsheet=
+, deck, Slack thread, meeting, revised deck, and then the ancient ritual of=
+ asking, =E2=80=9Cwait, which version is final?=E2=80=9D Codex is trying to=
+ turn that hearty pile of tool slop into a single working surface. </p></td=
+></tr><tr><td class=3D"dd" align=3D"left" style=3D"padding:0px 15px;text-al=
+ign:left;word-break:break-word;"><p style=3D"mso-line-height-alt:150.0%;"><=
+span style=3D"font-weight:700;">Our take</span><span style=3D"font-weight:7=
+00;"><b>: </b></span>Meanwhile,<a class=3D"link" href=3D"https://link.mail.=
+beehiiv.com/ss/c/u001.PBa3mXW4G6eu-YmfUUZKw9ngol0j6beMPlS5_OHEYvGxSHza_eSzJ=
+Gud2HM-Kghd6k0EIvor8sUsJ5YIKnf0eKuwcmP_Vqn_zawW9Q8ebTo4MlJlm_AUv1OEJ5tcO0dx=
+YVp4INpY4YjVvx798Ix3TAt9s-KRGpmQWr7Wm8L6F0hWK7A-vv8Qp3jYyLPVzVWqXoUgETCQh93=
+OZ1usPWQOALQxAtc3Q-otJwKDcS3XAa5bygaPz1zRIDj9KFXcobvsvopOzqU10YeuRASmKsBxD3=
+WW3IOcy1Ut8UlwZVP6dFtwFFF3eYPb5pzVTsU_XaFF/4r6/PxxrXXbTQ5yR82qL4YAJFg/h22/h=
+001.Rj9U3wMWd0n6tdTovv7k4B9Br4c4ISkJdYOiigmSvj0" target=3D"_blank" rel=3D"n=
+oopener noreferrer nofollow"><span> I couldn=E2=80=99t be more excited abou=
+t Hermes Desktop</span></a> from Nous Research, which has taken the baton f=
+rom OpenClaw and started sprinting towards something like Open-Codex.=C2=A0=
+ </p></td></tr><tr><td class=3D"dd" align=3D"left" style=3D"padding:0px 15p=
+x;text-align:left;word-break:break-word;"><p style=3D"mso-line-height-alt:1=
+50.0%;"> It=E2=80=99s an open-source desktop agent for Mac, Windows, and Li=
+nux that connects across Telegram, Discord, Slack, WhatsApp, Signal, email,=
+ and the command line with one memory. To <a class=3D"link" href=3D"https:/=
+/link.mail.beehiiv.com/ss/c/u001._OugSEw6yWA3TacFS737JjxrLzQKa_-GuPkZIjp1fn=
+kvcH5qpYD9zTQsAKC-HpZXUpA8BeAqs6-06icBXXToLJKBFq1p4SlvE3TJJunlCTJEVbmu_yFfO=
+X7fna0adD8TzhDB8aFIdi_A2AQk0ds6q2ImkH6yZ3kM87RdhlfhPI6ziJj9V7C5QtMDG5YR7BCa=
+FRErAgvrCZbwmHan_-SuMRgQ_jJNsqpGi9We67NJSHEXkOup0q6JZ3zBjTnRlrf7sb8Gr9VDzqR=
+BL4C1rstEUKJtlOTGlbu5EQuZqvA94w_Q8HNFqhzij80CiEb2WCJWWyFtqgt0PHgIaLqM5FXlXS=
+pSsJTBOojK8vhU6ETamD6OSQk3HrFkQi6YPjdY3OlI/4r6/PxxrXXbTQ5yR82qL4YAJFg/h23/h=
+001.7s2OtAU-uil0RBodr65TUZE2xLiKi_BoZPqu5O-ERSk" target=3D"_blank" rel=3D"n=
+oopener noreferrer nofollow"><span>install Hermes prior to this app</span><=
+/a>, it was scary and confusing. Post-app, it=E2=80=99s easy-peasy. It can =
+learn your projects, auto-generate skills, schedule tasks, browse the web, =
+spin up isolated subagents with their own terminals, and run work inside sa=
+ndboxes like Docker, SSH, Singularity, Modal, or local environments. <i>Jus=
+t </i><a class=3D"link" href=3D"https://link.mail.beehiiv.com/ss/c/u001.nmO=
+YB0NyKsSUBnMMppKbEjQVZBdDoc_x4xP1ZEDNSlv_yWGrFoVua-78S_DuYqCfhX9R9UYn67pK7x=
+4B72MOgMqs3m9BkMqbvfoJVgNQ--rUIl-yGdrNX16MAvVS4MFyKvwESFCfRxVb7S7OYeR9fH4Uf=
+-nyKjPHdIv7Ftu94hQFVYqv5tto6_RdRBpwJQZarLDM__5H8RC8ZallQSuZEuaWqQx0pF-2Zzs5=
+h6PrgZvtroRWAplom_R0RJ8qsPX65ReeTyisg-qzm496lVNMyqzQNIGq5FVxeBdOhdPq8vO_ieM=
+mgVLqKl9letIVGu-z/4r6/PxxrXXbTQ5yR82qL4YAJFg/h24/h001.nL-xFvxoXVvG9zdM7buxj=
+TG810yn3PbtVwUpAWP9cZo" target=3D"_blank" rel=3D"noopener noreferrer nofoll=
+ow"><span>watch this to check it out</span></a><i>.</i></p></td></tr><tr><t=
+d id=3D"sponsored" align=3D"center" valign=3D"top" style=3D"padding-bottom:=
+20px;padding-left:15px;padding-right:15px;padding-top:20px; " class=3D"dd">=
+<table role=3D"none" border=3D"0" cellspacing=3D"0" cellpadding=3D"0" style=
+=3D"margin:0 auto 0 auto;"><tr><td align=3D"center" valign=3D"top" style=3D=
+"width:630px;"><img src=3D"https://media.beehiiv.com/cdn-cgi/image/fit=3Dsc=
+ale-down,format=3Dauto,onerror=3Dredirect,quality=3D80/uploads/asset/file/c=
+b85188d-9e8c-4d8f-9a61-4106067d3400/image.png?t=3D1774505086" alt=3D"" heig=
+ht=3D"auto" width=3D"630" style=3D"display:block;width:100%;" border=3D"0"/=
+></td></tr></table></td></tr><tr><td id=3D"sponsored" class=3D"dd" align=3D=
+"left" style=3D"padding:0px 15px;text-align:left;word-break:break-word;"><p=
+ style=3D"mso-line-height-alt:150.0%;"><b>FROM OUR PARTNERS </b></p></td></=
+tr><tr><td id=3D"sponsored" class=3D"dd" align=3D"left" valign=3D"top" styl=
+e=3D"color:#353a1f;font-weight:Bold;padding:0px 15px;text-align:left;"><h1 =
+style=3D"color:#353a1f;font-weight:Bold;mso-line-height-alt:175.0%;"><a cla=
+ss=3D"link" href=3D"https://link.mail.beehiiv.com/ss/c/u001.RjKihdSXQJpczge=
+rpPUj1pFbnp2JVh2MaUHYYIAxOsOG5nZ33V_HkkyFGoZlxE_CmpHY2kLEFmUxTUwCRkGML9Bbja=
+0zCkggRtg-q-o0NyKHyIoLj7jKOTlL6JhlGu65UuS4rot1o3uAiCz8Wa2K_wIZ79_SwPSfAgBtc=
+sXEwV37Hvre8ljr4NA2cFvp1epUV1oi6OXcv9CxLCsI8lBunhp4o-pf2LY4Z1-ZlMwEuRCNW-8Q=
+i7Kc-ILbj_jGxyqR-TojgBpq10Jbw7Y-vTeTgtcn_G_i8cDl41k-16zbA1Q/4r6/PxxrXXbTQ5y=
+R82qL4YAJFg/h25/h001.ww8FBxVOBw1cmkQx1GtFadDbPXxd1EcbwH7Rb2x17rs" target=3D=
+"_blank" rel=3D"noopener noreferrer nofollow"><span>Make Claude Your 2nd Br=
+ain That works 24/7 By Mastering In It 16 hours- Here=E2=80=99s How</span><=
+/a></h1></td></tr><tr><td align=3D"center" valign=3D"top" style=3D"padding-=
+bottom:20px;padding-left:15px;padding-right:15px;padding-top:20px; " class=
+=3D"dd"><table role=3D"none" border=3D"0" cellspacing=3D"0" cellpadding=3D"=
+0" style=3D"margin:0 auto 0 auto;"><tr><td align=3D"center" valign=3D"top" =
+style=3D"width:472px;"><a href=3D"https://link.mail.beehiiv.com/ss/c/u001.R=
+jKihdSXQJpczgerpPUj1pFbnp2JVh2MaUHYYIAxOsOG5nZ33V_HkkyFGoZlxE_CmpHY2kLEFmUx=
+TUwCRkGML9Bbja0zCkggRtg-q-o0NyKHyIoLj7jKOTlL6JhlGu65UuS4rot1o3uAiCz8Wa2K_wI=
+Z79_SwPSfAgBtcsXEwV37Hvre8ljr4NA2cFvp1epUV1oi6OXcv9CxLCsI8lBunhp4o-pf2LY4Z1=
+-ZlMwEuRCYbnk3EUI5CFtWCgOaP3SIk5KOKfgCI7xaQ920VALNSP0pk7sRJpQP2k8n9JSckGU/4=
+r6/PxxrXXbTQ5yR82qL4YAJFg/h26/h001.fqfJfn7Fe-61LVtutzh7O9gdsyTR7VkBIivnBQji=
+sOk" rel=3D"noopener noreferrer nofollow" style=3D"text-decoration:none;" t=
+arget=3D"_blank"><img src=3D"https://media.beehiiv.com/cdn-cgi/image/fit=3D=
+scale-down,format=3Dauto,onerror=3Dredirect,quality=3D80/uploads/asset/file=
+/46e246c8-dcf2-45cf-ad33-0b83e7709e0c/Outskill.png?t=3D1780338507" alt=3D""=
+ height=3D"auto" width=3D"472" style=3D"display:block;width:100%;border-rad=
+ius:15px;border-style:solid;border-width:2px;box-sizing:border-box;border-c=
+olor:#d96d2e;" border=3D"0"/></a></td></tr></table></td></tr><tr><td class=
+=3D"dd" align=3D"left" style=3D"padding:0px 15px;text-align:left;word-break=
+:break-word;"><p style=3D"mso-line-height-alt:150.0%;"> Claude is currently=
+ the most powerful tool of 2026. It&#39;s been launching new features every=
+ week- Skills, Connectors, Cowork, vibe coding. Yet almost no one knows how=
+ to actually use them. </p></td></tr><tr><td class=3D"dd" align=3D"left" st=
+yle=3D"padding:0px 15px;text-align:left;word-break:break-word;"><p style=3D=
+"mso-line-height-alt:150.0%;"> Our expert mentors have condensed 800+ hours=
+ of Claude research, articles, YouTube content and real-world practice into=
+ a focused 16-hour curriculum. Join the 2-Day Claude AI Mastery Workshop: a=
+ live, end-to-end deep dive into Claude plus 10+ AI tools, LLMs and workflo=
+ws. </p></td></tr><tr><td class=3D"dd" align=3D"left" style=3D"padding:0px =
+15px;text-align:left;word-break:break-word;"><p style=3D"mso-line-height-al=
+t:150.0%;"> It would be silly not to <a class=3D"link" href=3D"https://link=
+.mail.beehiiv.com/ss/c/u001.RjKihdSXQJpczgerpPUj1pFbnp2JVh2MaUHYYIAxOsOG5nZ=
+33V_HkkyFGoZlxE_CmpHY2kLEFmUxTUwCRkGML9Bbja0zCkggRtg-q-o0NyKHyIoLj7jKOTlL6J=
+hlGu65UuS4rot1o3uAiCz8Wa2K_wIZ79_SwPSfAgBtcsXEwV37Hvre8ljr4NA2cFvp1epUV1oi6=
+OXcv9CxLCsI8lBunhp4o-pf2LY4Z1-ZlMwEuRCZxCLetUVahomziU7Fqoz3zEiRhv_aQlGY7fjF=
+MZhx9TVKbEmO6xEq7QqvQeTJCug/4r6/PxxrXXbTQ5yR82qL4YAJFg/h27/h001.Yw4HrhoZ8NM=
+QLxAPtEGNf9Brvhsfc_V3aQOmvyPaJSo" target=3D"_blank" rel=3D"noopener norefer=
+rer nofollow"><span>SIGN UP</span></a></p></td></tr><tr><td class=3D"dd" al=
+ign=3D"left" style=3D"padding:0px 15px;text-align:left;word-break:break-wor=
+d;"><p style=3D"mso-line-height-alt:150.0%;"> The professionals who master =
+Claude right now will design carousels in seconds, ship code without being =
+developers, and have AI working for them while they sleep. </p></td></tr><t=
+r><td class=3D"dd" align=3D"left" style=3D"padding:0px 15px;text-align:left=
+;word-break:break-word;"><p style=3D"mso-line-height-alt:150.0%;"> You will=
+ learn how to: </p></td></tr><tr><td style=3D"padding-bottom:8px;padding-le=
+ft:37px;padding-right:27px;padding-top:8px;" class=3D"ee"><div style=3D"mar=
+gin-left:0px;" class=3D"edm_outlooklist"><ul style=3D"font-weight:normal;li=
+st-style-type:disc;margin-bottom:12px !important;margin-top:12px !important=
+;padding:0px 0px 0px 0px;"><li class=3D"listItem ultext"><p style=3D"mso-li=
+ne-height-alt:150.0%;padding:0px;text-align:left;word-break:break-word;"> m=
+aster Claude&#39;s three modes : Chat, Cowork and Code. </p></li><li class=
+=3D"listItem ultext"><p style=3D"mso-line-height-alt:150.0%;padding:0px;tex=
+t-align:left;word-break:break-word;"> Set up Skills, Connectors and Plug-in=
+s to automate your desktop, Notion and files. </p></li><li class=3D"listIte=
+m ultext"><p style=3D"mso-line-height-alt:150.0%;padding:0px;text-align:lef=
+t;word-break:break-word;"> Vibe code apps and dashboards without writing co=
+de & 10+ AI tools and workflows that pair with Claude. </p></li></ul></div>=
+</td></tr><tr><td class=3D"dd" align=3D"left" style=3D"padding:0px 15px;tex=
+t-align:left;word-break:break-word;"><p style=3D"mso-line-height-alt:150.0%=
+;"> =F0=9F=A7=A0 Saturday & Sunday<br>=F0=9F=95=9C 10 AM =E2=80=93 7 PM EST=
+ </p></td></tr><tr><td class=3D"dd" align=3D"left" style=3D"padding:0px 15p=
+x;text-align:left;word-break:break-word;"><p style=3D"mso-line-height-alt:1=
+50.0%;"><a class=3D"link" href=3D"https://link.mail.beehiiv.com/ss/c/u001.R=
+jKihdSXQJpczgerpPUj1pFbnp2JVh2MaUHYYIAxOsOG5nZ33V_HkkyFGoZlxE_CmpHY2kLEFmUx=
+TUwCRkGML9Bbja0zCkggRtg-q-o0NyKHyIoLj7jKOTlL6JhlGu65UuS4rot1o3uAiCz8Wa2K_wI=
+Z79_SwPSfAgBtcsXEwV37Hvre8ljr4NA2cFvp1epUV1oi6OXcv9CxLCsI8lBunhp4o-pf2LY4Z1=
+-ZlMwEuRA0lnOWiCFgWSYQs85ry1i5vzsG30nDC5kzuOZrlpC5UCg3bJPXBzPuIH-fhoCcMbM/4=
+r6/PxxrXXbTQ5yR82qL4YAJFg/h28/h001.tWalRzVq5VYq8SpSObcldx4hFl80qUdtevDtd7Uh=
+qEI" target=3D"_blank" rel=3D"noopener noreferrer nofollow"><span>Register =
+NOW!</span></a></p></td></tr><tr><td id=3D"sponsored" align=3D"center" vali=
+gn=3D"top" style=3D"padding-bottom:20px;padding-left:15px;padding-right:15p=
+x;padding-top:20px; " class=3D"dd"><table role=3D"none" border=3D"0" cellsp=
+acing=3D"0" cellpadding=3D"0" style=3D"margin:0 auto 0 auto;"><tr><td align=
+=3D"center" valign=3D"top" style=3D"width:630px;"><img src=3D"https://media=
+.beehiiv.com/cdn-cgi/image/fit=3Dscale-down,format=3Dauto,onerror=3Dredirec=
+t,quality=3D80/uploads/asset/file/e3fc4846-242b-4300-a968-fefe66ec4628/imag=
+e.png?t=3D1774646505" alt=3D"" height=3D"auto" width=3D"630" style=3D"displ=
+ay:block;width:100%;" border=3D"0"/></td></tr></table></td></tr><tr><td id=
+=3D"sponsored" class=3D"dd" align=3D"left" valign=3D"top" style=3D"color:#3=
+53a1f;font-weight:Bold;padding:0px 15px;text-align:left;"><h1 style=3D"colo=
+r:#353a1f;font-weight:Bold;mso-line-height-alt:175.0%;">=F0=9F=8E=93 <span =
+style=3D"font-weight:700;">AI Skill of the Day: Debug your prompt before yo=
+u rewrite it</span></h1></td></tr><tr><td class=3D"dd" align=3D"left" style=
+=3D"padding:0px 15px;text-align:left;word-break:break-word;"><p style=3D"ms=
+o-line-height-alt:150.0%;"> Most =E2=80=9Cbad prompts=E2=80=9D are really u=
+ntested systems. Anthropic=E2=80=99s<a class=3D"link" href=3D"https://link.=
+mail.beehiiv.com/ss/c/u001.nmOYB0NyKsSUBnMMppKbEm44QI7IK03ycgtMW1bns_jzpapx=
+OyAtwcMDlVMcNinfBwHZ0C5TG6xR4UT4_PSY-WdNbwVSD41Sd08_D42dOAERShZMb8W5BJDVIzB=
+hMmWggXULjOldpcFbqElONIkMT8MpI-LWgJMbms1Lq_DXUtmwEpNimpTt8qYWkmF9Ws_w2AQ4jC=
+BNitSO8vwy9nodz7yW1nQW-URLS4Ygl1kVit35V_7C2AKVnkDP0Df6Ra3OYwOgsxHP-YYeWHdK6=
+cRIoGB9fP1z0-lenvFKSL7agvI12kjhYt8zOmNCXOA_fPth/4r6/PxxrXXbTQ5yR82qL4YAJFg/=
+h29/h001.S5--cETmxak1ApYsH8lDdRBDH8K6LnszPWXF_sG2BV4" target=3D"_blank" rel=
+=3D"noopener noreferrer nofollow"><span> Prompting Playbook</span></a> advi=
+ce is simple: before you rewrite everything, build a tiny eval suite (a set=
+ of test cases that tells you whether the prompt improved). </p></td></tr><=
+tr><td class=3D"dd" align=3D"left" style=3D"padding:0px 15px;text-align:lef=
+t;word-break:break-word;"><p style=3D"mso-line-height-alt:150.0%;"> Start w=
+ith three test types: one control case the model should always pass, edge c=
+ases where it failed before, and capability-boundary cases where it should =
+hand off to a human or refuse. Then fix one failure mode at a time. </p></t=
+d></tr><tr><td class=3D"dd" align=3D"left" style=3D"padding:0px 15px;text-a=
+lign:left;word-break:break-word;"><p style=3D"mso-line-height-alt:150.0%;">=
+ The best insight: instructions do not add capability. Telling a model =E2=
+=80=9Cdo the math correctly=E2=80=9D does not make it good at math. Give it=
+ a calculator tool. And for agentic workflows, split big prompts into a gen=
+erate =E2=86=92 evaluate =E2=86=92 repair loop instead of asking one prompt=
+ to do everything. </p></td></tr><tr><td style=3D"padding:0px 15px;"><pre s=
+tyle=3D"background:#282828;border-radius:10px;color:#FFFFFF;line-height:1.5=
+;overflow-wrap:break-word;padding:16px;white-space:pre-wrap;word-break:brea=
+k-word;"><code>Act as a prompt debugger. Help me improve this prompt withou=
+t rewriting blindly.
+
+Prompt:
+
+[paste prompt]
+
+Task:
+
+[describe what the AI should do]
+
+Build a tiny eval suite with:
+
+1. One control case that should always pass
+
+2. Three edge cases where the prompt could fail
+
+3. One capability-boundary case where the AI should escalate, ask for help,=
+ or refuse
+
+Then diagnose each failure as:
+
+- Prompt issue
+
+- Missing tool or capability
+
+- Harness / workflow issue
+
+Finally, suggest the smallest change to test next.</code></pre></td></tr><t=
+r><td class=3D"dd" align=3D"left" style=3D"padding:0px 15px;text-align:left=
+;word-break:break-word;"><p style=3D"mso-line-height-alt:150.0%;"><b>Have a=
+ specific skill you want to learn?</b>=C2=A0<a class=3D"link" href=3D"https=
+://link.mail.beehiiv.com/ss/c/u001.MebLiM_wk3YBoaLiOYF2Vv9nwyV8HwDTMSssCmmL=
+KEgWyvqPlN82Kcu2pAMe43PAb2D1hBt-IP80pbFlNfb5LDG9K62rf7qq57JkltbhcIXUj37emM-=
+BB_Cod7RPuyAHKALWKgO1LeLcvTTRYrrWnvMbqD0DiUP_s4fbXlfG4Liw0UWVehKiL9EGJ9X69f=
+Y3Mih5xyJ7h0vtk_FlzLvOEk4U1vi0ngZIA4lKZFgZ4nWDqZvYO2u9wMwoCe40EcDi-_Io47g_4=
+QdQ0CuIg--LgmMXNY05ZrAJ1snuvYgrxawTQguPLhU8Gw_lO5Irx3WJwOTNIUHrrOYfp77h6UW-=
+9_yxQU2rfz1E37p7-4yU0_dhH9cuHLpGLms4SNhvDL9I/4r6/PxxrXXbTQ5yR82qL4YAJFg/h30=
+/h001.bS1zJr2LjZB-L0Rkatt2arfIhfkcHesyj9KjQ4eqHqk" target=3D"_blank" rel=3D=
+"noopener noreferrer nofollow"><span>Request it here.</span></a>=C2=A0 </p>=
+</td></tr><tr><td align=3D"center" valign=3D"top" style=3D"padding-bottom:2=
+0px;padding-left:15px;padding-right:15px;padding-top:20px; " class=3D"dd"><=
+table role=3D"none" border=3D"0" cellspacing=3D"0" cellpadding=3D"0" style=
+=3D"margin:0 auto 0 auto;"><tr><td align=3D"center" valign=3D"top" style=3D=
+"width:630px;"><img src=3D"https://media.beehiiv.com/cdn-cgi/image/fit=3Dsc=
+ale-down,format=3Dauto,onerror=3Dredirect,quality=3D80/uploads/asset/file/8=
+fcaf1c4-3238-439a-bc66-57f7c4a27e05/image.png?t=3D1777310197" alt=3D"" heig=
+ht=3D"auto" width=3D"630" style=3D"display:block;width:100%;" border=3D"0"/=
+></td></tr></table></td></tr><tr><td id=3D"sponsored" class=3D"dd" align=3D=
+"left" valign=3D"top" style=3D"color:#353a1f;font-weight:Bold;padding:0px 1=
+5px;text-align:left;"><h1 style=3D"color:#353a1f;font-weight:Bold;mso-line-=
+height-alt:175.0%;">=F0=9F=8D=AA Treats to Try </h1></td></tr><tr><td style=
+=3D"padding-bottom:8px;padding-left:37px;padding-right:27px;padding-top:8px=
+;" class=3D"ee"><div style=3D"margin-left:0px;" class=3D"edm_outlooklist"><=
+ol start=3D"1" style=3D"font-weight:normal;list-style-type:decimal;margin:0=
+px 0px;padding:0px 0px 0px 0px;"><li class=3D"listItem ultext"><p style=3D"=
+mso-line-height-alt:150.0%;padding:0px;text-align:left;word-break:break-wor=
+d;"><a class=3D"link" href=3D"https://link.mail.beehiiv.com/ss/c/u001.MebLi=
+M_wk3YBoaLiOYF2Vnlujb_Unn0LCnqZNBiR8rJ9GSm7Dipb0H7ctZcW8afjp5q-B2RIj0ijgyEp=
+TECuzrVEAIdQ9fhARAhnVV8XASq3UC1xELzc0nRCcnyomMCeSH0plcwmihbaFt7OyRJ74ocb7FC=
+pPZEVLgsS9yE64tq_RzXWWQ58Dg74gxEX4p81V_LF3WAAkh0_ZbeRec29gYl5cCR5Ck7zFlBXcI=
+9ZVmVEZXlyYso0-8HZK58Ib9TWGFmKqO5rS39He_9gxAbZBtY_vMRjxigd9lSpYVAMZV4/4r6/P=
+xxrXXbTQ5yR82qL4YAJFg/h31/h001.gZFotzMdf2dFZuS740xJ9bUQ5d5USLtmQ0kCjGZ9RHE"=
+ target=3D"_blank" rel=3D"noopener noreferrer nofollow"><span>Devin Desktop=
+</span></a> gives you one desktop surface for local and cloud coding agents=
+, including Devin, Claude Code, Codex, and custom agents through the open A=
+gent Client Protocol, free to download today. </p></li><li class=3D"listIte=
+m ultext"><p style=3D"mso-line-height-alt:150.0%;padding:0px;text-align:lef=
+t;word-break:break-word;"><a class=3D"link" href=3D"https://link.mail.beehi=
+iv.com/ss/c/u001.26HABC69RFxgG0sCL9wUtW_3ipIokgiEPH9EepI-aWbQHZFxQW-DvhhBRW=
+TMfwG-Qn8hTCPNWMavnpK8ZONxd2tco2ti-WUB67abDvffj5pOOPs9AYsu_E4xwcq_SBHP-UA5k=
+mRecUcy0Bex849erCKwFty5wcfH_e8KA9l1Ca2U7hf1JXPJ8dWcdtTNiwQkdLOBfTQCz0qwMxgr=
+x0UJRnT1mOvuT5qjyVnNyHU6iTJpDFIBeIrKWgCWHj7qYT6fmIDYooKTxJ9gePnmuFb4mEFcwSa=
+fbi4xnI0yZ3mQJDQD_khRKgi-7aQIKATpMulskIkPwfGsBd10GUVmEhq49w/4r6/PxxrXXbTQ5y=
+R82qL4YAJFg/h32/h001._n_Hmy7_4JNdNtA2CaNChxf_cbJf0PWsnlgk8Dplzsw" target=3D=
+"_blank" rel=3D"noopener noreferrer nofollow"><span>Perplexity Computer</sp=
+an></a> will split agent tasks between a local model on your device and fro=
+ntier models in the cloud, so private data can stay local while hard reason=
+ing goes remote, no pricing details. </p></li><li class=3D"listItem ultext"=
+><p style=3D"mso-line-height-alt:150.0%;padding:0px;text-align:left;word-br=
+eak:break-word;"><a class=3D"link" href=3D"https://link.mail.beehiiv.com/ss=
+/c/u001.mO1vJr_3MzyzolZFeFVczoVt6GrL9GqUj4M1Btq2rlE37fo0XQGgVE8axAKxrmGV15H=
+LA82H1_5jODb3Eh_xmovB3wxlIfuXirNcqxPrik-o8XAbIJ1cGXDyDDRa-vsb4yld8JpXpMEoEX=
+tB9-82c9MuRpqzPUYepgHLHq7gMhGxBU67ucL3jQPOw-p33Lv9UD8qHZGNwLnoZIFLNbN0yWdzn=
+_ixqD-Oll4X8g7Red50J17f-Mx5ISLAsL701zUS4G_ThZNnsad_rNVMtBkv49hglRGS-ED6f8w4=
+K43s4P2zDyp7uhqEkOo1j92tbBFL/4r6/PxxrXXbTQ5yR82qL4YAJFg/h33/h001.BoUkOxMmlh=
+26_VyiYX2SV2EyClzBKgiOHX0IpZDdJcY" target=3D"_blank" rel=3D"noopener norefe=
+rrer nofollow"><span>Odysseus</span></a> from YouTuber PewDiePie gives you =
+a self-hosted AI workspace for running your own agent setup instead of push=
+ing everything through someone else=E2=80=99s cloud, free to try. </p></li>=
+<li class=3D"listItem ultext"><p style=3D"mso-line-height-alt:150.0%;paddin=
+g:0px;text-align:left;word-break:break-word;"><a class=3D"link" href=3D"htt=
+ps://link.mail.beehiiv.com/ss/c/u001.1v2i6kn2KAenBWV3b1kfDZQ85Y_0laWMawdyDu=
+W2BXSYkXIJ-Tc-XMDsKVhxZtcvh1VCO6NJO-SWMctjm2a8Hi1XzChRxENtMYUP_jkX30WfXY5ez=
+SZYUJOfL0RrlDNyCj3JWzqC5J41zeaG7MX0JXPYNhEOdKpqjMqctb7NZ0H3dzVTZ3JKuhRPAlm4=
+LC2gLkDbunvC8aKzlJT5OxYL76skVe0rs9C9P2ruaig9T0UAbH5e6TDK80SAsbXdpxLFuWV5Uby=
+4DScqHxCZo5qCF-jOmYm0rLx8pm3lOazBsqI/4r6/PxxrXXbTQ5yR82qL4YAJFg/h34/h001.sH=
+ChL338mFc_BqBS1ckoNavn8m9q-HAn5lqlaykYBiQ" target=3D"_blank" rel=3D"noopene=
+r noreferrer nofollow"><span>Factory</span></a> launched Factory Router, an=
+ enterprise model router that cuts coding-agent token spend by 20-25% while=
+ keeping near-frontier performance. </p></li><li class=3D"listItem ultext">=
+<p style=3D"mso-line-height-alt:150.0%;padding:0px;text-align:left;word-bre=
+ak:break-word;"><a class=3D"link" href=3D"https://link.mail.beehiiv.com/ss/=
+c/u001.mO1vJr_3MzyzolZFeFVczil05gvHIqtQDYNjt_fbV0JPnEbElhBgHLzE5yfZLIxH7Bie=
+UC8sJerLHTwsQoola6odElZ-pOIR1TO46ZR52cHzS3b3XEAqmpIj55Oa151bZ8RhzPQyl59_6RI=
+jYV_deQYO2F_qpuWPudr_2UYtH026zdt-v6zopqQPLTiOrFRG-YDN4cYaAIXURpNMlfgrxz9P2K=
+EVzCYJwxNhhgSraiQI8svi_6rmxCpiZbsEz7O7TUye4d6lhwo5zu5JKPRBZwftDRZBQHHJ_hb9p=
+4MxfJ4/4r6/PxxrXXbTQ5yR82qL4YAJFg/h35/h001.9V7ohcscwSQTR1WMMOK19tD0tsrUi15S=
+WhYiuRZIycQ" target=3D"_blank" rel=3D"noopener noreferrer nofollow"><span>M=
+OSS-TTS</span></a> is an open-source speech and sound generation model for =
+long-form narration, multi-speaker dialogue, voice design, environmental so=
+und effects, and real-time streaming, free to try. </p></li><li class=3D"li=
+stItem ultext"><p style=3D"mso-line-height-alt:150.0%;padding:0px;text-alig=
+n:left;word-break:break-word;"><a class=3D"link" href=3D"https://link.mail.=
+beehiiv.com/ss/c/u001.FsqOXv9Qp2p1svid1ILW2TPS_GHkQm1y5zjJOByLKXojSJdxfP_DO=
+lmGDOrQe6y0KfNzP_1wzMe0ojxy9-QVtFq5CbK1tKFfZ-63fJd62HLx3HHnvOIaQH6npIngUxOM=
+HlFIjoOyA-JB3ISZbTlr8s4qNUfuNZEBGfD5bORWCkd1qsJzbwL5241lHVBhIb3YB23OjSNDnbo=
+utqC18mFmxAdTnZep38O6WVhKxkGqnAdrJzdR0-6K4oHSM9WJ9e6Nv_BaanOrqmfzD7fa-o9lCA=
+/4r6/PxxrXXbTQ5yR82qL4YAJFg/h36/h001.3KgOt3CJZ-MkoLz-YH3Q8-kHJMPrvMnwCYerdN=
+n4P1A" target=3D"_blank" rel=3D"noopener noreferrer nofollow"><span>AtomRet=
+ro</span></a> lets you chat with molecules, sketch structures, generate ana=
+logs, and explore interactive retrosynthesis trees for chemistry workflows.=
+ </p></li><li class=3D"listItem ultext"><p style=3D"mso-line-height-alt:150=
+.0%;padding:0px;text-align:left;word-break:break-word;"><a class=3D"link" h=
+ref=3D"https://link.mail.beehiiv.com/ss/c/u001.FsqOXv9Qp2p1svid1ILW2ef5lyOT=
+pLgTmJ9ha4-QeH5BD2htlhSTd0Tb49_g7MOn2qTIFCIE3U8hCpBXG_z7-D_IYAUmQyLZ19xQWot=
+AqyWu6tpSPDMOhGyy5ABJN1riAy_stP75cn_wgUocQHVLrW_v0JI7JV_-njs1byrkbVLuyoVkEc=
+NckhEjHpba_R5N0pIQyVdYWxupQDoK983UiLQZUNO2oD7fhT2b2ShXIgjz8uizzx86TMjUqIoZj=
+XAo3d_WfznQUdykRYPblhVF7NKm9fS2RW2nW67FkHNMRCw/4r6/PxxrXXbTQ5yR82qL4YAJFg/h=
+37/h001.Ok-uN3SWPokW2gb8TBDK90-2nUxvLUeaoPbqpEdTJAk" target=3D"_blank" rel=
+=3D"noopener noreferrer nofollow"><span>Invideo Agent One</span></a> turns =
+your script, treatment, references, and shot notes into a full video workfl=
+ow, so you can direct scenes, casting, camera language, and edits like you=
+=E2=80=99re talking to a film crew =E2=80=94limited free plan; paid plans u=
+se monthly credits. </p></li></ol></div></td></tr><tr><td id=3D"sponsored" =
+align=3D"center" valign=3D"top" style=3D"padding-bottom:20px;padding-left:1=
+5px;padding-right:15px;padding-top:20px; " class=3D"dd"><table role=3D"none=
+" border=3D"0" cellspacing=3D"0" cellpadding=3D"0" style=3D"margin:0 auto 0=
+ auto;"><tr><td align=3D"center" valign=3D"top" style=3D"width:630px;"><img=
+ src=3D"https://media.beehiiv.com/cdn-cgi/image/fit=3Dscale-down,format=3Da=
+uto,onerror=3Dredirect,quality=3D80/uploads/asset/file/e3fc4846-242b-4300-a=
+968-fefe66ec4628/image.png?t=3D1774646505" alt=3D"" height=3D"auto" width=
+=3D"630" style=3D"display:block;width:100%;" border=3D"0"/></td></tr></tabl=
+e></td></tr><tr><td id=3D"new-from-the-neuron-ai-augmented-en" class=3D"dd"=
+ align=3D"left" valign=3D"top" style=3D"color:#353a1f;font-weight:Bold;padd=
+ing:0px 15px;text-align:left;"><h1 style=3D"color:#353a1f;font-weight:Bold;=
+mso-line-height-alt:175.0%;"><span style=3D"font-weight:400;"><b>NEW from T=
+he Neuron:</b></span> AI-Augmented Engineering Explained LIVE</h1></td></tr=
+><tr><td align=3D"center" valign=3D"top" style=3D"padding-bottom:20px;paddi=
+ng-left:15px;padding-right:15px;padding-top:20px; " class=3D"dd"><table rol=
+e=3D"none" border=3D"0" cellspacing=3D"0" cellpadding=3D"0" style=3D"margin=
+:0 auto 0 auto;"><tr><td align=3D"center" valign=3D"top" style=3D"width:472=
+px;"><a href=3D"https://link.mail.beehiiv.com/ss/c/u001.26HABC69RFxgG0sCL9w=
+UtX98NaTu7pMBwAEAYDokTpgUX414_I_yG684ZexM-13zUhVE4fdrDFWI5raloGB-nT1nzSDVK-=
+9Apngh66nWPuhGpDNIqp00MIuZUccWVEAzsvhEUTcWIZN6EA7Z4FyUXKi2yaIpOpDCFfP02GC_g=
+C3ZdObYkKxNJkcHokadQG9ggAAvt6JjijrcybkFrbwBB8PZJwAGw7QlIrbif5_wSWIAjRyJdMw_=
+6LzuiTsSarpjRzuFmkdrNFTq05FXiKA5QiTGXZl-6kyEaZlmxrHf_tfRjLQ_7KJqzPlWjsZnEOx=
+x/4r6/PxxrXXbTQ5yR82qL4YAJFg/h38/h001.UbOZ1gA-ir6gOVPRe2kn5KtDdb_S6UML_Dxpx=
+pDsMbI" rel=3D"noopener noreferrer nofollow" style=3D"text-decoration:none;=
+" target=3D"_blank"><img src=3D"https://media.beehiiv.com/cdn-cgi/image/fit=
+=3Dscale-down,format=3Dauto,onerror=3Dredirect,quality=3D80/uploads/asset/f=
+ile/97b9d94e-8580-4b12-af06-1c2bdd6bc868/LIVE_Thumbnails__YT___LI___3_.png?=
+t=3D1780430760" alt=3D"" height=3D"auto" width=3D"472" style=3D"display:blo=
+ck;width:100%;border-radius:15px;border-style:solid;border-width:2px;box-si=
+zing:border-box;border-color:#d96d2e;" border=3D"0"/></a></td></tr></table>=
+</td></tr><tr><td class=3D"dd" align=3D"left" style=3D"padding:0px 15px;tex=
+t-align:left;word-break:break-word;"><p style=3D"mso-line-height-alt:150.0%=
+;"> Scott Hanselman joined <a class=3D"link" href=3D"https://link.mail.beeh=
+iiv.com/ss/c/u001.26HABC69RFxgG0sCL9wUtX98NaTu7pMBwAEAYDokTpgUX414_I_yG684Z=
+exM-13zUhVE4fdrDFWI5raloGB-nT1nzSDVK-9Apngh66nWPuhGpDNIqp00MIuZUccWVEAzsvhE=
+UTcWIZN6EA7Z4FyUXKi2yaIpOpDCFfP02GC_gC3ZdObYkKxNJkcHokadQG9ggAAvt6Jjijrcybk=
+FrbwBB8PZJwAGw7QlIrbif5_wSWIzSmkzcs20bdyDTdV9ioeLZs9xiMu9OrFS5sLMLkcdAjqpTs=
+Xe4IAAc8KIgZsKPKj4hQXje7jZ4KJMhY9bVEj6/4r6/PxxrXXbTQ5yR82qL4YAJFg/h39/h001.=
+odCyaqgR1wHnjd85ZuLlIg7lZkzDjgOisFgOqtlG9lE" target=3D"_blank" rel=3D"noope=
+ner noreferrer nofollow"><span>Corey Noles live from Microsoft Build</span>=
+</a> for a hands-on episode about engineering with AI, where the point was =
+less =E2=80=9Cvibe coding=E2=80=9D and more =E2=80=9Cwhat can a thoughtful =
+developer actually build faster now?=E2=80=9D </p></td></tr><tr><td class=
+=3D"dd" align=3D"left" style=3D"padding:0px 15px;text-align:left;word-break=
+:break-word;"><p style=3D"mso-line-height-alt:150.0%;"> Scott showed practi=
+cal examples from his own projects, including <i>Baby Smash, Tiny Tool Town=
+</i>, and even worked on a personal blood sugar tracking app built from an =
+open-source tool for his own diabetes management, live. <a class=3D"link" h=
+ref=3D"https://link.mail.beehiiv.com/ss/c/u001.26HABC69RFxgG0sCL9wUtX98NaTu=
+7pMBwAEAYDokTpgUX414_I_yG684ZexM-13zUhVE4fdrDFWI5raloGB-nT1nzSDVK-9Apngh66n=
+WPuhGpDNIqp00MIuZUccWVEAzsvhEUTcWIZN6EA7Z4FyUXKi2yaIpOpDCFfP02GC_gC3ZdObYkK=
+xNJkcHokadQG9ggAAvt6JjijrcybkFrbwBB8PZJwAGw7QlIrbif5_wSWJmSVPFj_AORzCWUwDLr=
+qAp0bQ0RRiIb9QAuT3jUauhG24vUstemhz3_p5Bdx7hltqfhwaGQaEdzOxm3rhy11qv/4r6/Pxx=
+rXXbTQ5yR82qL4YAJFg/h40/h001.htpKcYFp4NV4KutCBGOqMe7dQDvHY1Qrs-ZDVTimEng" t=
+arget=3D"_blank" rel=3D"noopener noreferrer nofollow"><span>Check it out he=
+re</span></a>. </p></td></tr><tr><td align=3D"center" valign=3D"top" style=
+=3D"padding-bottom:20px;padding-left:15px;padding-right:15px;padding-top:20=
+px; " class=3D"dd"><table role=3D"none" border=3D"0" cellspacing=3D"0" cell=
+padding=3D"0" style=3D"margin:0 auto 0 auto;"><tr><td align=3D"center" vali=
+gn=3D"top" style=3D"width:630px;"><img src=3D"https://media.beehiiv.com/cdn=
+-cgi/image/fit=3Dscale-down,format=3Dauto,onerror=3Dredirect,quality=3D80/u=
+ploads/asset/file/3e18b5e5-17be-4d32-84f0-d3be471494d2/image.png?t=3D177298=
+3496" alt=3D"" height=3D"auto" width=3D"630" style=3D"display:block;width:1=
+00%;" border=3D"0"/></td></tr></table></td></tr><tr><td id=3D"around-the-ho=
+rn" class=3D"dd" align=3D"left" valign=3D"top" style=3D"color:#353a1f;font-=
+weight:Bold;padding:0px 15px;text-align:left;"><h1 style=3D"color:#353a1f;f=
+ont-weight:Bold;mso-line-height-alt:175.0%;">=F0=9F=93=B0 Around the Horn <=
+/h1></td></tr><tr><td style=3D"padding-bottom:8px;padding-left:37px;padding=
+-right:27px;padding-top:8px;" class=3D"ee"><div style=3D"margin-left:0px;" =
+class=3D"edm_outlooklist"><ul style=3D"font-weight:normal;list-style-type:d=
+isc;margin-bottom:12px !important;margin-top:12px !important;padding:0px 0p=
+x 0px 0px;"><li class=3D"listItem ultext"><p style=3D"mso-line-height-alt:1=
+50.0%;padding:0px;text-align:left;word-break:break-word;"><a class=3D"link"=
+ href=3D"https://link.mail.beehiiv.com/ss/c/u001.26HABC69RFxgG0sCL9wUtXVGF6=
+3uvKPTuHCtn_xfjw5G2yNdTAmzj18N9QByDZgxKv9P4cIk5vfOoG6rFZ_-LGz1UwA8Hl6C6MOZ3=
+_Ugv7h7vlnVZD_e1I3QagL0_8hKwS1zr4R2PjVZNElV6YZIB_Lbg4VYFlPWZ-p2oWv5mEG14i5F=
+Ty23KD6fI-6BCGyEO1Qd848X0TOiXOg2g0290PIrXouy9h4mg8Z1SMbWq8A-7ryA0-Qa8cyVwpw=
+62d0SyIhGFa29ZpXPiox9ztWyaU62m2XNyI46u425IGhjwRn7CCEZX0OrZ4asEBWXBeSPwxcYf9=
+UCGyJe1okBDZyC1PxAgmqgFEREZ6bUtBvJZx0J8xKG1m4RbLjj9h039lF-wvmY-5aM3W7M5gk7A=
+a8SSlaZ5s8EvUER0hPDJ-y-Qwc/4r6/PxxrXXbTQ5yR82qL4YAJFg/h41/h001.FI7Bfyj-Qbkn=
+40bDtSUQ-IKv2VWJZFifkQiGp9GF5Aw" target=3D"_blank" rel=3D"noopener noreferr=
+er nofollow"><span>US President Trump</span></a> signed an AI security orde=
+r that creates voluntary pre-release government access for covered frontier=
+ models, classified cyber benchmarks, and new federal support for AI vulner=
+ability detection without creating a mandatory model-licensing regime. </p>=
+</li><li class=3D"listItem ultext"><p style=3D"mso-line-height-alt:150.0%;p=
+adding:0px;text-align:left;word-break:break-word;"><a class=3D"link" href=
+=3D"https://link.mail.beehiiv.com/ss/c/u001.m9bXIF-bUgEYKr_fFoKziEBHiWkjYnT=
+vlDtV9FAJmIrlW-TqMXBX3zx_5D8AdpSL5FKrrjHEXSlxFJy9VRtdw8hYljyTeX9MJELJ2Wf0Y4=
+YwUHPV6Rz4U0JrCdD5wnjcmK8YtlVOz_7qdaFwidQTSPdWpXqkUly-rK28ow4sx5A0JRi2bEgTt=
+aNiz1BxeZUpxNu3xX0OxE0anWix6D3TTmywooSm0gvsBbuhSpY2euemReMLalewnAGYpuIEa-No=
+9yrfnoKu-CK8BdW_YLuENamByPLx-yOIZeo7q7OQeChV1fMUB6peFBwb9Z5PX1WV/4r6/PxxrXX=
+bTQ5yR82qL4YAJFg/h42/h001.g3QnFL2uYlss6oZgSNaTNQpTGgltMyt3--MP7e5zshk" targ=
+et=3D"_blank" rel=3D"noopener noreferrer nofollow"><span>Black Forest Labs<=
+/span></a> named Martin Scorsese as an advisor after a FLUX storyboarding s=
+ession, framing visual AI as a pre-production tool for filmmakers. </p></li=
+><li class=3D"listItem ultext"><p style=3D"mso-line-height-alt:150.0%;paddi=
+ng:0px;text-align:left;word-break:break-word;"><a class=3D"link" href=3D"ht=
+tps://link.mail.beehiiv.com/ss/c/u001.26HABC69RFxgG0sCL9wUtUTCunQDlTDJnWZQt=
+YYHujuNygH3wN76ZmGI8PuRQgOQT05B4EnVgU84LDzttnOMdHGKnbksJWNh3OPLzL7dhDOAuMtY=
+jjGJWeNSYHrP4bICkzHZNzqZc0TZDj7vihWKtXyJepEIgcgyl1Qajeh3ANjHu2Jzx6q62tPFr3P=
+-PAYLXoB_oiqGjzB7QbxmG6NuKdoyrgywN7QkFwOPCKmOB9uUhQYy0LSi5kyJ1QYkdx2Je-rQ7R=
+4-brMdRmls62dlduumVenATp3Bu4MvI_BoV7gLODhjSK4Pf3H9MUGco0tbxnBnGqEfFYnon_zkO=
+Obmmg/4r6/PxxrXXbTQ5yR82qL4YAJFg/h43/h001.rYl0Dz4NGmOiB1rdNmErbr8ikbPjvK9GQ=
+NNX5SYIYbE" target=3D"_blank" rel=3D"noopener noreferrer nofollow"><span>An=
+thropic</span></a> expanded Project Glasswing to roughly 150 organizations =
+in 15+ countries to help critical-infrastructure teams find and patch softw=
+are vulnerabilities. </p></li><li class=3D"listItem ultext"><p style=3D"mso=
+-line-height-alt:150.0%;padding:0px;text-align:left;word-break:break-word;"=
+><a class=3D"link" href=3D"https://link.mail.beehiiv.com/ss/c/u001.26HABC69=
+RFxgG0sCL9wUtUieCwTrPEBl3e9eV9N7oOqmBpLJ0TMDimQgnKQRxrsykP38v7aSG0hV387OBZt=
+n1Sab1WnWy1LtpJOJxU4zVB9mcGDmQbACnIiHax7vPVWmFyxV8wEqxOZGUv47g1e1oRyHcEKZQQ=
+OK6AIj3lOz-9Zl0uSZFdPE5-SFaHpFFZciZw_PJmX5XWoOhsPYfznN-db_YN6XLXN4gR2Uafcda=
+95wQWkGydglFyaygCq3Zgj1h-_VnGbtWIocqo4OqcUTTvl7sFlRr-VcGe_IgcVkeXoQ7IoQvki6=
+mRLIYDOxn_R-wAwfsHU36JVRXyWBjiv-zmVXcTgFr5KZzbFATRsNac4_ntbcvBg2qAPIZUe-xwR=
+8xR960LWwZMnhP88OgXnJKDj090fW5_Jzkue7Y-Tooww/4r6/PxxrXXbTQ5yR82qL4YAJFg/h44=
+/h001.Gi4HC9Q0zcMmHiVRdOJY00WRFuAHzjaxDTCOXqbbtLc" target=3D"_blank" rel=3D=
+"noopener noreferrer nofollow"><span>SK Hynix</span></a> plans to double me=
+mory-chip wafer capacity over five years as AI demand keeps squeezing the c=
+hip supply chain. </p></li><li class=3D"listItem ultext"><p style=3D"mso-li=
+ne-height-alt:150.0%;padding:0px;text-align:left;word-break:break-word;"><a=
+ class=3D"link" href=3D"https://link.mail.beehiiv.com/ss/c/u001.aMIWwWGZHEG=
+jRLIVT6pfSX0AcPyaUybD3HbsiS-_GqAC_J8lbCdDzbmh6QNXbKG5Mgas051ERhc6Rd8lHbYy-V=
+9tG17HOoHxngtEX2GGNg7632QTI5Ps9WOCw-4mUtG-TQ4BP1JCnqQp6BYzcvXA7Y69XiNY6dXJC=
+q48YK06AzJ2Er2XG7k7lMJXVlXYYvHBSNAwOcLMuQDshT2VGqU0E00rgg05h7sn7oz4CSE9yuKf=
+42P3hGrb_khQVCcrgR3Bn1ebrfWAQ7LR2vLS5KRCoJwy35F5ti4bB7LSq6AlOHLWjYq2s0Jb-LH=
+IPcoTUIda6d_g2zub0hMkr9fHSdSnNMWXywg-B_V2XY9jgQTVFyvJG4SAb50C46Cv4gQb6SncKN=
+RsHrjj0Z1H8gjifn5x8lGLFJr44rYtHki58n40iNw/4r6/PxxrXXbTQ5yR82qL4YAJFg/h45/h0=
+01.1DIDwJtqqmB3MDmZJnAgkt1yjXkwN-nqQzI7_0n7WGg" target=3D"_blank" rel=3D"no=
+opener noreferrer nofollow"><span>Adobe Research</span></a> introduced Supe=
+rFit, a CVPR 2026 system that compresses 3D shapes into editable building b=
+locks. </p></li><li class=3D"listItem ultext"><p style=3D"mso-line-height-a=
+lt:150.0%;padding:0px;text-align:left;word-break:break-word;"><a class=3D"l=
+ink" href=3D"https://link.mail.beehiiv.com/ss/c/u001.5nZoc5z8_Dwk1u9gmeJYAh=
+OZzD81MlotYDEPZbhFoWn7OGTB9nwFrr7E5ns1es_ERTINOy5HCR5gUMXd1y3_dMUPRFev1zVgj=
+7aUz97li1rHNnxnGjdvMO5DmWyF0UvDCJLluE88CIwhq72pVXSsZX6tN-yjaWlvJBmEVi5REZ_g=
+NiP8sFdz2ACvgWkKAthNDZc4wJqlp8lhKCeZeExkxgS2LpEF8zBc3GgcreZN2irUUSZJETCAXMN=
+q6olbdGa_lzNhweQgJncVMs44m1Bin7bdxDi6JMVAMg_JU8wlhso30UO9CvMif6sIjmlh_p29/4=
+r6/PxxrXXbTQ5yR82qL4YAJFg/h46/h001.MFyNJ9VwBL6nHM3olGgzHwcvwOz7CGNDraOGJhLg=
+OsA" target=3D"_blank" rel=3D"noopener noreferrer nofollow"><span>Stability=
+ AI researchers</span></a> released Stable-Layers, a reinforcement-learning=
+ method for splitting images into editable layers using vision-model feedba=
+ck. </p></li></ul></div></td></tr><tr><td id=3D"sponsored" align=3D"center"=
+ valign=3D"top" style=3D"padding-bottom:20px;padding-left:15px;padding-righ=
+t:15px;padding-top:20px; " class=3D"dd"><table role=3D"none" border=3D"0" c=
+ellspacing=3D"0" cellpadding=3D"0" style=3D"margin:0 auto 0 auto;"><tr><td =
+align=3D"center" valign=3D"top" style=3D"width:630px;"><img src=3D"https://=
+media.beehiiv.com/cdn-cgi/image/fit=3Dscale-down,format=3Dauto,onerror=3Dre=
+direct,quality=3D80/uploads/asset/file/e3fc4846-242b-4300-a968-fefe66ec4628=
+/image.png?t=3D1777315670" alt=3D"" height=3D"auto" width=3D"630" style=3D"=
+display:block;width:100%;" border=3D"0"/></td></tr></table></td></tr><tr><t=
+d id=3D"sponsored" class=3D"dd" align=3D"left" style=3D"padding:0px 15px;te=
+xt-align:left;word-break:break-word;"><p style=3D"mso-line-height-alt:150.0=
+%;"><b>FROM OUR PARTNERS </b></p></td></tr><tr><td id=3D"sponsored" class=
+=3D"dd" align=3D"left" valign=3D"top" style=3D"color:#353a1f;font-weight:Bo=
+ld;padding:0px 15px;text-align:left;"><h1 style=3D"color:#353a1f;font-weigh=
+t:Bold;mso-line-height-alt:175.0%;">Your local AI sandbox is ready</h1></td=
+></tr><tr><td align=3D"center" valign=3D"top" style=3D"padding-bottom:20px;=
+padding-left:15px;padding-right:15px;padding-top:20px; " class=3D"dd"><tabl=
+e role=3D"none" border=3D"0" cellspacing=3D"0" cellpadding=3D"0" style=3D"m=
+argin:0 auto 0 auto;"><tr><td align=3D"center" valign=3D"top" style=3D"widt=
+h:472px;"><a href=3D"https://link.mail.beehiiv.com/ss/c/u001.26HABC69RFxgG0=
+sCL9wUtZZ250RWJvIpySoVTIxTVZQN0uKlO0p4LicdzwNPM6h8k1rsdYVgMbZK5coFeBd9JmSAJ=
+uIvPrHbfdj2xZKKkrgC6dvehZrB_H3qMjlet8zWnHfrwx6Efsrp63hIGYfD5OV--lIGVu0nniZ9=
+RmoPgCaHKCvJcb4ygoJ4xwijeltw3mj4TdIhUp-rA7UPjbvQsmw6NaZ9bczj6FkwMEy4eGAXU1w=
+iTDFzpN07XJBl8Ecx0rVA_lYupazdJDbo4-3Ljybj7jGj9hGm0aY8F0SzNa4P-w_h_qEIb8Dni7=
+td1Y8Buoynop8fqZyOcU0eaRJQfz46diaAqH5hfkwzsJaECJYcuf7SXZMP9FP9tTbFnmkaZhC_y=
+BMQZglr3vvlsYfnqg/4r6/PxxrXXbTQ5yR82qL4YAJFg/h47/h001.zt3x0MuUM6WDm2ra5UdVS=
+V2toIX12M2XS-0PZdmARgc" rel=3D"noopener noreferrer nofollow" style=3D"text-=
+decoration:none;" target=3D"_blank"><img src=3D"https://media.beehiiv.com/c=
+dn-cgi/image/fit=3Dscale-down,format=3Dauto,onerror=3Dredirect,quality=3D80=
+/uploads/asset/file/61aadcbc-322f-4c60-b5ce-c612eff40b3f/image.png?t=3D1780=
+431305" alt=3D"" height=3D"auto" width=3D"472" style=3D"display:block;width=
+:100%;border-radius:15px 15px 15px 15px;border-style:solid;border-width:2px=
+ 2px 2px 2px;box-sizing:border-box;border-color:#d96d2e;" border=3D"0"/></a=
+></td></tr></table></td></tr><tr><td class=3D"dd" align=3D"left" style=3D"p=
+adding:0px 15px;text-align:left;word-break:break-word;"><p style=3D"mso-lin=
+e-height-alt:150.0%;"> Want a computer you can <i>actually</i>=C2=A0<a clas=
+s=3D"link" href=3D"https://link.mail.beehiiv.com/ss/c/u001.26HABC69RFxgG0sC=
+L9wUtZZ250RWJvIpySoVTIxTVZQN0uKlO0p4LicdzwNPM6h8k1rsdYVgMbZK5coFeBd9JmSAJuI=
+vPrHbfdj2xZKKkrgC6dvehZrB_H3qMjlet8zWnHfrwx6Efsrp63hIGYfD5OV--lIGVu0nniZ9Rm=
+oPgCaHKCvJcb4ygoJ4xwijeltw3mj4TdIhUp-rA7UPjbvQsmw6NaZ9bczj6FkwMEy4eGAXU1wiT=
+DFzpN07XJBl8Ecx0rVA_lYupazdJDbo4-3Ljybj7jGj9hGm0aY8F0SzNa4P-w_h_qEIb8Dni7td=
+1Y8Buoynop8fqZyOcU0eaRJQf12HjD0oBECoWIwngefHnKRoBu6LjUfPnoFjGCO2M3obpIgP6EB=
+y2Sk-3KAXeDShdg/4r6/PxxrXXbTQ5yR82qL4YAJFg/h48/h001.Qy48Ji6ZTbgS4qZahKwz3Lm=
+bRe5FuSDy06WSIjSgqYM" target=3D"_blank" rel=3D"noopener noreferrer nofollow=
+"><span>train your own AI on? Dell Pro Max with GB10</span></a> brings NVID=
+IA Grace Blackwell architecture, 128GB memory, and NVIDIA DGX OS 7 to found=
+ers, builders, and AI enthusiasts testing agents, demos, and model workflow=
+s locally. </p></td></tr><tr><td class=3D"dd" align=3D"left" style=3D"paddi=
+ng:0px 15px;text-align:left;word-break:break-word;"><p style=3D"mso-line-he=
+ight-alt:150.0%;"><a class=3D"link" href=3D"https://link.mail.beehiiv.com/s=
+s/c/u001.26HABC69RFxgG0sCL9wUtZZ250RWJvIpySoVTIxTVZQN0uKlO0p4LicdzwNPM6h8k1=
+rsdYVgMbZK5coFeBd9JmSAJuIvPrHbfdj2xZKKkrgC6dvehZrB_H3qMjlet8zWnHfrwx6Efsrp6=
+3hIGYfD5OV--lIGVu0nniZ9RmoPgCaHKCvJcb4ygoJ4xwijeltw3mj4TdIhUp-rA7UPjbvQsmw6=
+NaZ9bczj6FkwMEy4eGAXU1wiTDFzpN07XJBl8Ecx0rVA_lYupazdJDbo4-3Ljybj7jGj9hGm0aY=
+8F0SzNa4P-w_h_qEIb8Dni7td1Y8Buoynop8fqZyOcU0eaRJQf932R3lqbFqp08RXZe9_VG9UB4=
+QHCW_62mOx4vCTOa2EPk_d1i2uvagiJqBK1YCOlQ/4r6/PxxrXXbTQ5yR82qL4YAJFg/h49/h00=
+1.RdWPjTOapmcrYQ8iJTsSw5Z0Z1YRfjrgO3VzaxmV4PE" target=3D"_blank" rel=3D"noo=
+pener noreferrer nofollow"><span>Explore Dell Pro Max with GB10 here.</span=
+></a></p></td></tr><tr><td align=3D"center" valign=3D"top" style=3D"padding=
+-bottom:20px;padding-left:15px;padding-right:15px;padding-top:20px; " class=
+=3D"dd"><table role=3D"none" border=3D"0" cellspacing=3D"0" cellpadding=3D"=
+0" style=3D"margin:0 auto 0 auto;"><tr><td align=3D"center" valign=3D"top" =
+style=3D"width:630px;"><img src=3D"https://media.beehiiv.com/cdn-cgi/image/=
+fit=3Dscale-down,format=3Dauto,onerror=3Dredirect,quality=3D80/uploads/asse=
+t/file/3e18b5e5-17be-4d32-84f0-d3be471494d2/image.png?t=3D1777315951" alt=
+=3D"" height=3D"auto" width=3D"630" style=3D"display:block;width:100%;" bor=
+der=3D"0"/></td></tr></table></td></tr><tr><td id=3D"midweek-wisdom" class=
+=3D"dd" align=3D"left" valign=3D"top" style=3D"color:#353a1f;font-weight:Bo=
+ld;padding:0px 15px;text-align:left;"><h1 style=3D"color:#353a1f;font-weigh=
+t:Bold;mso-line-height-alt:175.0%;">=F0=9F=93=96<span style=3D"font-weight:=
+700;"> Midweek Wisdom:</span></h1></td></tr><tr><td style=3D"padding-bottom=
+:8px;padding-left:37px;padding-right:27px;padding-top:8px;" class=3D"ee"><d=
+iv style=3D"margin-left:0px;" class=3D"edm_outlooklist"><ul style=3D"font-w=
+eight:normal;list-style-type:disc;margin-bottom:12px !important;margin-top:=
+12px !important;padding:0px 0px 0px 0px;"><li class=3D"listItem ultext"><p =
+style=3D"mso-line-height-alt:150.0%;padding:0px;text-align:left;word-break:=
+break-word;"><a class=3D"link" href=3D"https://link.mail.beehiiv.com/ss/c/u=
+001.nmOYB0NyKsSUBnMMppKbEpdG731m2Dp3NQhoE4gmO3AeC2mgB0AW-lNDNjrZmvCznIIgcxp=
+vekyQNBAL-1nwGPxN7LvElPSKceVcdEk18G0lPkyin_zdTNcJrSTxFml0dFs7uDOEOP1m_r0vL4=
+7pFg2OJl6A-51nMUaMOkdQzuZGn1LUQamlRfUaosyoxIc0qxE3isiN-6EgQDxulelOFLqH41GI0=
+Q29Tx51PvFQ6s01-pvLBI2mVjqIX2vHKurMuAwzgAab_2068onIiuCMAFYNnOn0NOwvnEdY0yLr=
+7m5Pk5rNHydvS50_z6poeO6m/4r6/PxxrXXbTQ5yR82qL4YAJFg/h50/h001.OeFqmrJfatJUpW=
+b_0iPJlWezVaNWC7iSYTjk6_eWjT0" target=3D"_blank" rel=3D"noopener noreferrer=
+ nofollow"><span>Demis Hassabis told Stanford</span></a> we may be in =E2=
+=80=9Cthe foothills of the singularity,=E2=80=9D with AGI possibly around 2=
+030, but his more useful point was that today=E2=80=99s AI tools already ha=
+ve a capability overhang: they can do far more when paired with the right w=
+orkflows, tools, and domain expertise, so students should lean in, preserve=
+ their agency, and use the tools to make more of what is in their heads.=C2=
+=A0 </p></li><li class=3D"listItem ultext"><p style=3D"mso-line-height-alt:=
+150.0%;padding:0px;text-align:left;word-break:break-word;"><a class=3D"link=
+" href=3D"https://link.mail.beehiiv.com/ss/c/u001.FsqOXv9Qp2p1svid1ILW2Uh5v=
+An5WftV3EM7Y_FkwZ8ApTOdEk1ycUxidt3cfJDni-rFmSKLvrhX6OvOmORyW54V80DJAFBA8RSr=
+PIB2QLGtV45Ay9AbNMdxpWZTUOuU5opdkZNoGzhJRAVj1kzAxqh6u5y9mW-uHwNdTTsEFuyR9qo=
+fAl-APuZUXX5VXGW2i3cJ3KOv3ev-80ZjuXywP-98UdKPUUWWzgT3cGK4bz1sh_2t6ao0g5j8m2=
+psC1dEC7KVblQ0uYX5hnADvRJuMUmIdppyTEdpUA4op-mcRGFWQo46v4NlAp2IxU9xV7o-/4r6/=
+PxxrXXbTQ5yR82qL4YAJFg/h51/h001.pNvCWIfwQ6DRBFWDqsrRJq49UB6gvAVDJ-_6psMMjjw=
+" target=3D"_blank" rel=3D"noopener noreferrer nofollow"><span>Yoko Li argu=
+es</span></a> the next frontier of visual AI is code, because SVG, HTML, Re=
+act, Lottie, and Blender scripts are editable, versionable, and easier to t=
+urn into real products than flat pixels. </p></li><li class=3D"listItem ult=
+ext"><p style=3D"mso-line-height-alt:150.0%;padding:0px;text-align:left;wor=
+d-break:break-word;"><a class=3D"link" href=3D"https://link.mail.beehiiv.co=
+m/ss/c/u001.Jkg0FtPWkN8kOH5PMICEw2qQ7cN0kMDRWiGHCnlUv6fbg7XSZES5z53PsRxeUmL=
+XKtCdgQwf1Kwa4iR6009dFP0RT5EnvdxtczHiqarCWzg_m8tpLYycdllNoPSmordRnEnFfR9iI8=
+heU7N91i2Ch-_Uy7wYOhS-FTWfboVLpDOe_ZwU2_xKzanYcjKNFODrdA8b5ASegbngozg3JYB5b=
+BE8ythqM2hDRUX-uMS3UExwnriN6Ldr0VpewfXUy7PXMfpQdkiYlxnMhgJihz8ApRZ-XraWEWOH=
+WF96zEJjaAs2FSIiXAyXHTXeSn1JTYuaL2xg-iOMXtCl6D5Qbfz5Pw/4r6/PxxrXXbTQ5yR82qL=
+4YAJFg/h52/h001.2pUTaxAq3lQPJcent2i3mIU6guLAXT3GwniHNiy7NxA" target=3D"_bla=
+nk" rel=3D"noopener noreferrer nofollow"><span>Ethan Mollick highlighted</s=
+pan></a> a new study showing AI coding tools produce far more code, but shi=
+pping only rises modestly because review, integration, and judgment become =
+the bottleneck. </p></li><li class=3D"listItem ultext"><p style=3D"mso-line=
+-height-alt:150.0%;padding:0px;text-align:left;word-break:break-word;"><a c=
+lass=3D"link" href=3D"https://link.mail.beehiiv.com/ss/c/u001.uO_KPzJ-HB5PP=
+TDbLomJHuK3sEX1tWL09cxmBzJvOdxTYum_nTAAkckcomeqUyFIcqZ2NoGMeohQTqIC9QGRG6aj=
+U8sXXViF50mFF-gushI89JAWR0_N6JCCBv4UXeMCrndFuZr8cjdTf3qYaa5yaEAHOfPaaogFVb0=
+HyK8MtQSmNpP6bL9Em1ws7JOjpxmAuonS0MPEbXXQGsVbF-UM5MYpDllcH3kjWq2nq-jurZG603=
+4Z5AsHzXNgGiEnDXnfYWIw8saCudC-9Oemlaj2DMbrSQ1QqanU5IjWdEjRl5rFVdthJEwV8vLYD=
+SNQXKPI1vpxpPxOSCNUukzg5G1oyHSC_CiMqNxdguHaFTIsCMU/4r6/PxxrXXbTQ5yR82qL4YAJ=
+Fg/h53/h001.zFiTtlXJID9XFLUOsAgbMthl1YoUy1GKXZszkCvlcVo" target=3D"_blank" =
+rel=3D"noopener noreferrer nofollow"><span>Rohin Shah shared</span></a> wha=
+t running AGI safety at Google DeepMind actually looks like, including why =
+he sees safety work as practical engineering more than abstract doom debate=
+. </p></li><li class=3D"listItem ultext"><p style=3D"mso-line-height-alt:15=
+0.0%;padding:0px;text-align:left;word-break:break-word;"><a class=3D"link" =
+href=3D"https://link.mail.beehiiv.com/ss/c/u001.-rYxRO3uJlelqcl7BlcpmMf99e_=
+n-05cNhHIjZaJS5iOvcgZYwJKvnKZqjlmlzxC0EM_B8TTwyFfZxRNb4N7DH-VXXrk4ylESTzZOk=
+wCUbfdNHYEIvESW0wwQ59m2OJBnxNhsJSSzq73DeyhAvV_d9HPlct2v1QPumsAJwcjHoo54I7Vd=
+BGV6sTLuBNlJFDTv6qScKJGaKNQys9oEtr-VhBDgrhgMn0F4msNTF5Cnz_fc390pWd5_ztqyQWb=
+m97vCrtQ0TKd6oSNN8JHAxT8GSytI22zdpV36nFVPmTbH6x6xJr11pBaFnc4_IpGADJH/4r6/Px=
+xrXXbTQ5yR82qL4YAJFg/h54/h001._nsCt5PHNEvQjA6UDtrlugc2rAVLCdZ-9AGEy45_xFU" =
+target=3D"_blank" rel=3D"noopener noreferrer nofollow"><span>Kate Deyneka r=
+esurfaced</span></a> a great thread of ML visualizations, from Transformer =
+Explainer to 3D LLM inference, because abstract AI concepts get much easier=
+ when you can see them move. </p></li><li class=3D"listItem ultext"><p styl=
+e=3D"mso-line-height-alt:150.0%;padding:0px;text-align:left;word-break:brea=
+k-word;"><a class=3D"link" href=3D"https://link.mail.beehiiv.com/ss/c/u001.=
+aMIWwWGZHEGjRLIVT6pfSUHoAKMdUCB5QZXdM-5AxHktQHge-k119etPHkQzNH723AUCusr5YA8=
+bNhQn_h6yVXZCp99XwwdLmbHTtFeoRvM2ld7-nkbFJFZknn6REEjDMbR22jmNhH9Wk-3BBXTJFU=
+s7BZdO4tIjQNaMg81MWwtrn-fqOz0Wbp_wqW29sOm-ItFwEFW32Z5syrM7PJoh6ROp6Ov_sV-nx=
+K8YSxH4WONjFd91F_OVPuQifDc8b2i_E-QaZITTVAJrQY4vlW9WNFG-4F9xQNuigMhNsGKZhcxR=
+5k_o4kG-XvrFJV0JAlNs7moDjdeax0E3sl-1HhzTsj5qncmziqObdGTEoeU_7jI/4r6/PxxrXXb=
+TQ5yR82qL4YAJFg/h55/h001.z2vO_i3YkOqSjCbWB2KwyF16K2c13ILG1tggmbYMHU8" targe=
+t=3D"_blank" rel=3D"noopener noreferrer nofollow"><span>NVIDIA researchers<=
+/span></a> argued video generation is now an infrastructure problem and rel=
+eased LongLive 2.0, a system for longer, more consistent video output. </p>=
+</li><li class=3D"listItem ultext"><p style=3D"mso-line-height-alt:150.0%;p=
+adding:0px;text-align:left;word-break:break-word;"><a class=3D"link" href=
+=3D"https://link.mail.beehiiv.com/ss/c/u001.1v2i6kn2KAenBWV3b1kfDdBs21BqKRj=
+ZukvlH37z6Kci2pfvIrtz6164KIEg4p5FaBVfVOpXTGc2VQAC42IAaIrR-279eY37K-BtJ_nQeK=
+lQrb42iamimqRrG7YQDhhmZwgyaMw8Z-ZdQ6Z_AEEODtFfGhIG5_VcjPDqpEDNJt_IP6t_kXn_M=
+Q5977nSKduadWMsvhB7PkHuOGJDi2y7pzdopUqWZ9iaVYAXzt4XhvTZmYQivXYNMdWNLUT18AIn=
+aTpeVVPpljCw0rl-jajvJmd4vVhrDqUVtHoN5M3ZJznKcpgEHKs6hfYfSFl_ITfsCiRisNDG2P2=
+gMA2LAHRhXA/4r6/PxxrXXbTQ5yR82qL4YAJFg/h56/h001.zZBTA2d6PD1ioX76TsydNlqaW-y=
+S9mCXItwXt1S_mEg" target=3D"_blank" rel=3D"noopener noreferrer nofollow"><s=
+pan>Forecasting Research Institute</span></a> said experts and superforecas=
+ters moved their AI timelines forward, with median AGI forecasts around 205=
+0 for experts and 2047 for superforecasters. </p></li></ul></div></td></tr>=
+<tr><td align=3D"center" valign=3D"top" style=3D"padding-bottom:20px;paddin=
+g-left:15px;padding-right:15px;padding-top:20px; " class=3D"dd"><table role=
+=3D"none" border=3D"0" cellspacing=3D"0" cellpadding=3D"0" style=3D"margin:=
+0 auto 0 auto;"><tr><td align=3D"center" valign=3D"top" style=3D"width:630p=
+x;"><img src=3D"https://media.beehiiv.com/cdn-cgi/image/fit=3Dscale-down,fo=
+rmat=3Dauto,onerror=3Dredirect,quality=3D80/uploads/asset/file/8fcaf1c4-323=
+8-439a-bc66-57f7c4a27e05/image.png?t=3D1777315698" alt=3D"" height=3D"auto"=
+ width=3D"630" style=3D"display:block;width:100%;" border=3D"0"/></td></tr>=
+</table></td></tr><tr><td id=3D"a-cats-commentary" class=3D"dd" align=3D"le=
+ft" valign=3D"top" style=3D"color:#353a1f;font-weight:Bold;padding:0px 15px=
+;text-align:left;"><h1 style=3D"color:#353a1f;font-weight:Bold;mso-line-hei=
+ght-alt:175.0%;">A Cat=E2=80=99s Commentary </h1></td></tr><tr><td align=3D=
+"center" valign=3D"top" style=3D"padding-bottom:20px;padding-left:15px;padd=
+ing-right:15px;padding-top:20px; " class=3D"dd"><table role=3D"none" border=
+=3D"0" cellspacing=3D"0" cellpadding=3D"0" style=3D"margin:0 auto 0 auto;">=
+<tr><td align=3D"center" valign=3D"top" style=3D"width:630px;"><img src=3D"=
+https://media.beehiiv.com/cdn-cgi/image/fit=3Dscale-down,format=3Dauto,oner=
+ror=3Dredirect,quality=3D80/uploads/asset/file/6c8ffacd-7ed2-4f6a-aa71-f8e1=
+7c1fb0ec/A_Cat_s_Commentary_x_2025__29_.png?t=3D1780459143" alt=3D"" height=
+=3D"auto" width=3D"630" style=3D"display:block;width:100%;" border=3D"0"/><=
+/td></tr></table></td></tr><tr><td align=3D"center" valign=3D"top" style=3D=
+"padding-bottom:20px;padding-left:15px;padding-right:15px;padding-top:20px;=
+ " class=3D"dd"><table role=3D"none" border=3D"0" cellspacing=3D"0" cellpad=
+ding=3D"0" style=3D"margin:0 auto 0 auto;"><tr><td align=3D"center" valign=
+=3D"top" style=3D"width:630px;"><img src=3D"https://media.beehiiv.com/cdn-c=
+gi/image/fit=3Dscale-down,format=3Dauto,onerror=3Dredirect,quality=3D80/upl=
+oads/asset/file/cb85188d-9e8c-4d8f-9a61-4106067d3400/image.png?t=3D17773156=
+30" alt=3D"" height=3D"auto" width=3D"630" style=3D"display:block;width:100=
+%;" border=3D"0"/></td></tr></table></td></tr><tr><td width=3D"100%"><table=
+ role=3D"none" width=3D"100%" class=3D"mob-w-full" border=3D"0" cellspacing=
+=3D"0" cellpadding=3D"0"><tr><td width=3D"50%" style=3D"vertical-align:top;=
+" class=3D"mob-stack"><table role=3D"none" width=3D"100%" border=3D"0" cell=
+spacing=3D"0" cellpadding=3D"0"><tbody><tr><td align=3D"center" valign=3D"t=
+op" style=3D"padding-bottom:20px;padding-left:15px;padding-right:15px;paddi=
+ng-top:20px; " class=3D"dd"><table role=3D"none" border=3D"0" cellspacing=
+=3D"0" cellpadding=3D"0" style=3D"margin:0 auto 0 auto;"><tr><td align=3D"c=
+enter" valign=3D"top" style=3D"width:315px;"><img src=3D"https://media.beeh=
+iiv.com/cdn-cgi/image/fit=3Dscale-down,format=3Dauto,onerror=3Dredirect,qua=
+lity=3D80/uploads/asset/file/a91e1dde-2674-4f02-9770-8dc0e804d697/image.png=
+?t=3D1764643057" alt=3D"" height=3D"auto" width=3D"315" style=3D"display:bl=
+ock;width:100%;" border=3D"0"/></td></tr></table></td></tr></tbody></table>=
+</td><td width=3D"50%" style=3D"vertical-align:top;" class=3D"mob-stack"><t=
+able role=3D"none" width=3D"100%" border=3D"0" cellspacing=3D"0" cellpaddin=
+g=3D"0"><tbody><tr><td class=3D"dd" align=3D"left" style=3D"padding:0px 15p=
+x;text-align:left;word-break:break-word;"><p style=3D"mso-line-height-alt:1=
+50.0%;"> That=E2=80=99s all for now. </p></td></tr><tr><td class=3D"dd" ali=
+gn=3D"left" style=3D"padding:0px 15px;text-align:left;word-break:break-word=
+;"><p style=3D"mso-line-height-alt:150.0%;"></p></td></tr><tr><td class=3D"=
+e" align=3D"left" valign=3D"top" style=3D"padding:15px 15px 8px;"><h3 style=
+=3D"">What&#39;d you think of today&#39;s email?</h3></td></tr><tr><td clas=
+s=3D"ee e " style=3D"padding:0px 15px 15px;"><div style=3D"margin-left:0px;=
+" class=3D"edm_outlooklist"><table role=3D"none" border=3D"0" cellspacing=
+=3D"4" cellpadding=3D"0" align=3D"left" style=3D"min-width:300px;"><tr><td =
+style=3D"width:100%;border:1px solid rgba(50, 50, 50, 0.17);padding:6px 12p=
+x; border-radius:4px;"><a style=3D"font-style:normal;text-decoration:none;"=
+ href=3D"https://link.mail.beehiiv.com/ss/c/u001.26HABC69RFxgG0sCL9wUtbDyaA=
+kpHq3Q1LBamkAPlTeqXO-8QZKiEASHmIq2HMUwFkuM2sQvAjKampoxjpQYXaSfoE-GxsE0n5x9i=
+4X4dB_sFOzrIItY-Q36HpE8HJDcxSkF7fsBKd8u5iExaBGroG0u1v3tmOqrix17kexaaENwB9Gz=
+gYmaRrW79XWwf8mY5pjCg3m0EZY5jASckk9QrQwo5KWXJ7uZQJ9qHFVjP-2SJbymNhdPxz_jL_e=
+yR6LbueqVtDs5Pul9mhGoFXI64HDCPxCaRnIESq5-w2XBu0WdDA_wUoEcALlOUX8rLzS78yRASn=
+z7ofLKI8tW-FRGVqqr8YuRXX1XRQNJUppVdq5TJdaVWcrMNqf1GPJ33ElLRBM_mf3udcW5j3uMy=
+byG8Ixj-X3eFg_-i5Kq_FXD2uZqvxCJPAA9VwpoKZdVVTQtPpALbY0mEJJ5HDvEd05GWjo76R2z=
+w87XUb3IZAOa0-e_Ztihwuluyu76ISFmPjqHdKO7XDaCnWYdCYI6Cfpq1jIHjfA3PK-uRe0KDRT=
+iooOsvrnnNAjRgxEFwlbiz2rW38Ege0DtU_Sy3r1w0msLzLkMOMlaqfO1uioTLZ2xchjuhJBV7o=
+Bn5QyTZ0TidBMuMG9BM6h6a87aFIuUox86z6xHqduf1xJFJ7dFoCeBLdU-m6v_CXq2bKSgR0zoz=
+vk3j_P0uQlUUxVV3ReS-E0uWlxOa10ddF8umjJ24uhTcUB3ruGp7aPnVov1q5Mq5KRlvT1qCzCS=
+Y8ZjxJMG-MPJWtxzzlND-Qr8-IlgKsCarStjZVrAVuOz_BtHWn3DAVoI0AbcMkES7R0jNJnkVVE=
+xtZB_4b_4-Mt2EiYpQKhtXgFD1N9o9QQTPgcoDkIZcrXB7bHpoFT6muLwqxwxYANNxRQZBPauar=
+p0sY4Fm5WM4MWqPmkCGAdjrughJY7Elzi9bi5d8KK3pk4AH83l22HGizDenJ9yMveRgrfJ9jl5F=
+VbP8x6rl8MwpQCE0m39S32NvMUoCpSB9qliK0ay-qo0MJRwlEgGlklTU2C_rY1zxY4237nbvzwU=
+WA4qsB0rp3w9OPv35LAMZRnG2212tx7t7w/4r6/PxxrXXbTQ5yR82qL4YAJFg/h57/h001.m3Cj=
+QfBY4e8grNVzrBu7b2VatCwCfcuAOSnH3V3CcW4"><p style=3D"font-size:14px;color:i=
+nherit;"> =F0=9F=90=BE=F0=9F=90=BE=F0=9F=90=BE=F0=9F=90=BE=F0=9F=90=BE Like=
+ a hit of catnip </p></a></td></tr><tr><td style=3D"width:100%;border:1px s=
+olid rgba(50, 50, 50, 0.17);padding:6px 12px; border-radius:4px;"><a style=
+=3D"font-style:normal;text-decoration:none;" href=3D"https://link.mail.beeh=
+iiv.com/ss/c/u001.26HABC69RFxgG0sCL9wUtbDyaAkpHq3Q1LBamkAPlTeqXO-8QZKiEASHm=
+Iq2HMUwFkuM2sQvAjKampoxjpQYXaSfoE-GxsE0n5x9i4X4dB__6buQHOfQWDqFjo3k6YCiEgqw=
+nrqLKpOhXF9AIDMhveGAnekKH2XjintY5AqLBYEdw37ieIwO6PVmhFdr7vVW3Cl5jKqhIQypSdY=
+77wzJj_tSQWpX4ntxHXyBlMuthvSRvkNJIUAtOhnQ9iA9RX0YljtL-vbTE7CpyW1ZEd4ppqE6zX=
+zlQBA6TxupUgW95S14R9JfCNlBXVCUlVYrSJvrWEdG-dX9-9DYKMjWYYg_srTB-iZ6YbaEenvI0=
+vMBr5WW-t3wXTWTkkBnkZI9TSLtsmhXVQKVUS__CqfTmMoCdlMHryG-ODsSqgfKRK_kFs33_zC3=
+OAso1IWUEIDKx4I6oJfnsgeXKcEvmB-aWXXWXyf9BuvQzYGLC6uRW30_pvVLbiEKZirjLl3AJeA=
+sVHpiwwprNaGE0QdwuD_BJvZEjMjfJjqjMyIMMLTVSFSUpDsSYLHbE-z55JR1rP9TO0-545A6R9=
+f-mQozOX8jEGZ7dIjDlQLbK5h0pBjbut666kdpcX3yTJZfkl8sQkSw_of57fssulbnQUeggytXe=
+kePWys4L8-NcIuTrx2u7bewuxjA2SVeH-B10Y5apbM61kfh8UHFeEHuVPlOHcNRxKn6GNfgFG4j=
+0B2kKdHztpA5_07nZNmp_IWY6JO1s5QX-beLbRNxSJQ11CmBlOQB1DuFZEOuM37gQ9OhDOOnL5D=
+VRyB0rrDDVG3WJd6SJoLXJQQdK6lwCxRfL2mh0tcaCqkeh5n8V2LQrBOs5rAbhgshk6KnG-rPsA=
+tBGQP3lRQePLtwixlhKFLmF1pqRvqSEwXa21Xb7CoVH0Hv5aURQu0ZLInJDxO0kmhRbE5Z3Szvv=
+eMnVke_0Lkd1R2ol2t_GMiEoA0QWOj8QypkEw0ynwwTGdKQVJE2FuS9ROja8MbIEAte1O8Rpp0T=
+7t3HtKBpW9Va-YQESOn_UEpBpw-JSqp7Fg6vgE5edqL4NMYgk6IWiiBAxmaGStouB_dAFvefPEd=
+GJg/4r6/PxxrXXbTQ5yR82qL4YAJFg/h58/h001.Z721VdsTeGHfLgAMLpxLYW41pt6ewiYE3RC=
+cXCzhTFs"><p style=3D"font-size:14px;color:inherit;"> =F0=9F=90=BE=F0=9F=90=
+=BE=F0=9F=90=BE Good, not great </p></a></td></tr><tr><td style=3D"width:10=
+0%;border:1px solid rgba(50, 50, 50, 0.17);padding:6px 12px; border-radius:=
+4px;"><a style=3D"font-style:normal;text-decoration:none;" href=3D"https://=
+link.mail.beehiiv.com/ss/c/u001.26HABC69RFxgG0sCL9wUtbDyaAkpHq3Q1LBamkAPlTe=
+qXO-8QZKiEASHmIq2HMUwFkuM2sQvAjKampoxjpQYXaSfoE-GxsE0n5x9i4X4dB8dq7HZc6qXDW=
+O19NME_1e76_-4Fan9apo1xIOstWKcIT8BkNbyvgTW_ZvR0j79YlENHKSDgbGf17PWvT4N7_UzV=
+8RwyufeLwp_8QABQRR7sX9BUOWWtqmoCvuqXLXmn59qCHDzuUSF7gC1OgHF79dB_RywNkG__m60=
+Ch8ljwFkp_mjxjEu9eCjAic_lfMsqM11L18lhXJ6EcJBny9OhAVSO38MVtxVXEvQDmWMsevaJan=
+Yo4shYRCQ7Rafsjkkrp0FLW-GhdLNzXf8tNXvKCJLRo5ntzPrgerVI0vefOPtlLx-YQkBDJI-A6=
+c4NdKyjKJNv8gTaBFevIMyrq6ugcffwrsKKjlwUXMc8N_3ilNik8Q-8NUN2B1RgRL-qF_fKjyjd=
+kPg1GfbyoFywcMzhPbrs0k0lPR-LgPeL5u_LdEqukMDY96BBa7J1HkLuqujb-r12QDVRNYkX2BR=
+-TwvIS8jOX-wx5e1g7Yn_ngnkiC3Dt7bbmZH3Awp0iWOXKfS1kFLupieuNwNHHtRcadHkl4pa_Z=
+X-BgUiRLXSkdIrMYsxoSuRpUDrGBo_DGkLJ4s4FcJZ5m7W7Ad04NS3qlBcMU4YkEPRWmY8oK59N=
+y0lfbnu4x4-QajFbWWW5WWrlJJtll_gcHtK1lbQOhqoXPILsaE_Q09ZkHtxo2l6O9FExuiP572R=
+Nt7SRB80gnb22hoev5PKz942tifghnUdAXzIeT5Mt8VWPYIHNHV72qIPvZai8RGbi9QrB7I7xfS=
+dBXRRAKo_l5KMD_Daur86vXm-1mCm6z1dBZIyyZlzQYkEtHRfryrXwjqCAdKRg76uuH2Z46ko1e=
+JQNqSzbSwdvKxXIADtiSqMo0dDC60oNqKsTyovtRBRCPAGyI4sZcCWRpQeMdBvtfLaavv7kv3pX=
+zYcRvj-r5sjjTFmRQAYIlOBA4Wy7e_oYbbW3S8Q1suR05AdP0_1JfpWcDil3EL-LLFlaaotykRm=
+XY0TOPEznuQSgjjkg/4r6/PxxrXXbTQ5yR82qL4YAJFg/h59/h001.BKigvr_D6KR9NVKCxiM-0=
+K3cyNjMTcFIbpiweQaWT88"><p style=3D"font-size:14px;color:inherit;"> =F0=9F=
+=90=BE It sucked </p></a></td></tr></table></div></td></tr></tbody></table>=
+</td></tr></table></td></tr><tr><td class=3D"dd" align=3D"left" style=3D"pa=
+dding:0px 15px;text-align:left;word-break:break-word;"><p style=3D"mso-line=
+-height-alt:150.0%;"><b>P.S:</b> Love the newsletter, but only want to get =
+it once per week? Don=E2=80=99t unsubscribe=E2=80=94<a class=3D"link" href=
+=3D"https://link.mail.beehiiv.com/ss/c/u001.26HABC69RFxgG0sCL9wUtbDyaAkpHq3=
+Q1LBamkAPlTfaD-oexPD9PliiCvxc66a98XtYJcShaaJBeD6sH9nIFkxf7gIj7NuQ4T0grWTwd1=
+GMsNfU4p8CJf4DZwW77A6PJhE6WYQPIARLXs8WNEa6CEgBjHgYbOAUihxd6y8Ri4p9egdtWAjOB=
+w6Lp9_8egqz0djJJXkqSRqzc8bQ9PAHtNC1WBOn3VUPNPlLfAp8l5NMrzgrxirwtCHY6uHto0YO=
+TFtfv8BbRFPGyPEPdl0niLkkGXdySoeAihWZ-CRPaTlereAQNkTjv6nDU4itTaC7Qa2-k11Uwn8=
+czBXG9hnOwfEBu0KSQ446bh5v50tIgArRk6Q6dIYioA6HPy7pdFbAKrl7FyyGcqUuBV_boFM8Iu=
+K7nwah9osPTmpJ2JFJ80U9d3PrskhRvXHhMKZ-mQIqG3vRzzCOwhcJyFRP15uBzbIxjhZTIJ45O=
+ciKeZTBfzPZqBI4M5W7KAC18p92fXvnbm41VQviE49Qj6W0wa84NYKvu-CjJK7OqdhdF8H6IPhO=
+oxpYd5_L8gA9eJvDBxyOdOIhBV99lblwneFp6BXYjRFUHzHS7kswV267SSLgRQyy7tN_kybjJeb=
+BE0MeVkyAwA9Jpad15LYbaX_TcCduojwzIGeZGa2-YSa0jjn1hUEArIbRPE81lHYKICEFx7cuvA=
+2q92lCmuFCTorW2udZj-IopBHtawBj8JYOAD1jKGrTr8CFyNRLj2kt6Ji8t32IQV_Fy5-vXfNhc=
+ACu5Xc74LZ31bax1l0nk4gX_M2lFDiW6tUm5QGkZFo0QDq1b1WYHviWYw-n0rjiXC-GK8KG8sjl=
+dG0wZ-IV8phGkNRqAxb37073J8nuLunzL6xwQyu0NDcJ_EUl0fUdpV_IK7B1-aMbia20MH4EfEg=
+tewjmyJM/4r6/PxxrXXbTQ5yR82qL4YAJFg/h60/h001.7tHcLfeMoZ0ZqIoBlXUdWkpDn75gFA=
+ooXVgakHJW0_g" target=3D"_blank" rel=3D"noopener noreferrer nofollow"><span=
+>update your preferences here</span></a>. </p></td></tr></table></td></tr><=
+/table></td></tr><tr><td align=3D"center" valign=3D"top"><table role=3D"non=
+e" width=3D"100%" border=3D"0" cellspacing=3D"0" cellpadding=3D"0" align=3D=
+"center"><tr><td><tr><td class=3D"b" align=3D"center" valign=3D"top" bgcolo=
+r=3D"#353a1f" style=3D"padding:0px 0px 0px 0px;border-style:solid;border-wi=
+dth: 0px 0px 0px 0px;border-color: #363b1f;border-bottom-left-radius:10px;b=
+order-bottom-right-radius:10px;"><table role=3D"none" width=3D"100%" border=
+=3D"0" cellspacing=3D"0" cellpadding=3D"0" align=3D"center"><tr><td class=
+=3D"dd" align=3D"center" style=3D"padding:0px 15px;text-align:center;word-b=
+reak:break-word;"><p style=3D"mso-line-height-alt:150.0%;"><span style=3D"f=
+ont-size:0.8rem;font-weight:400;"><span style=3D"text-decoration:underline;=
+"><a class=3D"link" href=3D"https://link.mail.beehiiv.com/ss/c/u001.cbDz1iJ=
+Ec6qINGi4wx-kpEaMa00BYQVmgikTdlbsevK4om06SV4LDAFEtKw7c9O56BAfdGQjKugV5IIk6m=
+JEFJp1FlGpJria8J-O4ZUXcsuCi6IXLURdo3YzWXfWwxPAusP6cUGaapKYvZG4m05E4fradpD5V=
+AfIpxiUOlD6Z2pOf0QglImMl0M4AnyTkJhrkLSuIdlglO8gOX5B4SzMKIz_l0vs-x7-7Ra-fCyv=
+CZC8zSEB7bYr48mRLK_WpGCL1shM8Pn5j_udBP2kHNFAj_y5ixxHYkCI1N4xiDTqypXpFI3WHMB=
+5I6PDGYJFNkUj53wb4f6SaCLuQj6EHgm8AA/4r6/PxxrXXbTQ5yR82qL4YAJFg/h61/h001.hMP=
+KorpvhTq5v-SIvG_M2V5APCzl8xdNo0snMv1RP6Q" target=3D"_blank" rel=3D"noopener=
+ noreferrer nofollow" style=3D"text-decoration-color: #E7DACB;"><span style=
+=3D"color: #E7DACB;">Advertise with us</span></a></span></span><span style=
+=3D"font-size:0.8rem;font-weight:400;">=C2=A0</span><span style=3D"color:#E=
+7DACB;font-size:0.8rem;">and get in front of over 700,000 AI enthusiasts</s=
+pan></p></td></tr><tr><td class=3D"w" align=3D"center" valign=3D"top" style=
+=3D"padding:15px 15px 15px 15px;"><table role=3D"none" width=3D"100%" borde=
+r=3D"0" cellspacing=3D"0" cellpadding=3D"0" align=3D"center"><tr><td align=
+=3D"center" valign=3D"top"><p style=3D"font-family:'Poppins',Helvetica,sans=
+-serif;color:#e7dacb!important;"> Update your <a href=3D'https://link.mail.=
+beehiiv.com/ss/c/u001.26HABC69RFxgG0sCL9wUtbDyaAkpHq3Q1LBamkAPlTfaD-oexPD9P=
+liiCvxc66a9D3M1Jr2Juit9zAVoD2ksL4Ddh6jf2tWMo31XPVDS8c0wjdLa02U3CR13Rh2af8t5=
+gRItwFf1lHipBBRUqOVUNyDREOBGEvbY2RbZgDHaUmhBKMwcXamw4eKtJIJeUBYeMoehWbHkr-I=
+PqNDjR0jVgjEoJvlKjIe1GBK8ZjbInI0AUHjKWZPVxk-CjDJ0FBPMUulIG8w5qprNgZLJQ_3C-H=
+6xSMo4ivsGkZBXT5h4IgYWb9iV13j2ciAOlOKGFS3qtu_VvrbK-9eUrrDBMYNBiaMm_xHVEjUST=
+DzNhiASLWlvLVDZ6ORY2oc9JaOcT9T0_RijPQOjzeqgMFmGK0dqe4x2bwLceZecRa1zBmRfvaxL=
+RsHgoP62p5gdlOkUstxiSW1GJQm3XWSTMy5Nl6T8LHCLcT5v-WtSYrGWMEZLQU7LqEvTEevdcti=
+xkFErJoNteQgCQHxmQnqlbfHa8c4eKxAG4cmOSxO4CrA4jQZTP-d-rA-5M3zaFbW-mkXJX0yORK=
+LN3zxPth5E1ZoAxq9N1V3wVUs7cLbdw9XTnzsFGbMwnhnNnyPkVOxHgUwsYW8wff473LWOB_5g5=
+9tQ7me4KkJX7OetV8LXkXNV6S3EzSxYddyaMe48HG4Y11Y7H4QX_rXkjvfeuBbZWq9PdVD6aEMS=
+w5UoPq5GV0-UfL4BfoQr32ywsMUcIG4_t2Ww7NXP/4r6/PxxrXXbTQ5yR82qL4YAJFg/h62/h00=
+1.zUQLwURa9YVPzi61zPCI-HNfiHWaC6tZo0ts49RgX7Y' style=3D'text-decoration:und=
+erline;text-decoration-color:#e7dacb!important;color:#e7dacb!important;'>em=
+ail preferences</a> or unsubscribe <a class=3D"link" href=3D"https://link.m=
+ail.beehiiv.com/ss/c/u001.26HABC69RFxgG0sCL9wUtbDyaAkpHq3Q1LBamkAPlTfaD-oex=
+PD9PliiCvxc66a9D3M1Jr2Juit9zAVoD2ksL4Ddh6jf2tWMo31XPVDS8c0wjdLa02U3CR13Rh2a=
+f8t5WTSxsoJXz7fuJss_c1UUnam96BrC1TXeerbZ0MhYMuvX0eg__fZLihr0cthuzhG8fmTDocK=
+y5wUlJgIZ2pfK0JgJvaM3BcTx0OB630L9DeJQJqikgfvzrCHRt9ZjPWqzgH363MXoCqX7ROQuiT=
+7UvicUA9neUx9skqRjnamEgXqSDDv1bUOR7amS_Hq6OYYuNjvavbNmYUupuCLxVO2qGn-D_BYo9=
+4HLLYsImXUv8Lu7SoPPWbibgRLTTi-xkKzK3FWt3gqmlYcX-n3bdYZukB1kh4zcX_X3Ac1WDUwY=
+QcxyzeT6k9BFhYhw3bHzFvuZeM6fCELCkNC-Q65u4wbR4N1nvxlbsJswojWszpLSWSJ2IZ_gDxF=
+nZKznQSsV-i7UT1GOowxhSJjpPTOsivbcZqTDiWVl0wqjrczvxlqeDqwdCYKeQv5k717m-xODjd=
+ViESZCvyASN7bVCIyjlTa_yvkadWbHixSd_jtmQq5QA7ELqaWxA7UOkdFACYHNg6_SOtTqsZ3kk=
+ErgiHsA4RJyw3tZ_DfOuh9hivGYFKzEv2qFTxoFlCO34Q2Q6SMyVETwMRFiWy_X-QQkP42Dw8By=
+zXmaui16SUwn0xjtyS4JnK084ERhUdq4zoDuiYgmQpNAV8tk87ANSpQbeigCQhNCc3pqDCH7M3-=
+rsDeHl-KaS4ofcM_HOWhe5jPyX-e3-V6DdDKQi3a4WsCSR__jteenUmg62HFqN6aFQwbO0t_3y2=
+d4iqRXiNqmIWkG0cq2uB-8zF9t-2zY2Q6LH4YuRG_75WRBOND5_HOfIUJe9OkojZQCkCWbPMpMl=
+mXfDsdug6FU0oaHOdrARggIBIlb94ZuRTI-V4KiRmxQV7JgaEjfS_e4Yv62hNKY-6s9_0q9cyK_=
+UGL1a4Om1cRj8lBll4iDTsOre7ET7fZ8qASycM7A0OMwAMuY5pelDrukg0OxlZGL/4r6/PxxrXX=
+bTQ5yR82qL4YAJFg/h63/h001.iD8oWL9V_ExQN7FIP0GjWvKvEpEbS3BSV2bWavYzAO0" styl=
+e=3D"text-decoration:underline;text-decoration-color:#e7dacb!important;colo=
+r:#e7dacb!important;"> here</a></p><p class=3D"copyright" style=3D"font-fam=
+ily:'Poppins',Helvetica,sans-serif;color:#e7dacb!important;"> &copy; 2026 T=
+echnologyAdvice, LLC </p><p style=3D"font-family:'Poppins',Helvetica,sans-s=
+erif;color:#e7dacb!important;"> 3343 Perimeter Hill Dr. Ste. #215<br>Nashvi=
+lle, Tennessee 37211, United States </p></td></tr><tr><td align=3D"left" va=
+lign=3D"top" height=3D"2" style=3D"height:2px;line-height:1px;font-size:1px=
+;mso-line-height-rule:exactly;"><a href=3D'https://link.mail.beehiiv.com/ss=
+/c/u001.PBa3mXW4G6eu-YmfUUZKw-dzm9FSCwf9ydQYeufjDeSmpvO7ufUWuKTQaxUkXjolFBo=
+M2fyjcPK4LgQqiIl2IF5Oa4NbRQjS1UMZmGSMHMI/4r6/PxxrXXbTQ5yR82qL4YAJFg/h64/h00=
+1.OgMXhEL1kVA74HPG0brq_UVz4gMAIHOfYFoLJlLbzh8' style=3D"color: #353a1f !imp=
+ortant; cursor: default; font-size: 1px; text-decoration: none;">Terms of S=
+ervice</a></td></tr><tr><td align=3D"left" valign=3D"top" height=3D"2" styl=
+e=3D"height:2px;"><a href=3D'https://email.beehiivstatus.com/3fcd10792499bc=
+efd20eb5478fdd98611deccd97/hclick' clicktracking=3D"off" style=3D"color: #3=
+53a1f !important; cursor: default; font-size: 1px; text-decoration: none;">=
+</a></td></tr></table></td></tr></table></td></tr></td></tr></table></td></=
+tr></table></td></tr></table></td></tr></table></div></body></html>
+--23585003d99824420577c4c487f6158f77569d4fa29c957ebeb356657bb0--

@@ -1,0 +1,56 @@
+{
+  "name": "neuron_sync",
+  "title": "Neuron Skills",
+  "description": "Importa skills da newsletter The Neuron para o acervo neuron-skills/ do workspace. Fontes: pasta com e-mails .eml exportados do Gmail (extrai a seção 'AI Skill of the Day': título, resumo, corpo e prompt) ou um banco skills.db do app neuron-skills-browser (importa o acervo completo, com traduções). Use quando o usuário pedir para sincronizar ou importar os skills da newsletter.",
+  "version": "0.2.0",
+
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "pasta_eml": {
+        "type": "string",
+        "description": "Pasta do workspace com os arquivos .eml exportados do Gmail (ex.: eml)"
+      },
+      "banco_sqlite": {
+        "type": "string",
+        "description": "Caminho no workspace de um skills.db do neuron-skills-browser (ex.: data/skills.db). Requer Node 22.5+."
+      },
+      "destino": {
+        "type": "string",
+        "description": "Pasta do acervo no workspace (padrão: neuron-skills)"
+      }
+    },
+    "required": []
+  },
+  "execution": {
+    "kind": "subprocess",
+    "command": ["node", "run.mjs"],
+    "timeout_seconds": 120,
+    "output": "json",
+    "path_arguments": ["pasta_eml", "banco_sqlite", "destino"]
+  },
+
+  "applet": {
+    "entry": "applet/index.html",
+    "display": {
+      "icon": "🧠",
+      "category": "exemplo"
+    },
+    "uses_tools": ["neuron_sync"],
+    "inference": {
+      "purpose": "Traduzir skills da newsletter (EN → PT-BR)",
+      "max_calls_per_minute": 6
+    },
+    "storage_quota_kb": 16
+  },
+
+  "permissions": {
+    "filesystem": "workspace_write",
+    "network": false,
+    "runs_external_binary": true
+  },
+  "requirements": {
+    "binaries": ["node"],
+    "python_packages": []
+  }
+}

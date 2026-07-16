@@ -1,7 +1,8 @@
 # F13 — Applets governados (mini-aplicações visuais sob a governança do harness)
 
-**Status:** Detalhamento aprovado em 2026-07-13 (decisões no §16) — pronta para
-implementação, iniciando pela Fase 0 (spike do host)
+**Status:** Fases 0–3 implementadas (2026-07-13 — host, manifesto/launcher, bridge
+completo com gates, hash/selos/atividade); fases 4–5 pendentes. Notas de implementação
+e divergências da spec no §17.
 **Data:** 2026-07-13
 **Ordem de implementação:** proposta — após F7 Fase 4 (biblioteca) e F4 Fase 3; antes da
 criação assistida vale ter F8 (prompt injection) ao menos parcialmente ativa
@@ -565,3 +566,39 @@ liberada a partir da Fase 0.
 8. ~~Janela destacável~~ → **só área principal no MVP**. Janela própria do SO exigiria
    replicar o chrome de confiança e a gestão de sessão de uso; pode vir depois sem
    quebrar nada.
+
+## 17. Notas de implementação (Fases 0–3 — 2026-07-13; seção adicionada em 2026-07-16)
+
+- **Host** (`apps/desktop/src/main/appletProtocol.ts` + `appletHost.ts`): protocolo
+  `pleiades-applet://` com boundary testado (`appletProtocol.test.ts`, roda no
+  `npm test`), webview sandboxed com session por applet, CSP injetada, tema herdado.
+  Applet de teste do spike em `apps/desktop/resources/applets/spike-teste/`.
+- **Manifesto e contratos** (`packages/contracts`): `AppletManifest`, `AppletSummary`,
+  `AppletSessionInfo`, `APPLET_LIMITS` (fonte única das quotas do §16.7);
+  `parseToolManifest` estendido com as regras do §5 (pelo menos uma face, entry
+  anti-escape, `network: true` rejeitado em pacote só-applet).
+- **Bridge** (`appletHost.ts`, validação zod por método no main): `context.get`,
+  `workspace.list/read`, `workspace.write` com gate por arquivo+applet+sessão,
+  `storage.get/set/keys` com quota, `infer` com gate de 1ª chamada + rate limit,
+  `tools.run` com interseção `uses_tools` ∩ habilitadas. A interseção usa
+  `project.default_tool_ids`; a face tool do **próprio pacote** entra pela habilitação
+  como unidade (§16.2 — correção de 2026-07-16: não há UI que edite `default_tool_ids`,
+  então sem essa regra um pacote de duas faces nunca conseguiria chamar a própria tool).
+  Tools **externas** em `uses_tools` seguem exigindo presença em `default_tool_ids` —
+  hoje só ajustável editando `~/.pleiades/store.json`; UI de defaults do projeto é
+  pendência registrada.
+- **Backend/UI**: `listApplets`/`openApplet` (com verificação de hash A7) /
+  `closeApplet` no `realBackend`; galeria/launcher em
+  `renderer/components/AppletGallery.tsx` (padrão da `feature-aba-recursos.md`);
+  atividade filtrável por applet; mock do `preview:web` com applet de exemplo.
+
+### Divergências da spec (simplificações do MVP, a polir)
+
+1. **`infer` resolve sempre rota local (Ollama)** — o applet continua sem escolher
+   rota/modelo, mas rotas institucionais/Pi só entram quando a política RF-017 for
+   exposta como serviço único no main. Sem modelo local disponível → erro claro.
+2. **Gate de escrita mostra o *stat* do diff** (linhas +/−) num diálogo do harness,
+   não o diff completo na UI de aprovação existente prevista no §7.2.
+3. **Applets do sistema (§11) não entregues**: só o `spike-teste` embarca; o painel
+   de dados existe apenas no mock do `preview:web`. Pendência da Fase 4 junto com
+   distribuição (F9/F10) e a documentação "como escrever um applet".

@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, protocol, session } from 'electron';
 import type { Session } from 'electron';
@@ -558,7 +558,9 @@ async function runToolSubprocess(
     if (typeof value !== 'string' || !value) continue;
     const cleaned = value.startsWith('@') ? value.slice(1) : value;
     const target = resolve(workspaceRoot, cleaned);
-    if (target !== workspaceRoot && !target.startsWith(workspaceRoot + '/')) {
+    // path.sep, não '/': em Windows resolve() devolve '\' e a comparação com '/'
+    // bloquearia TODO caminho relativo (falso positivo de fora-do-workspace).
+    if (target !== workspaceRoot && !target.startsWith(workspaceRoot + sep)) {
       throw new Error(`Caminho fora do workspace bloqueado: ${value}`);
     }
     if (cleaned !== value) params[argName] = cleaned;
