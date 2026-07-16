@@ -26,7 +26,13 @@ function findInPath(binary: string, pathEnv: string): string | null {
       const candidate = path.join(dir, name);
       try {
         fs.accessSync(candidate, fs.constants.X_OK);
-        if (fs.statSync(candidate).isFile()) return candidate;
+        try {
+          if (fs.statSync(candidate).isFile()) return candidate;
+        } catch {
+          // App Execution Aliases da Microsoft Store (WindowsApps) são reparse
+          // points APPEXECLINK: stat() falha com EACCES, mas são executáveis.
+          if (fs.lstatSync(candidate).isSymbolicLink()) return candidate;
+        }
       } catch {
         /* não é este */
       }
