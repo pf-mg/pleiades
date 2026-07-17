@@ -95,7 +95,7 @@ limite. Cada iteração inteira fica na auditoria.
 2. **Fadiga × autonomia:** aprovação por diff a cada edição inviabiliza o modo
    noturno; a pré-aprovação por arquivo+sessão (F13 §16.3) ou o perfil de permissão
    do projeto precisam cobrir esse caso — bom teste de estresse para o desenho.
-3. **Timeout:** 420 s cobre treino + compilação? Validar; o teto do manifesto é 600 s.
+3. **Timeout:** 420 s cobre treino + compilação? Validar; o teto do manifesto é 3600 s.
 4. **Escopo do wrapper:** o subprocess herda `workspace_write` — o wrapper deve ser
    auditável e minimalista (treina, loga, sai). O diff de `train.py` é do agente, não
    da tool.

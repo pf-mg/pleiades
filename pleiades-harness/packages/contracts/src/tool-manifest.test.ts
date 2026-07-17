@@ -84,7 +84,7 @@ describe('parseToolManifest', () => {
       parseToolManifest(JSON.stringify({ ...valid, execution: { ...valid.execution, command: [] } })),
     ).toThrow(/tool\.json inválido/);
     expect(() =>
-      parseToolManifest(JSON.stringify({ ...valid, execution: { ...valid.execution, timeout_seconds: 601 } })),
+      parseToolManifest(JSON.stringify({ ...valid, execution: { ...valid.execution, timeout_seconds: 3601 } })),
     ).toThrow(/tool\.json inválido/);
   });
 });

@@ -241,7 +241,7 @@ export const ToolManifestExecution = z.object({
   kind: z.enum(['subprocess', 'http']),
   /** argv; tokens que existirem na pasta da ferramenta são resolvidos para caminho absoluto. */
   command: z.array(z.string()).min(1),
-  timeout_seconds: z.number().int().positive().max(600).default(120),
+  timeout_seconds: z.number().int().positive().max(3600).default(120),
   /** stdout = resultado: JSON ou texto livre. */
   output: z.enum(['json', 'text']).default('json'),
   /** Nomes de parâmetros que são caminhos relativos ao workspace (bloqueio fora-do-workspace). */
