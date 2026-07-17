@@ -16,7 +16,7 @@
   },
   "dependencies": {
     "@duckdb/node-api": "^1.5.4-r.1",
-    "@earendil-works/pi-coding-agent": "0.80.7",
+    "@earendil-works/pi-coding-agent": "^0.80.10",
     "@fontsource-variable/fraunces": "^5.0.21",
     "@fontsource-variable/hanken-grotesk": "^5.0.20",
     "@fontsource/jetbrains-mono": "^5.0.20",

@@ -1880,10 +1880,39 @@ export interface AppSettings {
   lmStudioTokenConfigured: boolean;
 }
 
+/**
+ * Estado do runtime Pi para a UI de atualização (Configurações → Runtime Pi).
+ * O catálogo de modelos do Pi é estático por versão do pacote; atualizar o pacote
+ * é o único jeito de ver modelos novos de assinaturas sem reempacotar o app.
+ */
+export interface PiRuntimeUpdateInfo {
+  /** Versão efetivamente em uso pelo harness. */
+  activeVersion: string | null;
+  /** De onde vem a versão ativa: bundle do app, instalação gerenciada ou `pi` do sistema. */
+  activeSource: 'embedded' | 'managed' | 'system';
+  /** Versão do Pi embutido no bundle do app (alvo do rollback total). */
+  bundledVersion: string | null;
+  /** Versão gerenciada ativa (~/.pleiades/pi-runtime), se houver. */
+  managedVersion: string | null;
+  /** Versão anterior disponível para "Reverter". */
+  previousVersion: string | null;
+  /** Última versão publicada no npm (null se a checagem falhou/não rodou). */
+  latestVersion: string | null;
+  /** Erro da consulta ao registro npm, quando houve. */
+  checkError: string | null;
+}
+
 export interface PleiadesClient {
   getSystemStatus(): Promise<SystemStatus>;
   listModels(): Promise<ModelEndpoint[]>;
   refreshModels(): Promise<ModelEndpoint[]>;
+
+  /** Consulta versões do runtime Pi (ativa, gerenciada, última no npm). Nunca rejeita por falha de rede. */
+  checkPiUpdate(): Promise<PiRuntimeUpdateInfo>;
+  /** Baixa/instala e ativa a versão dada (ou a última). Rejeita com mensagem amigável em falha. */
+  applyPiUpdate(version?: string | null): Promise<PiRuntimeUpdateInfo>;
+  /** Volta à versão anterior (ou ao Pi do bundle, se não houver anterior). */
+  revertPiUpdate(): Promise<PiRuntimeUpdateInfo>;
 
   /** Read the UI-editable runtime settings. */
   getSettings(): Promise<AppSettings>;

@@ -23,7 +23,7 @@ export interface PiRuntime {
   /** Variáveis de ambiente a injetar ao spawnar o Pi. */
   env: NodeJS.ProcessEnv;
   /** Origem resolvida — usada na UI de status e nos logs. */
-  source: 'embedded' | 'system';
+  source: 'embedded' | 'managed' | 'system';
   /** Versão do Pi embutido (lida do package.json), quando conhecida. */
   version: string | null;
 }
@@ -113,10 +113,92 @@ export function setOpenRouterKey(key: string | null): void {
   setProviderKey('openrouter', key);
 }
 
+/* ── Instalação gerenciada do Pi (atualização em runtime) ─────────────────────
+ * O catálogo de modelos do Pi é estático por versão do pacote; para ver modelos
+ * novos sem reempacotar o app, o piUpdater instala versões em
+ * ~/.pleiades/pi-runtime/versions/<v> (via npm --prefix) e um state.json aponta
+ * a versão ativa (`current`) e a anterior (`previous`, para rollback). Quando
+ * `current` é nulo ou inválido, caímos no Pi embutido do bundle. */
+
+export interface PiManagedState {
+  current: string | null;
+  previous: string | null;
+}
+
+export function piManagedRoot(): string {
+  return join(homedir(), '.pleiades', 'pi-runtime');
+}
+
+function piManagedStatePath(): string {
+  return join(piManagedRoot(), 'state.json');
+}
+
+export function readPiManagedState(): PiManagedState {
+  try {
+    const parsed = JSON.parse(readFileSync(piManagedStatePath(), 'utf8')) as Partial<PiManagedState>;
+    return {
+      current: typeof parsed.current === 'string' ? parsed.current : null,
+      previous: typeof parsed.previous === 'string' ? parsed.previous : null,
+    };
+  } catch {
+    return { current: null, previous: null };
+  }
+}
+
+export function writePiManagedState(state: PiManagedState): void {
+  mkdirSync(piManagedRoot(), { recursive: true });
+  writeFileSync(piManagedStatePath(), `${JSON.stringify(state, null, 2)}\n`, 'utf8');
+}
+
+/** `dist/cli.js` de uma versão gerenciada, ou null se não instalada/íntegra. */
+export function managedPiCliPath(version: string): string | null {
+  const p = join(
+    piManagedRoot(),
+    'versions',
+    version,
+    'node_modules',
+    '@earendil-works',
+    'pi-coding-agent',
+    'dist',
+    'cli.js',
+  );
+  return existsSync(p) ? p : null;
+}
+
+/** Versão do Pi embutido no bundle do app (null se o bundle não trouxer o Pi). */
+export function bundledPiVersion(): string | null {
+  const cliPath = embeddedPiCliPath();
+  return cliPath ? readEmbeddedPiVersion(cliPath) : null;
+}
+
 let cached: PiRuntime | null = null;
+
+/** Invalida o runtime resolvido — chamar após instalar/reverter uma versão gerenciada. */
+export function invalidatePiRuntime(): void {
+  cached = null;
+}
 
 export function resolvePiRuntime(): PiRuntime {
   if (cached) return cached;
+
+  // Preferência 1: versão gerenciada instalada pelo usuário via Configurações.
+  const managed = readPiManagedState();
+  if (managed.current) {
+    const managedCli = managedPiCliPath(managed.current);
+    if (managedCli) {
+      cached = {
+        command: process.execPath,
+        prefixArgs: [managedCli],
+        env: {
+          ELECTRON_RUN_AS_NODE: '1',
+          PI_CODING_AGENT_DIR: piConfigDir(),
+        },
+        source: 'managed',
+        version: managed.current,
+      };
+      return cached;
+    }
+  }
 
   const cliPath = embeddedPiCliPath();
   if (cliPath) {
