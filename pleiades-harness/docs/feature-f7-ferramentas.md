@@ -208,7 +208,7 @@ checkToolRequirements(toolId: string): Promise<{ ok: boolean; issues: string[] }
 4. ~~`http` no enum~~ → **sim, reservado**: aceito pelo manifesto, filtrado do registro em runtime.
 5. ~~Assinatura~~ → **`unsigned` no piloto**, como skills; hash/selo de origem ficam na Fase 3.
 6. ~~Limites de recursos~~ → **adiado para a sandbox (RF-014)**; hoje há apenas
-   `timeout_seconds` (máx. 600) com SIGKILL.
+   `timeout_seconds` (máx. 3600) com SIGKILL.
 
 ## 10. Notas de implementação (Fases 0–2)
 

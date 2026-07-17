@@ -1,0 +1,55 @@
+{
+  "name": "baixar_video_youtube",
+  "title": "Baixar vídeo do YouTube",
+  "description": "Baixa um vídeo ou uma playlist do YouTube para uma pasta do workspace usando yt-dlp. Use quando o usuário pedir para baixar, salvar ou extrair o áudio de um vídeo ou playlist do YouTube. Aceita URLs de vídeo (youtube.com/watch, youtu.be) e de playlist (youtube.com/playlist). Para playlists longas, avise o usuário que o download pode demorar e considere limitar com max_itens.",
+  "version": "1.0.0",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "url": {
+        "type": "string",
+        "description": "URL do vídeo ou da playlist do YouTube."
+      },
+      "destino": {
+        "type": "string",
+        "description": "Pasta de destino, relativa ao workspace (padrão: downloads). É criada se não existir."
+      },
+      "formato": {
+        "type": "string",
+        "enum": ["video", "audio"],
+        "description": "video = arquivo mp4 com vídeo e áudio; audio = apenas o áudio, extraído como mp3 (padrão: video)."
+      },
+      "qualidade": {
+        "type": "string",
+        "enum": ["melhor", "1080p", "720p", "480p"],
+        "description": "Qualidade máxima do vídeo (padrão: melhor). Ignorado quando formato = audio."
+      },
+      "max_itens": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 50,
+        "description": "Para playlists: número máximo de vídeos a baixar, a partir do primeiro (padrão: sem limite, até 50)."
+      },
+      "legendas": {
+        "type": "boolean",
+        "description": "Baixar também as legendas em português e inglês como arquivos .srt, quando disponíveis (padrão: false)."
+      }
+    },
+    "required": ["url"]
+  },
+  "execution": {
+    "kind": "subprocess",
+    "command": ["python3", "run.py"],
+    "timeout_seconds": 1800,
+    "output": "json"
+  },
+  "permissions": {
+    "filesystem": "workspace_write",
+    "network": true,
+    "runs_external_binary": true
+  },
+  "requirements": {
+    "binaries": ["python3", "yt-dlp"],
+    "python_packages": []
+  }
+}
