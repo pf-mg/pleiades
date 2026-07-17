@@ -32,6 +32,7 @@ import {
   ImageAttachmentMime,
   KnowledgeBundle,
   type ModelEndpoint,
+  type PiRuntimeUpdateInfo,
   normalizeRelativeFolder,
   type RegisterKnowledgeBundleInput,
   type Persona,
@@ -316,6 +317,25 @@ export function createBackend(): Backend {
     async refreshModels(): Promise<ModelEndpoint[]> {
       store.pushAudit('model.inventory', 'Inventário Ollama atualizado manualmente', 'info');
       return inventory.refresh();
+    },
+
+    // Preview no navegador não tem runtime Pi de verdade — devolve um estado plausível.
+    async checkPiUpdate(): Promise<PiRuntimeUpdateInfo> {
+      return {
+        activeVersion: '0.80.10',
+        activeSource: 'embedded',
+        bundledVersion: '0.80.10',
+        managedVersion: null,
+        previousVersion: null,
+        latestVersion: '0.80.10',
+        checkError: null,
+      };
+    },
+    async applyPiUpdate(): Promise<PiRuntimeUpdateInfo> {
+      throw new Error('Atualização do Pi indisponível no preview do navegador');
+    },
+    async revertPiUpdate(): Promise<PiRuntimeUpdateInfo> {
+      throw new Error('Atualização do Pi indisponível no preview do navegador');
     },
 
     // Browser-preview fallback keeps settings in memory only — the real Electron

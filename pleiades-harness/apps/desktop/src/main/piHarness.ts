@@ -97,7 +97,17 @@ export class PiHarness {
     if (this.runtime.source === 'embedded') {
       return this.runtime.version ? `Pi embutido v${this.runtime.version}` : 'Pi embutido';
     }
+    if (this.runtime.source === 'managed') {
+      return this.runtime.version ? `Pi atualizado v${this.runtime.version}` : 'Pi atualizado';
+    }
     return 'pi (sistema)';
+  }
+
+  /** Re-resolve o runtime após instalar/reverter uma versão gerenciada (piUpdater). */
+  refreshRuntime(): void {
+    this.runtime = resolvePiRuntime();
+    this.cachedAvailable = null;
+    this.cachedModels = null;
   }
 
   /** Executa o Pi capturando stdout (para --version / --list-models). */

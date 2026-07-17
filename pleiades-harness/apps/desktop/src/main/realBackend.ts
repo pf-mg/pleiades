@@ -57,6 +57,7 @@ import {
   type SavePromptTemplateInput,
   sha256Hex,
   type SendMessageInput,
+  type PiRuntimeUpdateInfo,
   type Session,
   type SkillPackage,
   type SystemStatus,
@@ -116,6 +117,7 @@ import { ensureToolsExtension, pruneToolRegistries } from './piToolsShim';
 import { pruneToolApprovals } from './toolApprovals';
 import { dataToolsDir, describeFile, refreshView, registerView } from './analysisEngine';
 import { configuredProviderKeys, isOpenRouterKeyConfigured, isProviderKeyConfigured, setProviderKey } from './piRuntime';
+import { applyPiUpdate as applyPiRuntimeUpdate, checkPiUpdate as checkPiRuntimeUpdate, revertPiUpdate as revertPiRuntimeUpdate } from './piUpdater';
 import { deleteToolSecrets, setToolSecrets, toolSecretsSet } from './toolSecrets';
 import { closeGovernedApplet, openGovernedApplet, setAppletAudit, setAppletInfer } from './appletHost';
 import { ServerConnector } from './serverConnector';
@@ -1253,6 +1255,34 @@ export function createRealBackend(): Backend {
       }
       const piModels = await pi.listProviderModels(true);
       return [...local, ...server.serverModels(), ...piModels];
+    },
+
+    async checkPiUpdate(): Promise<PiRuntimeUpdateInfo> {
+      return checkPiRuntimeUpdate();
+    },
+    async applyPiUpdate(version?: string | null): Promise<PiRuntimeUpdateInfo> {
+      try {
+        const info = await applyPiRuntimeUpdate(version);
+        pi.refreshRuntime();
+        store.pushAudit('pi.update', `Runtime Pi atualizado para v${info.activeVersion} (${info.activeSource})`, 'notice');
+        // Repovoa o inventário com o catálogo da versão nova em segundo plano.
+        void pi.listProviderModels(true).catch(() => undefined);
+        return info;
+      } catch (err) {
+        store.pushAudit('pi.update', `Falha ao atualizar o runtime Pi: ${(err as Error).message}`, 'warning');
+        throw err;
+      }
+    },
+    async revertPiUpdate(): Promise<PiRuntimeUpdateInfo> {
+      const info = await revertPiRuntimeUpdate();
+      pi.refreshRuntime();
+      store.pushAudit(
+        'pi.update',
+        `Runtime Pi revertido para ${info.activeVersion ? `v${info.activeVersion}` : 'a versão embutida'} (${info.activeSource})`,
+        'notice',
+      );
+      void pi.listProviderModels(true).catch(() => undefined);
+      return info;
     },
 
     async getSettings(): Promise<AppSettings> {

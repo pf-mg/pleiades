@@ -27,6 +27,7 @@ import {
   type AppSettings,
   type ImportableSkill,
   type ModelEndpoint,
+  type PiRuntimeUpdateInfo,
   PROVIDER_KEY_OPTIONS,
   type ServiceStatus,
   type SkillInstallSource,
@@ -1215,6 +1216,13 @@ export function SettingsPanel(): JSX.Element {
 
           <div className="card">
             <h3 className="eyebrow" style={{ marginBottom: 8 }}>
+              Runtime Pi embutido
+            </h3>
+            <PiRuntimeUpdateSection />
+          </div>
+
+          <div className="card">
+            <h3 className="eyebrow" style={{ marginBottom: 8 }}>
               Instruções globais (AGENTS.md)
             </h3>
             <GlobalInstructionsForm />
@@ -1977,6 +1985,121 @@ function LmStudioConfigForm(): JSX.Element {
           <span style={{ color: testResult.ok ? 'var(--green-ink)' : 'var(--red-ink)', fontSize: 12 }}>
             {testResult.ok ? `conectado · ${testResult.detail}` : `falhou · ${testResult.detail}`}
           </span>
+        ) : null}
+      </div>
+    </>
+  );
+}
+
+/**
+ * Atualização do runtime Pi embutido. O catálogo de modelos (inclusive das assinaturas,
+ * ex.: ChatGPT) é fixo por versão do pacote do Pi — atualizar aqui instala uma versão nova
+ * em ~/.pleiades/pi-runtime sem reempacotar o app, com rollback para a anterior/embutida.
+ */
+function PiRuntimeUpdateSection(): JSX.Element {
+  const { refreshModels } = useApp();
+  const [info, setInfo] = useState<PiRuntimeUpdateInfo | null>(null);
+  const [phase, setPhase] = useState<'idle' | 'checking' | 'updating' | 'reverting'>('idle');
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+
+  const check = async (): Promise<void> => {
+    setPhase('checking');
+    setError(null);
+    setDone(null);
+    try {
+      setInfo(await getClient().checkPiUpdate());
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setPhase('idle');
+    }
+  };
+
+  useEffect(() => {
+    void check();
+  }, []);
+
+  const apply = async (): Promise<void> => {
+    if (!info?.latestVersion) return;
+    setPhase('updating');
+    setError(null);
+    setDone(null);
+    try {
+      const next = await getClient().applyPiUpdate(info.latestVersion);
+      setInfo(next);
+      setDone(`Pi v${next.activeVersion} ativo — inventário de modelos atualizado.`);
+      void refreshModels();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setPhase('idle');
+    }
+  };
+
+  const revert = async (): Promise<void> => {
+    setPhase('reverting');
+    setError(null);
+    setDone(null);
+    try {
+      const next = await getClient().revertPiUpdate();
+      setInfo(next);
+      setDone(
+        next.activeSource === 'managed'
+          ? `Revertido para o Pi v${next.activeVersion}.`
+          : 'Revertido para o Pi embutido no app.',
+      );
+      void refreshModels();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setPhase('idle');
+    }
+  };
+
+  const busy = phase !== 'idle';
+  const updateAvailable = !!info?.latestVersion && info.latestVersion !== info.activeVersion;
+  const sourceLabel =
+    info?.activeSource === 'managed' ? 'atualização instalada' : info?.activeSource === 'embedded' ? 'embutido no app' : 'pi do sistema';
+  return (
+    <>
+      <p style={{ color: 'var(--faint)', fontSize: 12, marginBottom: 8 }}>
+        O catálogo de modelos (inclusive de assinaturas, ex.: ChatGPT) é fixo em cada versão do Pi.
+        Atualizar aqui instala a versão nova em ~/.pleiades/pi-runtime, sem reinstalar o app; dá para
+        reverter se algo quebrar. Sessões e credenciais não são afetadas.
+      </p>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+        <span className="tag mono">
+          {info?.activeVersion ? `v${info.activeVersion}` : '—'} · {sourceLabel}
+        </span>
+        {info?.latestVersion && (
+          <span style={{ color: 'var(--faint)', fontSize: 12 }}>
+            {updateAvailable ? `disponível: v${info.latestVersion}` : 'atualizado ✓'}
+          </span>
+        )}
+      </div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
+        <button className="btn ghost" disabled={busy} onClick={() => void check()}>
+          <RefreshCw size={15} className={phase === 'checking' ? 'spin' : ''} /> Verificar
+        </button>
+        {updateAvailable && (
+          <button className="btn" disabled={busy} onClick={() => void apply()}>
+            <Download size={15} /> {phase === 'updating' ? 'Instalando… (pode levar minutos)' : `Atualizar para v${info?.latestVersion}`}
+          </button>
+        )}
+        {info?.activeSource === 'managed' && (
+          <button className="btn ghost" disabled={busy} onClick={() => void revert()}>
+            {phase === 'reverting'
+              ? 'Revertendo…'
+              : `Reverter para ${info.previousVersion ? `v${info.previousVersion}` : 'o Pi embutido'}`}
+          </button>
+        )}
+        {error ? (
+          <span style={{ color: 'var(--red-ink)', fontSize: 12 }}>{error}</span>
+        ) : done ? (
+          <span style={{ color: 'var(--green-ink)', fontSize: 12 }}>{done}</span>
+        ) : info?.checkError ? (
+          <span style={{ color: 'var(--faint)', fontSize: 12 }}>{info.checkError}</span>
         ) : null}
       </div>
     </>
