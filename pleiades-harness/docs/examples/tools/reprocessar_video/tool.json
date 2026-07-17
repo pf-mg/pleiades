@@ -1,0 +1,71 @@
+{
+  "name": "reprocessar_video",
+  "title": "Reprocessar vídeo (HandBrake)",
+  "description": "Reprocessa um vídeo do workspace usando HandBrakeCLI: converte formato (mp4, mkv ou webm), redimensiona resolução, recorta bordas (crop) e corta trechos do início/fim (trim). Use quando o usuário pedir para converter, comprimir, redimensionar, recortar ou aparar um vídeo. Os tempos de trim são em segundos; o crop é em pixels por borda.",
+  "version": "1.0.0",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "entrada": {
+        "type": "string",
+        "description": "Caminho do vídeo de origem, relativo ao workspace."
+      },
+      "saida": {
+        "type": "string",
+        "description": "Caminho do arquivo de saída, relativo ao workspace (padrão: mesmo nome com sufixo _reprocessado e a extensão do formato escolhido)."
+      },
+      "formato": {
+        "type": "string",
+        "enum": ["mp4", "mkv", "webm"],
+        "description": "Formato/contêiner de saída (padrão: mp4). mp4 e mkv usam H.264; webm usa VP9 (mais lento)."
+      },
+      "resolucao": {
+        "type": "string",
+        "enum": ["manter", "1080p", "720p", "480p"],
+        "description": "Resolução máxima de saída, preservando a proporção (padrão: manter a original)."
+      },
+      "qualidade": {
+        "type": "string",
+        "enum": ["alta", "media", "baixa"],
+        "description": "Qualidade/compressão do encoder (padrão: media). alta = arquivo maior, baixa = mais compressão."
+      },
+      "crop": {
+        "type": "object",
+        "description": "Recorte de bordas em pixels. Omitido = sem recorte (desativa também o autocrop do HandBrake).",
+        "properties": {
+          "topo": { "type": "integer", "minimum": 0, "description": "Pixels removidos da borda superior." },
+          "base": { "type": "integer", "minimum": 0, "description": "Pixels removidos da borda inferior." },
+          "esquerda": { "type": "integer", "minimum": 0, "description": "Pixels removidos da borda esquerda." },
+          "direita": { "type": "integer", "minimum": 0, "description": "Pixels removidos da borda direita." }
+        }
+      },
+      "inicio_segundos": {
+        "type": "number",
+        "minimum": 0,
+        "description": "Trim: descarta o vídeo antes deste instante, em segundos (padrão: 0)."
+      },
+      "fim_segundos": {
+        "type": "number",
+        "minimum": 0,
+        "description": "Trim: descarta o vídeo depois deste instante, em segundos (padrão: até o final). Deve ser maior que inicio_segundos."
+      }
+    },
+    "required": ["entrada"]
+  },
+  "execution": {
+    "kind": "subprocess",
+    "command": ["python3", "run.py"],
+    "timeout_seconds": 3600,
+    "output": "json",
+    "path_arguments": ["entrada"]
+  },
+  "permissions": {
+    "filesystem": "workspace_write",
+    "network": false,
+    "runs_external_binary": true
+  },
+  "requirements": {
+    "binaries": ["python3", "HandBrakeCLI"],
+    "python_packages": []
+  }
+}
