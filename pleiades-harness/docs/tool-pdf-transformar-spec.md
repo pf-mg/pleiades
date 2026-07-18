@@ -1,6 +1,6 @@
 # Ferramenta `pdf_transformar` — transformações de PDF (estilo PDFill PDF Tools)
 
-**Status:** Especificação (não implementada)
+**Status:** Implementada em `docs/examples/tools/pdf_transformar/` (2026-07-18; todas as fases)
 **Data:** 2026-07-18
 **Documentos relacionados:** `feature-f7-ferramentas.md` (motor de ferramentas),
 `docs/examples/tools/reprocessar_video/` (referência de tool multi-parâmetro com

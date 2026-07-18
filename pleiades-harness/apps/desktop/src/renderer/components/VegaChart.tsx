@@ -30,8 +30,14 @@ const DEFAULT_CHART_HEIGHT = 320;
  * previsível, e o CSS encolhe para caber no card se precisar.
  */
 function prepareSpec(spec: Record<string, unknown>): Record<string, unknown> {
-  const { autosize: _autosize, ...rest } = spec;
-  return { width: DEFAULT_CHART_WIDTH, height: DEFAULT_CHART_HEIGHT, ...rest };
+  const { autosize: _autosize, width, height, ...rest } = spec;
+  return {
+    ...rest,
+    // Só aceitamos tamanhos numéricos da spec; "container", {step}, etc. dependem de medição
+    // do container e reintroduzem o canvas "vazio".
+    width: typeof width === 'number' ? width : DEFAULT_CHART_WIDTH,
+    height: typeof height === 'number' ? height : DEFAULT_CHART_HEIGHT,
+  };
 }
 
 export const VegaChart = forwardRef<VegaChartHandle, { spec: Record<string, unknown>; showActions?: boolean }>(

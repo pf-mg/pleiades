@@ -214,6 +214,12 @@ export class HarnessAdapter {
         kind: 'chart',
         artifact_id: id('art'),
         vega_lite_spec: {
+          // Regressão real: modelos às vezes emitem tamanhos não numéricos ("container",
+          // {step}) + autosize, que dependem de medir o container e produzem canvas vazio.
+          // O VegaChart precisa normalizar isso — manter aqui como fixture de regressão.
+          width: 'container',
+          height: { step: 24 },
+          autosize: { type: 'fit', contains: 'padding' },
           mark: 'bar',
           encoding: {
             x: { field: 'municipio', type: 'nominal', sort: '-y' },
