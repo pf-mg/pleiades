@@ -13,6 +13,17 @@ import { registerAppletSchemePrivileges, registerAppletSpike } from './appletHos
 
 const dir = fileURLToPath(new URL('.', import.meta.url));
 
+// Em dev o binário é o Electron genérico; setName corrige o nome em diálogos,
+// notificações e userData. O rótulo "Electron" na barra de menu do macOS só
+// muda no app empacotado (productName no electron-builder.yml).
+app.setName('PLEIADES LeIA Hub');
+
+// Ícone do Dock em dev (macOS). No app empacotado, o ícone vem de build/icon.icns.
+const devDockIcon = resolve(dir, '../../build/icon.png');
+if (process.platform === 'darwin' && existsSync(devDockIcon)) {
+  app.whenReady().then(() => app.dock?.setIcon(devDockIcon));
+}
+
 // F13 Fase 0 — precisa rodar antes de app.whenReady (privilégios de esquema).
 registerAppletSchemePrivileges();
 
