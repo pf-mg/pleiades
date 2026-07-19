@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { BookMarked, BookOpen, Check, Copy, FileText, Paperclip, Trash2 } from 'lucide-react';
 import type { ApprovalScope } from '@pleiades/contracts';
 import { ImageThumb } from '../imageAttachments';
-import { useActiveSession, useApp, type UiMessage } from '../store';
+import { useActiveSession, useApp, useEffectiveShowAgentSteps, type UiMessage } from '../store';
 import { durationBetween, fullTimestamp, messageTimestamp, personaColorVar } from '../util';
 import { Md, PathPill, WorkspaceFileActions, type FileReferenceContext } from './common';
 import { ChartCard, DataTableCard, DiffCard, ImageCard, PermissionCard, ToolCallCard } from './artifacts';
@@ -95,7 +95,6 @@ export function Message({
     artifacts,
     perms,
     diffs,
-    showAgentSteps,
     resolvePermission,
     resolveDiff,
     openTemplateEditor,
@@ -104,6 +103,7 @@ export function Message({
     personas,
   } = useApp();
   const session = useActiveSession();
+  const showAgentSteps = useEffectiveShowAgentSteps();
   // Selo da persona (F1 §6): a persona trava antes da primeira mensagem, então toda
   // resposta da sessão foi gerada sob ela. O hash (persistido por mensagem) identifica
   // a VERSÃO do prompt no tooltip; durante o streaming ele ainda não está disponível.
