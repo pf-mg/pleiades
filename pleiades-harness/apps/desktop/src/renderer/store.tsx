@@ -62,6 +62,8 @@ interface AppState {
   onboarded: boolean;
   theme: Theme;
   showAgentSteps: boolean;
+  /** Override por conversa do toggle de passos; ausência = seguir a configuração do app. */
+  stepsOverrides: Record<string, 'show' | 'hide'>;
   /** F5 fase 3: sugestão proativa de handoff quando o contexto passa de 90% (dispensável). */
   suggestHandoff: boolean;
   view: View;
@@ -92,6 +94,7 @@ interface AppState {
 
   setTheme(t: Theme): void;
   setShowAgentSteps(v: boolean): void;
+  setSessionStepsOverride(sessionId: string, v: 'show' | 'hide' | null): void;
   setSuggestHandoff(v: boolean): void;
   setView(v: View): void;
   finishOnboarding(): void;
@@ -174,6 +177,14 @@ export function useActiveProject(): Project | null {
   return projects.find((p) => p.project_id === session.project_id) ?? null;
 }
 
+/** Toggle de passos efetivo da conversa ativa: override local se houver, senão a config do app. */
+export function useEffectiveShowAgentSteps(): boolean {
+  const { showAgentSteps, stepsOverrides } = useApp();
+  const session = useActiveSession();
+  const override = session ? stepsOverrides[session.session_id] : undefined;
+  return override ? override === 'show' : showAgentSteps;
+}
+
 const ls = {
   get: (k: string): string | null => {
     try {
@@ -198,6 +209,20 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
   const [onboarded, setOnboarded] = useState(ls.get('pleiades.onboarded') === '1');
   const [theme, setThemeState] = useState<Theme>((ls.get('pleiades.theme') as Theme) || 'light');
   const [showAgentSteps, setShowAgentStepsState] = useState<boolean>(ls.get('pleiades.show_agent_steps') !== '0');
+  const [stepsOverrides, setStepsOverridesState] = useState<Record<string, 'show' | 'hide'>>(() => {
+    try {
+      const raw = ls.get('pleiades.show_agent_steps.overrides');
+      const parsed: unknown = raw ? JSON.parse(raw) : null;
+      if (!parsed || typeof parsed !== 'object') return {};
+      const out: Record<string, 'show' | 'hide'> = {};
+      for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+        if (v === 'show' || v === 'hide') out[k] = v;
+      }
+      return out;
+    } catch {
+      return {};
+    }
+  });
   const [suggestHandoff, setSuggestHandoffState] = useState<boolean>(ls.get('pleiades.suggest_handoff') !== '0');
   const [view, setView] = useState<View>('conversa');
 
@@ -238,6 +263,16 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
   const setShowAgentSteps = useCallback((v: boolean) => {
     setShowAgentStepsState(v);
     ls.set('pleiades.show_agent_steps', v ? '1' : '0');
+  }, []);
+
+  const setSessionStepsOverride = useCallback((sessionId: string, v: 'show' | 'hide' | null) => {
+    setStepsOverridesState((prev) => {
+      const next = { ...prev };
+      if (v === null) delete next[sessionId];
+      else next[sessionId] = v;
+      ls.set('pleiades.show_agent_steps.overrides', JSON.stringify(next));
+      return next;
+    });
   }, []);
 
   const setSuggestHandoff = useCallback((v: boolean) => {
@@ -631,13 +666,14 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
         /* storage indisponível/corrompido: sem rascunho a limpar */
       }
       await client.deleteSession(id);
+      setSessionStepsOverride(id, null);
       setSessions((prev) => {
         const next = prev.filter((s) => s.session_id !== id);
         if (activeSessionId === id) setActiveSessionId(next[0]?.session_id ?? null);
         return next;
       });
     },
-    [activeSessionId, client],
+    [activeSessionId, client, setSessionStepsOverride],
   );
 
   const refreshStatus = useCallback(async () => {
@@ -866,6 +902,7 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
     onboarded,
     theme,
     showAgentSteps,
+    stepsOverrides,
     suggestHandoff,
     view,
     status,
@@ -890,6 +927,7 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
     pendingApprovals,
     setTheme,
     setShowAgentSteps,
+    setSessionStepsOverride,
     setSuggestHandoff,
     setView,
     finishOnboarding,

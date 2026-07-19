@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { AlertTriangle, Bot, ChevronDown, ClipboardCopy, Folder, Forward, LayoutGrid, Pencil, Trash2 } from 'lucide-react';
+import { AlertTriangle, Bot, ChevronDown, ClipboardCopy, Eye, EyeOff, Folder, Forward, LayoutGrid, Pencil, Trash2} from 'lucide-react';
 import {
   effectiveAllowedPaths,
   SYSTEM_PERSONA_ANALISTA_ID,
@@ -54,6 +54,9 @@ export function Conversation(): JSX.Element {
     personas,
     models,
     showToast,
+    showAgentSteps,
+    stepsOverrides,
+    setSessionStepsOverride,
   } = useApp();
   const session = useActiveSession();
   const project = useActiveProject();
@@ -357,6 +360,30 @@ export function Conversation(): JSX.Element {
                     <LayoutGrid size={16} />
                   </button>
                 )}
+                {list.length > 0 && (() => {
+                  // Override por conversa do toggle de passos: um clique inverte o estado efetivo.
+                  // Quando o resultado coincide com a config do app, o override é limpo e a
+                  // conversa volta a seguir o padrão global.
+                  const override = stepsOverrides[session.session_id];
+                  const visible = override ? override === 'show' : showAgentSteps;
+                  const nextVisible = !visible;
+                  const next = nextVisible === showAgentSteps ? null : nextVisible ? 'show' : 'hide';
+                  const tip = visible
+                    ? `Ocultar passos de raciocínio nesta conversa${override ? '' : ' (padrão do app: visíveis)'}`
+                    : `Mostrar passos de raciocínio nesta conversa${override ? '' : ' (padrão do app: ocultos)'}`;
+                  const Icon = visible ? Eye : EyeOff;
+                  return (
+                    <button
+                      className="icon-btn"
+                      data-on={override !== undefined}
+                      data-tip={tip}
+                      aria-label={tip}
+                      onClick={() => setSessionStepsOverride(session.session_id, next)}
+                    >
+                      <Icon size={16} />
+                    </button>
+                  );
+                })()}
                 {list.length > 0 && (
                   <button
                     className="icon-btn"
