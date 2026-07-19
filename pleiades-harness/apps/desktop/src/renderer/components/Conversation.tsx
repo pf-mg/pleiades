@@ -17,7 +17,7 @@ import { MODE_BY_PROVIDER, SECRECY_LABEL, fullTimestamp, isSmallModelForAnalysis
 import { PathPill } from './common';
 import { Message } from './Message';
 import { Composer } from './Composer';
-import { ContextPanel } from './ContextPanel';
+import { ContextPanel, StandaloneContextPanel } from './ContextPanel';
 import { ContinuationBanner, HandoffModal } from './Handoff';
 import { AppletGalleryOverlay } from './AppletGallery';
 
@@ -304,7 +304,8 @@ export function Conversation(): JSX.Element {
 
   return (
     <div className="main">
-      <div className="convo" data-haspanel={!!project}>
+      {/* Painel de contexto existe em toda conversa (Recursos em avulsa) — coluna sempre ativa. */}
+      <div className="convo" data-haspanel="true">
         <div className="thread">
           <div className="convo-top">
             <header className="convo-head drag">
@@ -467,7 +468,11 @@ export function Conversation(): JSX.Element {
           <Composer />
         </div>
 
-        {project && <ContextPanel project={project} files={workspaceFiles} onRefreshFiles={refreshWorkspaceFiles} />}
+        {project ? (
+          <ContextPanel project={project} files={workspaceFiles} onRefreshFiles={refreshWorkspaceFiles} />
+        ) : (
+          <StandaloneContextPanel />
+        )}
       </div>
 
       {showHandoff && <HandoffModal onClose={() => setShowHandoff(false)} />}

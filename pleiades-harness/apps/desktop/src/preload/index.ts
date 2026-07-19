@@ -19,6 +19,10 @@ const api = {
   selectDirectory(): Promise<string | null> {
     return ipcRenderer.invoke('pleiades:select-directory') as Promise<string | null>;
   },
+  /** Diálogo nativo de arquivos — anexos de conversa avulsa (null = cancelado). */
+  selectFiles(): Promise<string[] | null> {
+    return ipcRenderer.invoke('pleiades:select-files') as Promise<string[] | null>;
+  },
   openWorkspacePath(
     rootPath: string,
     relativePath: string,

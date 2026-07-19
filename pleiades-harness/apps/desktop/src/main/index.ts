@@ -35,7 +35,7 @@ const INVOKABLE = [
   'getSystemStatus', 'listModels', 'refreshModels', 'checkPiUpdate', 'applyPiUpdate', 'revertPiUpdate', 'getSettings', 'saveSettings', 'setOpenRouterKey', 'setProviderKey', 'saveServerConfig', 'testServerConnection', 'reconnectServer', 'saveLmStudioConfig', 'testLmStudioConnection', 'getGlobalInstructions', 'saveGlobalInstructions', 'getProjectInstructions', 'saveProjectInstructions', 'listProjects', 'createProject', 'updateProject', 'deleteProject', 'getGitState', 'gitInit', 'gitCommit',
   'listWorkspaceFiles', 'searchWorkspaceFiles', 'readWorkspaceFile', 'listSessions', 'getSession', 'createSession', 'updateSession',
   'deleteSession', 'getMessages', 'sendMessage', 'stopGeneration', 'summarizeAndContinue',
-  'savePastedImage', 'discardPastedImage', 'readPastedImage',
+  'savePastedImage', 'discardPastedImage', 'readPastedImage', 'importAttachedFiles',
   'deleteMessagesFrom',
   'listPersonas', 'savePersona', 'deletePersona', 'importPersonas',
   'listPromptTemplates', 'savePromptTemplate', 'deletePromptTemplate', 'markTemplateUsed', 'importPromptTemplates',
@@ -71,6 +71,18 @@ function registerIpc(backend: Backend): void {
       ? await dialog.showOpenDialog(owner, options)
       : await dialog.showOpenDialog(options);
     return result.canceled ? null : result.filePaths[0] ?? null;
+  });
+
+  ipcMain.handle('pleiades:select-files', async (event) => {
+    const owner = BrowserWindow.fromWebContents(event.sender);
+    const options: OpenDialogOptions = {
+      title: 'Anexar arquivos à conversa',
+      properties: ['openFile', 'multiSelections'],
+    };
+    const result = owner
+      ? await dialog.showOpenDialog(owner, options)
+      : await dialog.showOpenDialog(options);
+    return result.canceled || result.filePaths.length === 0 ? null : result.filePaths;
   });
 
   ipcMain.handle(

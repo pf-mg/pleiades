@@ -307,6 +307,26 @@ export function Composer(): JSX.Element {
     setAc({ open: true, query: '', index: 0, mode });
   };
 
+  // Conversa avulsa — anexo via diálogo do SO: o backend copia o arquivo para o diretório
+  // da sessão (sandbox da avulsa) e devolve a menção pronta; aqui só viram chips.
+  const [attachError, setAttachError] = useState<string | null>(null);
+  const attachExternal = async (): Promise<void> => {
+    if (!session) return;
+    setAttachError(null);
+    const paths = await window.pleiades?.selectFiles?.();
+    if (!paths || paths.length === 0) return;
+    try {
+      const added = await getClient().importAttachedFiles(session.session_id, paths);
+      setMentions((prev) => {
+        const byPath = new Map(prev.map((m) => [m.relative_path, m]));
+        for (const m of added) byPath.set(m.relative_path, m);
+        return [...byPath.values()];
+      });
+    } catch (e) {
+      setAttachError((e as Error).message);
+    }
+  };
+
   const chooseTemplate = (tpl: PromptTemplate): void => {
     setTplPicker({ open: false, query: '', index: 0 });
     if (effectiveFields(tpl).length === 0) {
@@ -526,6 +546,12 @@ export function Composer(): JSX.Element {
               ))}
             </div>
           )}
+          {attachError && (
+            <div className="field-note">
+              <ShieldCheck size={14} style={{ flexShrink: 0 }} />
+              {attachError}
+            </div>
+          )}
           {imageBlockReason && (
             <div className="field-note">
               <TriangleAlert size={13} style={{ flexShrink: 0 }} />
@@ -562,6 +588,15 @@ export function Composer(): JSX.Element {
                   className="icon-btn"
                   title="Anexar arquivo (envia o conteúdo)"
                   onClick={() => triggerPicker('attach')}
+                >
+                  <Plus size={16} />
+                </button>
+              )}
+              {!project && session && !!window.pleiades?.selectFiles && (
+                <button
+                  className="icon-btn"
+                  title="Anexar arquivo — copiado para esta conversa e enviado com o turno"
+                  onClick={() => void attachExternal()}
                 >
                   <Plus size={16} />
                 </button>
