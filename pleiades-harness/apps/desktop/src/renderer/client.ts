@@ -76,6 +76,7 @@ function ipcClient(bridge: PleiadesBridge): PleiadesClient {
     savePastedImage: (sessionId, bytesBase64, mimeType) => inv('savePastedImage', sessionId, bytesBase64, mimeType),
     discardPastedImage: (imageId, origin) => inv('discardPastedImage', imageId, origin),
     readPastedImage: (sessionId, relativePath) => inv('readPastedImage', sessionId, relativePath),
+    importAttachedFiles: (sessionId, absolutePaths) => inv('importAttachedFiles', sessionId, absolutePaths),
     stopGeneration: (sessionId) => inv('stopGeneration', sessionId),
     summarizeAndContinue: (id) => inv('summarizeAndContinue', id),
     listPersonas: () => inv('listPersonas'),

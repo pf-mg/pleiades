@@ -7,9 +7,15 @@
  * via the same HarnessEvent contract (see piHarness.ts). The mock backend remains for
  * `preview:web` browser design review.
  */
-import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { isAbsolute, join as joinPath, relative as relativePathFs, resolve as resolvePath } from 'node:path';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import {
+  basename,
+  extname,
+  isAbsolute,
+  join as joinPath,
+  relative as relativePathFs,
+  resolve as resolvePath,
+} from 'node:path';
 import {
   type AppletSessionInfo,
   type AppletSummary,
@@ -112,7 +118,7 @@ import {
   summarizeFindings,
   wrapUntrustedContent,
 } from './promptInjectionGuard';
-import { PiHarness, augmentedPath } from './piHarness';
+import { PiHarness, augmentedPath, standaloneLegacyRoot, standaloneSessionDir } from './piHarness';
 import { ensureToolsExtension, pruneToolRegistries } from './piToolsShim';
 import { pruneToolApprovals } from './toolApprovals';
 import { dataToolsDir, describeFile, refreshView, registerView } from './analysisEngine';
@@ -151,8 +157,22 @@ const IMAGE_MIME_BY_EXT: Record<string, ImageAttachmentMime> = {
   gif: 'image/gif',
 };
 
-/** Mesmo diretório usado como cwd do Pi em modo standalone (piHarness.standaloneCwd). */
-const standaloneImagesRoot = (): string => joinPath(homedir(), '.pleiades', 'pi-standalone');
+// Imagens coladas de conversa avulsa vivem no cwd por sessão do Pi (standaloneSessionDir);
+// standaloneLegacyRoot cobre a leitura de imagens gravadas antes do cwd por sessão (D2).
+
+/** Anexos de conversa avulsa: subpasta no dir da sessão e teto por arquivo (cópia local). */
+const ATTACHMENTS_DIRNAME = 'attachments';
+const ATTACHED_FILE_MAX_BYTES = 20 * 1024 * 1024;
+
+/** Nome seguro para o arquivo copiado — sem separadores de caminho nem controles. */
+function sanitizeAttachmentName(name: string): string {
+  const clean = name
+    .split('')
+    .map((ch) => (ch === '/' || ch === '\\' || ch.charCodeAt(0) < 32 ? '_' : ch))
+    .join('')
+    .trim();
+  return clean && clean !== '.' && clean !== '..' ? clean : 'arquivo';
+}
 
 export function createRealBackend(): Backend {
   const store = new JsonStore();
@@ -202,7 +222,16 @@ export function createRealBackend(): Backend {
     if (project) {
       return { baseDir: resolveRoot(project.root_path), relDir: joinPath('.pleiades', PASTED_IMAGES_DIRNAME) };
     }
-    return { baseDir: standaloneImagesRoot(), relDir: PASTED_IMAGES_DIRNAME };
+    return { baseDir: standaloneSessionDir(session.session_id), relDir: PASTED_IMAGES_DIRNAME };
+  }
+
+  /**
+   * Bases onde uma imagem colada desta sessão pode estar: a atual e, em avulsa, a raiz
+   * compartilhada antiga (imagens gravadas antes do cwd por sessão continuam visíveis).
+   */
+  function pastedImageBaseDirs(session: Session): string[] {
+    const { baseDir } = pastedImageBase(session);
+    return session.project_id ? [baseDir] : [baseDir, standaloneLegacyRoot()];
   }
 
   const localModelIds = (): string[] => models.filter((m) => m.provider === 'local').map((m) => m.model_id);
@@ -308,23 +337,30 @@ export function createRealBackend(): Backend {
     // Só menções anexadas explicitamente (botão "+") entram como conteúdo; um "@" digitado/
     // autocompletado é só referência textual — já está em input.content, sem leitura de arquivo.
     const attached = input.mentions.filter((m) => m.attach);
-    if (project && attached.length > 0) {
+    if (attached.length > 0) {
+      // Avulsa: anexos importados vivem no dir por sessão (mesma raiz do cwd do Pi).
+      const root = project ? project.root_path : standaloneSessionDir(session.session_id);
       const blocks: string[] = [];
       for (const mention of attached) {
         // F8 — o pré-flight já leu/scanneou os anexos; reutiliza os blocos encapsulados
         // para não ler arquivos grandes duas vezes.
         const pre = attachmentBlocks?.get(mention.relative_path);
-        if (pre !== undefined) {
-          blocks.push(pre);
-          continue;
-        }
-        const res = readMention(project.root_path, mention.relative_path);
-        if (res.ok) {
-          // F8 §9 — conteúdo de arquivo entra sempre delimitado como dado não confiável.
-          blocks.push(`### ${mention.relative_path}${res.truncated ? ' (truncado)' : ''}\n${wrapUntrustedContent(mention.relative_path, res.text)}`);
-        } else {
-          blocks.push(`### ${mention.relative_path}\n(não foi possível ler: ${res.reason})`);
-        }
+        const block =
+          pre ??
+          (() => {
+            const res = readMention(root, mention.relative_path);
+            // F8 §9 — conteúdo de arquivo entra sempre delimitado como dado não confiável.
+            return res.ok
+              ? `### ${mention.relative_path}${res.truncated ? ' (truncado)' : ''}\n${wrapUntrustedContent(mention.relative_path, res.text)}`
+              : `### ${mention.relative_path}\n(não foi possível ler: ${res.reason})`;
+          })();
+        // Rotas diretas leem como UTF-8: binário (docx/pdf/etc.) viraria lixo no prompt —
+        // aviso honesto; pelas rotas com Pi o próprio Pi processa o arquivo.
+        blocks.push(
+          block.includes(String.fromCharCode(0))
+            ? `### ${mention.relative_path}\n(arquivo binário — envie por um modelo que rode pelo Pi para que ele seja processado)`
+            : block,
+        );
       }
       content = `${content}\n\n[Arquivos anexados]\n${blocks.join('\n\n')}`;
     }
@@ -336,13 +372,16 @@ export function createRealBackend(): Backend {
   /** F11 — lê imagens coladas do disco como base64 puro (formato do `/api/chat` do Ollama). */
   function imagesAsBase64(session: Session, images: ImageAttachment[] | undefined): string[] | undefined {
     if (!images || images.length === 0) return undefined;
-    const { baseDir } = pastedImageBase(session);
+    const baseDirs = pastedImageBaseDirs(session);
     const out: string[] = [];
     for (const img of images) {
-      try {
-        out.push(readFileSync(joinPath(baseDir, img.relative_path)).toString('base64'));
-      } catch {
-        /* arquivo removido do disco — segue sem a imagem; o texto do turno permanece */
+      for (const baseDir of baseDirs) {
+        try {
+          out.push(readFileSync(joinPath(baseDir, img.relative_path)).toString('base64'));
+          break;
+        } catch {
+          /* tenta a próxima base; sem arquivo em nenhuma, segue sem a imagem */
+        }
       }
     }
     return out.length > 0 ? out : undefined;
@@ -358,17 +397,21 @@ export function createRealBackend(): Backend {
     return store.listDataSources(projectId).length > 0 || SYSTEM_TOOL_IDS.some((id) => session.enabled_tool_ids.includes(id));
   }
 
-  /** Ferramentas efetivas do turno: pacotes do usuário + ferramentas do sistema (F4). */
-  function resolveToolsForSession(session: Session, projectId: string): ReturnType<typeof store.resolveSessionTools> {
-    const allSystem = systemToolRegistryEntries(
-      process.execPath,
-      dataToolsDir(),
-      loadSettings().analysisTimeoutSeconds ?? DEFAULT_ANALYSIS_TIMEOUT_SECONDS,
-    );
-    const hasData = store.listDataSources(projectId).length > 0;
-    const systemEntries = allSystem.filter(
-      (e) => hasData || session.enabled_tool_ids.includes(e.tool_package_id),
-    );
+  /**
+   * Ferramentas efetivas do turno: pacotes do usuário + ferramentas do sistema (F4).
+   * Sem projeto (conversa avulsa), as ferramentas de sistema ficam de fora (D3 do estudo
+   * skills/tools — análise de dados exige o DuckDB do projeto); valem só os pacotes F7.
+   */
+  function resolveToolsForSession(session: Session, projectId: string | null): ReturnType<typeof store.resolveSessionTools> {
+    const systemEntries = !projectId
+      ? []
+      : systemToolRegistryEntries(
+          process.execPath,
+          dataToolsDir(),
+          loadSettings().analysisTimeoutSeconds ?? DEFAULT_ANALYSIS_TIMEOUT_SECONDS,
+        ).filter(
+          (e) => store.listDataSources(projectId).length > 0 || session.enabled_tool_ids.includes(e.tool_package_id),
+        );
     // Config F7: o cofre de segredos vive no main — o store consulta via callback para
     // excluir do turno ferramentas com config required faltante.
     return store.resolveSessionTools(session, systemEntries, toolSecretsSet);
@@ -471,6 +514,14 @@ export function createRealBackend(): Backend {
       .filter((dir): dir is string => !!dir);
   }
 
+  /** Pastas das skills habilitadas na sessão (toggle da aba Recursos, §12A.5). */
+  function sessionSkillDirs(session: Session): string[] {
+    const packages = store.listSkillPackages();
+    return session.enabled_skill_ids
+      .map((id) => packages.find((p) => p.skill_package_id === id && p.enabled)?.install_path)
+      .filter((dir): dir is string => !!dir);
+  }
+
   /** Commits serializados por projeto — duas sessões terminando turnos juntas não colidem. */
   const gitCommitQueue = new Map<string, Promise<unknown>>();
   function commitProjectTree(project: Project, message: string): Promise<GitCommitResult> {
@@ -560,21 +611,23 @@ export function createRealBackend(): Backend {
   function preflightAttachments(
     session: Session,
     input: SendMessageInput,
-    project: Project,
+    project: Project | null,
   ): { blockedScans: PromptInjectionScanResult[]; attachmentBlocks: Map<string, string> } {
     const attachmentBlocks = new Map<string, string>();
     const blockedScans: PromptInjectionScanResult[] = [];
     const attached = input.mentions.filter((m) => m.attach);
     if (attached.length === 0) return { blockedScans, attachmentBlocks };
+    // Avulsa: os anexos vivem no dir por sessão (importAttachedFiles) — mesmo guard de caminho.
+    const root = project ? project.root_path : standaloneSessionDir(session.session_id);
     const policy = effectivePromptInjectionPolicy({
       configuredMode: loadSettings().promptInjectionMode ?? DEFAULT_PROMPT_INJECTION_MODE,
-      projectSecrecy: project.secrecy_profile,
+      projectSecrecy: project?.secrecy_profile ?? null,
       inferencePath: session.inference_path,
       hasUntrustedContent: true,
     });
     for (const mention of attached) {
       const rel = mention.relative_path;
-      const res = readMention(project.root_path, rel);
+      const res = readMention(root, rel);
       if (!res.ok) {
         attachmentBlocks.set(rel, `### ${rel}\n(não foi possível ler: ${res.reason})`);
         continue;
@@ -685,41 +738,46 @@ export function createRealBackend(): Backend {
     const mentionsTabularData = input.mentions.some((m) => TABULAR_DATA_EXTS.some((ext) => m.relative_path.toLowerCase().endsWith(ext)));
     const needsDataGuidance =
       !isSystemDataPersona && !!project && (sessionHasDataTools(session, project.project_id) || mentionsTabularData);
+    // Ferramentas F7 da conversa avulsa (estudo skills/tools): resolvidas cedo porque também
+    // decidem a instrução de conteúdo não confiável (D6) e a rota (Pi vs. chat direto).
+    const standaloneTools = project ? [] : resolveToolsForSession(session, null);
     const piSystemExtras = [
       globalInstructions || null,
       projectInstructions || null,
-      // F8 §10.2 — o Pi lê @arquivo diretamente; instrução fixa marca anexos/arquivos
-      // do workspace como dados não confiáveis (mitigação enquanto não há encapsulamento).
-      hasAttachments || project ? PI_UNTRUSTED_CONTENT_INSTRUCTION : null,
+      // F8 §10.2 — o Pi lê @arquivo diretamente; instrução fixa marca anexos/arquivos do
+      // workspace como dados não confiáveis (mitigação enquanto não há encapsulamento).
+      // D6 — também quando uma conversa avulsa roda com ferramentas (ex.: rede) no turno.
+      hasAttachments || project || standaloneTools.length > 0 ? PI_UNTRUSTED_CONTENT_INSTRUCTION : null,
       activeBundles.length > 0 ? buildOkfNavigationInstructions(activeBundles) : null,
       handoff ? `Resumo de transição da conversa anterior:\n\n${handoff}` : null,
       persona?.system_prompt ?? null,
       needsDataGuidance ? DATA_ANALYSIS_GUIDANCE : null,
     ].filter((p): p is string => !!p);
+    // Skills do turno: persona ∪ toggles da sessão (aba Recursos, D5) — a sessão nasce
+    // semeada da persona/projeto, então isto também honra o que o usuário ligou depois.
+    const skillDirs = [...new Set([...(persona ? personaSkillDirs(persona) : []), ...sessionSkillDirs(session)])];
     const piPersona =
-      piSystemExtras.length > 0
-        ? { prompt: piSystemExtras.join('\n\n'), skillDirs: persona ? personaSkillDirs(persona) : [] }
+      piSystemExtras.length > 0 || skillDirs.length > 0
+        ? { prompt: piSystemExtras.join('\n\n'), skillDirs }
         : null;
     const messageId = uid('msg');
     const startedAt = new Date().toISOString();
     startedAtByMessage.set(messageId, startedAt);
     const path = session.inference_path;
 
-    // F8 — pré-flight de anexos antes de QUALQUER rota (Pi, Ollama, Server): scanneia
-    // cada @arquivo anexado; achado bloqueado aborta o turno sem chamar o modelo.
-    let attachmentBlocks: Map<string, string> | undefined;
-    if (project) {
-      const guard = preflightAttachments(session, input, project);
-      if (guard.blockedScans.length > 0) {
-        const note = buildBlockedNote(guard.blockedScans);
-        emit(sid, 'message', { message_id: messageId, role: 'assistant', streaming: false, model: session.model, inference_path: path });
-        emit(sid, 'message', { message_id: messageId, content: note });
-        persistAssistant(sid, messageId, note, session, personaHash);
-        emit(sid, 'done', { message_id: messageId });
-        return;
-      }
-      attachmentBlocks = guard.attachmentBlocks;
+    // F8 — pré-flight de anexos antes de QUALQUER rota (Pi, Ollama, Server), com ou sem
+    // projeto (avulsas anexam do dir por sessão): scanneia cada @arquivo anexado; achado
+    // bloqueado aborta o turno sem chamar o modelo.
+    const guard = preflightAttachments(session, input, project ?? null);
+    if (guard.blockedScans.length > 0) {
+      const note = buildBlockedNote(guard.blockedScans);
+      emit(sid, 'message', { message_id: messageId, role: 'assistant', streaming: false, model: session.model, inference_path: path });
+      emit(sid, 'message', { message_id: messageId, content: note });
+      persistAssistant(sid, messageId, note, session, personaHash);
+      emit(sid, 'done', { message_id: messageId });
+      return;
     }
+    const attachmentBlocks = guard.attachmentBlocks;
 
     // F11 — imagens coladas: última linha de defesa espelhando o bloqueio da UI. Nunca
     // envia silenciosamente nem degrada para texto quando a rota/modelo não suporta visão
@@ -785,27 +843,50 @@ export function createRealBackend(): Backend {
       return;
     }
 
-    if (path === 'pi_provider') {
-      if (!(await pi.canRunAgentic())) {
-        const note = '⚠️ Este modelo usa provedores autenticados do Pi, mas o Pi não está disponível. Verifique o PATH/instalação do Pi ou escolha um modelo local.';
-        emit(sid, 'message', { message_id: messageId, role: 'assistant', streaming: false, model: session.model, inference_path: path });
-        emit(sid, 'message', { message_id: messageId, content: note });
-        persistAssistant(sid, messageId, note, session, personaHash);
-        emit(sid, 'done', { message_id: messageId });
-        return;
-      }
+    // D1 (estudo skills/tools) — conversas avulsas também rodam pelo Pi sempre que a rota tem
+    // provedor lá (ollama/<model>, provedores autenticados, PLEIADES Server), ganhando
+    // ferramentas F7 e skills inclusive com modelos locais. Degradação honesta: LM Studio
+    // (sem provedor no Pi) e Pi indisponível caem no chat direto abaixo, sem ferramentas.
+    const lmStudioModel =
+      path === 'local_only' &&
+      (models.length > 0 ? models : await ensureModels()).find((m) => m.model_id === session.model)?.runtime === 'lm_studio';
+    const piEligible =
+      path === 'pi_provider' ||
+      (path === 'local_only' && !lmStudioModel) ||
+      (path === 'pleiades_server' && server.canServe());
+    if (piEligible && (await pi.canRunAgentic())) {
       try {
+        artifactsBySession.set(sid, []);
         activeStops.set(sid, () => pi.stopGeneration(sid));
-        await pi.run(session, input, null, messageId, (text) => persistAssistant(sid, messageId, text, session, personaHash), piPersona);
+        await pi.run(
+          session,
+          input,
+          null,
+          messageId,
+          (text) => persistAssistant(sid, messageId, text, session, personaHash),
+          piPersona,
+          standaloneTools,
+        );
       } catch (err) {
-        const note = `⚠️ Falha ao executar provedor autenticado do Pi: ${(err as Error).message}`;
+        const note = `⚠️ Falha ao executar esta conversa pelo Pi: ${(err as Error).message}`;
         emit(sid, 'message', { message_id: messageId, role: 'assistant', streaming: false, model: session.model, inference_path: path });
         emit(sid, 'message', { message_id: messageId, content: note });
         persistAssistant(sid, messageId, note, session, personaHash);
         emit(sid, 'done', { message_id: messageId });
       } finally {
         activeStops.delete(sid);
+        artifactsBySession.delete(sid);
       }
+      return;
+    }
+
+    if (path === 'pi_provider') {
+      // Provedor autenticado só existe via Pi — sem fallback possível.
+      const note = '⚠️ Este modelo usa provedores autenticados do Pi, mas o Pi não está disponível. Verifique o PATH/instalação do Pi ou escolha um modelo local.';
+      emit(sid, 'message', { message_id: messageId, role: 'assistant', streaming: false, model: session.model, inference_path: path });
+      emit(sid, 'message', { message_id: messageId, content: note });
+      persistAssistant(sid, messageId, note, session, personaHash);
+      emit(sid, 'done', { message_id: messageId });
       return;
     }
 
@@ -1515,7 +1596,16 @@ export function createRealBackend(): Backend {
       return store.updateSession(sessionId, patch);
     },
     async deleteSession(sessionId): Promise<void> {
+      const session = store.getSession(sessionId);
       store.deleteSession(sessionId);
+      // Higiene: o dir por sessão da avulsa (anexos + imagens coladas) morre com a sessão.
+      if (session && !session.project_id) {
+        try {
+          rmSync(joinPath(standaloneLegacyRoot(), sessionId), { recursive: true, force: true });
+        } catch {
+          /* best-effort */
+        }
+      }
     },
 
     async getMessages(sessionId): Promise<ChatMessage[]> {
@@ -1590,6 +1680,52 @@ export function createRealBackend(): Backend {
       };
     },
 
+    async importAttachedFiles(sessionId: string, absolutePaths: string[]): Promise<FileMention[]> {
+      const session = store.getSession(sessionId);
+      if (!session) throw new Error('Conversa não encontrada.');
+      if (session.project_id) {
+        throw new Error('Conversas de projeto anexam arquivos do próprio workspace (botões @/+).');
+      }
+      const sessionDir = standaloneSessionDir(sessionId);
+      const destDir = joinPath(sessionDir, ATTACHMENTS_DIRNAME);
+      mkdirSync(destDir, { recursive: true });
+      const out: FileMention[] = [];
+      for (const abs of absolutePaths) {
+        const stat = statSync(abs);
+        if (!stat.isFile()) throw new Error(`"${basename(abs)}" não é um arquivo.`);
+        if (stat.size > ATTACHED_FILE_MAX_BYTES) {
+          const mb = (stat.size / (1024 * 1024)).toFixed(1);
+          const maxMb = Math.round(ATTACHED_FILE_MAX_BYTES / (1024 * 1024));
+          throw new Error(`"${basename(abs)}" tem ${mb} MB — o limite por anexo é ${maxMb} MB.`);
+        }
+        // Colisão de nome: sufixo incremental antes da extensão ("relatorio (2).pdf").
+        const safe = sanitizeAttachmentName(basename(abs));
+        const ext = extname(safe);
+        const stem = ext ? safe.slice(0, -ext.length) : safe;
+        let fileName = safe;
+        for (let i = 2; existsSync(joinPath(destDir, fileName)); i += 1) {
+          fileName = `${stem} (${i})${ext}`;
+        }
+        copyFileSync(abs, joinPath(destDir, fileName));
+        const bytes = readFileSync(joinPath(destDir, fileName));
+        const relative_path = `${ATTACHMENTS_DIRNAME}/${fileName}`;
+        store.pushAudit(
+          'attachment.import',
+          `Arquivo "${fileName}" copiado para a conversa avulsa (${stat.size} bytes)`,
+          'info',
+        );
+        out.push({
+          file_id: uid('att'),
+          label: `@${fileName}`,
+          relative_path,
+          hash: sha256Hex(bytes.toString('base64')),
+          size_bytes: stat.size,
+          attach: true,
+        });
+      }
+      return out;
+    },
+
     async discardPastedImage(imageId: string, origin?: { session_id: string; relative_path: string }): Promise<void> {
       let abs = pastedImageAbsPaths.get(imageId);
       pastedImageAbsPaths.delete(imageId);
@@ -1599,10 +1735,15 @@ export function createRealBackend(): Backend {
         const session = store.getSession(origin.session_id);
         const rel = origin.relative_path;
         if (session && rel.trim() && !rel.includes('\0')) {
-          const base = resolvePath(pastedImageBase(session).baseDir);
-          const target = resolvePath(base, rel);
-          const relCheck = relativePathFs(base, target);
-          if (relCheck && !relCheck.startsWith('..') && !isAbsolute(relCheck)) abs = target;
+          for (const baseDir of pastedImageBaseDirs(session)) {
+            const base = resolvePath(baseDir);
+            const target = resolvePath(base, rel);
+            const relCheck = relativePathFs(base, target);
+            if (relCheck && !relCheck.startsWith('..') && !isAbsolute(relCheck) && existsSync(target)) {
+              abs = target;
+              break;
+            }
+          }
         }
       }
       if (!abs) return;
@@ -1618,19 +1759,21 @@ export function createRealBackend(): Backend {
       const session = store.getSession(sessionId);
       if (!session) return null;
       if (!relativePath.trim() || relativePath.includes('\0')) return null;
-      const { baseDir } = pastedImageBase(session);
-      const base = resolvePath(baseDir);
-      const target = resolvePath(base, relativePath);
-      const rel = relativePathFs(base, target);
-      if (!rel || rel.startsWith('..') || isAbsolute(rel)) return null;
-      const ext = target.slice(target.lastIndexOf('.') + 1).toLowerCase();
-      const mime = IMAGE_MIME_BY_EXT[ext];
-      if (!mime) return null;
-      try {
-        return `data:${mime};base64,${readFileSync(target).toString('base64')}`;
-      } catch {
-        return null;
+      for (const baseDir of pastedImageBaseDirs(session)) {
+        const base = resolvePath(baseDir);
+        const target = resolvePath(base, relativePath);
+        const rel = relativePathFs(base, target);
+        if (!rel || rel.startsWith('..') || isAbsolute(rel)) continue;
+        const ext = target.slice(target.lastIndexOf('.') + 1).toLowerCase();
+        const mime = IMAGE_MIME_BY_EXT[ext];
+        if (!mime) return null;
+        try {
+          return `data:${mime};base64,${readFileSync(target).toString('base64')}`;
+        } catch {
+          /* não está nesta base — tenta a próxima (legado) */
+        }
       }
+      return null;
     },
 
     async stopGeneration(sessionId: string): Promise<void> {

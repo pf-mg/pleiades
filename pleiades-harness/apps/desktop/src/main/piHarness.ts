@@ -207,15 +207,16 @@ export class PiHarness {
     await ensurePleiadesServerProvider(session);
 
     const command = this.commandLabel();
-    const args = piArgs(session, input, !!project, persona);
-    const cwd = project ? resolveRoot(project.root_path) : standaloneCwd();
+    const args = piArgs(session, input, !!project, persona, project ? [] : (tools ?? []).map((t) => t.name));
+    const cwd = project ? resolveRoot(project.root_path) : standaloneSessionDir(session.session_id);
 
-    // F7 — ferramentas por sessão: o registro é regravado a cada turno (mesmo vazio,
-    // para não ressuscitar ferramentas desabilitadas) e o shim o lê via env var.
+    // F7 — ferramentas por sessão (com projeto OU avulsa): o registro é regravado a cada
+    // turno (mesmo vazio, para não ressuscitar ferramentas desabilitadas) e o shim o lê
+    // via env var. Em avulsa, o workspace_root das ferramentas é o cwd por sessão.
     const extraEnv: NodeJS.ProcessEnv = {};
     let approvalWatcher: ToolApprovalWatcher | null = null;
     const turnApprovalIds = new Set<string>();
-    if (project) {
+    {
       ensureToolsExtension();
       extraEnv.PLEIADES_TOOLS_REGISTRY = writeSessionToolRegistry(session.session_id, cwd, tools ?? []);
       // F7 Fase 3 — gates de escrita/rede: o shim pede aprovação por arquivos neste dir;
@@ -252,24 +253,26 @@ export class PiHarness {
           command: null,
         });
       });
-      // F4 — ferramentas de análise: o subprocess read-only precisa do DuckDB do projeto e do
-      // caminho absoluto do módulo nativo (o shim repassa toda variável PLEIADES_*).
-      extraEnv.PLEIADES_ANALYSIS_DB = analysisDbPath(project.project_id);
-      try {
-        extraEnv.PLEIADES_DUCKDB_MODULE = duckdbModuleDir();
-      } catch (err) {
-        writePiDebug(`duckdbModuleDir indisponível: ${(err as Error).message}`);
+      if (project) {
+        // F4 — ferramentas de análise (só com projeto, D3): o subprocess read-only precisa do
+        // DuckDB do projeto e do caminho absoluto do módulo nativo (o shim repassa PLEIADES_*).
+        extraEnv.PLEIADES_ANALYSIS_DB = analysisDbPath(project.project_id);
+        try {
+          extraEnv.PLEIADES_DUCKDB_MODULE = duckdbModuleDir();
+        } catch (err) {
+          writePiDebug(`duckdbModuleDir indisponível: ${(err as Error).message}`);
+        }
+        // F4 Fase 3 — limites de análise configuráveis (settings.json); os scripts .mjs caem
+        // nos mesmos defaults se a env var não vier definida.
+        const analysisSettings = loadSettings();
+        extraEnv.PLEIADES_ANALYSIS_ROW_LIMIT = String(analysisSettings.analysisRowLimit ?? DEFAULT_ANALYSIS_ROW_LIMIT);
+        extraEnv.PLEIADES_ANALYSIS_SAMPLE_LIMIT = String(
+          analysisSettings.analysisSampleLimit ?? DEFAULT_ANALYSIS_SAMPLE_LIMIT,
+        );
+        extraEnv.PLEIADES_ANALYSIS_TIMEOUT_MS = String(
+          1000 * (analysisSettings.analysisTimeoutSeconds ?? DEFAULT_ANALYSIS_TIMEOUT_SECONDS),
+        );
       }
-      // F4 Fase 3 — limites de análise configuráveis (settings.json); os scripts .mjs caem
-      // nos mesmos defaults se a env var não vier definida.
-      const analysisSettings = loadSettings();
-      extraEnv.PLEIADES_ANALYSIS_ROW_LIMIT = String(analysisSettings.analysisRowLimit ?? DEFAULT_ANALYSIS_ROW_LIMIT);
-      extraEnv.PLEIADES_ANALYSIS_SAMPLE_LIMIT = String(
-        analysisSettings.analysisSampleLimit ?? DEFAULT_ANALYSIS_SAMPLE_LIMIT,
-      );
-      extraEnv.PLEIADES_ANALYSIS_TIMEOUT_MS = String(
-        1000 * (analysisSettings.analysisTimeoutSeconds ?? DEFAULT_ANALYSIS_TIMEOUT_SECONDS),
-      );
       // F7 — ferramentas que chamam o OpenRouter diretamente (ex.: gerar_imagem) recebem a
       // chave já configurada em Ajustes via env PLEIADES_* (o shim repassa ao subprocess).
       // O Pi em si já lê essa chave do auth.json, então não há exposição nova no spawn;
@@ -498,7 +501,13 @@ export interface PiPersonaContext {
   skillDirs: string[];
 }
 
-function piArgs(session: Session, input: SendMessageInput, projectScoped: boolean, persona: PiPersonaContext | null): string[] {
+function piArgs(
+  session: Session,
+  input: SendMessageInput,
+  projectScoped: boolean,
+  persona: PiPersonaContext | null,
+  standaloneToolNames: string[] = [],
+): string[] {
   // Pi 0.74.x has no --session-id/--name/--approve flags. We give each PLEIADES
   // session its own session-dir so Pi stores its .jsonl there, and resume it with
   // --continue on later turns. In --print mode Pi runs tools without any approval
@@ -509,12 +518,21 @@ function piArgs(session: Session, input: SendMessageInput, projectScoped: boolea
     args.push('--continue');
   }
   if (!projectScoped) {
-    args.push('--no-tools', '--no-context-files');
+    // Conversa avulsa: sem AGENTS.md/CLAUDE.md e sem as tools nativas do Pi (bash/write/edit) —
+    // só a allowlist com as ferramentas F7 habilitadas na sessão e `read` quando há skills
+    // (o modelo lê o SKILL.md do disco). Sem nada habilitado, mantém o corte antigo.
+    args.push('--no-context-files');
+    const skillCount = persona?.skillDirs.length ?? 0;
+    const allow = [...(skillCount > 0 ? ['read'] : []), ...standaloneToolNames];
+    if (allow.length === 0) args.push('--no-tools');
+    else args.push('--tools', allow.join(','));
+    // Skills só por opt-in explícito (persona/sessão) — nunca por descoberta do disco.
+    if (skillCount === 0) args.push('--no-skills');
   }
   if (persona) {
     // O system prompt do Pi é reconstruído a cada execução, então a flag precisa ir em
     // TODO turno (inclusive com --continue) — stateless, nada gravado em disco (F1 §4.1).
-    args.push('--append-system-prompt', persona.prompt);
+    if (persona.prompt) args.push('--append-system-prompt', persona.prompt);
     if (persona.skillDirs.length > 0) {
       // Com persona ativa valem só as skills dela: desliga a descoberta e carrega as
       // pastas explicitamente (--skill é aditivo mesmo com --no-skills).
@@ -549,8 +567,18 @@ function modelForPi(session: Session): string | null {
   return null;
 }
 
-function standaloneCwd(): string {
-  const dir = join(homedir(), '.pleiades', 'pi-standalone');
+/** Raiz antiga (compartilhada) das conversas avulsas — mantida para ler imagens antigas. */
+export function standaloneLegacyRoot(): string {
+  return join(homedir(), '.pleiades', 'pi-standalone');
+}
+
+/**
+ * Cwd do Pi por conversa avulsa (D2 do estudo skills/tools): diretório isolado por sessão,
+ * que também é o workspace_root das ferramentas F7 — o gate de escrita e o bloqueio de
+ * caminhos do shim valem contra ele, sem vazar entre conversas.
+ */
+export function standaloneSessionDir(sessionId: string): string {
+  const dir = join(standaloneLegacyRoot(), sessionId);
   mkdirSync(dir, { recursive: true });
   return dir;
 }

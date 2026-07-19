@@ -58,6 +58,25 @@ export function ContextPanel({
   );
 }
 
+/**
+ * Painel de contexto da conversa avulsa (estudo skills/tools): sem workspace não há
+ * Arquivos/Git/Dados — só a aba Recursos, com os toggles de skills e ferramentas da sessão.
+ */
+export function StandaloneContextPanel(): JSX.Element {
+  return (
+    <section className="context">
+      <div className="ctx-tabs">
+        <button className="ctx-tab" data-active title="Recursos — skills e ferramentas desta conversa">
+          <Package size={14} /> <span className="ctx-tab-label">Recursos</span>
+        </button>
+      </div>
+      <div className="ctx-body">
+        <RecursosTab />
+      </div>
+    </section>
+  );
+}
+
 function Tabs({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => void }): JSX.Element {
   const items: { id: Tab; label: string; title?: string; Icon: typeof FileIcon }[] = [
     { id: 'arquivos', label: 'Arquivos', Icon: FolderOpen },
@@ -460,7 +479,7 @@ const PROJECT_FIELD_BY_KIND: Record<SkillPackage['kind'], keyof Pick<Project, 'd
  * mesma mecânica de herança projeto → thread das abas antigas, agora em duas seções
  * com um refresh único que recarrega skills e ferramentas.
  */
-function RecursosTab({ project }: { project: Project }): JSX.Element {
+function RecursosTab({ project }: { project?: Project }): JSX.Element {
   const { refreshSkills, refreshTools } = useApp();
   const [refreshing, setRefreshing] = useState(false);
   const [query, setQuery] = useState('');
@@ -546,7 +565,7 @@ function matchesQuery(query: string, ...fields: (string | undefined)[]): boolean
   return fields.some((f) => f?.toLowerCase().includes(q));
 }
 
-function SkillsSection({ project, filter = '' }: { project: Project; filter?: string }): JSX.Element {
+function SkillsSection({ project, filter = '' }: { project?: Project; filter?: string }): JSX.Element {
   const { skills, patchSession } = useApp();
   const session = useActiveSession();
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -584,7 +603,7 @@ function SkillsSection({ project, filter = '' }: { project: Project; filter?: st
         <p style={{ color: 'var(--faint)', fontSize: 11.5, lineHeight: 1.5 }}>Nenhuma skill encontrada com esse termo.</p>
       )}
       {visible.map((sk) => {
-        const inherited = (project[PROJECT_FIELD_BY_KIND[sk.kind]] as string[]).includes(sk.skill_package_id);
+        const inherited = !!project && (project[PROJECT_FIELD_BY_KIND[sk.kind]] as string[]).includes(sk.skill_package_id);
         const enabled = !!session && session[SESSION_FIELD_BY_KIND[sk.kind]].includes(sk.skill_package_id);
         const overridden = !!session && enabled !== inherited;
         const disabled = !session || busyId === sk.skill_package_id || !sk.enabled;
@@ -777,7 +796,7 @@ function DadosTab({ project, files }: { project: Project; files: WorkspaceFile[]
 }
 
 /** F7 — ferramentas instaladas: herança do projeto + sobrescrita por thread (como SkillsSection). */
-function ToolsSection({ project, filter = '' }: { project: Project; filter?: string }): JSX.Element {
+function ToolsSection({ project, filter = '' }: { project?: Project; filter?: string }): JSX.Element {
   const { tools, patchSession } = useApp();
   const session = useActiveSession();
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -814,7 +833,7 @@ function ToolsSection({ project, filter = '' }: { project: Project; filter?: str
         <p style={{ color: 'var(--faint)', fontSize: 11.5, lineHeight: 1.5 }}>Nenhuma ferramenta encontrada com esse termo.</p>
       )}
       {visibleTools.map((tool) => {
-        const inherited = project.default_tool_ids.includes(tool.tool_package_id);
+        const inherited = !!project && project.default_tool_ids.includes(tool.tool_package_id);
         const enabled = !!session && session.enabled_tool_ids.includes(tool.tool_package_id);
         const overridden = !!session && enabled !== inherited;
         const disabled = !session || busyId === tool.tool_package_id || !tool.enabled;
@@ -866,20 +885,24 @@ function ToolsSection({ project, filter = '' }: { project: Project; filter?: str
         );
       })}
 
-      <button
-        type="button"
-        className="ctx-section-title eyebrow"
-        style={{ marginTop: 14, display: 'flex', gap: 4, alignItems: 'center', background: 'none', border: 0, padding: 0, cursor: 'pointer' }}
-        onClick={() => setShowNative((v) => !v)}
-        aria-expanded={showNative}
-      >
-        <ChevronRight
-          size={12}
-          style={{ transform: showNative ? 'rotate(90deg)' : 'none', transition: 'transform .2s' }}
-        />
-        Ferramentas do Pi (nativas) — perfil {profileLabel(project.permission_profile)}
-      </button>
-      {showNative && <NativeToolsList project={project} />}
+      {project && (
+        <>
+          <button
+            type="button"
+            className="ctx-section-title eyebrow"
+            style={{ marginTop: 14, display: 'flex', gap: 4, alignItems: 'center', background: 'none', border: 0, padding: 0, cursor: 'pointer' }}
+            onClick={() => setShowNative((v) => !v)}
+            aria-expanded={showNative}
+          >
+            <ChevronRight
+              size={12}
+              style={{ transform: showNative ? 'rotate(90deg)' : 'none', transition: 'transform .2s' }}
+            />
+            Ferramentas do Pi (nativas) — perfil {profileLabel(project.permission_profile)}
+          </button>
+          {showNative && <NativeToolsList project={project} />}
+        </>
+      )}
 
       <p style={{ color: 'var(--faint)', fontSize: 11.5, marginTop: 12, lineHeight: 1.5, display: 'flex', gap: 6 }}>
         <ShieldCheck size={14} style={{ flexShrink: 0, marginTop: 1 }} />

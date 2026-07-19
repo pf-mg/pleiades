@@ -1978,6 +1978,12 @@ export interface PleiadesClient {
    */
   savePastedImage(sessionId: string, bytesBase64: string, mimeType: string): Promise<ImageAttachment>;
   /**
+   * Conversa avulsa — importa arquivos escolhidos no diálogo do SO copiando-os para
+   * `attachments/` no diretório da sessão (o workspace sandbox da avulsa); devolve as
+   * menções já com `attach: true`. Sessões de projeto usam o workspace normal (@/+).
+   */
+  importAttachedFiles(sessionId: string, absolutePaths: string[]): Promise<FileMention[]>;
+  /**
    * F11 — remove do disco uma imagem colada ainda não enviada (chip removido antes do envio).
    * `origin` permite localizar o arquivo quando a imagem veio de um rascunho restaurado após
    * reinício do app (o mapa em memória image_id→path não sobrevive entre execuções).

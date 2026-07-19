@@ -18,6 +18,7 @@ import {
   buildBatchItemPrompt,
   buildBatchSummaryTexts,
   type ChatMessage,
+  type FileMention,
   continuationTitle,
   resolveBatchInputFiles,
   type Routine,
@@ -601,6 +602,24 @@ export function createBackend(): Backend {
         source: 'clipboard',
         created_at: new Date().toISOString(),
       };
+    },
+    // Anexos de avulsa: no preview não há diálogo nativo nem disco — devolve menções
+    // sintéticas para exercitar chips/contrato quando chamado programaticamente.
+    async importAttachedFiles(sessionId, absolutePaths): Promise<FileMention[]> {
+      const session = store.getSession(sessionId);
+      if (!session) throw new Error('Conversa não encontrada.');
+      if (session.project_id) throw new Error('Conversas de projeto anexam arquivos do próprio workspace (botões @/+).');
+      return absolutePaths.map((abs) => {
+        const name = abs.split('/').pop() || 'arquivo';
+        return {
+          file_id: uid('att'),
+          label: `@${name}`,
+          relative_path: `attachments/${name}`,
+          hash: null,
+          size_bytes: null,
+          attach: true,
+        };
+      });
     },
     async discardPastedImage(imageId): Promise<void> {
       const rel = mockPastedImagePathById.get(imageId);
