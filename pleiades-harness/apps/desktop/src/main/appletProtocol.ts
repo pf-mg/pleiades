@@ -18,7 +18,9 @@ export const APPLET_SCHEME = 'pleiades-applet';
  */
 export const APPLET_CSP = [
   "default-src 'none'",
-  "script-src 'self' 'unsafe-inline'",
+  // wasm-unsafe-eval: o pdf.js embarcado em applets usa WebAssembly para decodificar
+  // algumas imagens (JPEG2000); segue sem eval de JS e sem rede.
+  "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
   "media-src 'self' data: blob:",

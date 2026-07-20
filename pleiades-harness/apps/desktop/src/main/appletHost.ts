@@ -207,7 +207,10 @@ function appletSession(appletId: string): Session {
     // Defesa em profundidade além da CSP: qualquer request cujo esquema não seja o do
     // applet (http, https, ws, file, devtools à parte) é cancelado na session.
     ses.webRequest.onBeforeRequest((details, callback) => {
-      callback({ cancel: !details.url.startsWith(`${APPLET_SCHEME}://`) });
+      // blob: é local ao próprio renderer (mídia montada a partir do bridge);
+      // rede de verdade (http/https/ws/file) segue negada.
+      const ok = details.url.startsWith(`${APPLET_SCHEME}://`) || details.url.startsWith('blob:');
+      callback({ cancel: !ok });
     });
     ses.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
   }

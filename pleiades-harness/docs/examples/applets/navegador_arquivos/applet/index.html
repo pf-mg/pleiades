@@ -46,6 +46,11 @@
       background: var(--pleiades-panel, #fbf9f2);
     }
     #midia audio { width: 100%; margin-top: 4px; }
+    #midia canvas {
+      display: block; width: 100%; margin: 0 0 10px;
+      border: 1px solid var(--pleiades-line-soft, #e6dfce);
+      border-radius: var(--pleiades-r-md, 10px); background: #fff;
+    }
     /* Markdown renderizado */
     #md-toggle {
       margin-top: 10px; padding: 3px 10px; font: inherit; font-size: 12px; cursor: pointer;
@@ -143,6 +148,7 @@
       '.mp4': 'video/mp4', '.webm': 'video/webm', '.m4v': 'video/mp4', '.mov': 'video/quicktime',
       '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.oga': 'audio/ogg',
       '.m4a': 'audio/mp4', '.aac': 'audio/aac', '.flac': 'audio/flac',
+      '.pdf': 'application/pdf',
     };
     const NOTAS_ARQ = 'anotacoes-do-navegador.md';
     let ativo = null;
@@ -158,6 +164,7 @@
     }
     function tipoDe(nome) {
       const ext = extDe(nome);
+      if (ext === '.pdf') return 'pdf';
       const mime = MEDIA_MIME[ext];
       if (mime) return mime.split('/')[0]; // image | video | audio
       if (TEXT_EXTS.includes(ext)) return 'text';
@@ -168,13 +175,44 @@
       if (n < 1024 * 1024) return Math.round(n / 1024) + ' KB';
       return (n / (1024 * 1024)).toFixed(1) + ' MB';
     }
-    function base64ParaBlobUrl(base64, mime) {
+    function base64ParaBytes(base64) {
       const bin = atob(base64);
       const bytes = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-      const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
+      return bytes;
+    }
+    function base64ParaBlobUrl(base64, mime) {
+      const url = URL.createObjectURL(new Blob([base64ParaBytes(base64)], { type: mime }));
       blobUrls.push(url);
       return url;
+    }
+
+    // PDF: o viewer nativo do Chromium não funciona em sessions particionadas do
+    // Electron, então o applet embarca o pdf.js (vendor/, Apache-2.0) e desenha as
+    // páginas em canvas — tudo local, dentro da CSP da sala de vidro.
+    let pdfjsLib = null;
+    let pdfAberto = null;
+    async function renderPdf(bytes, container) {
+      if (!pdfjsLib) {
+        pdfjsLib = await import('./vendor/pdf.min.mjs');
+        pdfjsLib.GlobalWorkerOptions.workerSrc = './vendor/pdf.worker.min.mjs';
+      }
+      if (pdfAberto) { pdfAberto.destroy().catch(() => {}); }
+      const doc = await pdfjsLib.getDocument({ data: bytes }).promise;
+      pdfAberto = doc;
+      const larguraCss = Math.max(320, container.clientWidth || 640);
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      for (let p = 1; p <= doc.numPages; p++) {
+        const page = await doc.getPage(p);
+        const base = page.getViewport({ scale: 1 });
+        const viewport = page.getViewport({ scale: (larguraCss / base.width) * dpr });
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.floor(viewport.width);
+        canvas.height = Math.floor(viewport.height);
+        container.appendChild(canvas);
+        await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+      }
+      return doc.numPages;
     }
     function limparViewer() {
       for (const u of blobUrls) URL.revokeObjectURL(u);
@@ -425,15 +463,22 @@
       ativo = btn; btn.dataset.active = 'true';
       const tipo = tipoDe(rel);
       try {
-        if (tipo === 'image' || tipo === 'video' || tipo === 'audio') {
+        if (tipo === 'image' || tipo === 'video' || tipo === 'audio' || tipo === 'pdf') {
           const r = await window.pleiades.workspace.readBinary(rel);
-          const url = base64ParaBlobUrl(r.base64, MEDIA_MIME[extDe(rel)]);
-          const el = document.createElement(tipo === 'image' ? 'img' : tipo);
-          if (tipo !== 'image') el.controls = true;
-          else el.alt = rel;
-          el.src = url;
-          $('midia').appendChild(el);
-          status.textContent = rel + ' — ' + fmtBytes(r.size_bytes);
+          if (tipo === 'pdf') {
+            status.textContent = 'Renderizando ' + rel + '…';
+            const paginas = await renderPdf(base64ParaBytes(r.base64), $('midia'));
+            status.textContent = rel + ' — ' + fmtBytes(r.size_bytes) + ', ' + paginas +
+              (paginas === 1 ? ' página' : ' páginas');
+          } else {
+            const url = base64ParaBlobUrl(r.base64, MEDIA_MIME[extDe(rel)]);
+            const el = document.createElement(tipo === 'image' ? 'img' : tipo);
+            if (tipo !== 'image') el.controls = true;
+            else el.alt = rel;
+            el.src = url;
+            $('midia').appendChild(el);
+            status.textContent = rel + ' — ' + fmtBytes(r.size_bytes);
+          }
         } else {
           const r = await window.pleiades.workspace.read(rel);
           if (extDe(rel) === '.md') {
