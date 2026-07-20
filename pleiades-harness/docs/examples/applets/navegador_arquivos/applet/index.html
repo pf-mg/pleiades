@@ -84,6 +84,14 @@
     }
     #md-view pre { margin: 0.6em 0; }
     #md-view pre code { background: none; padding: 0; }
+    .md-table-wrap { overflow-x: auto; margin: 0.7em 0; }
+    #md-view table { border-collapse: collapse; font-size: 0.95em; }
+    #md-view th, #md-view td {
+      border: 1px solid var(--pleiades-line, #d8d0bd); padding: 5px 10px;
+      text-align: left; vertical-align: top;
+    }
+    #md-view th { background: rgba(0, 0, 0, 0.04); font-weight: 600; }
+    #md-view tbody tr:nth-child(even) td { background: rgba(0, 0, 0, 0.02); }
     #md-view hr { border: 0; border-top: 1px solid var(--pleiades-line, #d8d0bd); margin: 1em 0; }
     #md-view img {
       max-width: 100%; border-radius: var(--pleiades-r-md, 10px);
@@ -404,6 +412,46 @@
           const li = document.createElement('li');
           mdInline(m[2], li, dirBase);
           lista.el.appendChild(li);
+        } else if (
+          /^\s*\|.*\|\s*$/.test(linha) && i + 1 < linhas.length &&
+          /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?\s*$/.test(linhas[i + 1])
+        ) {
+          fechaLista();
+          const separaCelulas = (l) =>
+            l.trim().replace(/^\|/, '').replace(/\|$/, '')
+              .split('|').map((c) => c.trim());
+          const aligns = separaCelulas(linhas[i + 1]).map((c) =>
+            /^:-+:$/.test(c) ? 'center' : /^-+:$/.test(c) ? 'right' : null);
+          const table = document.createElement('table');
+          const thead = document.createElement('thead');
+          const trh = document.createElement('tr');
+          separaCelulas(linha).forEach((cel, ci) => {
+            const th = document.createElement('th');
+            if (aligns[ci]) th.style.textAlign = aligns[ci];
+            mdInline(cel, th, dirBase);
+            trh.appendChild(th);
+          });
+          thead.appendChild(trh);
+          table.appendChild(thead);
+          const tbody = document.createElement('tbody');
+          i += 2; // pula cabeçalho + linha separadora
+          while (i < linhas.length && /^\s*\|.*\|\s*$/.test(linhas[i])) {
+            const tr = document.createElement('tr');
+            separaCelulas(linhas[i]).forEach((cel, ci) => {
+              const td = document.createElement('td');
+              if (aligns[ci]) td.style.textAlign = aligns[ci];
+              mdInline(cel, td, dirBase);
+              tr.appendChild(td);
+            });
+            tbody.appendChild(tr);
+            i++;
+          }
+          table.appendChild(tbody);
+          const wrap = document.createElement('div');
+          wrap.className = 'md-table-wrap';
+          wrap.appendChild(table);
+          container.appendChild(wrap);
+          continue;
         } else if (linha.trim() === '') {
           fechaLista();
         } else {
@@ -411,7 +459,7 @@
           const corpo = [linha];
           while (
             i + 1 < linhas.length && linhas[i + 1].trim() !== '' &&
-            !/^(#{1,4}\s|```|>|\s*([-*+]|\d+[.)])\s)/.test(linhas[i + 1])
+            !/^(#{1,4}\s|```|>|\s*([-*+]|\d+[.)])\s|\s*\|.*\|\s*$)/.test(linhas[i + 1])
           ) { corpo.push(linhas[i + 1]); i++; }
           const p = document.createElement('p');
           mdInline(corpo.join(' '), p, dirBase);

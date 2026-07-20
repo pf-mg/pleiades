@@ -55,7 +55,7 @@ import {
 } from '@pleiades/contracts';
 import { ModelInventory, seedSystemStatus } from '@pleiades/core';
 import { HarnessAdapter } from '@pleiades/harness-adapter';
-import { ProjectStore, uid } from '@pleiades/project-store';
+import { ProjectStore, buildMethodAnnex, methodAnnexFilename, uid } from '@pleiades/project-store';
 
 export interface Backend extends PleiadesClient {
   /** Raw event tap for the IPC bridge to forward to the renderer. */
@@ -456,6 +456,24 @@ export function createBackend(): Backend {
         last_commit_at: new Date().toISOString(),
       });
       return { hash: state.last_commit_hash!, files };
+    },
+    // Mock do preview: gera o Markdown mas não grava arquivo (sem workspace real no browser).
+    async generateMethodAnnex(projectId: string): Promise<{ relative_path: string; markdown: string }> {
+      const project = store.listProjects().find((p) => p.project_id === projectId);
+      if (!project) throw new Error('Projeto não encontrado.');
+      const generatedAt = new Date().toISOString();
+      const markdown = buildMethodAnnex({
+        project,
+        sessions: store
+          .listSessions()
+          .filter((s) => s.project_id === projectId)
+          .map((session) => ({ session, messages: store.getMessages(session.session_id) })),
+        dataSources: store.listDataSources(projectId),
+        audit: store.listAuditEvents(),
+        git: store.getGitState(projectId),
+        generatedAt,
+      });
+      return { relative_path: methodAnnexFilename(generatedAt), markdown };
     },
     async listWorkspaceFiles(projectId: string): Promise<WorkspaceFile[]> {
       return store.listWorkspaceFiles(projectId);

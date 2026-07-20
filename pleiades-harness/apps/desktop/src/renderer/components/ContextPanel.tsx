@@ -50,7 +50,12 @@ export function ContextPanel({
       </div>
       <div className="ctx-body">
         {tab === 'arquivos' && <FilesTab files={files} project={project} onRefresh={onRefreshFiles} />}
-        {tab === 'git' && <GitTab git={git} project={project} onChanged={setGit} />}
+        {tab === 'git' && (
+          <>
+            <GitTab git={git} project={project} onChanged={setGit} />
+            <MethodAnnexCard project={project} onGenerated={onRefreshFiles} />
+          </>
+        )}
         {tab === 'dados' && <DadosTab project={project} files={files} />}
         {tab === 'recursos' && <RecursosTab project={project} />}
       </div>
@@ -457,6 +462,56 @@ function GitTab({
         )}
         <b>push</b>, rebase e reset exigem confirmação explícita.
       </p>
+    </div>
+  );
+}
+
+/**
+ * Anexo de Método (§5.1 de propostas-servidores-publicos.md): compila os registros do
+ * projeto num relatório de reprodutibilidade Markdown gravado no workspace. Vive na aba
+ * Git porque é a face editorial da mesma trilha de governança.
+ */
+function MethodAnnexCard({
+  project,
+  onGenerated,
+}: {
+  project: Project;
+  onGenerated?: () => void | Promise<void>;
+}): JSX.Element {
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const generate = async (): Promise<void> => {
+    setBusy(true);
+    setError(null);
+    setResult(null);
+    try {
+      const { relative_path } = await getClient().generateMethodAnnex(project.project_id);
+      setResult(relative_path);
+      await onGenerated?.();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="card" style={{ marginTop: 12 }}>
+      <p style={{ fontSize: 12.5, lineHeight: 1.5, color: 'var(--muted)', marginBottom: 8 }}>
+        <b>Anexo de Método</b> — relatório de reprodutibilidade do projeto: modelos e rotas usados,
+        arquivos referenciados (com hash), consultas SQL e trilha de auditoria, em Markdown no workspace.
+      </p>
+      <button className="btn subtle sm" style={{ width: '100%' }} disabled={busy} onClick={() => void generate()}>
+        <ShieldCheck size={14} /> {busy ? 'Gerando…' : 'Gerar anexo de método'}
+      </button>
+      {result && (
+        <p style={{ color: 'var(--green)', fontSize: 12, marginTop: 8 }}>
+          Gerado em <span className="mono">{result}</span>.
+        </p>
+      )}
+      {error && <p style={{ color: 'var(--red, #b3462f)', fontSize: 12, marginTop: 8 }}>{error}</p>}
     </div>
   );
 }
