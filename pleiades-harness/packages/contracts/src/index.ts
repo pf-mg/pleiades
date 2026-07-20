@@ -1955,6 +1955,12 @@ export interface PleiadesClient {
   gitInit(projectId: string): Promise<GitProjectState | null>;
   /** Commit manual de todas as alterações da árvore ("Revisar e commitar" na aba Git). */
   gitCommit(projectId: string, message?: string): Promise<GitCommitResult>;
+  /**
+   * Anexo de Método (§5.1 de propostas-servidores-publicos.md) — compila os registros
+   * persistidos do projeto num relatório de reprodutibilidade em Markdown e o grava no
+   * workspace. Retorna o caminho gravado e o conteúdo (o mock do preview não grava).
+   */
+  generateMethodAnnex(projectId: string): Promise<{ relative_path: string; markdown: string }>;
   listWorkspaceFiles(projectId: string): Promise<WorkspaceFile[]>;
   /**
    * Full-tree substring search for the @-mention/attach picker — unlike `listWorkspaceFiles`

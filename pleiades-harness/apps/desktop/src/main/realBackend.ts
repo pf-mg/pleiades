@@ -89,6 +89,7 @@ import {
   writeWorkspaceFile,
 } from '@pleiades/project-store/fs-workspace';
 import { changedFiles, commit as gitCommitTree, getGitState, initRepo } from '@pleiades/project-store/git';
+import { buildMethodAnnex, methodAnnexFilename } from '@pleiades/project-store';
 import {
   DEFAULT_ANALYSIS_ROW_LIMIT,
   DEFAULT_PROMPT_INJECTION_MODE,
@@ -1525,6 +1526,26 @@ export function createRealBackend(): Backend {
       const result = await commitProjectTree(project, msg);
       store.pushAudit('git.commit', `Commit ${result.hash} (${result.files} arquivo(s)) em "${project.name}"`, 'notice');
       return result;
+    },
+    async generateMethodAnnex(projectId: string): Promise<{ relative_path: string; markdown: string }> {
+      const project = store.getProject(projectId);
+      if (!project) throw new Error('Projeto não encontrado');
+      const generatedAt = new Date().toISOString();
+      const markdown = buildMethodAnnex({
+        project,
+        sessions: store
+          .listSessions()
+          .filter((s) => s.project_id === projectId)
+          .map((session) => ({ session, messages: store.getMessages(session.session_id) })),
+        dataSources: store.listDataSources(projectId),
+        audit: store.listAuditEvents(),
+        git: await getGitState(project.project_id, project.root_path, project.git_policy).catch(() => null),
+        generatedAt,
+      });
+      const relative_path = methodAnnexFilename(generatedAt);
+      writeWorkspaceFile(project.root_path, relative_path, markdown);
+      store.pushAudit('annex.generate', `Anexo de Método gerado em ${relative_path} ("${project.name}")`, 'notice');
+      return { relative_path, markdown };
     },
     async listWorkspaceFiles(projectId: string): Promise<WorkspaceFile[]> {
       const project = store.getProject(projectId);
