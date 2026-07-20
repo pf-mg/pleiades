@@ -15,10 +15,19 @@
       font-size: 13px;
     }
     aside {
-      width: 280px; flex: 0 0 auto; overflow: auto; padding: 14px 10px;
-      border-right: 1px solid var(--pleiades-line, #d8d0bd);
+      width: 280px; min-width: 160px; max-width: 60vw; flex: 0 0 auto;
+      overflow: auto; padding: 14px 10px;
       background: var(--pleiades-panel, #fbf9f2);
     }
+    #divisor {
+      flex: 0 0 5px; cursor: col-resize;
+      border-left: 1px solid var(--pleiades-line, #d8d0bd);
+      background: transparent;
+    }
+    #divisor:hover, #divisor[data-arrastando='true'] {
+      background: var(--pleiades-line, #d8d0bd);
+    }
+    body[data-arrastando='true'] { cursor: col-resize; user-select: none; }
     main { flex: 1; overflow: auto; padding: 18px 22px; }
     h1 { font-size: 14px; margin: 0 0 10px; display: flex; gap: 6px; align-items: center; }
     .item {
@@ -120,6 +129,7 @@
     <h1>🗂️ <span id="projeto">…</span></h1>
     <div id="arvore" role="tree"></div>
   </aside>
+  <div id="divisor" role="separator" aria-orientation="vertical" title="Arraste para redimensionar"></div>
   <main>
     <div class="meta" id="status">Escolha um arquivo à esquerda.</div>
     <button id="md-toggle" type="button">Ver fonte</button>
@@ -197,9 +207,12 @@
         pdfjsLib = await import('./vendor/pdf.min.mjs');
         pdfjsLib.GlobalWorkerOptions.workerSrc = './vendor/pdf.worker.min.mjs';
       }
-      if (pdfAberto) { pdfAberto.destroy().catch(() => {}); }
-      const doc = await pdfjsLib.getDocument({ data: bytes }).promise;
-      pdfAberto = doc;
+      // destroy() é da loading task (não do documento) — libera worker e memória
+      // do PDF anterior antes de abrir o próximo.
+      if (pdfAberto) { await pdfAberto.destroy().catch(() => {}); }
+      const task = pdfjsLib.getDocument({ data: bytes });
+      pdfAberto = task;
+      const doc = await task.promise;
       const larguraCss = Math.max(320, container.clientWidth || 640);
       const dpr = Math.min(2, window.devicePixelRatio || 1);
       for (let p = 1; p <= doc.numPages; p++) {
@@ -520,6 +533,37 @@
       }
     }
 
+    /* ── Divisor arrastável: redimensiona a árvore vs. o visualizador ── */
+
+    function instalarDivisor() {
+      const divisor = $('divisor');
+      const aside = document.querySelector('aside');
+      divisor.addEventListener('mousedown', (ev) => {
+        ev.preventDefault();
+        const x0 = ev.clientX;
+        const w0 = aside.getBoundingClientRect().width;
+        divisor.dataset.arrastando = 'true';
+        document.body.dataset.arrastando = 'true';
+        const move = (e) => {
+          aside.style.width = Math.max(160, Math.min(window.innerWidth * 0.6, w0 + e.clientX - x0)) + 'px';
+        };
+        const solta = () => {
+          window.removeEventListener('mousemove', move);
+          window.removeEventListener('mouseup', solta);
+          delete divisor.dataset.arrastando;
+          delete document.body.dataset.arrastando;
+          window.pleiades.storage.set('largura_sidebar', Math.round(aside.getBoundingClientRect().width)).catch(() => {});
+        };
+        window.addEventListener('mousemove', move);
+        window.addEventListener('mouseup', solta);
+      });
+      // Duplo clique volta à largura padrão.
+      divisor.addEventListener('dblclick', () => {
+        aside.style.width = '280px';
+        window.pleiades.storage.set('largura_sidebar', 280).catch(() => {});
+      });
+    }
+
     function alternarMdFonte() {
       mdFonteVisivel = !mdFonteVisivel;
       $('md-view').hidden = mdFonteVisivel;
@@ -575,6 +619,11 @@
         if (ultimo) $('status').textContent = 'Último arquivo aberto aqui: ' + ultimo;
         $('salvar').addEventListener('click', salvarNota);
         $('md-toggle').addEventListener('click', alternarMdFonte);
+        instalarDivisor();
+        const largura = await window.pleiades.storage.get('largura_sidebar');
+        if (typeof largura === 'number' && largura >= 160) {
+          document.querySelector('aside').style.width = largura + 'px';
+        }
         // Carrega notas existentes (leitura não tem gate; arquivo pode não existir).
         try {
           const md = await window.pleiades.workspace.read(NOTAS_ARQ);
