@@ -807,6 +807,13 @@ export const ChatMessage = z.object({
   /** Embedded structured artifacts attached to an assistant turn. */
   tool_call_ids: z.array(z.string()).default([]),
   /**
+   * Registros completos das chamadas de ferramenta do turno (nome, parâmetros, status,
+   * duração). Persistidos com a mensagem — como os artifacts — porque são a matéria-prima
+   * do Anexo de Método (§5.1): sem eles a trilha "que processamentos foram feitos" morre
+   * com o reload do app. `tool_call_ids` permanece por compatibilidade com a UI de streaming.
+   */
+  tool_calls: z.array(ToolCall).optional(),
+  /**
    * Artefatos de dados (tabelas/gráficos, F4) persistidos com a mensagem: são resultado
    * pedido no prompt, não passo efêmero do agente — precisam sobreviver ao reload do app.
    */
@@ -1959,8 +1966,13 @@ export interface PleiadesClient {
    * Anexo de Método (§5.1 de propostas-servidores-publicos.md) — compila os registros
    * persistidos do projeto num relatório de reprodutibilidade em Markdown e o grava no
    * workspace. Retorna o caminho gravado e o conteúdo (o mock do preview não grava).
+   * `detail`: 'summary' (padrão) referencia as sessões sem transcrevê-las; 'transcript'
+   * anexa o teor das conversas cuja storage_policy seja 'clear' (§8.4).
    */
-  generateMethodAnnex(projectId: string): Promise<{ relative_path: string; markdown: string }>;
+  generateMethodAnnex(
+    projectId: string,
+    options?: { detail?: 'summary' | 'transcript' },
+  ): Promise<{ relative_path: string; markdown: string }>;
   listWorkspaceFiles(projectId: string): Promise<WorkspaceFile[]>;
   /**
    * Full-tree substring search for the @-mention/attach picker — unlike `listWorkspaceFiles`

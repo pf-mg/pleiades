@@ -106,6 +106,62 @@ describe('buildMethodAnnex', () => {
     expect(md).toContain('não (referência)');
   });
 
+  it('lista tool calls persistidos com parâmetros, status e duração', () => {
+    const md = buildMethodAnnex({
+      project,
+      sessions: [
+        {
+          session,
+          messages: [
+            msg({
+              tool_calls: [
+                {
+                  tool_call_id: 'tc1',
+                  session_id: 'sess_1',
+                  tool_name: 'extrair_texto_documento',
+                  arguments_payload: { arquivo: 'documentos/exemplo.docx' },
+                  payload_storage_policy: 'clear',
+                  status: 'succeeded',
+                  requires_approval: false,
+                  approval_decision: null,
+                  started_at: '2026-07-01T10:05:00Z',
+                  finished_at: '2026-07-01T10:05:12Z',
+                  error_payload: null,
+                  log_lines: [],
+                },
+                {
+                  tool_call_id: 'tc2',
+                  session_id: 'sess_1',
+                  tool_name: 'executar_sql',
+                  arguments_payload: { sql: 'SELECT 1' },
+                  payload_storage_policy: 'redacted',
+                  status: 'failed',
+                  requires_approval: false,
+                  approval_decision: null,
+                  started_at: null,
+                  finished_at: null,
+                  error_payload: 'erro x',
+                  log_lines: [],
+                },
+              ],
+            }),
+          ],
+        },
+      ],
+      dataSources: [],
+      audit: [],
+      git: null,
+      generatedAt: '2026-07-20T15:00:00Z',
+    });
+    expect(md).toContain('`extrair_texto_documento`');
+    expect(md).toContain('documentos/exemplo.docx');
+    expect(md).toContain('12.0s');
+    // Política não-clear: parâmetros nunca vazam para o anexo.
+    expect(md).not.toContain('SELECT 1');
+    expect(md).toContain('ocultos (política redacted)');
+    expect(md).toContain('failed');
+  });
+
   it('lista consultas SQL dos artefatos e fontes de conhecimento lidas', () => {
     const md = buildMethodAnnex({
       project,
@@ -129,6 +185,68 @@ describe('buildMethodAnnex', () => {
     });
     expect(md).toContain('SELECT cfop, sum(valor) FROM notas GROUP BY 1');
     expect(md).toContain('wiki-legislacao/icms.md');
+  });
+
+  it('no nível padrão (summary) não transcreve conversas', () => {
+    const md = buildMethodAnnex({
+      project,
+      sessions: [{ session, messages: [msg({ role: 'user', content: 'Pergunta sigilosa sobre o caso' })] }],
+      dataSources: [],
+      audit: [],
+      git: null,
+      generatedAt: '2026-07-20T15:00:00Z',
+    });
+    expect(md).not.toContain('Transcrição das conversas');
+    expect(md).not.toContain('Pergunta sigilosa');
+  });
+
+  it('no nível transcript reproduz o diálogo como citação, com autor e arquivos', () => {
+    const md = buildMethodAnnex({
+      project,
+      sessions: [
+        {
+          session,
+          messages: [
+            msg({
+              role: 'user',
+              content: 'Quais empresas aparecem?',
+              mentions: [{ file_id: 'f1', label: '@exemplo.docx', relative_path: 'docs/exemplo.docx', hash: null, size_bytes: null, attach: true }],
+            }),
+            msg({ role: 'assistant', content: 'Localizei 7 empresas.\nSegue a lista.', model: 'qwen2.5:14b' }),
+          ],
+        },
+      ],
+      dataSources: [],
+      audit: [],
+      git: null,
+      generatedAt: '2026-07-20T15:00:00Z',
+      detail: 'transcript',
+    });
+    expect(md).toContain('## 9. Transcrição das conversas');
+    expect(md).toContain('### Sessão "Análise inicial"');
+    expect(md).toContain('**Usuário —');
+    expect(md).toContain('> Quais empresas aparecem?');
+    expect(md).toContain('Assistente (qwen2.5:14b)');
+    expect(md).toContain('> Localizei 7 empresas.');
+    expect(md).toContain('> Segue a lista.');
+    expect(md).toContain('Arquivos referenciados: docs/exemplo.docx');
+    expect(md).toContain('avalie se o anexo pode expor estratégia');
+  });
+
+  it('em transcript, omite sessões cuja storage_policy não é clear', () => {
+    const sigilosa = { ...session, session_id: 'sess_2', title: 'Sessão sigilosa', storage_policy: 'redacted' } as unknown as Session;
+    const md = buildMethodAnnex({
+      project,
+      sessions: [{ session: sigilosa, messages: [msg({ role: 'user', content: 'Conteúdo protegido' })] }],
+      dataSources: [],
+      audit: [],
+      git: null,
+      generatedAt: '2026-07-20T15:00:00Z',
+      detail: 'transcript',
+    });
+    expect(md).toContain('1 sessão(ões) omitida(s)');
+    expect(md).not.toContain('Conteúdo protegido');
+    expect(md).not.toContain('### Sessão "Sessão sigilosa"');
   });
 
   it('filtra a auditoria global por menção ao projeto e reporta o Git', () => {

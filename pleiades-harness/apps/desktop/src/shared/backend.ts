@@ -458,7 +458,10 @@ export function createBackend(): Backend {
       return { hash: state.last_commit_hash!, files };
     },
     // Mock do preview: gera o Markdown mas não grava arquivo (sem workspace real no browser).
-    async generateMethodAnnex(projectId: string): Promise<{ relative_path: string; markdown: string }> {
+    async generateMethodAnnex(
+      projectId: string,
+      options?: { detail?: 'summary' | 'transcript' },
+    ): Promise<{ relative_path: string; markdown: string }> {
       const project = store.listProjects().find((p) => p.project_id === projectId);
       if (!project) throw new Error('Projeto não encontrado.');
       const generatedAt = new Date().toISOString();
@@ -472,6 +475,7 @@ export function createBackend(): Backend {
         audit: store.listAuditEvents(),
         git: store.getGitState(projectId),
         generatedAt,
+        detail: options?.detail,
       });
       return { relative_path: methodAnnexFilename(generatedAt), markdown };
     },

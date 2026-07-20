@@ -62,7 +62,7 @@ function ipcClient(bridge: PleiadesBridge): PleiadesClient {
     getGitState: (id) => inv('getGitState', id),
     gitInit: (id) => inv('gitInit', id),
     gitCommit: (id, message) => inv('gitCommit', id, message),
-    generateMethodAnnex: (id) => inv('generateMethodAnnex', id),
+    generateMethodAnnex: (id, options) => inv('generateMethodAnnex', id, options),
     listWorkspaceFiles: (id) => inv('listWorkspaceFiles', id),
     searchWorkspaceFiles: (id, query) => inv('searchWorkspaceFiles', id, query),
     readWorkspaceFile: (projectId, relativePath) => inv('readWorkspaceFile', projectId, relativePath),

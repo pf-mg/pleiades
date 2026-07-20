@@ -479,6 +479,7 @@ function MethodAnnexCard({
   onGenerated?: () => void | Promise<void>;
 }): JSX.Element {
   const [busy, setBusy] = useState(false);
+  const [transcript, setTranscript] = useState(false);
   const [result, setResult] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -487,7 +488,9 @@ function MethodAnnexCard({
     setError(null);
     setResult(null);
     try {
-      const { relative_path } = await getClient().generateMethodAnnex(project.project_id);
+      const { relative_path } = await getClient().generateMethodAnnex(project.project_id, {
+        detail: transcript ? 'transcript' : 'summary',
+      });
       setResult(relative_path);
       await onGenerated?.();
     } catch (err) {
@@ -503,6 +506,15 @@ function MethodAnnexCard({
         <b>Anexo de Método</b> — relatório de reprodutibilidade do projeto: modelos e rotas usados,
         arquivos referenciados (com hash), consultas SQL e trilha de auditoria, em Markdown no workspace.
       </p>
+      <label
+        style={{ display: 'flex', gap: 6, alignItems: 'flex-start', fontSize: 12, color: 'var(--muted)', marginBottom: 8, cursor: 'pointer' }}
+        title="Sessões com política de armazenamento diferente de 'clear' são omitidas da transcrição."
+      >
+        <input type="checkbox" checked={transcript} onChange={(e) => setTranscript(e.target.checked)} style={{ marginTop: 2 }} />
+        <span>
+          Incluir transcrição das conversas — o anexo passa a reproduzir o teor do diálogo (avalie a exposição de estratégia antes de juntar aos autos)
+        </span>
+      </label>
       <button className="btn subtle sm" style={{ width: '100%' }} disabled={busy} onClick={() => void generate()}>
         {busy ? <RefreshCw size={14} className="spin" /> : <ShieldCheck size={14} />}{' '}
         {busy ? 'Compilando registros do projeto…' : 'Gerar anexo de método'}

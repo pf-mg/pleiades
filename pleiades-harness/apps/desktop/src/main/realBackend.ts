@@ -38,6 +38,7 @@ import {
   continuationTitle,
   type CreateProjectInput,
   type DataArtifact,
+  type ToolCall,
   type GitCommitResult,
   type GitProjectState,
   handoffTruncationNotice,
@@ -251,6 +252,45 @@ export function createRealBackend(): Backend {
   // (persistAssistant) para sobreviver ao reload do app — são resultado, não passo efêmero.
   const artifactsBySession = new Map<string, DataArtifact[]>();
 
+  // Registros de tool calls do turno em andamento, por sessão — mesma lógica dos artefatos:
+  // a UI acompanha pelos eventos de streaming, mas o registro completo (nome, parâmetros,
+  // status, duração) precisa sobreviver ao reload para alimentar o Anexo de Método (§5.1).
+  const toolCallsBySession = new Map<string, Map<string, ToolCall>>();
+
+  function trackToolCall(session_id: string, type: HarnessEventType, payload: unknown): void {
+    const buf = toolCallsBySession.get(session_id);
+    if (!buf) return;
+    const p = payload as Partial<ToolCall> & { tool_call_id?: string };
+    if (!p?.tool_call_id) return;
+    if (type === 'tool_call_start') {
+      buf.set(p.tool_call_id, {
+        tool_call_id: p.tool_call_id,
+        session_id,
+        tool_name: p.tool_name ?? 'desconhecida',
+        arguments_payload: p.arguments_payload ?? {},
+        payload_storage_policy: p.payload_storage_policy ?? 'clear',
+        status: p.status ?? 'running',
+        requires_approval: p.requires_approval ?? false,
+        approval_decision: p.approval_decision ?? null,
+        started_at: new Date().toISOString(),
+        finished_at: null,
+        error_payload: null,
+        log_lines: [],
+      });
+      return;
+    }
+    // tool_call_end (também usado para progresso): atualiza status/logs; carimba o fim
+    // apenas em status terminal — heartbeats chegam com status 'running'.
+    const current = buf.get(p.tool_call_id);
+    if (!current) return;
+    if (p.status) current.status = p.status;
+    if (p.log_lines) current.log_lines = p.log_lines.slice(-12);
+    if (p.error_payload !== undefined) current.error_payload = p.error_payload ?? null;
+    if (p.status === 'succeeded' || p.status === 'failed' || p.status === 'denied') {
+      current.finished_at = new Date().toISOString();
+    }
+  }
+
   // F3 — acumulador de fontes do turno (B2.2): enquanto um turno agêntico com wikis ativas
   // roda, os tool calls do Pi passam por aqui e todo caminho que resolva sob a raiz de um
   // bundle é registrado; ao final vira `ChatMessage.bundle_sources` (bloco 📚 Fontes).
@@ -261,6 +301,9 @@ export function createRealBackend(): Backend {
       const art = (payload as { artifact?: DataArtifact } | null)?.artifact;
       const buf = artifactsBySession.get(session_id);
       if (art && buf) buf.push(art);
+    }
+    if (type === 'tool_call_start' || type === 'tool_call_end') {
+      trackToolCall(session_id, type, payload);
     }
     if (type === 'tool_call_start') {
       const acc = bundleSourcesBySession.get(session_id);
@@ -808,6 +851,7 @@ export function createRealBackend(): Backend {
       try {
         await autoRegisterWorkspaceData(project, session, input.mentions);
         artifactsBySession.set(sid, []);
+        toolCallsBySession.set(sid, new Map());
         if (activeBundles.length > 0) {
           bundleSourcesBySession.set(sid, {
             rootPath: resolveRoot(project.root_path),
@@ -839,6 +883,7 @@ export function createRealBackend(): Backend {
       } finally {
         activeStops.delete(sid);
         artifactsBySession.delete(sid);
+        toolCallsBySession.delete(sid);
         bundleSourcesBySession.delete(sid);
       }
       return;
@@ -858,6 +903,7 @@ export function createRealBackend(): Backend {
     if (piEligible && (await pi.canRunAgentic())) {
       try {
         artifactsBySession.set(sid, []);
+        toolCallsBySession.set(sid, new Map());
         activeStops.set(sid, () => pi.stopGeneration(sid));
         await pi.run(
           session,
@@ -877,6 +923,7 @@ export function createRealBackend(): Backend {
       } finally {
         activeStops.delete(sid);
         artifactsBySession.delete(sid);
+        toolCallsBySession.delete(sid);
       }
       return;
     }
@@ -986,6 +1033,7 @@ export function createRealBackend(): Backend {
     // F3 — fontes da wiki lidas neste turno (acumuladas pelos tool calls em emit()).
     const sources = bundleSourcesBySession.get(sid);
     const bundleSources = sources && sources.found.size > 0 ? [...sources.found].sort() : undefined;
+    const toolCalls = [...(toolCallsBySession.get(sid)?.values() ?? [])];
     store.appendMessage({
       message_id: messageId,
       session_id: sid,
@@ -998,7 +1046,8 @@ export function createRealBackend(): Backend {
       streaming: false,
       created_at: startedAt ?? new Date().toISOString(),
       completed_at: new Date().toISOString(),
-      tool_call_ids: [],
+      tool_call_ids: toolCalls.map((t) => t.tool_call_id),
+      tool_calls: toolCalls.length > 0 ? toolCalls : undefined,
       artifacts: artifactsBySession.get(sid) ?? [],
       bundle_sources: bundleSources,
       diff_proposal_id: null,
@@ -1527,7 +1576,10 @@ export function createRealBackend(): Backend {
       store.pushAudit('git.commit', `Commit ${result.hash} (${result.files} arquivo(s)) em "${project.name}"`, 'notice');
       return result;
     },
-    async generateMethodAnnex(projectId: string): Promise<{ relative_path: string; markdown: string }> {
+    async generateMethodAnnex(
+      projectId: string,
+      options?: { detail?: 'summary' | 'transcript' },
+    ): Promise<{ relative_path: string; markdown: string }> {
       const project = store.getProject(projectId);
       if (!project) throw new Error('Projeto não encontrado');
       const generatedAt = new Date().toISOString();
@@ -1541,10 +1593,15 @@ export function createRealBackend(): Backend {
         audit: store.listAuditEvents(),
         git: await getGitState(project.project_id, project.root_path, project.git_policy).catch(() => null),
         generatedAt,
+        detail: options?.detail,
       });
       const relative_path = methodAnnexFilename(generatedAt);
       writeWorkspaceFile(project.root_path, relative_path, markdown);
-      store.pushAudit('annex.generate', `Anexo de Método gerado em ${relative_path} ("${project.name}")`, 'notice');
+      store.pushAudit(
+        'annex.generate',
+        `Anexo de Método gerado em ${relative_path} ("${project.name}", nível ${options?.detail === 'transcript' ? 'com transcrição' : 'resumido'})`,
+        'notice',
+      );
       return { relative_path, markdown };
     },
     async listWorkspaceFiles(projectId: string): Promise<WorkspaceFile[]> {
