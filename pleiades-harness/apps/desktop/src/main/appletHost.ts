@@ -8,7 +8,7 @@ import { app, BrowserWindow, dialog, ipcMain, nativeTheme, protocol, session } f
 import type { Session } from 'electron';
 import type { AppletSessionInfo, AuditEvent, Project, ToolPackage } from '@pleiades/contracts';
 import { APPLET_LIMITS } from '@pleiades/contracts';
-import { listWorkspaceFiles, readMention, writeWorkspaceFile, resolveRoot } from '@pleiades/project-store/fs-workspace';
+import { listWorkspaceFiles, readMention, readWorkspaceBinary, writeWorkspaceFile, resolveRoot } from '@pleiades/project-store/fs-workspace';
 import { APPLET_CSP, APPLET_SCHEME, contentTypeFor, diffStat, isBridgeMethod, isHtmlPath, parseBridgeArgs, resolveAppletFile } from './appletProtocol';
 
 /**
@@ -364,6 +364,25 @@ async function handleGovernedCall(s: AppletUseSession, method: unknown, args: un
         return bridgeError(fora ? 'OUT_OF_WORKSPACE' : 'READ_ERROR', res.reason ?? 'falha na leitura');
       }
       return { ok: true, value: { path: res.relative_path, text: res.text, truncated: res.truncated } };
+    }
+
+    /* Leitura binária (mídia): mesma capability e boundary do read textual; conteúdo
+     * volta em base64 e o applet exibe via blob: (CSP permite img/media blob:). */
+    case 'workspace.readBinary': {
+      if (s.capabilities.filesystem === 'none') {
+        auditFn('applet_denied', `Applet ${s.pkg.name}: workspace.readBinary negado (filesystem: none)`, 'warning');
+        return bridgeError('PERMISSION_DENIED', 'este applet não declara acesso ao workspace');
+      }
+      const rel = a.path as string;
+      const res = readWorkspaceBinary(s.project.root_path, rel, APPLET_LIMITS.workspace_read_max_mb * 1024 * 1024);
+      if (!res.ok) {
+        const fora = res.reason === 'fora do workspace';
+        if (fora) {
+          auditFn('applet_denied', `Applet ${s.pkg.name}: leitura fora do workspace bloqueada (${rel})`, 'warning');
+        }
+        return bridgeError(fora ? 'OUT_OF_WORKSPACE' : 'READ_ERROR', res.reason ?? 'falha na leitura');
+      }
+      return { ok: true, value: { path: res.relative_path, base64: res.base64, size_bytes: res.size_bytes } };
     }
 
     case 'storage.get': {

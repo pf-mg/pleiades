@@ -38,7 +38,61 @@
       word-break: break-word; margin: 10px 0 0;
     }
     .meta { color: var(--pleiades-muted, #6a766c); font-size: 12px; }
-    #nota-box { margin-top: 16px; display: none; }
+    #midia { margin-top: 10px; }
+    #midia img, #midia video {
+      max-width: 100%; max-height: 70vh; display: block;
+      border: 1px solid var(--pleiades-line-soft, #e6dfce);
+      border-radius: var(--pleiades-r-md, 10px);
+      background: var(--pleiades-panel, #fbf9f2);
+    }
+    #midia audio { width: 100%; margin-top: 4px; }
+    /* Markdown renderizado */
+    #md-toggle {
+      margin-top: 10px; padding: 3px 10px; font: inherit; font-size: 12px; cursor: pointer;
+      color: inherit; background: var(--pleiades-panel, #fbf9f2);
+      border: 1px solid var(--pleiades-line, #d8d0bd); border-radius: var(--pleiades-r-sm, 6px);
+      display: none;
+    }
+    #md-view { margin-top: 10px; line-height: 1.6; max-width: 760px; }
+    #md-view h1, #md-view h2, #md-view h3, #md-view h4 { line-height: 1.3; margin: 1.1em 0 0.4em; }
+    #md-view h1 { font-size: 1.5em; } #md-view h2 { font-size: 1.3em; }
+    #md-view h3 { font-size: 1.12em; } #md-view h4 { font-size: 1em; }
+    #md-view p { margin: 0.5em 0; }
+    #md-view ul, #md-view ol { margin: 0.4em 0; padding-left: 1.6em; }
+    #md-view blockquote {
+      margin: 0.6em 0; padding: 2px 12px; color: var(--pleiades-muted, #6a766c);
+      border-left: 3px solid var(--pleiades-line, #d8d0bd);
+    }
+    #md-view code {
+      font-family: var(--pleiades-font-mono, monospace); font-size: 0.92em;
+      background: var(--pleiades-panel-2, #f1ecdd); padding: 1px 4px;
+      border-radius: var(--pleiades-r-sm, 6px);
+    }
+    #md-view pre { margin: 0.6em 0; }
+    #md-view pre code { background: none; padding: 0; }
+    #md-view hr { border: 0; border-top: 1px solid var(--pleiades-line, #d8d0bd); margin: 1em 0; }
+    #md-view img {
+      max-width: 100%; border-radius: var(--pleiades-r-md, 10px);
+      border: 1px solid var(--pleiades-line-soft, #e6dfce);
+    }
+    #md-view a { color: var(--pleiades-blue, #2f5f93); text-decoration: underline; cursor: default; }
+    .frontmatter {
+      font-size: 11px; color: var(--pleiades-muted, #6a766c);
+      border-style: dashed; margin: 10px 0 0;
+    }
+    /* Realce de sintaxe (tokens gerados pelo highlighter próprio, sem libs) */
+    .tok-k { color: var(--pleiades-violet, #6a4d9c); font-weight: 600; }
+    .tok-s { color: var(--pleiades-green, #1d6f52); }
+    .tok-c { color: var(--pleiades-faint, #9aa298); font-style: italic; }
+    .tok-n { color: var(--pleiades-terracotta, #b1543a); }
+    .tok-t { color: var(--pleiades-blue, #2f5f93); }
+    .tok-a { color: var(--pleiades-amber, #b9751a); }
+    #nota-box {
+      margin-top: 22px; display: none; padding: 12px 14px;
+      background: var(--pleiades-panel, #fbf9f2);
+      border: 1px solid var(--pleiades-line, #d8d0bd);
+      border-radius: var(--pleiades-r-md, 10px);
+    }
     #nota-box label { display: block; font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--pleiades-faint, #9aa298); margin-bottom: 4px; }
     #nota {
       width: 100%; min-height: 64px; resize: vertical; font: inherit; padding: 8px 10px;
@@ -62,8 +116,11 @@
     <div id="arvore" role="tree"></div>
   </aside>
   <main>
-    <div class="meta" id="status">Escolha um arquivo de texto à esquerda.</div>
+    <div class="meta" id="status">Escolha um arquivo à esquerda.</div>
+    <button id="md-toggle" type="button">Ver fonte</button>
+    <div id="md-view" hidden></div>
     <pre id="conteudo" hidden></pre>
+    <div id="midia"></div>
     <div id="nota-box">
       <label for="nota">Anotação sobre este arquivo (grava anotacoes-do-navegador.md via gate de escrita)</label>
       <textarea id="nota" placeholder="ex.: revisar a cláusula 4 com o perito…"></textarea>
@@ -74,18 +131,247 @@
 
   <script>
     'use strict';
-    // Exemplo mínimo de applet governado: só usa o bridge (window.pleiades) — nada de
-    // rede, Node ou filesystem. Renderização SEMPRE via textContent (nunca innerHTML):
-    // conteúdo de arquivo é dado não confiável (F8/F13 §7.3).
+    // Exemplo de applet governado: só usa o bridge (window.pleiades) — nada de rede,
+    // Node ou filesystem. Conteúdo de arquivo é dado NÃO confiável (F8/F13 §7.3):
+    // texto sempre via textContent e Markdown renderizado construindo nós DOM um a
+    // um (nunca innerHTML). Mídia chega em base64 pelo bridge e vira blob: local.
     const $ = (id) => document.getElementById(id);
     const TEXT_EXTS = ['.md', '.txt', '.json', '.csv', '.html', '.js', '.ts', '.py', '.yml', '.yaml', '.xml', '.log'];
+    const MEDIA_MIME = {
+      '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif',
+      '.webp': 'image/webp', '.svg': 'image/svg+xml', '.bmp': 'image/bmp', '.avif': 'image/avif',
+      '.mp4': 'video/mp4', '.webm': 'video/webm', '.m4v': 'video/mp4', '.mov': 'video/quicktime',
+      '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.oga': 'audio/ogg',
+      '.m4a': 'audio/mp4', '.aac': 'audio/aac', '.flac': 'audio/flac',
+    };
     const NOTAS_ARQ = 'anotacoes-do-navegador.md';
     let ativo = null;
     let arquivoAberto = null;
     let notas = {}; // caminho relativo -> texto da anotação
+    let blobUrls = []; // blob: da mídia aberta, revogados a cada troca de arquivo
+    let mdFonteVisivel = false;
 
-    // O arquivo de notas é dado do usuário: vive no workspace, visível e versionável
-    // (F13 §7.5). Formato: seções "## caminho" seguidas do texto.
+    function extDe(nome) {
+      const n = nome.toLowerCase();
+      const dot = n.lastIndexOf('.');
+      return dot >= 0 ? n.slice(dot) : '';
+    }
+    function tipoDe(nome) {
+      const ext = extDe(nome);
+      const mime = MEDIA_MIME[ext];
+      if (mime) return mime.split('/')[0]; // image | video | audio
+      if (TEXT_EXTS.includes(ext)) return 'text';
+      return null;
+    }
+    function fmtBytes(n) {
+      if (n < 1024) return n + ' B';
+      if (n < 1024 * 1024) return Math.round(n / 1024) + ' KB';
+      return (n / (1024 * 1024)).toFixed(1) + ' MB';
+    }
+    function base64ParaBlobUrl(base64, mime) {
+      const bin = atob(base64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
+      blobUrls.push(url);
+      return url;
+    }
+    function limparViewer() {
+      for (const u of blobUrls) URL.revokeObjectURL(u);
+      blobUrls = [];
+      $('conteudo').hidden = true;
+      $('md-view').hidden = true;
+      $('md-view').replaceChildren();
+      $('md-toggle').style.display = 'none';
+      $('midia').replaceChildren();
+    }
+
+    /* ── Realce de sintaxe: tokenizer próprio que SÓ cria nós DOM (zero innerHTML,
+       zero libs — a sala de vidro não tem rede). Grupos: 1=comentário, 2=string;
+       o resto é classificado como número, keyword ou tag/atributo (XML). ── */
+
+    const HL_LANGS = {
+      js: {
+        kw: new Set('const let var function return if else for while class new import export from async await try catch finally throw typeof instanceof null undefined true false this switch case break continue default do yield of in delete void static get set extends super'.split(' ')),
+        re: /(\/\/[^\n]*|\/\*[\s\S]*?\*\/)|("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`)|\b\d[\d_]*(?:\.\d+)?\b|\b[A-Za-z_$][\w$]*\b/g,
+      },
+      py: {
+        kw: new Set('def return if elif else for while class import from as with try except finally raise pass break continue lambda None True False and or not in is global nonlocal yield async await del assert match case self'.split(' ')),
+        re: /(#[^\n]*)|("""[\s\S]*?"""|'''[\s\S]*?'''|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')|\b\d[\d_]*(?:\.\d+)?\b|\b[A-Za-z_]\w*\b/g,
+      },
+      json: {
+        kw: new Set(['true', 'false', 'null']),
+        re: /(\/\/[^\n]*)|("(?:[^"\\]|\\.)*")|-?\b\d+(?:\.\d+)?(?:[eE][+-]?\d+)?\b|\b[A-Za-z_]\w*\b/g,
+      },
+      yaml: {
+        kw: new Set(['true', 'false', 'null', 'yes', 'no', 'on', 'off']),
+        re: /(#[^\n]*)|("(?:[^"\\\n]|\\.)*"|'(?:[^'\n]|'')*')|\b\d[\d_]*(?:\.\d+)?\b|\b[A-Za-z_][\w-]*\b/g,
+      },
+      xml: {
+        xml: true,
+        re: /(<!--[\s\S]*?-->)|("[^"]*"|'[^']*')|(<\/?[A-Za-z][\w:.-]*|\/?>|\b[A-Za-z_][\w:.-]*(?=\s*=))/g,
+      },
+    };
+    const HL_BY_EXT = {
+      '.js': 'js', '.ts': 'js', '.json': 'json', '.py': 'py',
+      '.xml': 'xml', '.html': 'xml', '.yml': 'yaml', '.yaml': 'yaml',
+    };
+    const HL_BY_FENCE = {
+      js: 'js', javascript: 'js', ts: 'js', typescript: 'js', jsx: 'js', tsx: 'js',
+      py: 'py', python: 'py', json: 'json', jsonc: 'json',
+      xml: 'xml', html: 'xml', svg: 'xml', yml: 'yaml', yaml: 'yaml',
+    };
+
+    function highlightInto(code, lang, container) {
+      const spec = HL_LANGS[lang];
+      if (!spec) { container.appendChild(document.createTextNode(code)); return; }
+      const re = spec.re;
+      re.lastIndex = 0;
+      let pos = 0, m;
+      while ((m = re.exec(code)) !== null) {
+        if (m[0] === '') { re.lastIndex++; continue; }
+        if (m.index > pos) container.appendChild(document.createTextNode(code.slice(pos, m.index)));
+        let cls = null;
+        if (m[1]) cls = 'tok-c';
+        else if (m[2]) cls = 'tok-s';
+        else if (spec.xml) cls = m[3].startsWith('<') || m[3] === '>' || m[3] === '/>' ? 'tok-t' : 'tok-a';
+        else if (/^[0-9.\-]/.test(m[0])) cls = 'tok-n';
+        else if (spec.kw.has(m[0])) cls = 'tok-k';
+        if (cls) {
+          const s = document.createElement('span');
+          s.className = cls;
+          s.textContent = m[0];
+          container.appendChild(s);
+        } else {
+          container.appendChild(document.createTextNode(m[0]));
+        }
+        pos = m.index + m[0].length;
+      }
+      if (pos < code.length) container.appendChild(document.createTextNode(code.slice(pos)));
+    }
+
+    /* ── Markdown seguro: parser mínimo que SÓ cria nós DOM (zero innerHTML) ── */
+
+    // Inline: `code`, **negrito**, *itálico*, ![img](caminho), [texto](url).
+    function mdInline(texto, container, dirBase) {
+      const re = /(`[^`]+`)|(\*\*[^*]+\*\*)|(\*[^*]+\*)|(!\[[^\]]*\]\([^)]+\))|(\[[^\]]+\]\([^)]+\))/g;
+      let pos = 0, m;
+      while ((m = re.exec(texto)) !== null) {
+        if (m.index > pos) container.appendChild(document.createTextNode(texto.slice(pos, m.index)));
+        const t = m[0];
+        if (m[1]) {
+          const el = document.createElement('code');
+          el.textContent = t.slice(1, -1);
+          container.appendChild(el);
+        } else if (m[2]) {
+          const el = document.createElement('strong');
+          mdInline(t.slice(2, -2), el, dirBase);
+          container.appendChild(el);
+        } else if (m[3]) {
+          const el = document.createElement('em');
+          mdInline(t.slice(1, -1), el, dirBase);
+          container.appendChild(el);
+        } else if (m[4]) {
+          const mm = t.match(/^!\[([^\]]*)\]\(([^)\s]+)/);
+          container.appendChild(mdImagem(mm[1], mm[2], dirBase));
+        } else {
+          const mm = t.match(/^\[([^\]]+)\]\(([^)\s]+)/);
+          const el = document.createElement('a');
+          mdInline(mm[1], el, dirBase);
+          el.title = mm[2]; // navegação é bloqueada pelo host; o link é só informativo
+          el.addEventListener('click', (ev) => ev.preventDefault());
+          container.appendChild(el);
+        }
+        pos = m.index + t.length;
+      }
+      if (pos < texto.length) container.appendChild(document.createTextNode(texto.slice(pos)));
+    }
+
+    // Imagem referenciada no .md: se for caminho relativo do workspace, carrega via
+    // bridge (readBinary) e injeta como blob:. URLs externas não carregam (sem rede).
+    function mdImagem(alt, src, dirBase) {
+      const img = document.createElement('img');
+      img.alt = alt || src;
+      if (!/^[a-z][a-z0-9+.-]*:/i.test(src)) {
+        const rel = (src.startsWith('/') ? src.slice(1) : (dirBase ? dirBase + '/' : '') + src)
+          .split('/').filter((p) => p && p !== '.').join('/');
+        const mime = MEDIA_MIME[extDe(rel)];
+        if (mime && mime.startsWith('image/')) {
+          window.pleiades.workspace.readBinary(rel)
+            .then((r) => { img.src = base64ParaBlobUrl(r.base64, mime); })
+            .catch(() => { img.title = 'não foi possível carregar ' + rel; });
+        }
+      } else {
+        img.title = 'imagem externa não carregada (applet sem rede): ' + src;
+      }
+      return img;
+    }
+
+    function renderMarkdown(md, container, dirBase) {
+      const linhas = md.split('\n');
+      let i = 0;
+      let lista = null; // { el, ordenada }
+      const fechaLista = () => { lista = null; };
+      while (i < linhas.length) {
+        const linha = linhas[i];
+        let m;
+        if ((m = linha.match(/^```\s*(\S*)/))) { // bloco de código até o fence de fechamento
+          fechaLista();
+          const lang = HL_BY_FENCE[m[1].toLowerCase()] || null;
+          const corpo = [];
+          i++;
+          while (i < linhas.length && !/^```/.test(linhas[i])) { corpo.push(linhas[i]); i++; }
+          i++; // pula o fence final (ou o fim do arquivo)
+          const pre = document.createElement('pre');
+          const code = document.createElement('code');
+          highlightInto(corpo.join('\n'), lang, code);
+          pre.appendChild(code);
+          container.appendChild(pre);
+          continue;
+        }
+        if ((m = linha.match(/^(#{1,4})\s+(.*)$/))) {
+          fechaLista();
+          const h = document.createElement('h' + m[1].length);
+          mdInline(m[2], h, dirBase);
+          container.appendChild(h);
+        } else if (/^\s*([-*_])\s*\1\s*\1[\s\-*_]*$/.test(linha)) {
+          fechaLista();
+          container.appendChild(document.createElement('hr'));
+        } else if ((m = linha.match(/^>\s?(.*)$/))) {
+          fechaLista();
+          const corpo = [m[1]];
+          while (i + 1 < linhas.length && (m = linhas[i + 1].match(/^>\s?(.*)$/))) { corpo.push(m[1]); i++; }
+          const bq = document.createElement('blockquote');
+          renderMarkdown(corpo.join('\n'), bq, dirBase);
+          container.appendChild(bq);
+        } else if ((m = linha.match(/^\s*([-*+]|\d+[.)])\s+(.*)$/))) {
+          const ordenada = /^\d/.test(m[1]);
+          if (!lista || lista.ordenada !== ordenada) {
+            lista = { el: document.createElement(ordenada ? 'ol' : 'ul'), ordenada };
+            container.appendChild(lista.el);
+          }
+          const li = document.createElement('li');
+          mdInline(m[2], li, dirBase);
+          lista.el.appendChild(li);
+        } else if (linha.trim() === '') {
+          fechaLista();
+        } else {
+          fechaLista();
+          const corpo = [linha];
+          while (
+            i + 1 < linhas.length && linhas[i + 1].trim() !== '' &&
+            !/^(#{1,4}\s|```|>|\s*([-*+]|\d+[.)])\s)/.test(linhas[i + 1])
+          ) { corpo.push(linhas[i + 1]); i++; }
+          const p = document.createElement('p');
+          mdInline(corpo.join(' '), p, dirBase);
+          container.appendChild(p);
+        }
+        i++;
+      }
+    }
+
+    /* ── Notas (inalterado): arquivo do usuário no workspace, gravado via gate ── */
+
     function parseNotas(md) {
       const out = {};
       let atual = null;
@@ -128,34 +414,72 @@
       }
     }
 
-    function ehTexto(nome) {
-      const n = nome.toLowerCase();
-      return TEXT_EXTS.some((e) => n.endsWith(e));
-    }
+    /* ── Abertura de arquivo: texto, Markdown renderizado ou mídia ── */
 
     async function abrir(rel, btn) {
-      const status = $('status'), pre = $('conteudo');
+      const status = $('status');
       status.textContent = 'Lendo ' + rel + '…';
       status.className = 'meta';
-      pre.hidden = true;
+      limparViewer();
       if (ativo) ativo.dataset.active = 'false';
       ativo = btn; btn.dataset.active = 'true';
+      const tipo = tipoDe(rel);
       try {
-        const r = await window.pleiades.workspace.read(rel);
-        pre.textContent = r.text;
-        pre.hidden = false;
+        if (tipo === 'image' || tipo === 'video' || tipo === 'audio') {
+          const r = await window.pleiades.workspace.readBinary(rel);
+          const url = base64ParaBlobUrl(r.base64, MEDIA_MIME[extDe(rel)]);
+          const el = document.createElement(tipo === 'image' ? 'img' : tipo);
+          if (tipo !== 'image') el.controls = true;
+          else el.alt = rel;
+          el.src = url;
+          $('midia').appendChild(el);
+          status.textContent = rel + ' — ' + fmtBytes(r.size_bytes);
+        } else {
+          const r = await window.pleiades.workspace.read(rel);
+          if (extDe(rel) === '.md') {
+            mdFonteVisivel = false;
+            const dirBase = rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : '';
+            // Frontmatter YAML vira um bloco discreto no topo, não um parágrafo.
+            let corpoMd = r.text;
+            const mfm = corpoMd.match(/^---\n([\s\S]*?)\n---\n?/);
+            if (mfm) {
+              corpoMd = corpoMd.slice(mfm[0].length);
+              const pre = document.createElement('pre');
+              pre.className = 'frontmatter';
+              highlightInto(mfm[1], 'yaml', pre);
+              $('md-view').appendChild(pre);
+            }
+            renderMarkdown(corpoMd, $('md-view'), dirBase);
+            $('md-view').hidden = false;
+            $('conteudo').textContent = r.text;
+            const tg = $('md-toggle');
+            tg.style.display = 'inline-block';
+            tg.textContent = 'Ver fonte';
+          } else {
+            $('conteudo').replaceChildren();
+            highlightInto(r.text, HL_BY_EXT[extDe(rel)] || null, $('conteudo'));
+            $('conteudo').hidden = false;
+          }
+          status.textContent = rel + (r.truncated ? ' — TRUNCADO no limite de leitura' : '');
+          if (r.truncated) status.className = 'meta aviso';
+        }
         arquivoAberto = rel;
         $('nota').value = notas[rel] || '';
         $('nota-status').textContent = '';
         $('nota-box').style.display = 'block';
-        status.textContent = rel + (r.truncated ? ' — TRUNCADO no limite de leitura' : '');
-        if (r.truncated) status.className = 'meta aviso';
         // storage próprio do applet: lembra o último arquivo aberto (por projeto).
         window.pleiades.storage.set('ultimo_arquivo', rel).catch(() => {});
       } catch (err) {
         status.textContent = 'Não foi possível ler ' + rel + ': ' + err.message + ' [' + (err.code || '?') + ']';
         status.className = 'meta erro';
       }
+    }
+
+    function alternarMdFonte() {
+      mdFonteVisivel = !mdFonteVisivel;
+      $('md-view').hidden = mdFonteVisivel;
+      $('conteudo').hidden = !mdFonteVisivel;
+      $('md-toggle').textContent = mdFonteVisivel ? 'Ver renderizado' : 'Ver fonte';
     }
 
     function render(nos, container, prof) {
@@ -171,7 +495,7 @@
         if (no.kind === 'file' && no.size_bytes != null) {
           const s = document.createElement('span');
           s.className = 'size';
-          s.textContent = no.size_bytes < 1024 ? no.size_bytes + ' B' : Math.round(no.size_bytes / 1024) + ' KB';
+          s.textContent = fmtBytes(no.size_bytes);
           btn.appendChild(s);
         }
         container.appendChild(btn);
@@ -185,11 +509,11 @@
           });
           container.appendChild(filhos);
           render(no.children || [], filhos, prof + 1);
-        } else if (ehTexto(no.name)) {
+        } else if (tipoDe(no.name)) {
           btn.addEventListener('click', () => abrir(no.relative_path, btn));
         } else {
           btn.disabled = true;
-          btn.title = 'Só arquivos de texto neste exemplo';
+          btn.title = 'Tipo de arquivo não suportado pelo visualizador';
           btn.style.opacity = '0.5';
         }
       }
@@ -205,6 +529,7 @@
         const ultimo = await window.pleiades.storage.get('ultimo_arquivo');
         if (ultimo) $('status').textContent = 'Último arquivo aberto aqui: ' + ultimo;
         $('salvar').addEventListener('click', salvarNota);
+        $('md-toggle').addEventListener('click', alternarMdFonte);
         // Carrega notas existentes (leitura não tem gate; arquivo pode não existir).
         try {
           const md = await window.pleiades.workspace.read(NOTAS_ARQ);
