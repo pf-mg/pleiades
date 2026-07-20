@@ -24,6 +24,8 @@ escrita do harness. Serve como documentação viva de "como escrever um applet".
 | Listagem e leitura do workspace pelo bridge (`workspace.list/read`) | árvore + painel de conteúdo |
 | Leitura binária de mídia (`workspace.readBinary` → base64 → `blob:`) para `<img>`, `<video>` e `<audio>` locais | `abrir()` |
 | Markdown renderizado com parser próprio que só cria nós DOM (zero `innerHTML`); imagens relativas do `.md` carregadas pelo bridge | `renderMarkdown()` / `mdInline()` |
+| Realce de sintaxe próprio (JS/TS, Python, JSON, YAML, XML/HTML), também só com nós DOM | `highlightInto()` |
+| PDF renderizado com pdf.js **embarcado no pacote** (`vendor/`, Apache-2.0) — o viewer nativo do Chromium não funciona em sessions particionadas do Electron, e a sala de vidro não tem rede para CDN | `renderPdf()` |
 | Storage próprio com quota (`storage.get/set`) — lembra o último arquivo aberto | `abrir()` |
 | **Escrita gated** (`workspace.write`): o gate abre FORA da janela do applet; negar → `PERMISSION_DENIED` e nada é gravado; "permitir neste arquivo até fechar" cobre as gravações seguintes | `salvarNota()` |
 | Dado do usuário em arquivo do workspace (visível/versionável), não no storage | `anotacoes-do-navegador.md` |
