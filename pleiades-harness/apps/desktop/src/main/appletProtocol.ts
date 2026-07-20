@@ -21,6 +21,7 @@ export const APPLET_CSP = [
   "script-src 'self' 'unsafe-inline'",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
+  "media-src 'self' data: blob:",
   "connect-src 'none'",
 ].join('; ');
 
@@ -92,6 +93,7 @@ export const BRIDGE_ARG_SCHEMAS = {
   'context.get': z.object({}).strip(),
   'workspace.list': z.object({}).strip(),
   'workspace.read': z.object({ path: z.string().min(1).refine((p) => !p.includes('\0')) }),
+  'workspace.readBinary': z.object({ path: z.string().min(1).refine((p) => !p.includes('\0')) }),
   'workspace.write': z.object({
     path: z.string().min(1).refine((p) => !p.includes('\0')),
     content: z.string(),

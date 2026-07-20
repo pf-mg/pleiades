@@ -261,6 +261,40 @@ export interface MentionContent {
   reason?: string;
 }
 
+export interface BinaryContent {
+  relative_path: string;
+  ok: boolean;
+  size_bytes: number;
+  /** Conteúdo integral em base64 (nunca truncado: mídia parcial é inútil). */
+  base64: string;
+  reason?: string;
+}
+
+/** Read a file's raw bytes as base64, refusing anything outside the workspace boundary. */
+export function readWorkspaceBinary(root: string, relativePath: string, maxBytes: number): BinaryContent {
+  const base = resolveRoot(root);
+  const abs = path.resolve(base, relativePath);
+  if (abs !== base && !abs.startsWith(base + path.sep)) {
+    return { relative_path: relativePath, ok: false, size_bytes: 0, base64: '', reason: 'fora do workspace' };
+  }
+  try {
+    const stat = fs.statSync(abs);
+    if (!stat.isFile()) {
+      return { relative_path: relativePath, ok: false, size_bytes: stat.size, base64: '', reason: 'não é um arquivo' };
+    }
+    if (stat.size > maxBytes) {
+      return {
+        relative_path: relativePath, ok: false, size_bytes: stat.size, base64: '',
+        reason: `arquivo excede o limite de leitura (${Math.round(maxBytes / (1024 * 1024))} MB)`,
+      };
+    }
+    const buf = fs.readFileSync(abs);
+    return { relative_path: relativePath, ok: true, size_bytes: stat.size, base64: buf.toString('base64') };
+  } catch (err) {
+    return { relative_path: relativePath, ok: false, size_bytes: 0, base64: '', reason: (err as Error).message };
+  }
+}
+
 /** Read a mentioned file's text, refusing anything outside the workspace boundary. */
 export function readMention(root: string, relativePath: string, maxBytes = 200_000): MentionContent {
   const base = resolveRoot(root);

@@ -1,9 +1,10 @@
 # Navegador de arquivos — applet de exemplo (F13)
 
-Exemplo mínimo de **applet governado**: um pacote de ferramenta com só a face visual
+Exemplo de **applet governado**: um pacote de ferramenta com só a face visual
 (sem `execution`), que navega pelos arquivos do workspace, mostra o conteúdo dos
-arquivos de texto e grava **anotações por arquivo** — passando pelo gate de escrita do
-harness. Serve como documentação viva de "como escrever um applet".
+arquivos de texto, **renderiza Markdown** (com toggle para a fonte), **exibe imagens
+e vídeos, toca áudio** e grava **anotações por arquivo** — passando pelo gate de
+escrita do harness. Serve como documentação viva de "como escrever um applet".
 
 ## Como instalar e abrir
 
@@ -21,6 +22,8 @@ harness. Serve como documentação viva de "como escrever um applet".
 | Permissões declaradas (`workspace_write`; sem rede) | `tool.json` → `permissions` |
 | Contexto e capabilities (`window.pleiades.context.get()`) | `applet/index.html`, boot |
 | Listagem e leitura do workspace pelo bridge (`workspace.list/read`) | árvore + painel de conteúdo |
+| Leitura binária de mídia (`workspace.readBinary` → base64 → `blob:`) para `<img>`, `<video>` e `<audio>` locais | `abrir()` |
+| Markdown renderizado com parser próprio que só cria nós DOM (zero `innerHTML`); imagens relativas do `.md` carregadas pelo bridge | `renderMarkdown()` / `mdInline()` |
 | Storage próprio com quota (`storage.get/set`) — lembra o último arquivo aberto | `abrir()` |
 | **Escrita gated** (`workspace.write`): o gate abre FORA da janela do applet; negar → `PERMISSION_DENIED` e nada é gravado; "permitir neste arquivo até fechar" cobre as gravações seguintes | `salvarNota()` |
 | Dado do usuário em arquivo do workspace (visível/versionável), não no storage | `anotacoes-do-navegador.md` |

@@ -34,6 +34,7 @@ contextBridge.exposeInMainWorld('pleiades', {
   workspace: {
     list: () => call('workspace.list'),
     read: (path: string) => call('workspace.read', { path }),
+    readBinary: (path: string) => call('workspace.readBinary', { path }),
     write: (path: string, content: string) => call('workspace.write', { path, content }),
   },
   infer: (req: unknown) => call('infer', req),
