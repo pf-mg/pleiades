@@ -504,7 +504,8 @@ function MethodAnnexCard({
         arquivos referenciados (com hash), consultas SQL e trilha de auditoria, em Markdown no workspace.
       </p>
       <button className="btn subtle sm" style={{ width: '100%' }} disabled={busy} onClick={() => void generate()}>
-        <ShieldCheck size={14} /> {busy ? 'Gerando…' : 'Gerar anexo de método'}
+        {busy ? <RefreshCw size={14} className="spin" /> : <ShieldCheck size={14} />}{' '}
+        {busy ? 'Compilando registros do projeto…' : 'Gerar anexo de método'}
       </button>
       {result && (
         <p style={{ color: 'var(--green)', fontSize: 12, marginTop: 8 }}>
