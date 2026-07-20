@@ -27,6 +27,13 @@ export interface MethodAnnexInput {
   audit: AuditEvent[];
   git: GitProjectState | null;
   generatedAt: string; // ISO
+  /**
+   * Nível de detalhe (§8.4 do doc de propostas): 'summary' (padrão) referencia as sessões
+   * sem transcrevê-las; 'transcript' anexa a transcrição das conversas — útil quando o
+   * contraditório pede o diálogo completo. Mesmo em 'transcript', sessões cuja
+   * storage_policy não seja 'clear' são omitidas (a política da sessão prevalece).
+   */
+  detail?: 'summary' | 'transcript';
 }
 
 export function methodAnnexFilename(generatedAt: string): string {
@@ -38,6 +45,18 @@ export function methodAnnexFilename(generatedAt: string): string {
 const fmtData = (iso: string | null | undefined): string =>
   iso ? new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '—';
 
+/** JSON numa linha, truncado, sem pipes/quebras — seguro para célula de tabela Markdown. */
+function compactJson(value: unknown, max: number): string {
+  let json: string;
+  try {
+    json = JSON.stringify(value) ?? '{}';
+  } catch {
+    json = '(não serializável)';
+  }
+  const plano = json.replace(/\|/g, '\\|').replace(/\s*\n\s*/g, ' ');
+  return `\`${plano.length > max ? `${plano.slice(0, max)}…` : plano}\``;
+}
+
 const ROTA_LABEL: Record<string, string> = {
   local_only: 'local (nó do usuário)',
   pleiades_server: 'servidor institucional (PLEIADES Server)',
@@ -46,7 +65,7 @@ const ROTA_LABEL: Record<string, string> = {
 };
 
 export function buildMethodAnnex(input: MethodAnnexInput): string {
-  const { project, sessions, dataSources, audit, git, generatedAt } = input;
+  const { project, sessions, dataSources, audit, git, generatedAt, detail = 'summary' } = input;
   const out: string[] = [];
   const linhas = (rows: string[][]): string[] => rows.map((r) => `| ${r.join(' | ')} |`);
 
@@ -56,7 +75,10 @@ export function buildMethodAnnex(input: MethodAnnexInput): string {
     `Relatório de reprodutibilidade gerado automaticamente pelo PLEIADES Harness em ${fmtData(generatedAt)}, ` +
       'a partir dos registros persistidos do projeto. Descreve **como** as conclusões assistidas por IA ' +
       'foram produzidas: modelos e rotas de inferência, arquivos referenciados (com hash), consultas ' +
-      'executadas e trilha de versionamento — sem reproduzir o conteúdo de prompts ou documentos.',
+      'executadas e trilha de versionamento' +
+      (detail === 'transcript'
+        ? '. Este anexo foi gerado no nível de detalhe **com transcrição**: inclui, ao final, o teor das conversas das sessões sem restrição de sigilo.'
+        : ' — sem reproduzir o conteúdo de prompts ou documentos.'),
   );
   out.push('');
 
@@ -135,8 +157,38 @@ export function buildMethodAnnex(input: MethodAnnexInput): string {
   }
   out.push('');
 
-  /* ── 4. Consultas SQL executadas ── */
-  out.push('## 4. Consultas SQL executadas');
+  /* ── 4. Ferramentas executadas ── */
+  out.push('## 4. Ferramentas executadas (tool calls)');
+  out.push('');
+  const chamadas: { quando: string; sessao: string; call: NonNullable<ChatMessage['tool_calls']>[number] }[] = [];
+  for (const { session: sess, messages } of sessions) {
+    for (const m of messages) {
+      for (const call of m.tool_calls ?? []) {
+        chamadas.push({ quando: call.started_at ?? m.created_at, sessao: sess.title || sess.session_id, call });
+      }
+    }
+  }
+  if (chamadas.length === 0) {
+    out.push('Nenhuma chamada de ferramenta registrada nas conversas deste projeto.');
+  } else {
+    out.push('| Quando | Sessão | Ferramenta | Parâmetros | Status | Duração |');
+    out.push('|---|---|---|---|---|---|');
+    for (const { quando, sessao, call } of [...chamadas].sort((a, b) => Date.parse(a.quando) - Date.parse(b.quando))) {
+      // Parâmetros só aparecem quando a política de armazenamento do payload é 'clear' —
+      // o anexo nunca deve vazar o que a política da sessão mandou redigir/cifrar.
+      const params =
+        call.payload_storage_policy === 'clear' ? compactJson(call.arguments_payload, 200) : `_ocultos (política ${call.payload_storage_policy})_`;
+      const duracao =
+        call.started_at && call.finished_at
+          ? `${((Date.parse(call.finished_at) - Date.parse(call.started_at)) / 1000).toFixed(1)}s`
+          : '—';
+      out.push(...linhas([[fmtData(quando), sessao, `\`${call.tool_name}\``, params, call.status, duracao]]));
+    }
+  }
+  out.push('');
+
+  /* ── 5. Consultas SQL executadas ── */
+  out.push('## 5. Consultas SQL executadas');
   out.push('');
   const consultas: { quando: string; sql: string; sessao: string }[] = [];
   for (const { session, messages } of sessions) {
@@ -162,7 +214,7 @@ export function buildMethodAnnex(input: MethodAnnexInput): string {
   }
 
   /* ── 5. Fontes de conhecimento lidas ── */
-  out.push('## 5. Fontes de conhecimento (wikis OKF) lidas');
+  out.push('## 6. Fontes de conhecimento (wikis OKF) lidas');
   out.push('');
   const fontes = new Set<string>();
   for (const { messages } of sessions) {
@@ -176,7 +228,7 @@ export function buildMethodAnnex(input: MethodAnnexInput): string {
   out.push('');
 
   /* ── 6. Versionamento ── */
-  out.push('## 6. Versionamento do workspace (Git)');
+  out.push('## 7. Versionamento do workspace (Git)');
   out.push('');
   if (!git?.is_git_repo) {
     out.push('O workspace **não** está sob controle de versão Git — a trilha de alterações de arquivos não é verificável por commits.');
@@ -192,7 +244,7 @@ export function buildMethodAnnex(input: MethodAnnexInput): string {
   out.push('');
 
   /* ── 7. Trilha de auditoria ── */
-  out.push('## 7. Eventos de auditoria relacionados ao projeto');
+  out.push('## 8. Eventos de auditoria relacionados ao projeto');
   out.push('');
   const nome = project.name.toLowerCase();
   const relevantes = audit.filter((e) => e.summary.toLowerCase().includes(nome));
@@ -207,12 +259,56 @@ export function buildMethodAnnex(input: MethodAnnexInput): string {
   }
   out.push('');
 
+  /* ── 9. Transcrição (opcional, detail = 'transcript') ── */
+  if (detail === 'transcript') {
+    out.push('## 9. Transcrição das conversas');
+    out.push('');
+    const transcritas = sessions.filter(({ session: s }) => (s.storage_policy ?? 'clear') === 'clear');
+    const omitidas = sessions.length - transcritas.length;
+    if (omitidas > 0) {
+      out.push(
+        `> ${omitidas} sessão(ões) omitida(s): a política de armazenamento da sessão não é 'clear' — a transcrição respeita o sigilo configurado no momento da conversa.`,
+      );
+      out.push('');
+    }
+    if (transcritas.length === 0) {
+      out.push('Nenhuma sessão disponível para transcrição.');
+      out.push('');
+    }
+    for (const { session: sess, messages } of transcritas) {
+      out.push(`### Sessão "${sess.title || sess.session_id}"`);
+      out.push('');
+      if (messages.length === 0) {
+        out.push('_Sem mensagens._');
+        out.push('');
+        continue;
+      }
+      for (const m of messages) {
+        const autor = m.role === 'user' ? 'Usuário' : m.role === 'assistant' ? `Assistente (${m.model ?? sess.model})` : 'Sistema';
+        out.push(`**${autor} — ${fmtData(m.created_at)}:**`);
+        out.push('');
+        // Conteúdo como citação: preserva o teor sem deixar o Markdown da mensagem
+        // (títulos, tabelas) se misturar à estrutura do próprio anexo.
+        out.push(...m.content.split('\n').map((l) => `> ${l}`));
+        if ((m.mentions ?? []).length > 0) {
+          out.push(`> _Arquivos referenciados: ${m.mentions.map((men) => men.relative_path).join(', ')}_`);
+        }
+        out.push('');
+      }
+    }
+  }
+
   /* ── Limitações ── */
   out.push('## Limitações desta versão');
   out.push('');
-  out.push('- Parâmetros completos de chamadas de ferramenta não são persistidos entre execuções do aplicativo; constam apenas os efeitos registrados (consultas, artefatos, auditoria).');
-  out.push('- A trilha de auditoria é global; a seção 7 filtra por menção ao nome do projeto e pode omitir eventos redigidos sem esse nome.');
-  out.push('- Conteúdo de prompts e respostas não é reproduzido neste anexo, por política de sigilo do projeto.');
+  out.push('- Chamadas de ferramenta passaram a ser persistidas com as mensagens a partir desta versão; turnos anteriores à atualização aparecem sem a seção 4 preenchida.');
+  out.push('- Os parâmetros na seção 4 são truncados para leitura; o registro completo permanece na mensagem persistida da sessão.');
+  out.push('- A trilha de auditoria é global; a seção 8 filtra por menção ao nome do projeto e pode omitir eventos redigidos sem esse nome.');
+  out.push(
+    detail === 'transcript'
+      ? '- A transcrição (seção 9) reproduz o teor das conversas — avalie se o anexo pode expor estratégia de investigação antes de juntá-lo a autos acessíveis à parte contrária.'
+      : '- Conteúdo de prompts e respostas não é reproduzido neste anexo (nível "resumido"); gere no nível "com transcrição" quando o diálogo completo for exigido.',
+  );
   out.push('');
 
   return out.join('\n');

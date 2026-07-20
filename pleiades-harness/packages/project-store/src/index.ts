@@ -821,13 +821,45 @@ export class ProjectStore {
     this.seedSession('Glossário de termos técnicos', null, 'pi_authenticated_provider', 'Claude Opus 4.8', 'pi_provider', 'pi_authenticated_providers_allowed', -4 * DAY);
 
     this.appendMessage(this.msg(s1, 'user', 'Quais empresas aparecem no documento exemplo.docx? Pode listar com CNPJ?'));
-    this.appendMessage(
-      this.msg(
-        s1,
-        'assistant',
-        'Localizei **7 empresas** citadas em `documentos/exemplo.docx`. Antes de gerar o CSV, confirme se quer incluir também o endereço completo de cada uma — isso exige ler as páginas 4 a 9, onde estão os qualificativos.\n\nPosso seguir só com nome + CNPJ, ou com nome + CNPJ + endereço.',
-      ),
+    // Tool calls persistidos com a mensagem (Anexo de Método §5.1): o preview demonstra a
+    // seção "Ferramentas executadas" sem precisar de um turno agêntico real.
+    const seedAssistant = this.msg(
+      s1,
+      'assistant',
+      'Localizei **7 empresas** citadas em `documentos/exemplo.docx`. Antes de gerar o CSV, confirme se quer incluir também o endereço completo de cada uma — isso exige ler as páginas 4 a 9, onde estão os qualificativos.\n\nPosso seguir só com nome + CNPJ, ou com nome + CNPJ + endereço.',
     );
+    seedAssistant.tool_calls = [
+      {
+        tool_call_id: 'tc_seed_1',
+        session_id: s1,
+        tool_name: 'extrair_texto_documento',
+        arguments_payload: { arquivo: 'documentos/exemplo.docx', paginas: '1-3' },
+        payload_storage_policy: 'clear',
+        status: 'succeeded',
+        requires_approval: false,
+        approval_decision: null,
+        started_at: iso(-8 * MIN),
+        finished_at: iso(-8 * MIN + 9000),
+        error_payload: null,
+        log_lines: [],
+      },
+      {
+        tool_call_id: 'tc_seed_2',
+        session_id: s1,
+        tool_name: 'validar_identificadores',
+        arguments_payload: { tipo: 'cnpj', valores: ['11.222.333/0001-81', '12.ABC.345/01DE-35'] },
+        payload_storage_policy: 'clear',
+        status: 'succeeded',
+        requires_approval: false,
+        approval_decision: null,
+        started_at: iso(-7 * MIN),
+        finished_at: iso(-7 * MIN + 1200),
+        error_payload: null,
+        log_lines: [],
+      },
+    ];
+    seedAssistant.tool_call_ids = seedAssistant.tool_calls.map((t) => t.tool_call_id);
+    this.appendMessage(seedAssistant);
     this.appendMessage(this.msg(s2, 'user', 'Compare as cláusulas de rescisão do contrato-2024.pdf com o modelo padrão.'));
 
     this.promptTemplates = [
