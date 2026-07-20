@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { BookMarked, BookOpen, Check, Copy, FileText, Paperclip, Trash2 } from 'lucide-react';
 import type { ApprovalScope } from '@pleiades/contracts';
 import { ImageThumb } from '../imageAttachments';
@@ -51,6 +51,58 @@ function CopyButton({ text }: { text: string }): JSX.Element {
       {copied ? <Check size={14} /> : <Copy size={14} />}
       <span>{copied ? 'Copiado' : 'Copiar'}</span>
     </button>
+  );
+}
+
+/**
+ * Indicador de atividade do turno agêntico: modelos de reasoning passam minutos emitindo
+ * apenas raciocínio e tool calls, sem nenhum token de texto — a bolha ficava parada
+ * exatamente na fase de mais trabalho. Esta linha mostra o que está acontecendo agora
+ * (ferramenta em execução + último log do Pi), etapas concluídas e o tempo decorrido,
+ * a partir dos eventos tool_call_start/end que o renderer já recebe.
+ */
+function StreamingActivity({ m }: { m: UiMessage }): JSX.Element | null {
+  const { toolCalls } = useApp();
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    if (!m.streaming) return;
+    const t = window.setInterval(() => setTick((x) => x + 1), 1000);
+    return () => window.clearInterval(t);
+  }, [m.streaming]);
+  if (!m.streaming) return null;
+
+  const calls = m.tool_call_ids.map((id) => toolCalls[id]).filter((tc) => tc != null);
+  // A ferramenta "da vez": a mais recente em execução que não seja o wrapper 'pi'
+  // (o tool call sintético do processo fica 'running' o turno inteiro — é o fallback).
+  const running =
+    [...calls].reverse().find((tc) => tc!.status === 'running' && tc!.tool_name !== 'pi') ??
+    [...calls].reverse().find((tc) => tc!.status === 'running');
+  const concluidas = calls.filter((tc) => tc!.status === 'succeeded' || tc!.status === 'failed').length;
+  // Sem ferramenta ativa e com texto já fluindo, o caret basta — não polui.
+  if (!running && m.content.trim().length > 0) return null;
+
+  const segundos = Math.max(0, Math.round((Date.now() - Date.parse(m.created_at)) / 1000));
+  const tempo = segundos >= 60 ? `${Math.floor(segundos / 60)}min ${String(segundos % 60).padStart(2, '0')}s` : `${segundos}s`;
+  const rotulo = !running
+    ? 'O modelo está trabalhando (raciocínio e planejamento)'
+    : running.tool_name === 'pi'
+      ? 'Harness Pi trabalhando'
+      : `Executando ${running.tool_name}`;
+  const ultimoLog = running?.log_lines.at(-1)?.trim();
+
+  return (
+    <div className="progress-line" style={{ marginTop: 6, display: 'flex', gap: 8, alignItems: 'baseline', flexWrap: 'wrap' }}>
+      <span className="spinner" />
+      <span style={{ fontSize: 12, color: 'var(--muted)' }}>
+        {rotulo}… · {tempo}
+        {concluidas > 0 && ` · ${concluidas} etapa(s) concluída(s)`}
+      </span>
+      {ultimoLog && (
+        <span className="mono" style={{ fontSize: 10.5, color: 'var(--faint)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '100%' }}>
+          {ultimoLog.length > 90 ? `${ultimoLog.slice(0, 90)}…` : ultimoLog}
+        </span>
+      )}
+    </div>
   );
 }
 
@@ -172,6 +224,7 @@ export function Message({
           </>
         )}
       </div>
+      {!isUser && !waitingGoverned && <StreamingActivity m={m} />}
 
       {!m.streaming && !waitingGoverned && m.content.trim().length > 0 && (
         <div className="msg-actions">
