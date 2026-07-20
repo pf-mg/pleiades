@@ -2,6 +2,9 @@ import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { Check, Copy, ExternalLink, FolderSearch } from 'lucide-react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import remarkMath from 'remark-math';
+import rehypeKatex from 'rehype-katex';
+import 'katex/dist/katex.min.css';
 import type { InferencePath, SecrecyProfile, ServiceStatus, WorkspaceFile } from '@pleiades/contracts';
 import type { WorkspaceFileAction } from '../../preload';
 import { PATH_IMPLICATION, PATH_LABEL, SECRECY_LABEL, pathClass } from '../util';
@@ -172,7 +175,8 @@ export function Md({
 
   return (
     <Markdown
-      remarkPlugins={[remarkGfm]}
+      remarkPlugins={[remarkGfm, remarkMath]}
+      rehypePlugins={[rehypeKatex]}
       components={{
         // Links (inclusive URLs/e-mails soltos autolinkados pelo remark-gfm) abrem no
         // navegador/app de e-mail padrão via setWindowOpenHandler → shell.openExternal.
