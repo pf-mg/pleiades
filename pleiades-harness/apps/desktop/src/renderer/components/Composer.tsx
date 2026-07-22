@@ -4,10 +4,17 @@ import type { FileMention, ImageAttachment, PromptTemplate, WorkspaceFile } from
 import { getClient } from '../client';
 import { ImageThumb, putImageDataUrl } from '../imageAttachments';
 import { useActiveProject, useActiveSession, useApp } from '../store';
-import { PATH_IMPLICATION } from '../util';
+import { PATH_IMPLICATION, pathClass } from '../util';
 import { ContextMeter } from './Handoff';
 import { ModelSelector } from './ModelSelector';
 import { TemplateFormModal, effectiveFields } from './TemplateForm';
+
+const PATH_SHORT_LABEL: Record<string, string> = {
+  local_only: 'Local',
+  pleiades_server: 'Governado',
+  openshift_ai: 'Institucional',
+  pi_provider: 'Externo',
+};
 
 /* Rascunho por conversa: texto + menções + imagens coladas sobrevivem à troca
    de sessão e ao fechamento do app (localStorage do Electron é persistente em
@@ -611,8 +618,9 @@ export function Composer(): JSX.Element {
                 </button>
               )}
             </div>
-            <span className="send-hint" title={PATH_IMPLICATION[path]}>
-              {PATH_IMPLICATION[path]}
+            <span className={`send-hint ${pathClass(path)}`} title={PATH_IMPLICATION[path]} aria-label={PATH_IMPLICATION[path]}>
+              <ShieldCheck size={13} aria-hidden="true" />
+              {PATH_SHORT_LABEL[path]}
             </span>
             {generating ? (
               <button className="btn stop" onClick={stop} title="Parar geração">
