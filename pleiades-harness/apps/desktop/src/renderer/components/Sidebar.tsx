@@ -318,11 +318,11 @@ export function Sidebar(): JSX.Element {
       <div className="sidebar-foot" ref={footRef}>
         {status && (
           <>
-            <StatusFootRow label={statusLabel('Nodo', status.node.detail)} state={status.node.state} />
-            <StatusFootRow label={statusLabel('Servidor', status.server.detail)} state={status.server.state} />
-            <StatusFootRow label={statusLabel('Ollama', status.ollama.detail)} state={status.ollama.state} />
-            <StatusFootRow label={statusLabel('LM Studio', status.lm_studio.detail)} state={status.lm_studio.state} />
-            <StatusFootRow label={statusLabel('Harness Pi', status.pi.detail)} state={status.pi.state} />
+            <StatusFootRow name="Nodo" detail={status.node.detail} state={status.node.state} />
+            <StatusFootRow name="Servidor" detail={status.server.detail} state={status.server.state} />
+            <StatusFootRow name="Ollama" detail={status.ollama.detail} state={status.ollama.state} />
+            <StatusFootRow name="LM Studio" detail={status.lm_studio.detail} state={status.lm_studio.state} />
+            <StatusFootRow name="Harness Pi" detail={status.pi.detail} state={status.pi.state} />
           </>
         )}
       </div>
@@ -551,15 +551,23 @@ function SessionMenuButton({ session, onDelete }: { session: Session; onDelete: 
   );
 }
 
-function statusLabel(name: string, detail: string): string {
-  return `${name} · ${detail}`;
-}
+const SERVICE_STATE_LABEL: Record<ServiceStatus, string> = {
+  active: 'Ativo',
+  degraded: 'Degradado',
+  disconnected: 'Desconectado',
+  blocked: 'Bloqueado',
+  unavailable: 'Indisponível',
+  registering: 'Conectando…',
+  unconfigured: 'Não configurado',
+};
 
-function StatusFootRow({ label, state }: { label: string; state: ServiceStatus }): JSX.Element {
+function StatusFootRow({ name, detail, state }: { name: string; detail: string; state: ServiceStatus }): JSX.Element {
+  const fullStatus = `${name} · ${detail}`;
   return (
-    <div className="stat-item" title={label}>
+    <div className="stat-item" title={fullStatus} aria-label={fullStatus}>
       <StatusDot state={state} />
-      <span className="label">{label}</span>
+      <span className="service-name">{name}</span>
+      <span className="service-state">{SERVICE_STATE_LABEL[state]}</span>
     </div>
   );
 }

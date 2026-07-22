@@ -79,10 +79,13 @@ export function ModelSelector(): JSX.Element | null {
 
   return (
     <div className="selector" ref={ref}>
-      <button className={`selector-btn ${pathClass(session.inference_path)}`} onClick={() => setOpen((o) => !o)}>
+      <button
+        className={`selector-btn ${pathClass(session.inference_path)}`}
+        title={`${current?.display_name ?? session.model} · ${PATH_LABEL[session.inference_path]}`}
+        onClick={() => setOpen((o) => !o)}
+      >
         <span className="dot" style={{ width: 7, height: 7, borderRadius: 9, background: 'var(--path)' }} />
         <span className="mname">{current?.display_name ?? session.model}</span>
-        <span style={{ color: 'var(--muted)', fontSize: 11 }}>· {PATH_LABEL[session.inference_path]}</span>
         <ChevronDown size={15} color="var(--muted)" />
       </button>
 

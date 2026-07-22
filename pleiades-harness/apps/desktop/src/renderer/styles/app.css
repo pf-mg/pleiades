@@ -1694,8 +1694,20 @@ pre.data-sql {
   min-width: 0;
 }
 .send-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+  max-width: 108px;
+  padding: 4px 7px;
+  border: 1px solid color-mix(in srgb, var(--path) 30%, var(--line));
+  border-radius: var(--r-pill);
+  background: color-mix(in srgb, var(--path) 7%, transparent);
   font-size: 11px;
-  color: var(--faint);
+  color: var(--path);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* ── F5: medidor de contexto + resumo de transição ───────────────────────── */
@@ -1887,12 +1899,15 @@ pre.data-sql {
 /* ── Model selector (popover) ────────────────────────────────────────────── */
 .selector {
   position: relative;
+  flex: 0 1 320px;
+  min-width: 0;
 }
 .selector-btn {
   display: inline-flex;
   align-items: center;
   gap: 8px;
   height: 34px;
+  width: 100%;
   max-width: 320px;
   padding: 0 11px;
   border: 1px solid var(--line);
@@ -2497,13 +2512,21 @@ pre.data-sql {
   gap: 8px;
   font-size: 11.5px;
   color: var(--muted);
+  min-width: 0;
 }
-.stat-item .label {
+.stat-item .service-name {
+  color: var(--ink);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.stat-item .service-state {
   flex: 1;
   min-width: 0;
+  text-align: right;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  color: var(--faint);
 }
 
 .show-archived-toggle {
