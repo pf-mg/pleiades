@@ -476,7 +476,7 @@ export function Conversation(): JSX.Element {
                 )}
                 {piDown && (
                   <div className="banner">
-                    Harness Pi indisponível — operando em chat básico (sem ferramentas/agente).
+                    Assinaturas indisponíveis — operando em chat básico (sem ferramentas/agente).
                   </div>
                 )}
                 {list.map((m) => (

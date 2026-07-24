@@ -19,7 +19,7 @@ export function Onboarding(): JSX.Element {
   const detect = [
     { label: 'Ollama local', ok: status?.ollama.state === 'active', detail: status?.ollama.detail ?? '—', Icon: Cpu },
     { label: 'LM Studio local', ok: status?.lm_studio.state === 'active', detail: status?.lm_studio.detail ?? '—', Icon: Cpu },
-    { label: 'Harness Pi/Node', ok: status?.pi.state === 'active', detail: 'RPC JSONL pronto', Icon: Boxes },
+    { label: 'Assinaturas/Node', ok: status?.pi.state === 'active', detail: 'RPC JSONL pronto', Icon: Boxes },
     { label: 'PLEIADES Server', ok: status?.server.state === 'active', detail: status?.server.detail ?? '—', Icon: Server },
   ];
 

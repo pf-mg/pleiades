@@ -309,7 +309,7 @@ export class PiHarness {
     });
     this.emit(session.session_id, 'token', {
       message_id: messageId,
-      text: `Iniciando harness Pi em \`${cwd}\`...\n\n`,
+      text: `Iniciando Assinaturas em \`${cwd}\`...\n\n`,
     });
     this.emit(session.session_id, 'tool_call_start', {
       tool_call_id: toolCallId,

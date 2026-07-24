@@ -322,7 +322,7 @@ export function Sidebar(): JSX.Element {
             <StatusFootRow name="Servidor" detail={status.server.detail} state={status.server.state} />
             <StatusFootRow name="Ollama" detail={status.ollama.detail} state={status.ollama.state} />
             <StatusFootRow name="LM Studio" detail={status.lm_studio.detail} state={status.lm_studio.state} />
-            <StatusFootRow name="Harness Pi" detail={status.pi.detail} state={status.pi.state} />
+            <StatusFootRow name="Assinaturas" detail={status.pi.detail} state={status.pi.state} />
           </>
         )}
       </div>
