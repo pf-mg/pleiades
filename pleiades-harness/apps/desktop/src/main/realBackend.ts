@@ -1358,7 +1358,7 @@ export function createRealBackend(): Backend {
           : lmSec.auth_required
             ? { state: 'degraded', secure: false, detail: `${lmSec.lmstudio_url} · token de API exigido — configure em Configurações` }
             : { state: 'unconfigured', secure: false, detail: `LM Studio não detectado em ${lmSec.lmstudio_url}` },
-        pi: { state: pingPi ? 'active' : 'unavailable', detail: pingPi ? `Harness Pi disponível (${pi.commandLabel()})` : 'Runtime do Pi embutido indisponível — chat básico' },
+        pi: { state: pingPi ? 'active' : 'unavailable', detail: pingPi ? `Assinaturas disponíveis (${pi.commandLabel()})` : 'Runtime do Pi embutido indisponível — chat básico' },
         offline: srv.configured ? !srv.connected : true,
       };
     },
