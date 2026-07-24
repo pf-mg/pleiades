@@ -86,7 +86,7 @@ function StreamingActivity({ m }: { m: UiMessage }): JSX.Element | null {
   const rotulo = !running
     ? 'O modelo está trabalhando (raciocínio e planejamento)'
     : running.tool_name === 'pi'
-      ? 'Assinaturas trabalhando'
+      ? 'Agentes trabalhando'
       : `Executando ${running.tool_name}`;
   const ultimoLog = running?.log_lines.at(-1)?.trim();
 

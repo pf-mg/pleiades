@@ -307,9 +307,13 @@ export class PiHarness {
       model: session.model,
       inference_path: session.inference_path,
     });
+    const startupLabel =
+      session.provider === 'pi_authenticated_provider'
+        ? `Usando API ${session.model.split('/', 1)[0].toUpperCase()}`
+        : 'Iniciando harness Pi';
     this.emit(session.session_id, 'token', {
       message_id: messageId,
-      text: `Iniciando Assinaturas em \`${cwd}\`...\n\n`,
+      text: `${startupLabel} em \`${cwd}\`...\n\n`,
     });
     this.emit(session.session_id, 'tool_call_start', {
       tool_call_id: toolCallId,
