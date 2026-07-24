@@ -120,7 +120,7 @@ export function seedSystemStatus(): SystemStatus {
     openshift_ai: { state: 'unavailable', detail: 'Endpoint institucional não configurado' },
     ollama: { state: 'active', secure: true, detail: 'localhost:11434 · 6 modelos · origem verificada' },
     lm_studio: { state: 'unconfigured', secure: false, detail: 'LM Studio não detectado em localhost:1234' },
-    pi: { state: 'active', detail: 'Assinaturas ativas (RPC JSONL)' },
+    pi: { state: 'active', detail: 'Harness Pi ativo (RPC JSONL)' },
     offline: false,
   };
 }

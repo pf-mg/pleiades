@@ -251,12 +251,12 @@ export function NodePanel(): JSX.Element {
     { key: 'openshift_ai', label: 'Red Hat OpenShift AI', Icon: Server, detail: status.openshift_ai.detail, state: status.openshift_ai.state },
     { key: 'ollama', label: 'Runtime local · Ollama', Icon: Cpu, detail: status.ollama.detail, state: status.ollama.state },
     { key: 'lm_studio', label: 'Runtime local · LM Studio', Icon: Cpu, detail: status.lm_studio.detail, state: status.lm_studio.state },
-    { key: 'pi', label: 'Assinaturas (RPC JSONL)', Icon: Cpu, detail: status.pi.detail, state: status.pi.state },
+    { key: 'pi', label: 'Harness Pi (RPC JSONL)', Icon: Cpu, detail: status.pi.detail, state: status.pi.state },
   ];
   return (
     <div className="panel-view">
       <div className="pv-inner">
-        <PanelHead title="Estado do nodo" desc="Diagnóstico operacional sem terminal — servidor, runtime local, Assinaturas e governança." />
+        <PanelHead title="Estado do nodo" desc="Diagnóstico operacional sem terminal — servidor, runtime local, harness Pi e governança." />
         <div className="stack">
           {items.map((it) => (
             <div className="card raise row-between" key={String(it.key)}>
