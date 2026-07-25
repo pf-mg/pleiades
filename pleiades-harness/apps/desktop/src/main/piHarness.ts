@@ -50,7 +50,15 @@ const BASE_PATHS = [
   '/usr/sbin',
   '/sbin',
 ];
-const PI_MODEL_LIST_TIMEOUT_MS = 8000;
+/**
+ * `--list-models` pode ser lento: quando o cache de catálogo do Pi (`models-store.json`)
+ * está frio/expirado, ele busca os catálogos dos provedores pela rede antes de imprimir a
+ * tabela (~16s numa medição local). Com o timeout antigo (8s) o comando morria por SIGTERM,
+ * sem stderr, e a UI caía no fallback com "Command failed: ...".
+ */
+const PI_MODEL_LIST_TIMEOUT_MS = 60_000;
+/** `ollama list` é local: se demorar, o Ollama não está saudável — não vale esperar. */
+const OLLAMA_LIST_TIMEOUT_MS = 8000;
 const FALLBACK_PI_MODELS = ['openai-codex/gpt-5.5', 'openai-codex/gpt-5.4', 'openai-codex/gpt-5.4-mini'];
 const PLEIADES_SERVER_PI_PROVIDER = 'pleiades-server';
 let pleiadesBridgeServer: Server | null = null;
@@ -151,7 +159,8 @@ export class PiHarness {
       const parsed = parsePiModelTable(stdout);
       this.cachedModels = parsed.length > 0 ? parsed : fallbackPiModels(true, null);
     } catch (err) {
-      const reason = `Não foi possível listar modelos do Pi: ${(err as Error).message}`;
+      const reason = `Não foi possível listar modelos do Pi: ${describePiExecError(err)}`;
+      writePiDebug(`listProviderModels falhou: ${(err as Error).message}`);
       this.cachedModels = fallbackPiModels(false, reason);
     }
     return this.cachedModels;
@@ -847,6 +856,22 @@ function readRequestBody(req: IncomingMessage): Promise<string> {
   });
 }
 
+/**
+ * Mensagem curta e legível para uma falha de `execFile` do Pi. O `Error.message` do Node
+ * embute a linha de comando inteira (caminho do Electron + do cli.js), que na UI vira um
+ * parágrafo ilegível e esconde a causa real.
+ */
+function describePiExecError(err: unknown): string {
+  const e = err as NodeJS.ErrnoException & { killed?: boolean; signal?: string; stderr?: string };
+  if (e?.killed || e?.signal === 'SIGTERM') {
+    return `o comando excedeu o tempo limite de ${Math.round(PI_MODEL_LIST_TIMEOUT_MS / 1000)}s.`;
+  }
+  const stderr = typeof e?.stderr === 'string' ? e.stderr.trim() : '';
+  if (stderr) return stderr.split(/\r?\n/).slice(-3).join(' ');
+  if (e?.code) return `falha ao executar o Pi (${e.code}).`;
+  return e?.message ?? 'erro desconhecido.';
+}
+
 function readModelsJson(path: string): JsonRecord {
   try {
     const parsed = JSON.parse(readFileSync(path, 'utf8')) as unknown;
@@ -859,7 +884,7 @@ function readModelsJson(path: string): JsonRecord {
 
 async function listOllamaChatModels(): Promise<string[]> {
   const { stdout } = await run('ollama', ['list'], {
-    timeout: PI_MODEL_LIST_TIMEOUT_MS,
+    timeout: OLLAMA_LIST_TIMEOUT_MS,
     shell: process.platform === 'win32',
     env: { ...process.env, PATH: augmentedPath() },
   });
