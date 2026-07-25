@@ -142,6 +142,7 @@ import { configuredProviderKeys, isOpenRouterKeyConfigured, isProviderKeyConfigu
 import { applyPiUpdate as applyPiRuntimeUpdate, checkPiUpdate as checkPiRuntimeUpdate, revertPiUpdate as revertPiRuntimeUpdate } from './piUpdater';
 import { deleteToolSecrets, setToolSecrets, toolSecretsSet } from './toolSecrets';
 import { closeGovernedApplet, openGovernedApplet, setAppletAudit, setAppletInfer } from './appletHost';
+import { notifyRoutine, shouldNotifyRun } from './routineNotifications';
 import { ServerConnector } from './serverConnector';
 import { pingHealth } from '@pleiades/core/server';
 import { readGlobalInstructions, writeGlobalInstructions, readProjectInstructions, writeProjectInstructions } from './instructions';
@@ -1343,6 +1344,9 @@ export function createRealBackend(): Backend {
       `Rotina "${routine.name}" concluída: ${parts.join(' · ')} (${items.length} item(ns))`,
       failed > 0 ? 'warning' : 'notice',
     );
+    if (shouldNotifyRun(run)) {
+      notifyRoutine(routine.name, { kind: 'finished', failed, summary: parts.join(' · ') });
+    }
   }
 
   /* ── pacote de recursos (F9 fases 2–4) ───────────────────────────────────────
@@ -2467,7 +2471,14 @@ export function createRealBackend(): Backend {
       const run = store.getBatchRun(runId);
       if (run?.status === 'running') {
         store.updateBatchRun(runId, { status: 'waiting_approval' });
-        store.pushAudit('routine.gate', `Rotina aguardando aprovação: gate durante o processamento de ${current?.input_ref ?? 'item'}`, 'warning');
+        const inputRef = current?.input_ref ?? 'item';
+        store.pushAudit('routine.gate', `Rotina aguardando aprovação: gate durante o processamento de ${inputRef}`, 'warning');
+        // Um run agendado travado num gate fica parado até alguém abrir o app —
+        // é justamente o caso em que avisar o usuário muda o desfecho.
+        if (shouldNotifyRun(run)) {
+          const routine = store.listRoutines().find((r) => r.routine_id === run.routine_id);
+          if (routine) notifyRoutine(routine.name, { kind: 'waiting_approval', inputRef });
+        }
       }
     }
   });
