@@ -1,7 +1,8 @@
 # F9 — Exportação/importação unificada de recursos (assistentes, prompts, skills, ferramentas)
 
-**Status:** Proposta — pronta para detalhamento
-**Data:** 2026-07-08
+**Status:** Fases 1–4 implementadas em 2026-07-25. Notas de implementação e divergências
+da proposta no §11.
+**Data:** 2026-07-08 (implementação: 2026-07-25)
 **Ordem de implementação:** 9 de 10 (após os itens 1–8; consome F1/F2/F7)
 **Requisitos relacionados:** RF-015 (skills/ferramentas globais — origem `pleiades_server` já reservada), RF-016
 (templates de prompt)
@@ -211,11 +212,56 @@ de dados paralelo, é orquestração sobre o que já existe.
 - `preview:web` (mock) simula export/import de Personas e Prompts sem Electron; skills/tools (pasta real) podem
   ficar restritos ao app Electron, documentar a limitação no mock.
 
-## 10. Questões em aberto (para a sessão de detalhamento)
+## 10. Questões em aberto — resolvidas na implementação (2026-07-25)
 
-1. Bundle único misturando os 4 tipos vs. 4 exports separados feitos de uma vez (um zip por tipo dentro de um
-   zip externo)? Esta proposta assume manifesto único — confirmar preferência.
-2. Resolução de conflito por item é o default; vale já entregar "aplicar a todos" na Fase 3 ou só se houver
-   demanda?
-3. Vale entregar a Fase 1 (Personas) isolada e adiantada, já que fecha uma lacuna hoje documentada como "fase 4"
-   do F1 e não depende do resto do bundle?
+1. **Bundle único com manifesto único** — confirmado como proposto. Não há zip-por-tipo.
+2. **"Aplicar a todos" entregue junto**, e não adiado: aparece quando há mais de um conflito. O custo foi
+   marginal e o fluxo de um kit grande fica impraticável sem ele.
+3. **Fase 1 (Personas) já havia sido entregue antes**, separada do resto — como a questão sugeria.
+
+## 11. Notas de implementação (2026-07-25)
+
+### Onde ficou o quê
+
+- **Contratos** (`packages/contracts/src/index.ts`): `ResourceBundleManifest` e afins conforme o §3, mais
+  `personaContentHash`/`promptTemplateContentHash` — o hash de conteúdo ignora metadados locais (datas,
+  `origin`, `usage_count`), senão todo item pareceria divergente do outro lado.
+- **Artefato** (`packages/project-store/src/resource-bundle.ts`): monta e lê o bundle; layout do §3 respeitado.
+- **Orquestração do import** ficou **no mesmo módulo**, atrás da interface `BundleResourceStore`, e não no
+  `realBackend`. Motivo: no `realBackend` ela não seria testável (o arquivo puxa Electron). O `realBackend`
+  ficou só com a cola e o `AuditEvent`.
+- **Installers**: `installSkillPackageFromDir`/`installToolPackageFromDir` no `JsonStore` — irmãos dos
+  `installSkillPackage`/`installToolPackage` existentes, diferindo apenas por receberem o nome de destino
+  explícito (que a resolução de conflito precisa) e a opção `overwrite`. A validação do `tool.json` em staging
+  continua acontecendo **antes** de a instalação anterior cair.
+
+### Divergências da proposta
+
+1. **Zip sem dependência nova.** A proposta sugeria `adm-zip`; foi implementado um writer/reader mínimo sobre
+   `node:zlib` (`packages/project-store/src/zip.ts`, com testes de round-trip e de interoperabilidade com o
+   `unzip` do SO). Motivo: o caminho de instalação de pacotes governados é o pior lugar para acrescentar código
+   de terceiros, e a validação anti zip-slip fica sob nosso controle. Não há suporte a zip64 nem a cifra —
+   um pacote que estoure os limites é recusado com mensagem acionável.
+2. **`overwrite` atualiza persona/template no lugar**, preservando o id local (e, portanto, `origin`). Trocar o
+   id para poder marcar `origin='imported'` quebraria silenciosamente as referências que apontam para ele
+   (`PromptTemplate.persona_id`). O critério de aceite do §9 — `origin='imported'` — vale no caso que ele
+   descreve: importar numa máquina limpa, onde não há conflito.
+3. **`duplicate` sufixa o nome** com "(importado)" para persona/template e a pasta com `-2`, `-3`… para
+   skill/ferramenta.
+4. **Ponto de entrada na página "Skills & Ferramentas"**, não no Rail. A proposta admitia "Rail ou menu
+   Compartilhar"; um ícone de navegação permanente para uma ação ocasional pareceu caro. Se a descobribilidade
+   se mostrar ruim no uso real, mover para o Rail é trivial.
+5. **Personas de sistema não são exportáveis** (são semeadas em toda instalação — exportá-las só geraria
+   conflito garantido) **nem substituíveis** no import.
+6. **Escolher pasta e escolher .zip são dois botões separados** no import: Windows e Linux não aceitam um
+   diálogo nativo que seja de arquivo e de pasta ao mesmo tempo.
+7. **`preview:web`**: a tela de seleção é real e navegável (lê os recursos do mock); só gravar/ler o arquivo é
+   que exige o desktop, com faixa de aviso explicando — conforme o §9.
+
+### Cobertura de teste
+
+`packages/project-store/src/zip.test.ts` (16), `resource-bundle.test.ts` (19) e `resource-bundle.e2e.test.ts`
+(4). O e2e exercita a pilha real — `JsonStore` com os installers da F7 → bundle em disco → `JsonStore` de uma
+máquina limpa → import — isolando cada "máquina" por `$HOME` temporário, e cobre os critérios de aceite do §9:
+round-trip dos 4 tipos, as três resoluções de conflito, persona com referência ausente e pacote quebrado que
+falha sozinho sem derrubar o resto.

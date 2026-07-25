@@ -1124,3 +1124,9 @@ export class ProjectStore {
 }
 
 export { buildMethodAnnex, methodAnnexFilename, type MethodAnnexInput } from './method-annex';
+
+// `resource-bundle` e `zip` NÃO são reexportados aqui de propósito: dependem de
+// node:fs/os/zlib e este índice é importado também pelo renderer (via o mock de
+// `shared/backend.ts`), cujo bundle não pode arrastar módulos de Node. O processo main
+// os importa pelo subpath `@pleiades/project-store/resource-bundle`, como já faz com
+// `json-store`, `fs-workspace` e `git`.

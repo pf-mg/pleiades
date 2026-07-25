@@ -20,9 +20,11 @@ import {
   ShieldCheck,
   Terminal,
   Trash2,
+  Upload,
   Wrench,
   X,
 } from 'lucide-react';
+import { ExportBundleModal, ImportBundleModal } from './ResourceBundle';
 import {
   type AppSettings,
   type ImportableSkill,
@@ -299,6 +301,8 @@ export function SkillsPanel(): JSX.Element {
   const [installing, setInstalling] = useState(false);
   const [importing, setImporting] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [bundleExport, setBundleExport] = useState(false);
+  const [bundleImport, setBundleImport] = useState(false);
 
   const switchTab = (next: 'skills' | 'ferramentas'): void => {
     setTab(next);
@@ -348,6 +352,25 @@ export function SkillsPanel(): JSX.Element {
             </div>
           )}
         </div>
+
+        {/* F9 — pacote de recursos: um kit com assistentes, prompts, skills e ferramentas. */}
+        <div className="row-between" style={{ gap: 8, flexWrap: 'wrap', margin: '2px 0 12px' }}>
+          <span style={{ color: 'var(--faint)', fontSize: 12, display: 'flex', gap: 6, alignItems: 'center' }}>
+            <Package size={14} style={{ flexShrink: 0 }} /> Pacote de recursos — leve um conjunto
+            coerente (assistente + prompts + skills + ferramentas) para outra máquina.
+          </span>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button className="btn ghost" onClick={() => setBundleImport(true)}>
+              <Upload size={15} /> Importar pacote…
+            </button>
+            <button className="btn ghost" onClick={() => setBundleExport(true)}>
+              <Download size={15} /> Exportar pacote…
+            </button>
+          </div>
+        </div>
+
+        {bundleExport && <ExportBundleModal onClose={() => setBundleExport(false)} />}
+        {bundleImport && <ImportBundleModal onClose={() => setBundleImport(false)} />}
 
         <div className="seg" style={{ marginBottom: 12, width: 'fit-content' }}>
           <button data-on={tab === 'skills'} onClick={() => switchTab('skills')}>

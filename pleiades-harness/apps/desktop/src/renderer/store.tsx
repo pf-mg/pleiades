@@ -123,6 +123,8 @@ interface AppState {
   refreshModels(): Promise<void>;
   /** Recarrega os pacotes de skills instalados (ex.: arquivos copiados manualmente na pasta). */
   refreshSkills(): Promise<void>;
+  /** Recarrega personas, templates, skills e ferramentas (após importar um pacote, F9). */
+  refreshResources(): Promise<void>;
   /** Recarrega os pacotes de ferramentas instalados (ex.: arquivos copiados manualmente na pasta). */
   refreshTools(): Promise<void>;
   installSkill(source: SkillInstallSource): Promise<SkillInstallResult>;
@@ -696,6 +698,23 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
     setTools(await client.listToolPackages());
   }, [client]);
 
+  /**
+   * Recarrega os quatro tipos de recurso de uma vez. Usado pela importação de pacote
+   * (F9), que pode mexer em todos eles num único fluxo.
+   */
+  const refreshResources = useCallback(async () => {
+    const [ps, tpl, sk, tl] = await Promise.all([
+      client.listPersonas(),
+      client.listPromptTemplates(),
+      client.listSkillPackages(),
+      client.listToolPackages(),
+    ]);
+    setPersonas(ps);
+    setTemplates(tpl);
+    setSkills(sk);
+    setTools(tl);
+  }, [client]);
+
   const reloadAudit = useCallback(async () => {
     setAudit(await client.listAuditEvents());
   }, [client]);
@@ -951,6 +970,7 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
     refreshModels,
     refreshSkills,
     refreshTools,
+    refreshResources,
     installSkill,
     setSkillEnabled,
     removeSkill,

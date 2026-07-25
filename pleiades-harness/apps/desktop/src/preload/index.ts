@@ -16,8 +16,16 @@ const api = {
   invoke<T>(method: string, ...args: unknown[]): Promise<T> {
     return ipcRenderer.invoke('pleiades:invoke', method, args) as Promise<T>;
   },
-  selectDirectory(): Promise<string | null> {
-    return ipcRenderer.invoke('pleiades:select-directory') as Promise<string | null>;
+  selectDirectory(title?: string): Promise<string | null> {
+    return ipcRenderer.invoke('pleiades:select-directory', title) as Promise<string | null>;
+  },
+  /** F9 — onde gravar o pacote de recursos (`.zip` ou pasta, pelo nome digitado). */
+  selectBundleDestination(suggestedName?: string): Promise<string | null> {
+    return ipcRenderer.invoke('pleiades:select-bundle-destination', suggestedName) as Promise<string | null>;
+  },
+  /** F9 — escolher um pacote `.zip` para importar (pasta usa selectDirectory). */
+  selectBundleFile(): Promise<string | null> {
+    return ipcRenderer.invoke('pleiades:select-bundle-file') as Promise<string | null>;
   },
   /** Diálogo nativo de arquivos — anexos de conversa avulsa (null = cancelado). */
   selectFiles(): Promise<string[] | null> {

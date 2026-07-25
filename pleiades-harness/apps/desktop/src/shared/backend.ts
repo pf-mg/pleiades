@@ -701,6 +701,19 @@ export function createBackend(): Backend {
       return list;
     },
 
+    /* F9 — o pacote de recursos é um artefato no sistema de arquivos, que o
+     * `preview:web` não tem. O mock recusa com a mesma mensagem que a UI mostraria,
+     * mantendo a tela navegável para revisão de design (limitação prevista em §9). */
+    async exportResourceBundle() {
+      throw new Error('Exportar pacote de recursos exige o aplicativo desktop (o preview no navegador não acessa arquivos).');
+    },
+    async previewResourceBundle() {
+      throw new Error('Importar pacote de recursos exige o aplicativo desktop (o preview no navegador não acessa arquivos).');
+    },
+    async importResourceBundle() {
+      throw new Error('Importar pacote de recursos exige o aplicativo desktop (o preview no navegador não acessa arquivos).');
+    },
+
     async listSkillPackages(): Promise<SkillPackage[]> {
       return store.listSkillPackages();
     },

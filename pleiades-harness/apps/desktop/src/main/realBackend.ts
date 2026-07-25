@@ -58,6 +58,11 @@ import {
   type Project,
   type PromptInjectionScanResult,
   type PromptTemplate,
+  type ResourceBundleConflictResolution,
+  type ResourceBundleExportResult,
+  type ResourceBundleImportResult,
+  type ResourceBundlePreview,
+  type ResourceBundleSelection,
   PROVIDER_KEY_IDS,
   PROVIDER_KEY_OPTIONS,
   type SavePersonaInput,
@@ -91,6 +96,15 @@ import {
 } from '@pleiades/project-store/fs-workspace';
 import { changedFiles, commit as gitCommitTree, getGitState, initRepo } from '@pleiades/project-store/git';
 import { buildMethodAnnex, methodAnnexFilename } from '@pleiades/project-store';
+import {
+  computeBundleConflicts,
+  importBundleItems,
+  localResourceIndex,
+  openResourceBundle,
+  readBundleManifest,
+  writeResourceBundle,
+  type BundlePackageSource,
+} from '@pleiades/project-store/resource-bundle';
 import {
   DEFAULT_ANALYSIS_ROW_LIMIT,
   DEFAULT_PROMPT_INJECTION_MODE,
@@ -1331,6 +1345,30 @@ export function createRealBackend(): Backend {
     );
   }
 
+  /* ── pacote de recursos (F9 fases 2–4) ───────────────────────────────────────
+   * Orquestração sobre os installers existentes. O artefato em si é
+   * responsabilidade de `packages/project-store/src/resource-bundle.ts`.
+   */
+
+  /** Traduz os pacotes selecionados para as fontes que o montador do bundle espera. */
+  function bundlePackageSources(
+    ids: string[],
+    packages: { id: string; name: string; version: string; install_path: string; hash?: string }[],
+    kindLabel: string,
+  ): BundlePackageSource[] {
+    return ids.map((id) => {
+      const pkg = packages.find((p) => p.id === id);
+      if (!pkg) throw new Error(`${kindLabel} não encontrada para exportação: ${id}`);
+      return {
+        id: pkg.id,
+        name: pkg.name,
+        version: pkg.version,
+        dir: pkg.install_path,
+        content_hash: pkg.hash || hashPackageDir(pkg.install_path),
+      };
+    });
+  }
+
   const backend: Backend = {
     async getSystemStatus(): Promise<SystemStatus> {
       void ensureServer();
@@ -1954,6 +1992,81 @@ export function createRealBackend(): Backend {
       const list = store.importPromptTemplates(json);
       store.pushAudit('template.import', 'Templates importados de arquivo JSON', 'notice');
       return list;
+    },
+
+    async exportResourceBundle(
+      selection: ResourceBundleSelection,
+      destPath: string,
+      label?: string,
+    ): Promise<ResourceBundleExportResult> {
+      const personas = store.listPersonas().filter((p) => selection.persona_ids.includes(p.persona_id));
+      const templates = store.listPromptTemplates().filter((t) => selection.template_ids.includes(t.template_id));
+      const skills = bundlePackageSources(
+        selection.skill_package_ids,
+        store.listSkillPackages().map((s) => ({
+          id: s.skill_package_id,
+          name: s.name,
+          version: s.version,
+          install_path: s.install_path,
+        })),
+        'Skill',
+      );
+      const tools = bundlePackageSources(
+        selection.tool_package_ids,
+        store.listToolPackages().map((t) => ({
+          id: t.tool_package_id,
+          name: t.name,
+          version: t.version,
+          install_path: t.install_path,
+          hash: t.hash,
+        })),
+        'Ferramenta',
+      );
+
+      const result = writeResourceBundle(
+        { personas, templates, skills, tools, label: label?.trim() ?? '', now: new Date().toISOString() },
+        destPath,
+      );
+      store.pushAudit(
+        'bundle.export',
+        `Pacote de recursos exportado para ${destPath} — ${result.manifest.items.length} item(ns): ` +
+          `${personas.length} assistente(s), ${templates.length} prompt(s), ${skills.length} skill(s), ${tools.length} ferramenta(s)`,
+        'notice',
+      );
+      return result;
+    },
+
+    async previewResourceBundle(path: string): Promise<ResourceBundlePreview> {
+      const opened = openResourceBundle(path);
+      try {
+        const manifest = readBundleManifest(opened.root);
+        return { manifest, conflicts: computeBundleConflicts(manifest, localResourceIndex(store)) };
+      } finally {
+        opened.cleanup();
+      }
+    },
+
+    async importResourceBundle(
+      path: string,
+      resolutions: Record<string, ResourceBundleConflictResolution>,
+    ): Promise<ResourceBundleImportResult> {
+      const opened = openResourceBundle(path);
+      try {
+        const manifest = readBundleManifest(opened.root);
+        const result = importBundleItems(store, opened.root, manifest, resolutions);
+        store.pushAudit(
+          'bundle.import',
+          `Pacote de recursos importado de ${path}${manifest.generated_by ? ` ("${manifest.generated_by}")` : ''}: ` +
+            `${result.imported.length} importado(s), ${result.skipped.length} pulado(s), ${result.errors.length} com erro` +
+            (result.missing_references.length > 0
+              ? ` · ${result.missing_references.length} referência(s) não encontrada(s)`
+              : ''),
+          result.errors.length > 0 ? 'warning' : 'notice',
+        );
+        return result;
+      } finally {
+        opened.cleanup();
+      }
     },
 
     async listSkillPackages(): Promise<SkillPackage[]> {
