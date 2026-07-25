@@ -555,6 +555,9 @@ select {
   cursor: pointer;
   transition: color var(--dur) var(--ease), background var(--dur) var(--ease);
 }
+.icon-btn > svg {
+  display: block;
+}
 .icon-btn:hover {
   color: var(--ink);
   background: color-mix(in srgb, var(--ink) 7%, transparent);
@@ -719,10 +722,29 @@ select {
 .convo-head .ct .meta {
   display: flex;
   align-items: center;
+  min-width: 0;
+  flex: 1;
   gap: 8px;
-  margin-top: 2px;
   color: var(--muted);
   font-size: 12px;
+}
+.convo-details-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 2px;
+}
+.convo-head .ct .meta > * {
+  align-self: center;
+}
+.convo-head .ct .meta svg {
+  display: block;
+  flex: 0 0 auto;
+}
+.storage-policy-tag {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  font-size: 10px;
 }
 .convo-actions {
   display: inline-flex;
