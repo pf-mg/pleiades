@@ -1,7 +1,11 @@
 # F1 — Personas (assistentes restritos)
 
-**Status:** Detalhada — pronta para implementação (decisões em §11)
-**Data:** 2026-07-03 (detalhamento: 2026-07-04)
+**Status:** Fases 1–3 implementadas (verificado em auditoria de código, 2026-07-25):
+contrato `Persona` com `secrecy_ceiling`, `enabled_skill_ids`/`enabled_tool_ids` e personas
+`origin: 'system'`; CRUD completo no `PleiadesClient`; view em
+`renderer/components/AssistantsPanel.tsx`. Export/import JSON também entregue (ver F9
+Fase 1). Sem fase obrigatória pendente.
+**Data:** 2026-07-03 (detalhamento: 2026-07-04; status revisado em 2026-07-25)
 **Ordem de implementação:** 2 de 7
 **Requisitos relacionados:** RF-016 (instruções), RF-017 (política de inferência), RF-015 (skills por projeto/thread)
 **Documentos relacionados:** `features-overview.md`, `feature-f2-biblioteca-de-prompts.md`, `feature-f3-conhecimento-local-okf.md`

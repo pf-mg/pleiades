@@ -1,9 +1,13 @@
 # PLEIADES — inventário de tarefas e especificações em aberto
 
-Atualizado em 2026-07-22 a partir dos arquivos Markdown do repositório. Este é um
-inventário documental, não uma auditoria linha a linha do código. Estados declarados
-como implementados nas próprias especificações não foram reabertos, salvo quando o
-documento também registra validação ou fase pendente.
+Atualizado em 2026-07-25. Esta revisão é uma **auditoria do código** contra o inventário
+documental anterior (2026-07-22), não apenas uma releitura dos Markdown. Itens que as
+specs declaravam pendentes mas que já estão implementados foram movidos para a seção
+[Entregue e verificado no código](#entregue-e-verificado-no-código), com a evidência
+(arquivo:linha) que justifica a mudança de estado.
+
+Onde a spec e o código divergem, **vale o código** — e o item que resta é atualizar a
+spec, não reimplementar.
 
 ## Como usar
 
@@ -15,108 +19,119 @@ documento também registra validação ou fase pendente.
 
 ## P0 — fechar validação e consistência da base atual
 
-- [ ] **Validar F4 em ambiente real e build empacotada.** Executar o E2E do loop
-  agêntico com modelo real (`executar_sql` → artefato), testar o binding DuckDB e a
-  extensão `excel` no pacote, inclusive o erro acionável em máquina offline. Validar
-  também o comportamento com modelo pequeno. Fonte:
-  [`feature-f4-analise-de-dados.md`](pleiades-harness/docs/feature-f4-analise-de-dados.md).
-- [ ] **Concluir a validação manual do host de applets.** Rodar o checklist no desktop:
-  tema, isolamento de Node, bloqueio de rede, traversal/`file://`, recursos próprios e
-  `context.get()`. Registrar PASS/FAIL no documento. Fonte:
-  [`spike-f13-applet-host.md`](pleiades-harness/docs/spike-f13-applet-host.md).
-- [ ] **Reconciliar a documentação-base do Harness com o estado implementado.** A v3b
-  ainda se declara rascunho, mantém React como questão aberta e o memorando de runtime
-  continua “para decisão”, embora Node/TS + Electron + React já estejam adotados. Marcar
-  v1/v2/v3 como históricas, declarar a v3b (ou sucessora) canônica e atualizar a
-  definição de pronto. Fontes: [`desktop-harness-requirements-v3b.md`](docs/desktop-harness-requirements-v3b.md),
-  [`desktop-harness-runtime-decision.md`](docs/desktop-harness-runtime-decision.md) e
-  [`pleiades-harness/README.md`](pleiades-harness/README.md).
-- [ ] **Reconciliar a especificação do Pi embutido.** Confirmar no código/build quais
-  passos do plano já foram entregues, resolver/documentar a variável real do diretório
-  de configuração do Pi 0.80.x, eliminar a duplicidade entre as duas cópias da spec e
-  manter uma única referência canônica. Fontes: [`docs/embedded-pi-spec.md`](docs/embedded-pi-spec.md)
-  e [`pleiades-harness/docs/embedded-pi-spec.md`](pleiades-harness/docs/embedded-pi-spec.md).
-- [ ] **Fechar os remanescentes do Harness MVP.** Traduzir eventos estruturados/RPC do
-  Pi, validar empacotamento/instaladores nas plataformas piloto, definir o contrato real
-  do OpenShift AI quando disponível e avançar o sandbox de SO. Fonte:
-  [`pleiades-harness/README.md`](pleiades-harness/README.md).
+- [ ] **Validar F4 em ambiente real e build empacotada.** Único item de F4 em aberto: o
+  E2E do loop agêntico com modelo real (`executar_sql` → artefato), o binding DuckDB e a
+  extensão `excel` na build empacotada — inclusive o erro acionável em máquina offline — e
+  o comportamento com modelo pequeno. O código está pronto (`analysisEngine.ts`,
+  `resources/data-tools/*.mjs`, `@duckdb/node-api` já em `asarUnpack`); falta a execução do
+  roteiro. Fonte: [`feature-f4-analise-de-dados.md`](pleiades-harness/docs/feature-f4-analise-de-dados.md) §9.
+- [ ] **Concluir a validação manual do host de applets.** O roteiro do §3 do spike segue
+  com todas as caixas desmarcadas: tema, isolamento de Node, bloqueio de rede,
+  traversal/`file://`, recursos próprios e `context.get()`. Registrar PASS/FAIL no
+  documento. Fonte: [`spike-f13-applet-host.md`](pleiades-harness/docs/spike-f13-applet-host.md).
+- [x] **Reconciliar a documentação-base do Harness com o estado implementado.**
+  *(Fechado em 2026-07-25.)* A v3b passou a declarar-se **canônica**; v1, v2 e v3 estão
+  marcadas como históricas; o memorando de runtime passou de `para decisão` para
+  **decidido — Opção B (Node/TS + Electron)**. Fontes:
+  [`desktop-harness-requirements-v3b.md`](docs/desktop-harness-requirements-v3b.md)
+  e [`desktop-harness-runtime-decision.md`](docs/desktop-harness-runtime-decision.md).
+- [x] **Eliminar a duplicidade da spec do Pi embutido.** *(Fechado em 2026-07-25.)* A cópia
+  em `docs/` era um subconjunto estrito da outra (0 linhas exclusivas, 97 linhas a menos) e
+  virou um redirecionamento; a de `pleiades-harness/docs/` é a canônica e registra a
+  implementação. Fontes: [`docs/embedded-pi-spec.md`](docs/embedded-pi-spec.md) e
+  [`pleiades-harness/docs/embedded-pi-spec.md`](pleiades-harness/docs/embedded-pi-spec.md).
+- [ ] **Fechar os remanescentes do Harness MVP.** Restam três, não quatro: validar
+  empacotamento/instaladores nas plataformas piloto (mac/win/linux já declarados no
+  `electron-builder.yml`), definir o contrato real do OpenShift AI quando disponível e
+  avançar o sandbox de SO. *(A tradução de eventos estruturados/RPC do Pi está entregue, e
+  a tabela de status do [`pleiades-harness/README.md`](pleiades-harness/README.md) já foi
+  corrigida em 2026-07-25.)*
 
 ## P1 — especificações prontas ou continuações diretas
 
-- [ ] **F2 — Biblioteca de prompts, Fases 1+2.** CRUD, formulário de uso, captura da
-  conversa e export/import JSON. Depois: deep link (F3) e assistente CAPTEI/CO-STAR
-  (F4). Fonte: [`feature-f2-biblioteca-de-prompts.md`](pleiades-harness/docs/feature-f2-biblioteca-de-prompts.md).
-- [ ] **F1 — Personas, Fases 1–3.** Núcleo, integração Pi e governança por teto de
-  sigilo; deixar export/import para a entrega seguinte ou absorvê-lo em F9. Fonte:
-  [`feature-f1-personas.md`](pleiades-harness/docs/feature-f1-personas.md).
-- [ ] **Consolidar a UI de projeto.** Implementar a aba única **Recursos**, launcher de
-  applets e mover **Conhecimento** para a configuração do projeto, reduzindo o painel de
-  contexto a Arquivos/Git/Dados/Recursos. Fontes:
-  [`feature-aba-recursos.md`](pleiades-harness/docs/feature-aba-recursos.md) e
-  [`feature-conhecimento-config-projeto.md`](pleiades-harness/docs/feature-conhecimento-config-projeto.md).
-- [ ] **F8 — Proteção contra prompt injection, Fase 1.** Scanner heurístico, política
-  efetiva, pré-flight em todos os caminhos de anexos/chat, bloqueio/aviso, auditoria e
-  testes em português e inglês. Esta proteção deve anteceder ingestão ampla, applets
-  gerados e automações mais autônomas. Fonte:
-  [`feature-f8-prompt-injection.md`](pleiades-harness/docs/feature-f8-prompt-injection.md).
-- [ ] **F7 — Ferramentas, Fase 4.** Entregar a biblioteca inicial de ferramentas de
-  referência e decidir a composição da primeira onda; incluir a ferramenta
-  `imagem_converter`, cuja especificação está pronta e não implementada. Fontes:
+- [ ] **F9 — Pacote de recursos (bundle), Fases 2–4.** *(Promovido de P2: a Fase 1
+  fechou e este é hoje o maior multiplicador do que já foi construído.)* Não existe
+  nenhum caminho de **exportação** de skill/ferramenta/applet — só `installSkillPackage`
+  e `installToolPackage`. Implementar: contratos do `ResourceBundleManifest`, export/import
+  como pasta reaproveitando os installers, cálculo e resolução de conflito (pular /
+  substituir / duplicar), UI de seleção multi-tipo e preview, e por fim `.zip`. Destrava
+  F10 e a Fase 4 do F13. Fonte:
+  [`feature-f9-exportacao-importacao-de-recursos.md`](pleiades-harness/docs/feature-f9-exportacao-importacao-de-recursos.md).
+- [ ] **F2 — Fases 3 e 4.** Fases 1+2 entregues. Falta o deep link
+  `pleiades://template/<id>?campo=valor` (registro de protocolo no Electron, `open-url` /
+  `second-instance`, nunca envia automaticamente) e o assistente de criação
+  CAPTEI/CO-STAR por meta-prompting. Fonte:
+  [`feature-f2-biblioteca-de-prompts.md`](pleiades-harness/docs/feature-f2-biblioteca-de-prompts.md) §6–§7.
+- [ ] **F7 — Ferramentas, Fase 4 (biblioteca).** Existem 11 ferramentas de exemplo em
+  `pleiades-harness/docs/examples/tools/`, mas nenhuma é **distribuída** com o app: falta
+  decidir a composição da primeira onda e como ela chega ao usuário (embarcada,
+  instalável, via bundle F9). Incluir a ferramenta `imagem_converter` — conversão de
+  imagens em lote, spec pronta e **não implementada** (o `gerar_imagem` existente é outra
+  coisa: texto→imagem via OpenRouter). Fontes:
   [`feature-f7-ferramentas.md`](pleiades-harness/docs/feature-f7-ferramentas.md) e
   [`tool-imagem-converter-spec.md`](pleiades-harness/docs/tool-imagem-converter-spec.md).
-- [ ] **F13 — Applets governados, Fases 4–5.** Distribuição por F9/F10/DomainPack,
-  guia e exemplo vivo; depois, criação assistida por IA condicionada à F8. Incluir os
-  débitos registrados da Fase 3: chrome de confiança, diff completo, gates unificados,
-  contador/rota de inferência e applets de sistema. Fonte:
+- [ ] **F13 — Applets governados, Fases 4–5 e débitos da Fase 3.** Distribuição por
+  F9/F10/DomainPack, guia "como escrever um applet" e exemplo vivo; depois, criação
+  assistida por IA. Débitos registrados no §17 da própria spec: `infer` resolve sempre
+  rota local (rotas institucionais/Pi dependem de expor a política RF-017 como serviço
+  único no main), gate de escrita mostra o *stat* do diff e não o diff completo, applets
+  de sistema não entregues (só o `spike-teste` embarca) e não há UI para editar
+  `project.default_tool_ids` — hoje só editando `~/.pleiades/store.json`. Fonte:
   [`feature-f13-applets-governados.md`](pleiades-harness/docs/feature-f13-applets-governados.md).
+- [ ] **F8 — Prompt injection, além da Fase 1.** A Fase 1 está entregue e ativa por
+  padrão. Reavaliar a spec para registrar o estado real e decidir o que vem depois
+  (cobertura de novas superfícies conforme F3/F12 avancem, calibragem das heurísticas com
+  uso real). Fonte: [`feature-f8-prompt-injection.md`](pleiades-harness/docs/feature-f8-prompt-injection.md).
 
 ## P2 — próximas capacidades, após detalhamento ou dependências
 
-- [ ] **F3 — Conhecimento local OKF.** Executar primeiro o spike OKF + vault Obsidian;
-  depois consumo de wiki, ingestão/enriquecimento, wikis globais e qualidade. Antes da
-  implementação ampla, fechar as decisões de distribuição, vocabulário pericial,
-  extração de PDF, escala, licença do visualizador e integração `llm-wiki-okf`. Fonte:
+- [ ] **F3 — Conhecimento local OKF, Fases 2+.** A Fase 1 (consumo de wiki de projeto)
+  está entregue. Faltam: ingestão/enriquecimento ("Salvar na wiki" a partir da conversa),
+  wikis globais e composição, linter/qualidade e a fase opcional de embeddings. Antes da
+  implementação ampla, fechar as decisões de distribuição, vocabulário pericial, extração
+  de PDF, escala, licença do visualizador e integração `llm-wiki-okf`. Fonte:
   [`feature-f3-conhecimento-local-okf.md`](pleiades-harness/docs/feature-f3-conhecimento-local-okf.md).
-- [ ] **F6 — Rotinas.** Confirmar por auditoria de código se a Fase 0 está completa (o
-  documento só marca explicitamente a Fase 1), então decidir se uso real justifica
-  recorrência; adicionar notificações e relatório semanal. Fonte:
-  [`feature-f6-automacoes.md`](pleiades-harness/docs/feature-f6-automacoes.md).
-- [ ] **F9 — Exportação/importação unificada.** Detalhar e implementar PersonaExport,
-  bundle multi-recurso, conflitos e ZIP. Este item desbloqueia F10 e F13 Fase 4. Fonte:
-  [`feature-f9-exportacao-importacao-de-recursos.md`](pleiades-harness/docs/feature-f9-exportacao-importacao-de-recursos.md).
-- [ ] **F10 — Registro de recursos do time.** Após F9, detalhar unidade de time, posição
-  da UI, limite de payload e versionamento; então implementar servidor, cliente, UI e
-  despublicação. Fonte:
+- [ ] **F6 — Rotinas, Fases 2 e 3.** Fases 0 e 1 confirmadas por auditoria de código
+  (disparo imediato, agendamento pontual `kind: 'at'`, política de `run_on_next_launch`,
+  stop/resume). Fase 2 (recorrência) segue condicionada a demanda real. Fase 3 — qualidade
+  de vida — está inteiramente aberta: **não há uma única chamada a `Notification` no
+  processo main**, e o relatório semanal não existe. Fonte:
+  [`feature-f6-automacoes.md`](pleiades-harness/docs/feature-f6-automacoes.md) §8.
+- [ ] **F10 — Registro de recursos do time.** Depende de F9 Fases 2–4. Detalhar unidade de
+  time, posição da UI, limite de payload e versionamento; então implementar servidor,
+  cliente, UI e despublicação. Fonte:
   [`feature-f10-registro-de-recursos.md`](pleiades-harness/docs/feature-f10-registro-de-recursos.md).
-- [ ] **F12 — Importação de CLIs, Fases 1–4.** Contratos/executor sem shell, gestão,
-  gates e compartilhamento; fechar antes as decisões do contrato público, UI,
-  descoberta por help, readiness de GUI, isolamento, limites e raízes externas. Fonte:
+- [ ] **F12 — Importação de CLIs, Fases 1–4.** Fase 0 (spike Obsidian read-only)
+  entregue; não há nenhum contrato de importação de CLI no código. Contratos/executor sem
+  shell, gestão, gates e compartilhamento; fechar antes as decisões do contrato público,
+  UI, descoberta por help, readiness de GUI, isolamento, limites e raízes externas. Fonte:
   [`feature-f12-importacao-de-clis.md`](pleiades-harness/docs/feature-f12-importacao-de-clis.md).
-- [ ] **F15 — Neuron Skills, Fases 1–3.** Decidir OAuth/cofre, exportação para F2,
-  abertura de URL, representação Markdown e workspace do acervo; depois implementar
-  Gmail incremental, applet e tradução/exportação. Fonte:
+- [ ] **F15 — Neuron Skills, Fases 1–3.** Fase 0 entregue como exemplo vivo (pacote de
+  duas faces com `neuron_sync` no modo `.eml`). Decidir OAuth/cofre, exportação para F2,
+  abertura de URL, representação Markdown e workspace do acervo; depois implementar Gmail
+  incremental e a tradução/exportação. Fonte:
   [`feature-f15-applet-neuron-skills.md`](pleiades-harness/docs/feature-f15-applet-neuron-skills.md).
-- [ ] **Integração Git.** Confirmar o que já existe além do status de leitura e executar
-  fundação de escrita/commit, remotes com credencial efêmera e, posteriormente, push
-  assistido. A política institucional de commit automático ainda precisa ser fixada na
-  especificação canônica. Fonte:
+- [ ] **Integração Git — escrita remota.** A fundação de escrita está entregue
+  (`gitInit`, `gitCommit`, `changedFiles`, `hasChanges`). Restam: remotes com credencial
+  efêmera e push assistido. A política institucional de commit automático continua sem ser
+  fixada na especificação canônica. Fonte:
   [`feature-git-integration.md`](pleiades-harness/docs/feature-git-integration.md).
 
 ## Decisões necessárias — não iniciar integralmente
 
-- [ ] **Metadados dentro do projeto (`.pleiades/meta/`).** Decidir nome, sessões
-  avulsas, retenção da auditoria e restrição por política institucional antes das fases
-  0–3. Fonte: [`analise-metadados-no-projeto.md`](pleiades-harness/docs/analise-metadados-no-projeto.md).
+- [ ] **Metadados dentro do projeto (`.pleiades/meta/`).** Decidir nome, sessões avulsas,
+  retenção da auditoria e restrição por política institucional antes das fases 0–3. Fonte:
+  [`analise-metadados-no-projeto.md`](pleiades-harness/docs/analise-metadados-no-projeto.md).
 - [ ] **Pacotes de domínio e edições.** Detalhar extensibilidade de UI, dependências,
-  atomicidade de atualização, aceitação parcial de políticas, canais de release e
-  primeira demonstração. Fonte:
+  atomicidade de atualização, aceitação parcial de políticas, canais de release e primeira
+  demonstração. Fonte:
   [`pacotes-de-dominio-e-edicoes.md`](pleiades-harness/docs/pacotes-de-dominio-e-edicoes.md).
 - [ ] **Propostas para servidores públicos.** Selecionar um recorte pequeno por impacto,
   risco, dados disponíveis e patrocinador; o documento atual é brainstorm, não backlog
   comprometido. Fonte:
   [`propostas-servidores-publicos.md`](pleiades-harness/docs/propostas-servidores-publicos.md).
-- [ ] **Autoresearch governado.** Reavaliar como demonstração somente após F6/F7/F13 e
-  F8; definir orçamento, isolamento, rollback e dataset não sensível. Fonte:
+- [ ] **Autoresearch governado.** Reavaliar como demonstração somente após F6/F7/F13 e F8;
+  definir orçamento, isolamento, rollback e dataset não sensível. Fonte:
   [`idea-autoresearch-governado.md`](pleiades-harness/docs/idea-autoresearch-governado.md).
 - [ ] **Questões institucionais do desktop.** Obter o contrato de autenticação/API do
   OpenShift AI, classificar provedores/subscrições Pi permitidos e fixar o padrão de
@@ -125,22 +140,65 @@ documento também registra validação ou fase pendente.
 
 ## P3 — itens estratégicos explicitamente adiados
 
-- [ ] **Auto-update progressivo após a Community Preview.** Atualização assinada,
-  canais Preview/Stable, rollout em ondas e rollback. **Gatilho:** base Preview real,
-  instaladores assinados e pipeline de release estável.
+- [ ] **Auto-update progressivo após a Community Preview.** Atualização assinada, canais
+  Preview/Stable, rollout em ondas e rollback. **Gatilho:** base Preview real, instaladores
+  assinados e pipeline de release estável.
 - [ ] **Worker isolado para lotes normativos grandes.** Subprocesso recuperável para o
-  `NormativeWorkflowService`. **Gatilho:** orçamento de memória/latência excedido em
-  testes de 30/300 pares ou em uso real.
+  `NormativeWorkflowService`. **Gatilho:** orçamento de memória/latência excedido em testes
+  de 30/300 pares ou em uso real.
 - [ ] **Publicação separada do PLEIADES Grid.** Repositório próprio, OpenAPI versionado,
-  implantação e compatibilidade com o Harness. **Gatilho:** demanda institucional e
-  parceiro operador após a Preview do Harness.
+  implantação e compatibilidade com o Harness. **Gatilho:** demanda institucional e parceiro
+  operador após a Preview do Harness.
+
+## Entregue e verificado no código
+
+Itens que o inventário de 2026-07-22 listava como pendentes e que a auditoria de
+2026-07-25 encontrou implementados. Onde a spec ainda diz o contrário, **a spec é que
+precisa ser atualizada**.
+
+| Item (estado anterior) | Evidência |
+|---|---|
+| **Consolidar a UI de projeto** (era P1) | `ContextPanel.tsx:24` — `type Tab = 'arquivos' \| 'git' \| 'dados' \| 'recursos'`; `EditProjectModal.tsx:122` — `KnowledgeSection` movida para a configuração do projeto; `Conversation.tsx:519` — `AppletGalleryOverlay` como launcher. Ambas as specs (`feature-aba-recursos.md`, `feature-conhecimento-config-projeto.md`) estão cumpridas. |
+| **F8 Fase 1** (era P1) | `main/promptInjectionGuard.ts` + `promptInjectionGuard.test.ts`; `realBackend.ts:655` `preflightAttachments`; bloqueio/aviso com `AuditEvent` (`realBackend.ts:690,698`); `promptInjectionMode` em settings com default `block_high` e obrigatório em `local_strict`; controle na UI em `Panels.tsx:1500`. |
+| **F1 Fases 1–3** (era P1) | Contrato `Persona` com `secrecy_ceiling`, `enabled_skill_ids`/`enabled_tool_ids` e personas `origin: 'system'` (`contracts/src/index.ts:938`); `AssistantsPanel.tsx` (711 linhas); CRUD completo no `PleiadesClient`. |
+| **F2 Fases 1+2** (era P1) | `PromptTemplate` + `TemplateForm.tsx` + `PromptsPanel.tsx`; `markTemplateUsed`, "Salvar como template" da conversa, export/import JSON. |
+| **F9 Fase 1** (era P2) | `PERSONA_EXPORT_FORMAT`, `serializePersonas`/`parsePersonasExport` (`contracts/src/index.ts:978`) com testes; botões de export/import em `AssistantsPanel.tsx:68,75`; `importPersonas` no cliente. |
+| **F6 Fases 0 e 1** (auditoria pedida em P2) | `Routine`/`BatchRun`/`BatchSchedule` nos contratos; agendamento pontual e recuperação em `realBackend.ts:1080-1102`; `startBatchRun`/`stopBatchRun`/`resumeBatchRun` no cliente. |
+| **Eventos estruturados/RPC do Pi** (era P0) | `piHarness.ts:529` — `pi --print --mode json --session-dir <dir>`, com parsing linha a linha e tradução em `packages/harness-adapter`. O README ainda marca isto como "⏳ Phase 3". |
+| **Variável do diretório de configuração do Pi** (era P0) | `PI_CODING_AGENT_DIR`, usada no spawn isolado (`piUpdater.ts:105`, `piHarness.ts:624`). |
+| **Git — fundação de escrita/commit** (era P2) | `project-store/src/git.ts:141` `commit()`, `initRepo`, `changedFiles`, `hasChanges`; expostos como `gitInit`/`gitCommit` no `PleiadesClient`. |
+| **F3 Fase 1 — consumo de wiki OKF** (era P2) | `KnowledgeBundle` + `buildOkfNavigationInstructions` nos contratos; `registerKnowledgeBundle` em `realBackend.ts:2055`; ferramentas `obsidian_buscar_notas`, `obsidian_ler_nota`, `obsidian_links_pendentes` e `validar_wiki_okf` em `docs/examples/tools/`. |
+| **F12 Fase 0** (era P2) | Spike Obsidian read-only, registrado no §14A da spec. |
+| **F15 Fase 0** (era P2) | `docs/examples/applets/neuron_skills/` — pacote de duas faces (tool `neuron_sync` modo `.eml` + applet). |
 
 ## Fora do inventário ativo
 
-- F5 (resumo de transição), F11 (colar imagem) e `pdf_transformar` estão declarados
-  implementados e sem fase obrigatória pendente.
-- Os Markdown em `pleiades-harness/docs/examples/` são exemplos/conteúdo de domínio;
-  não foram interpretados como especificações de produto, exceto quando uma spec ativa
-  os referencia como entrega.
+- F5 (resumo de transição), F11 (colar imagem) e `pdf_transformar` estão implementados e
+  sem fase obrigatória pendente. Somam-se a eles, entregues após a revisão anterior: o
+  gerador de anexo de método (`project-store/src/method-annex.ts`), a renderização de
+  fórmulas matemáticas e o applet navegador de arquivos.
+- Os Markdown em `pleiades-harness/docs/examples/` são exemplos/conteúdo de domínio; não
+  foram interpretados como especificações de produto, exceto quando uma spec ativa os
+  referencia como entrega.
 - `ROADMAP.md` descreve a visão histórica ampla; itens acionáveis foram representados
   acima pelas especificações mais recentes, evitando duplicação.
+
+## Dívida documental — corrigida em 2026-07-25
+
+Nenhum destes mudou o código; todos faziam o repositório mentir sobre si mesmo. Os
+cabeçalhos de status foram reescritos para refletir o estado auditado:
+
+- `feature-f8-prompt-injection.md` — de "aprovada para implementação posterior" para
+  **Fase 1 implementada e ativa por padrão**.
+- `feature-f1-personas.md` — de "pronta para implementação" para **Fases 1–3
+  implementadas**.
+- `feature-f2-biblioteca-de-prompts.md` — de "pronta para implementação" para **Fases 1+2
+  implementadas; Fases 3 e 4 pendentes**.
+- `feature-aba-recursos.md` e `feature-conhecimento-config-projeto.md` — de "pronta para
+  implementação" para **implementadas**.
+- `pleiades-harness/README.md` — RPC do Pi deixou de aparecer como "⏳ Phase 3".
+- `docs/desktop-harness-requirements-v3b.md` — de rascunho para **canônica**; v1/v2/v3
+  marcadas como históricas; `desktop-harness-runtime-decision.md` de "para decisão" para
+  **decidido (Opção B)**.
+- `docs/embedded-pi-spec.md` — duplicata defasada convertida em redirecionamento para a
+  cópia canônica em `pleiades-harness/docs/`.

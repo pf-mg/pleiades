@@ -1,7 +1,8 @@
 # Especificação de Requisitos: PLEIADES Desktop Harness (v3)
 
 Data: 2026-06-24
-Status: rascunho v3 (runtime Node/TS decidido)
+Status: **histórico — superado pela v3b.** Mantido para registro da decisão de runtime.
+A especificação canônica é `desktop-harness-requirements-v3b.md`.
 Produto: substituto evolutivo do PLEIADES Node
 Antecessores: `desktop-harness-requirements.md` (v1), `desktop-harness-requirements-v2.md` (v2)
 Decisão de base: `desktop-harness-runtime-decision.md` (Opção B — Node/TS)

@@ -1,10 +1,15 @@
 # Especificação de Requisitos: PLEIADES Desktop Harness (v3b)
 
-Data: 2026-06-25
-Status: rascunho v3b (produto e MVP refinados)
+Data: 2026-06-25 (status revisado em 2026-07-25)
+Status: **canônica** — esta é a especificação de referência do produto. Deixou de ser
+rascunho em 2026-07-25: a base descrita aqui (Electron + React + TypeScript, Pi embutido,
+projetos como pastas, rotas de inferência governadas) está implementada e em uso. As
+funcionalidades construídas sobre ela são especificadas à parte, em
+`pleiades-harness/docs/feature-*.md`; o estado de cada uma vive no `TODOS.md` da raiz.
 Produto: substituto evolutivo do PLEIADES Node
-Antecessores: `desktop-harness-requirements.md` (v1), `desktop-harness-requirements-v2.md` (v2)
-Decisão de base: `desktop-harness-runtime-decision.md` (Opção B — Node/TS)
+Antecessores (**históricos, não normativos**): `desktop-harness-requirements.md` (v1),
+`desktop-harness-requirements-v2.md` (v2)
+Decisão de base: `desktop-harness-runtime-decision.md` (Opção B — Node/TS, decidida)
 
 ## 0. O que mudou da v3 para a v3b
 

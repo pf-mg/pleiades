@@ -1,8 +1,11 @@
 # Memorando de decisão: runtime do PLEIADES Desktop Harness (Python vs Node/TS)
 
-Data: 2026-06-24
-Status: para decisão
-Decisão a tomar: em que linguagem/runtime construir o aplicativo desktop harness.
+Data: 2026-06-24 (status revisado em 2026-07-25)
+Status: **decidido — Opção B (Node/TypeScript + Electron)**. Documento histórico: registra
+o racional da escolha, não uma decisão pendente. A opção B está em produção desde então —
+Electron 38 (Node 22.22), React e Pi embutido como CLI Node. Ver
+`embedded-pi-spec.md` §2 para a restrição de runtime que fixou a versão do Electron.
+Decisão tomada: em que linguagem/runtime construir o aplicativo desktop harness.
 Documentos relacionados: `desktop-harness-requirements.md` (v1), `desktop-harness-requirements-v2.md` (v2).
 
 ## 1. A decisão

@@ -1,7 +1,8 @@
 # Especificacao de Requisitos: PLEIADES Desktop Harness
 
 Data: 2026-06-24
-Status: rascunho inicial
+Status: **histórico — superado pela v3b.** Mantido para registro do racional original.
+A especificação canônica é `desktop-harness-requirements-v3b.md`.
 Produto: substituto evolutivo do PLEIADES Node
 
 ## 1. Resumo executivo
