@@ -18,6 +18,10 @@ const dir = fileURLToPath(new URL('.', import.meta.url));
 // muda no app empacotado (productName no electron-builder.yml).
 app.setName('PLEIADES LeIA Hub');
 
+// Windows só exibe notificações (F6 fase 3) de apps com AppUserModelId definido, e ele
+// precisa bater com o appId do electron-builder — sem isso o Action Center as descarta.
+if (process.platform === 'win32') app.setAppUserModelId('dev.pleiades.harness');
+
 // Ícone do Dock em dev (macOS). No app empacotado, o ícone vem de build/icon.icns.
 const devDockIcon = resolve(dir, '../../build/icon.png');
 if (process.platform === 'darwin' && existsSync(devDockIcon)) {
