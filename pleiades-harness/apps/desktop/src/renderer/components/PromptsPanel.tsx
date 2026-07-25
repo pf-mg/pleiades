@@ -29,6 +29,7 @@ import { useApp } from '../store';
 import { APP_EYEBROW } from '@shared/brand';
 import { downloadJson, relativeTime, slugify } from '../util';
 import { TemplateFormModal, effectiveFields } from './TemplateForm';
+import { applyDeepLinkValues } from '@pleiades/contracts';
 
 const FIELD_TYPE_LABEL: Record<PromptFieldType, string> = {
   text: 'Texto',
@@ -39,11 +40,21 @@ const FIELD_TYPE_LABEL: Record<PromptFieldType, string> = {
 };
 
 export function PromptsPanel(): JSX.Element {
-  const { templates, templateDraft, clearTemplateDraft, deleteTemplate, importTemplates, useTemplate } = useApp();
+  const {
+    templates,
+    templateDraft,
+    clearTemplateDraft,
+    pendingDeepLink,
+    clearPendingDeepLink,
+    deleteTemplate,
+    importTemplates,
+    useTemplate,
+  } = useApp();
   const [search, setSearch] = useState('');
   const [areaFilter, setAreaFilter] = useState<string | null>(null);
   const [editing, setEditing] = useState<SavePromptTemplateInput | null>(null);
   const [using, setUsing] = useState<PromptTemplate | null>(null);
+  const [linkPrefill, setLinkPrefill] = useState<{ values: Record<string, string>; notice?: string } | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
   // "Salvar como template" vindo da conversa abre o editor pré-preenchido.
@@ -53,6 +64,35 @@ export function PromptsPanel(): JSX.Element {
       clearTemplateDraft();
     }
   }, [templateDraft, clearTemplateDraft]);
+
+  // Deep link pleiades://template/<id>?campo=valor (F2 fase 3): abre o formulário
+  // do template já preenchido. Nunca cria template — id desconhecido é erro visível.
+  useEffect(() => {
+    if (!pendingDeepLink) return;
+    clearPendingDeepLink();
+    const tpl = templates.find((t) => t.template_id === pendingDeepLink.template_id);
+    if (!tpl) {
+      window.alert(
+        `O link aponta para um template que não existe nesta máquina (${pendingDeepLink.template_id}).\n\n` +
+          'Importe o template ou o pacote de recursos que o contém e abra o link de novo.',
+      );
+      return;
+    }
+    const { values, ignored } = applyDeepLinkValues(effectiveFields(tpl), pendingDeepLink.params);
+    setLinkPrefill({
+      values,
+      notice:
+        ignored.length > 0
+          ? `Aberto por link. ${ignored.length} parâmetro(s) foram ignorados por não corresponderem a um campo preenchível deste template: ${ignored.join(', ')}.`
+          : 'Aberto por link — revise os campos. Nada é enviado automaticamente.',
+    });
+    setUsing(tpl);
+  }, [pendingDeepLink, clearPendingDeepLink, templates]);
+
+  const closeForm = (): void => {
+    setUsing(null);
+    setLinkPrefill(null);
+  };
 
   const areas = useMemo(
     () => [...new Set(templates.map((t) => t.area).filter(Boolean))].sort((a, b) => a.localeCompare(b)),
@@ -197,11 +237,15 @@ export function PromptsPanel(): JSX.Element {
       {editing && <TemplateEditorModal draft={editing} onClose={() => setEditing(null)} />}
       {using && (
         <TemplateFormModal
+          // Remonta ao trocar de origem, para o estado inicial refletir o link.
+          key={`${using.template_id}:${linkPrefill ? 'link' : 'manual'}`}
           tpl={using}
-          onClose={() => setUsing(null)}
+          initialValues={linkPrefill?.values}
+          notice={linkPrefill?.notice}
+          onClose={closeForm}
           onSubmit={(text, mentions) => {
             useTemplate(using.template_id, text, mentions);
-            setUsing(null);
+            closeForm();
           }}
         />
       )}

@@ -10,6 +10,7 @@ import { embeddedPiSkillsDir, embeddedPiToolsDir } from '@pleiades/project-store
 import { createRealBackend } from './realBackend';
 import { registerPiLoginTerminalIpc } from './piLoginTerminal';
 import { registerAppletSchemePrivileges, registerAppletSpike } from './appletHost';
+import { registerDeepLinks } from './deepLink';
 
 const dir = fileURLToPath(new URL('.', import.meta.url));
 
@@ -282,16 +283,25 @@ function createWindow(backend: Backend): void {
   }
 }
 
-app.whenReady().then(() => {
-  const backend = createRealBackend();
-  registerIpc(backend);
-  registerAppletSpike(() => BrowserWindow.getAllWindows()[0]);
-  createWindow(backend);
+// Instância única (F2 fase 3): no Windows/Linux o SO entrega um deep link relançando
+// o app com a URL no argv. Sem o lock isso abriria uma segunda janela em vez de focar
+// a existente — com o lock, o relance vira o evento `second-instance` que deepLink.ts
+// escuta. No macOS a entrega é por `open-url` e o lock é apenas higiene.
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.whenReady().then(() => {
+    const backend = createRealBackend();
+    registerIpc(backend);
+    registerDeepLinks(ipcMain);
+    registerAppletSpike(() => BrowserWindow.getAllWindows()[0]);
+    createWindow(backend);
 
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow(backend);
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) createWindow(backend);
+    });
   });
-});
+}
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();

@@ -6,6 +6,15 @@ appId: dev.pleiades.harness
 productName: PLEIADES LeIA Hub
 copyright: PLEIADES
 
+# Deep link `pleiades://template/<id>?campo=valor` (F2 fase 3). No app empacotado é
+# isto que registra o esquema no SO — CFBundleURLTypes no Info.plist (macOS) e as
+# chaves de registro do instalador (Windows). Em dev, main/deepLink.ts registra em
+# runtime apontando para o binário do Electron + o script.
+protocols:
+  - name: PLEIADES LeIA Hub
+    schemes:
+      - pleiades
+
 # Electron está hoisted na raiz do workspace, então o electron-builder não consegue
 # inferir a versão sozinho — fixamos aqui (manter em sincronia com devDependencies).
 electronVersion: 38.8.6

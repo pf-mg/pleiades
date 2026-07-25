@@ -143,6 +143,7 @@ import { applyPiUpdate as applyPiRuntimeUpdate, checkPiUpdate as checkPiRuntimeU
 import { deleteToolSecrets, setToolSecrets, toolSecretsSet } from './toolSecrets';
 import { closeGovernedApplet, openGovernedApplet, setAppletAudit, setAppletInfer } from './appletHost';
 import { notifyRoutine, shouldNotifyRun } from './routineNotifications';
+import { setDeepLinkAudit } from './deepLink';
 import { ServerConnector } from './serverConnector';
 import { pingHealth } from '@pleiades/core/server';
 import { readGlobalInstructions, writeGlobalInstructions, readProjectInstructions, writeProjectInstructions } from './instructions';
@@ -2400,6 +2401,7 @@ export function createRealBackend(): Backend {
         }
       }
       setAppletAudit((kind, summary, severity) => store.pushAudit(kind, summary, severity ?? 'info'));
+      setDeepLinkAudit((kind, summary, severity) => store.pushAudit(kind, summary, severity ?? 'info'));
       // Fase 2 — inferência do applet: SEMPRE rota local (o mais restritivo por
       // construção no MVP; rotas institucionais/Pi entram quando a política RF-017
       // for exposta como serviço único). O applet nunca escolhe modelo nem rota.

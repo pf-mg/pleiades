@@ -1293,6 +1293,123 @@ export function parsePromptTemplatesExport(json: string): PromptTemplate[] {
 }
 
 /* ────────────────────────────────────────────────────────────────────────────
+ * Deep link (F2 fase 3) — pleiades://template/<id>?campo=valor
+ * Spec: docs/feature-f2-biblioteca-de-prompts.md §6.
+ *
+ * Um deep link é ENTRADA NÃO CONFIÁVEL: chega de página de intranet, e-mail ou
+ * slide de treinamento, e quem o escreveu não é necessariamente quem clica. Por
+ * isso ele só PRÉ-PREENCHE o formulário de um template que já existe na máquina.
+ * As invariantes, todas aplicadas aqui ou na UI que consome estas funções:
+ *
+ *   1. nunca envia mensagem — o formulário continua exigindo ação do usuário;
+ *   2. nunca escolhe modelo nem rota de inferência;
+ *   3. nunca cria template — id que não existe localmente é erro, não cadastro;
+ *   4. nunca preenche campo `workspace_file` — senão um link escolheria qual
+ *      arquivo do projeto vai anexado à conversa;
+ *   5. parâmetro desconhecido ou malformado é descartado e reportado à UI.
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+export const DEEP_LINK_SCHEME = 'pleiades';
+
+/** Limites defensivos contra links absurdos (payload gigante, DoS de formulário). */
+export const DEEP_LINK_LIMITS = {
+  maxParams: 40,
+  maxValueChars: 4000,
+  maxIdChars: 80,
+} as const;
+
+export interface TemplateDeepLink {
+  template_id: string;
+  /** Pares campo→valor crus do link — ainda NÃO validados contra o template. */
+  params: Record<string, string>;
+}
+
+/**
+ * Interpreta uma URL `pleiades://template/<id>?campo=valor`. Devolve `null` para
+ * qualquer coisa que não seja exatamente essa rota — nada de rota desconhecida
+ * seguir adiante "por educação".
+ */
+export function parseTemplateDeepLink(raw: string): TemplateDeepLink | null {
+  let url: URL;
+  try {
+    url = new URL(raw.trim());
+  } catch {
+    return null;
+  }
+  if (url.protocol !== `${DEEP_LINK_SCHEME}:`) return null;
+  // Esquema não-especial não normaliza o host para minúsculas — comparar sem caixa.
+  if (url.hostname.toLowerCase() !== 'template') return null;
+
+  const id = decodeURIComponent(url.pathname.replace(/^\/+/, '')).trim();
+  if (!id || id.length > DEEP_LINK_LIMITS.maxIdChars) return null;
+  // O id é chave de busca local, jamais caminho: fora do slug, recusa.
+  if (!/^[A-Za-z0-9_-]+$/.test(id)) return null;
+
+  const params: Record<string, string> = {};
+  let seen = 0;
+  for (const [key, value] of url.searchParams) {
+    if (++seen > DEEP_LINK_LIMITS.maxParams) break;
+    if (!/^[a-z0-9_]+$/.test(key)) continue; // mesmo slug de PromptField.name
+    if (key in params) continue; // repetido: a primeira ocorrência vence
+    params[key] = value;
+  }
+  return { template_id: id, params };
+}
+
+export interface DeepLinkValues {
+  /** Valores aceitos, prontos para o formulário. */
+  values: Record<string, string>;
+  /** Parâmetros recusados — a UI avisa, para o link não falhar em silêncio. */
+  ignored: string[];
+}
+
+/**
+ * Confronta os parâmetros do link com os campos efetivos do template. O que não
+ * casar exatamente é descartado e devolvido em `ignored`.
+ */
+export function applyDeepLinkValues(
+  fields: PromptField[],
+  params: Record<string, string>,
+): DeepLinkValues {
+  const byName = new Map(fields.map((f) => [f.name, f]));
+  const values: Record<string, string> = {};
+  const ignored: string[] = [];
+  const reject = (key: string): void => void ignored.push(key);
+
+  for (const [key, raw] of Object.entries(params)) {
+    const field = byName.get(key);
+    if (!field) {
+      reject(key);
+      continue;
+    }
+    if (raw.length > DEEP_LINK_LIMITS.maxValueChars || raw.includes('\0')) {
+      reject(key);
+      continue;
+    }
+    // Invariante 4: arquivo do projeto nunca vem por URL.
+    if (field.type === 'workspace_file') {
+      reject(key);
+      continue;
+    }
+    if (field.type === 'select' && !(field.options ?? []).includes(raw)) {
+      reject(key);
+      continue;
+    }
+    if (field.type === 'date' && !/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+      reject(key);
+      continue;
+    }
+    // Campo de uma linha não recebe quebra de linha vinda de URL.
+    if (field.type !== 'multiline' && /[\r\n]/.test(raw)) {
+      reject(key);
+      continue;
+    }
+    values[key] = raw;
+  }
+  return { values, ignored };
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
  * Pacote de recursos — bundle multi-tipo (F9 fases 2–4)
  * Spec: docs/feature-f9-exportacao-importacao-de-recursos.md §3.
  *

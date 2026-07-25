@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import type { HarnessEvent } from '@pleiades/contracts';
+import type { HarnessEvent, TemplateDeepLink } from '@pleiades/contracts';
 
 export type WorkspaceFileAction = 'open' | 'reveal';
 export interface WorkspaceFileActionResult {
@@ -59,6 +59,19 @@ const api = {
   /** F13 Fase 0 — abre o applet de teste do spike (sala de vidro) numa janela própria. */
   openAppletSpike(): Promise<WorkspaceFileActionResult> {
     return ipcRenderer.invoke('pleiades:applet-spike-open') as Promise<WorkspaceFileActionResult>;
+  },
+  /**
+   * Deep link pendente (F2 fase 3), drenando-o no main. A UI chama na montagem e a
+   * cada aviso de `onDeepLink` — o aviso não carrega payload justamente para não
+   * haver corrida entre a chegada do link e a montagem do renderer.
+   */
+  consumeDeepLink(): Promise<TemplateDeepLink | null> {
+    return ipcRenderer.invoke('pleiades:consume-deep-link') as Promise<TemplateDeepLink | null>;
+  },
+  onDeepLink(cb: () => void): () => void {
+    const handler = (): void => cb();
+    ipcRenderer.on('pleiades:deep-link', handler);
+    return () => ipcRenderer.removeListener('pleiades:deep-link', handler);
   },
   onEvent(cb: (event: HarnessEvent) => void): () => void {
     const handler = (_e: unknown, event: HarnessEvent): void => cb(event);
