@@ -666,6 +666,46 @@ export class JsonStore {
     this.persist();
     return this.listSkillPackages();
   }
+  /**
+   * Nomes de pasta já ocupados no dir gerenciado de skills. Usado pela importação de
+   * bundle (F9) para derivar um nome livre na resolução "duplicar".
+   */
+  skillDirNames(): string[] {
+    try {
+      return fs.readdirSync(this.skillsDir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name);
+    } catch {
+      return [];
+    }
+  }
+
+  /**
+   * Instala uma skill a partir de uma pasta, com nome de destino **explícito** (F9 §4).
+   * Difere de `installSkillPackage` só nisso: lá o nome é derivado da origem; aqui quem
+   * chama já resolveu o conflito e decidiu o nome (`overwrite` reinstala por cima,
+   * `duplicate` passa um nome livre). O caminho de materialização é o mesmo.
+   */
+  installSkillPackageFromDir(srcDir: string, destName: string, options: { overwrite?: boolean } = {}): SkillPackage {
+    const safe = sanitizeSkillDirName(destName);
+    const dest = path.join(this.skillsDir, safe);
+    if (fs.existsSync(dest)) {
+      if (!options.overwrite) throw new Error(`Já existe uma skill em "${safe}".`);
+      fs.rmSync(dest, { recursive: true, force: true });
+    }
+
+    try {
+      materializeInstallSource({ kind: 'folder', location: srcDir }, dest);
+    } catch (err) {
+      fs.rmSync(dest, { recursive: true, force: true });
+      throw new Error(installErrorMessage('folder', err));
+    }
+
+    const pkg = readSkillManifest(dest, safe);
+    const overrides = (this.state.skillOverrides ??= {});
+    overrides[pkg.skill_package_id] = { enabled: true, origin: 'local', installed_at: iso() };
+    this.persist();
+    return { ...pkg, origin: 'local', enabled: true };
+  }
+
   /* ── ferramentas (F7 — isoladas em agentDir/tools, espelhando o fluxo de skills) ── */
 
   listToolPackages(): ToolPackage[] {
@@ -754,6 +794,55 @@ export class JsonStore {
     if (this.state.toolOverrides) delete this.state.toolOverrides[toolId];
     this.persist();
     return this.listToolPackages();
+  }
+
+  /** Nomes de pasta já ocupados no dir gerenciado de ferramentas (ver `skillDirNames`). */
+  toolDirNames(): string[] {
+    try {
+      return fs.readdirSync(this.toolsDir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name);
+    } catch {
+      return [];
+    }
+  }
+
+  /**
+   * Instala uma ferramenta a partir de uma pasta, com nome de destino explícito (F9 §4).
+   * Mantém a garantia da F7: o `tool.json` é validado em staging **antes** de virar
+   * instalação, então um pacote quebrado dentro de um bundle não deixa resto no dir
+   * gerenciado — e, com `overwrite`, a instalação existente só cai depois que a nova
+   * passou na validação.
+   */
+  installToolPackageFromDir(srcDir: string, destName: string, options: { overwrite?: boolean } = {}): ToolPackage {
+    const safe = sanitizeSkillDirName(destName);
+    const dest = path.join(this.toolsDir, safe);
+    if (fs.existsSync(dest) && !options.overwrite) {
+      throw new Error(`Já existe uma ferramenta em "${safe}".`);
+    }
+
+    fs.mkdirSync(this.toolsDir, { recursive: true });
+    const staging = fs.mkdtempSync(path.join(this.toolsDir, '.staging-'));
+    try {
+      materializeInstallSource({ kind: 'folder', location: srcDir }, staging);
+      let manifestJson: string;
+      try {
+        manifestJson = fs.readFileSync(path.join(staging, 'tool.json'), 'utf8');
+      } catch {
+        throw new Error('O pacote não contém um tool.json (manifesto obrigatório de ferramenta).');
+      }
+      parseToolManifest(manifestJson);
+      fs.rmSync(dest, { recursive: true, force: true });
+      fs.renameSync(staging, dest);
+    } catch (err) {
+      fs.rmSync(staging, { recursive: true, force: true });
+      throw new Error(installErrorMessage('folder', err));
+    }
+
+    const hash = hashPackageDir(dest);
+    const pkg = readToolPackage(dest, safe);
+    const overrides = (this.state.toolOverrides ??= {});
+    overrides[pkg.tool_package_id] = { enabled: true, origin: 'local', installed_at: iso(), hash };
+    this.persist();
+    return { ...pkg, origin: 'local', enabled: true, hash };
   }
 
   /** Valores de configuração não-secretos gravados para a ferramenta (sem defaults). */

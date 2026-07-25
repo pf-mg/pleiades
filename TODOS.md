@@ -49,13 +49,12 @@ spec, não reimplementar.
 
 ## P1 — especificações prontas ou continuações diretas
 
-- [ ] **F9 — Pacote de recursos (bundle), Fases 2–4.** *(Promovido de P2: a Fase 1
-  fechou e este é hoje o maior multiplicador do que já foi construído.)* Não existe
-  nenhum caminho de **exportação** de skill/ferramenta/applet — só `installSkillPackage`
-  e `installToolPackage`. Implementar: contratos do `ResourceBundleManifest`, export/import
-  como pasta reaproveitando os installers, cálculo e resolução de conflito (pular /
-  substituir / duplicar), UI de seleção multi-tipo e preview, e por fim `.zip`. Destrava
-  F10 e a Fase 4 do F13. Fonte:
+- [x] **F9 — Pacote de recursos (bundle), Fases 2–4.** *(Entregue em 2026-07-25.)*
+  Exportação e importação de um kit misto (assistentes + prompts + skills + ferramentas)
+  como pasta ou `.zip`, com preview, resolução de conflito por item (pular/substituir/
+  duplicar), "aplicar a todos" e auditoria agregada. Zip implementado sobre `node:zlib`,
+  sem dependência nova. **Destrava F10 e a Fase 4 do F13.** Notas e divergências no §11 da
+  spec. Fonte:
   [`feature-f9-exportacao-importacao-de-recursos.md`](pleiades-harness/docs/feature-f9-exportacao-importacao-de-recursos.md).
 - [ ] **F2 — Fases 3 e 4.** Fases 1+2 entregues. Falta o deep link
   `pleiades://template/<id>?campo=valor` (registro de protocolo no Electron, `open-url` /
@@ -97,7 +96,8 @@ spec, não reimplementar.
   de vida — está inteiramente aberta: **não há uma única chamada a `Notification` no
   processo main**, e o relatório semanal não existe. Fonte:
   [`feature-f6-automacoes.md`](pleiades-harness/docs/feature-f6-automacoes.md) §8.
-- [ ] **F10 — Registro de recursos do time.** Depende de F9 Fases 2–4. Detalhar unidade de
+- [ ] **F10 — Registro de recursos do time.** **Desbloqueado** — o formato de payload que
+  faltava é o `ResourceBundleManifest` da F9, agora implementado. Detalhar unidade de
   time, posição da UI, limite de payload e versionamento; então implementar servidor,
   cliente, UI e despublicação. Fonte:
   [`feature-f10-registro-de-recursos.md`](pleiades-harness/docs/feature-f10-registro-de-recursos.md).

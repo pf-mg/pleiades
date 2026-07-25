@@ -316,9 +316,11 @@ export class PiHarness {
       model: session.model,
       inference_path: session.inference_path,
     });
+    // Modelo de assinatura vem como `<provedor>/<modelo>` (ex.: anthropic/claude-...);
+    // o rótulo mostra só o provedor. Sem `/` (ou id vazio), cai para o id inteiro.
     const startupLabel =
       session.provider === 'pi_authenticated_provider'
-        ? `Usando API ${session.model.split('/', 1)[0].toUpperCase()}`
+        ? `Usando API ${(session.model.split('/')[0] || session.model).toUpperCase()}`
         : 'Iniciando harness Pi';
     this.emit(session.session_id, 'token', {
       message_id: messageId,

@@ -39,6 +39,7 @@ const INVOKABLE = [
   'deleteMessagesFrom',
   'listPersonas', 'savePersona', 'deletePersona', 'importPersonas',
   'listPromptTemplates', 'savePromptTemplate', 'deletePromptTemplate', 'markTemplateUsed', 'importPromptTemplates',
+  'exportResourceBundle', 'previewResourceBundle', 'importResourceBundle',
   'listSkillPackages', 'installSkillPackage',
   'setSkillPackageEnabled', 'removeSkillPackage', 'listImportableSkills', 'importSkill',
   'listToolPackages', 'installToolPackage', 'setToolPackageEnabled', 'removeToolPackage', 'checkToolRequirements',
@@ -61,10 +62,10 @@ function registerIpc(backend: Backend): void {
     return (backend as any)[method](...args);
   });
 
-  ipcMain.handle('pleiades:select-directory', async (event) => {
+  ipcMain.handle('pleiades:select-directory', async (event, title: unknown) => {
     const owner = BrowserWindow.fromWebContents(event.sender);
     const options: OpenDialogOptions = {
-      title: 'Escolher pasta do projeto',
+      title: typeof title === 'string' && title.trim() ? title : 'Escolher pasta do projeto',
       properties: ['openDirectory', 'createDirectory'],
     };
     const result = owner
@@ -83,6 +84,42 @@ function registerIpc(backend: Backend): void {
       ? await dialog.showOpenDialog(owner, options)
       : await dialog.showOpenDialog(options);
     return result.canceled || result.filePaths.length === 0 ? null : result.filePaths;
+  });
+
+  // F9 — onde gravar o pacote de recursos. `.zip` produz arquivo único; sem extensão,
+  // uma pasta (§6). O usuário escolhe pelo nome que digita, então o diálogo aceita ambos.
+  ipcMain.handle('pleiades:select-bundle-destination', async (event, suggestedName: unknown) => {
+    const owner = BrowserWindow.fromWebContents(event.sender);
+    const options = {
+      title: 'Salvar pacote de recursos',
+      defaultPath: typeof suggestedName === 'string' && suggestedName ? suggestedName : 'kit-pleiades.zip',
+      filters: [
+        { name: 'Pacote de recursos (.zip)', extensions: ['zip'] },
+        { name: 'Pasta (sem extensão)', extensions: ['*'] },
+      ],
+      properties: ['createDirectory' as const, 'showOverwriteConfirmation' as const],
+    };
+    const result = owner
+      ? await dialog.showSaveDialog(owner, options)
+      : await dialog.showSaveDialog(options);
+    return result.canceled ? null : result.filePath ?? null;
+  });
+
+  // F9 — escolher o .zip a importar. Bundle em pasta usa `pleiades:select-directory`
+  // (Windows e Linux não aceitam um diálogo que seja de arquivo E de pasta ao mesmo
+  // tempo, então a UI oferece as duas entradas separadamente).
+  ipcMain.handle('pleiades:select-bundle-file', async (event) => {
+    const owner = BrowserWindow.fromWebContents(event.sender);
+    const options: OpenDialogOptions = {
+      title: 'Escolher pacote de recursos (.zip)',
+      properties: ['openFile'],
+      filters: [{ name: 'Pacote de recursos', extensions: ['zip'] }],
+      buttonLabel: 'Abrir pacote',
+    };
+    const result = owner
+      ? await dialog.showOpenDialog(owner, options)
+      : await dialog.showOpenDialog(options);
+    return result.canceled ? null : result.filePaths[0] ?? null;
   });
 
   ipcMain.handle(

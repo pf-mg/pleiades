@@ -1293,6 +1293,153 @@ export function parsePromptTemplatesExport(json: string): PromptTemplate[] {
 }
 
 /* ────────────────────────────────────────────────────────────────────────────
+ * Pacote de recursos — bundle multi-tipo (F9 fases 2–4)
+ * Spec: docs/feature-f9-exportacao-importacao-de-recursos.md §3.
+ *
+ * O bundle agrupa uma seleção mista dos 4 tipos de recurso num artefato portátil
+ * (pasta ou .zip). Ele NÃO é um caminho de dados paralelo: o import reaproveita
+ * integralmente `savePersona`, `savePromptTemplate`, `installSkillPackage` e
+ * `installToolPackage` — inclusive os gates de instalação (§7).
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+export const ResourceBundleItemType = z.enum([
+  'persona',
+  'prompt_template',
+  'skill_package',
+  'tool_package',
+]);
+export type ResourceBundleItemType = z.infer<typeof ResourceBundleItemType>;
+
+export const RESOURCE_BUNDLE_FORMAT = 'pleiades-resource-bundle';
+
+/** Nome do manifesto dentro do bundle (pasta ou raiz do zip). */
+export const RESOURCE_BUNDLE_MANIFEST_FILE = 'bundle.json';
+
+export const ResourceBundleManifestItem = z.object({
+  type: ResourceBundleItemType,
+  /** persona_id | template_id | skill_package_id | tool_package_id */
+  id: z.string(),
+  /** Rótulo legível para a tela de preview. */
+  name: z.string(),
+  /** Apenas skill_package/tool_package. */
+  version: z.string().optional(),
+  content_hash: z.string(),
+});
+export type ResourceBundleManifestItem = z.infer<typeof ResourceBundleManifestItem>;
+
+export const ResourceBundleManifest = z.object({
+  format: z.literal(RESOURCE_BUNDLE_FORMAT),
+  version: z.literal(1),
+  generated_at: z.string(),
+  /** Rótulo livre (nome de quem gerou / time / propósito do kit). */
+  generated_by: z.string().default(''),
+  items: z.array(ResourceBundleManifestItem),
+});
+export type ResourceBundleManifest = z.infer<typeof ResourceBundleManifest>;
+
+/** O que o usuário escolheu exportar, por tipo. */
+export const ResourceBundleSelection = z.object({
+  persona_ids: z.array(z.string()).default([]),
+  template_ids: z.array(z.string()).default([]),
+  skill_package_ids: z.array(z.string()).default([]),
+  tool_package_ids: z.array(z.string()).default([]),
+});
+export type ResourceBundleSelection = z.infer<typeof ResourceBundleSelection>;
+
+export const ResourceBundleConflictResolution = z.enum(['skip', 'overwrite', 'duplicate']);
+export type ResourceBundleConflictResolution = z.infer<typeof ResourceBundleConflictResolution>;
+
+/**
+ * `same_id` — já existe um recurso com o mesmo id (para skill/tool, a mesma pasta).
+ * `same_name_different_content` — nome bate, conteúdo não; provável versão divergente.
+ * `none` — item novo, entra sem perguntar.
+ */
+export const ResourceBundleLocalMatch = z.enum(['none', 'same_id', 'same_name_different_content']);
+export type ResourceBundleLocalMatch = z.infer<typeof ResourceBundleLocalMatch>;
+
+export const ResourceBundleConflict = z.object({
+  item: ResourceBundleManifestItem,
+  local_match: ResourceBundleLocalMatch,
+});
+export type ResourceBundleConflict = z.infer<typeof ResourceBundleConflict>;
+
+export interface ResourceBundlePreview {
+  manifest: ResourceBundleManifest;
+  /** Um por item do manifesto, na mesma ordem; `local_match: 'none'` quando não há conflito. */
+  conflicts: ResourceBundleConflict[];
+}
+
+export interface ResourceBundleExportResult {
+  path: string;
+  manifest: ResourceBundleManifest;
+}
+
+export interface ResourceBundleImportError {
+  item: ResourceBundleManifestItem;
+  message: string;
+}
+
+export interface ResourceBundleImportResult {
+  imported: ResourceBundleManifestItem[];
+  skipped: ResourceBundleManifestItem[];
+  errors: ResourceBundleImportError[];
+  /**
+   * Ids de skill/tool referenciados por personas importadas que não existem na
+   * máquina de destino. Não bloqueia o import (§3, nota de referências pendentes) —
+   * a UI mostra como aviso.
+   */
+  missing_references: string[];
+}
+
+/** Rótulo curto por tipo, para a UI de seleção e de preview. */
+export const RESOURCE_BUNDLE_TYPE_LABEL: Record<ResourceBundleItemType, string> = {
+  persona: 'Assistente',
+  prompt_template: 'Prompt',
+  skill_package: 'Skill',
+  tool_package: 'Ferramenta',
+};
+
+/**
+ * Hash de conteúdo de uma persona, para detectar "mesmo nome, conteúdo diferente" no
+ * import. Considera só o que define a persona — `created_at`, `updated_at`,
+ * `last_used_at` e `origin` são metadados locais e mudariam o hash à toa.
+ */
+export function personaContentHash(p: Persona): string {
+  return sha256Hex(
+    JSON.stringify([
+      p.name,
+      p.description,
+      p.icon,
+      p.color,
+      p.system_prompt,
+      p.starter_questions,
+      p.default_provider,
+      p.default_model,
+      p.secrecy_ceiling,
+      p.enabled_skill_ids,
+      p.enabled_tool_ids,
+      p.knowledge_bundle_ids,
+    ]),
+  );
+}
+
+/** Idem para templates: ignora `origin`, datas e `usage_count`. */
+export function promptTemplateContentHash(t: PromptTemplate): string {
+  return sha256Hex(
+    JSON.stringify([t.title, t.description, t.area, t.tags, t.body, t.fields, t.persona_id, t.preferred_model]),
+  );
+}
+
+export function resourceBundleSelectionSize(selection: ResourceBundleSelection): number {
+  return (
+    selection.persona_ids.length +
+    selection.template_ids.length +
+    selection.skill_package_ids.length +
+    selection.tool_package_ids.length
+  );
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
  * Rotinas em batch (F6, RF-018 recortado)
  * Spec: docs/feature-f6-automacoes.md — a rotina define O QUÊ; o disparo define
  * SOBRE O QUÊ (BatchInput) e QUANDO (BatchSchedule). Uma sessão auditável por item.
@@ -2039,6 +2186,27 @@ export interface PleiadesClient {
   markTemplateUsed(templateId: string): Promise<void>;
   /** Importa um JSON de exportação (valida formato); retorna a lista atualizada. */
   importPromptTemplates(json: string): Promise<PromptTemplate[]>;
+
+  /* ── Pacote de recursos (F9 fases 2–4) ─────────────────────────────────────
+   * Orquestração sobre os installers existentes; nenhum gate é contornado por
+   * um recurso estar "dentro de um bundle".
+   */
+  /**
+   * Grava a seleção num artefato portátil. `destPath` terminando em `.zip` produz
+   * um zip; qualquer outro caminho produz uma pasta.
+   */
+  exportResourceBundle(
+    selection: ResourceBundleSelection,
+    destPath: string,
+    label?: string,
+  ): Promise<ResourceBundleExportResult>;
+  /** Lê o manifesto e calcula os conflitos com o que já existe localmente. Não instala nada. */
+  previewResourceBundle(path: string): Promise<ResourceBundlePreview>;
+  /** Importa item a item, aplicando a resolução escolhida (default: `skip` em conflito). */
+  importResourceBundle(
+    path: string,
+    resolutions: Record<string, ResourceBundleConflictResolution>,
+  ): Promise<ResourceBundleImportResult>;
 
   listSkillPackages(): Promise<SkillPackage[]>;
   /** Install a global skill/workflow/tool package from a folder, Git repo or npm (RF-015). */
