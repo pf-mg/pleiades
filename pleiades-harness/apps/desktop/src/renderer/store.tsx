@@ -31,6 +31,7 @@ import type {
   SkillInstallSource,
   SkillPackage,
   SystemStatus,
+  TemplateDeepLink,
   ToolConfigStatus,
   ToolInstallResult,
   ToolPackage,
@@ -80,6 +81,12 @@ interface AppState {
   pendingInsert: ComposerInsert | null;
   /** Rascunho pré-preenchido para o editor de templates ("Salvar como template"). */
   templateDraft: SavePromptTemplateInput | null;
+  /**
+   * Deep link `pleiades://template/...` aguardando a view de Prompts (F2 fase 3).
+   * A resolução (achar o template, filtrar os parâmetros) acontece no PromptsPanel,
+   * que já tem a lista e o cálculo de campos efetivos.
+   */
+  pendingDeepLink: TemplateDeepLink | null;
   /** Mensagem do toast global (ex.: "Copiado ✓"), ou null se nenhum ativo. */
   toast: string | null;
   /** IDs de sessão com um turno em andamento — liga o botão "Parar" (qualquer rota de inferência). */
@@ -154,6 +161,7 @@ interface AppState {
   insertToComposer(text: string, mentions?: FileMention[]): void;
   openTemplateEditor(draft: SavePromptTemplateInput): void;
   clearTemplateDraft(): void;
+  clearPendingDeepLink(): void;
   clearPendingInsert(): void;
   /** Mostra o toast global por ~2.2s (ex.: confirmação de cópia). */
   showToast(message: string): void;
@@ -239,6 +247,7 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
   const [personas, setPersonas] = useState<Persona[]>([]);
   const [pendingInsert, setPendingInsert] = useState<ComposerInsert | null>(null);
   const [templateDraft, setTemplateDraft] = useState<SavePromptTemplateInput | null>(null);
+  const [pendingDeepLink, setPendingDeepLink] = useState<TemplateDeepLink | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   /** Sessões com um turno em andamento — liga o botão "Parar" da Composer independente do
    *  caminho de inferência (Pi/Ollama/Server têm semânticas de `streaming` diferentes). */
@@ -325,6 +334,28 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
       alive = false;
     };
   }, [client]);
+
+  // Deep link pleiades:// (F2 fase 3). Drena o pendente na montagem — cobre o cold
+  // start, em que o link chega antes do renderer existir — e a cada aviso do main.
+  // Só o Electron tem a ponte; no preview:web não há esquema de protocolo.
+  useEffect(() => {
+    const bridge = window.pleiades;
+    if (!bridge) return;
+    let alive = true;
+    const drain = (): void => {
+      void bridge.consumeDeepLink().then((link) => {
+        if (!alive || !link) return;
+        setPendingDeepLink(link);
+        setView('prompts');
+      });
+    };
+    drain();
+    const off = bridge.onDeepLink(drain);
+    return () => {
+      alive = false;
+      off();
+    };
+  }, []);
 
   // Live harness events (RF-008 → UI).
   useEffect(() => {
@@ -900,6 +931,7 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
   }, []);
 
   const clearTemplateDraft = useCallback(() => setTemplateDraft(null), []);
+  const clearPendingDeepLink = useCallback(() => setPendingDeepLink(null), []);
   const clearPendingInsert = useCallback(() => setPendingInsert(null), []);
 
   const toastTimerRef = useRef<number | null>(null);
@@ -935,6 +967,7 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
     personas,
     pendingInsert,
     templateDraft,
+    pendingDeepLink,
     toast,
     generatingSessions,
     activeSessionId,
@@ -992,6 +1025,7 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
     insertToComposer,
     openTemplateEditor,
     clearTemplateDraft,
+    clearPendingDeepLink,
     clearPendingInsert,
     showToast,
   };

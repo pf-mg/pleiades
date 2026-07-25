@@ -50,10 +50,16 @@ function flattenFiles(nodes: WorkspaceFile[], acc: WorkspaceFile[] = []): Worksp
 
 export function TemplateFormModal({
   tpl,
+  initialValues,
+  notice,
   onClose,
   onSubmit,
 }: {
   tpl: PromptTemplate;
+  /** Valores propostos por um deep link (F2 fase 3), já filtrados contra os campos. */
+  initialValues?: Record<string, string>;
+  /** Aviso exibido acima do formulário — usado para reportar parâmetros descartados. */
+  notice?: string;
   onClose: () => void;
   onSubmit: (text: string, mentions: FileMention[]) => void;
 }): JSX.Element {
@@ -64,7 +70,8 @@ export function TemplateFormModal({
 
   const [values, setValues] = useState<Record<string, string>>(() => {
     const init: Record<string, string> = {};
-    for (const f of fields) init[f.name] = f.default_value ?? '';
+    // O valor do link vence o default do template; campo não citado fica no default.
+    for (const f of fields) init[f.name] = initialValues?.[f.name] ?? f.default_value ?? '';
     return init;
   });
   const [fileValues, setFileValues] = useState<Record<string, WorkspaceFile | null>>({});
@@ -119,6 +126,12 @@ export function TemplateFormModal({
           <p>{tpl.description || 'Preencha os campos para montar o prompt. O texto é inserido na conversa para revisão — nada é enviado automaticamente.'}</p>
         </div>
         <div className="modal-body">
+          {notice && (
+            <div className="banner">
+              <ShieldAlert size={16} style={{ flexShrink: 0 }} />
+              <span>{notice}</span>
+            </div>
+          )}
           {blocked && (
             <div className="banner">
               <ShieldAlert size={16} style={{ flexShrink: 0 }} />
