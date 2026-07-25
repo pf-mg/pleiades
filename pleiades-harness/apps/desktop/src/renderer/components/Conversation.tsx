@@ -34,6 +34,12 @@ const ROLE_LABEL: Record<ChatMessage['role'], string> = {
   system: 'Sistema',
 };
 
+const STORAGE_LABEL: Record<Session['storage_policy'], string> = {
+  clear: 'Registro integral',
+  redacted: 'Registro anonimizado',
+  encrypted_content: 'Registro criptografado',
+};
+
 /** Exportação simples da conversa para Markdown — título + uma seção por turno. */
 function conversationToMarkdown(title: string, list: ChatMessage[]): string {
   const turns = list
@@ -332,24 +338,27 @@ export function Conversation(): JSX.Element {
                     {session.title}
                   </button>
                 )}
-                <div className="meta">
-                  {project && (
-                    <span style={{ display: 'inline-flex', gap: 5, alignItems: 'center' }}>
-                      <Folder size={13} /> {project.name}
+                <div className="convo-details-row">
+                  <div className="meta">
+                    {project && (
+                      <span style={{ display: 'inline-flex', gap: 5, alignItems: 'center' }}>
+                        <Folder size={13} /> {project.name}
+                      </span>
+                    )}
+                    <PersonaHeaderChip
+                      session={session}
+                      persona={activePersona}
+                      locked={list.length > 0}
+                    />
+                    <PathPill path={session.inference_path} xs />
+                    <span
+                      className="tag storage-policy-tag"
+                      title="Política de armazenamento da conversa"
+                    >
+                      {STORAGE_LABEL[session.storage_policy]}
                     </span>
-                  )}
-                  <PersonaHeaderChip
-                    session={session}
-                    persona={activePersona}
-                    locked={list.length > 0}
-                  />
-                  <PathPill path={session.inference_path} xs />
-                  <span className="tag" style={{ fontSize: 10 }}>
-                    armazenamento: {session.storage_policy === 'clear' ? 'claro' : session.storage_policy}
-                  </span>
-                </div>
-              </div>
-              <div className="convo-actions no-drag">
+                  </div>
+                  <div className="convo-actions no-drag">
                 {project && applets.length > 0 && (
                   <button
                     className="icon-btn"
@@ -422,6 +431,8 @@ export function Conversation(): JSX.Element {
                 >
                   <Trash2 size={16} />
                 </button>
+                  </div>
+                </div>
               </div>
             </header>
 
