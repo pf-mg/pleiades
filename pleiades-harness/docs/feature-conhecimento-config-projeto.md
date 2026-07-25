@@ -1,7 +1,9 @@
 # Conhecimento como configuração do projeto — remoção da aba do painel de contexto
 
-**Status:** Especificação aprovada em 2026-07-13 — pronta para implementação
-**Data:** 2026-07-13
+**Status:** Implementada (verificado em auditoria de código, 2026-07-25): a
+`KnowledgeSection` vive na configuração do projeto (`EditProjectModal.tsx`) e a aba
+Conhecimento não existe mais no painel de contexto.
+**Data:** 2026-07-13 (status revisado em 2026-07-25)
 **Requisitos relacionados:** RF-013 (permission gates) — inalterado; feature de UI
 **Documentos relacionados:** `feature-f3-conhecimento-local-okf.md`,
 `feature-aba-recursos.md`, `features-overview.md`

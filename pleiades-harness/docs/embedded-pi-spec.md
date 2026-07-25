@@ -1,7 +1,12 @@
 # Especificação — Pi embutido no PLEIADES Harness
 
-**Status:** Proposta para implementação
-**Data:** 2026-06-28
+**Status:** Implementada e **canônica** — esta é a única cópia da spec desde 2026-07-25
+(a de `docs/embedded-pi-spec.md` era uma duplicata defasada e virou um redirecionamento).
+O Pi embutido está em produção: resolução determinística em `main/piRuntime.ts`, diretório
+de configuração isolado via `PI_CODING_AGENT_DIR`, login OAuth no terminal embutido
+(`main/piLoginTerminal.ts`), atualização em `main/piUpdater.ts` e execução agêntica sob
+`--print --mode json --session-dir`.
+**Data:** 2026-06-28 (status revisado em 2026-07-25)
 **Escopo:** `pleiades-harness` (app Electron desktop)
 **Documentos relacionados:** `docs/desktop-harness-requirements-v3b.md`, código atual em `apps/desktop/src/main/piHarness.ts`
 

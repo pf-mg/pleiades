@@ -1,7 +1,13 @@
 # F8 — Checagem contra prompt injection em conteúdo não confiável
 
-**Status:** Especificação aprovada para implementação posterior
-**Data:** 2026-07-07
+**Status:** Fase 1 implementada e ativa por padrão (verificado em auditoria de código,
+2026-07-25): scanner heurístico em `apps/desktop/src/main/promptInjectionGuard.ts` com
+testes, pré-flight de anexos em `realBackend.ts` (`preflightAttachments`), bloqueio/aviso
+com `AuditEvent`, modo configurável `promptInjectionMode` (default `block_high`,
+obrigatório em `local_strict`) e controle na UI de Ajustes. Fases seguintes — cobertura de
+novas superfícies conforme F3/F12 avancem e calibragem das heurísticas com uso real — em
+aberto.
+**Data:** 2026-07-07 (status revisado em 2026-07-25)
 **Ordem de implementação:** 8
 **Requisitos relacionados:** RF-013 (permission gates), RF-014 (sandbox), RF-015 (pacotes/skills), RF-017 (política de inferência), RF-019 (observabilidade), RF-020 (falha acionável)
 **Documentos relacionados:** `features-overview.md`, `feature-f3-conhecimento-local-okf.md`, `feature-f4-analise-de-dados.md`, `feature-f6-automacoes.md`, `feature-f7-ferramentas.md`, `embedded-pi-spec.md`, `desktop-harness-requirements-v3b.md`

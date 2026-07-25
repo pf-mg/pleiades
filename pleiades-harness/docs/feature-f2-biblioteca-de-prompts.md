@@ -1,7 +1,10 @@
 # F2 — Biblioteca de prompts com templates estruturados
 
-**Status:** Detalhada — pronta para implementação (1ª entrega: Fases 1+2)
-**Data:** 2026-07-03 (detalhamento aprovado em 2026-07-03)
+**Status:** Fases 1+2 implementadas (verificado em auditoria de código, 2026-07-25): CRUD
+de `PromptTemplate`, formulário gerado (`TemplateForm.tsx`), view `PromptsPanel.tsx`,
+`markTemplateUsed`, "Salvar como template" da conversa e export/import JSON. **Fase 3**
+(deep link `pleiades://`, §6) e **Fase 4** (assistente CAPTEI/CO-STAR, §7) pendentes.
+**Data:** 2026-07-03 (detalhamento aprovado em 2026-07-03; status revisado em 2026-07-25)
 **Ordem de implementação:** 1 de 7
 **Requisitos relacionados:** RF-016 (templates de prompt), §12A (usabilidade)
 **Documentos relacionados:** `features-overview.md`, `feature-f1-personas.md`

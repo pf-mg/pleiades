@@ -1,7 +1,11 @@
 # Aba Recursos — consolidação de Skills + Tools e launcher de applets
 
-**Status:** Especificação aprovada em 2026-07-13 — pronta para implementação
-**Data:** 2026-07-13
+**Status:** Implementada (verificado em auditoria de código, 2026-07-25):
+`ContextPanel.tsx` expõe `type Tab = 'arquivos' | 'git' | 'dados' | 'recursos'`, com
+`RecursosTab` compondo skills e ferramentas; o launcher de applets é o
+`AppletGalleryOverlay` acionado a partir de `Conversation.tsx`. Critérios de aceite do §6
+atendidos.
+**Data:** 2026-07-13 (status revisado em 2026-07-25)
 **Requisitos relacionados:** RF-007 (harness agêntico), RF-012 (ferramentas locais),
 RF-013 (permission gates)
 **Documentos relacionados:** `feature-f7-ferramentas.md`,
