@@ -34,6 +34,7 @@ import { getClient } from '../client';
 import { useApp } from '../store';
 import { relativeTime } from '../util';
 import { APP_EYEBROW } from '@shared/brand';
+import { useEscapeToClose } from './common';
 
 const client = getClient();
 
@@ -294,6 +295,7 @@ function RoutineEditor({
   onClose: () => void;
   onSaved: () => void;
 }): JSX.Element {
+  useEscapeToClose(onClose);
   const { projects, templates, personas, models } = useApp();
   const [form, setForm] = useState<SaveRoutineInput>(draft);
   const [error, setError] = useState<string | null>(null);
@@ -610,6 +612,7 @@ function RunWizard({
   onClose: () => void;
   onStarted: (run: BatchRun) => void;
 }): JSX.Element {
+  useEscapeToClose(onClose);
   const { projects, templates, personas } = useApp();
   const [folder, setFolder] = useState('');
   const [glob, setGlob] = useState('*');
@@ -796,6 +799,7 @@ function RunDetail({
   openSession: (sessionId: string) => void;
   hasSession: (sessionId: string) => boolean;
 }): JSX.Element {
+  useEscapeToClose(onClose);
   const { showToast } = useApp();
   const [run, setRun] = useState<BatchRun | null>(null);
   const [items, setItems] = useState<BatchRunItem[]>([]);

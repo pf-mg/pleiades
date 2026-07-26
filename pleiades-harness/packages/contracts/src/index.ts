@@ -1293,6 +1293,94 @@ export function parsePromptTemplatesExport(json: string): PromptTemplate[] {
 }
 
 /* ────────────────────────────────────────────────────────────────────────────
+ * Lint de template (F2) — defeitos que passam silenciosos hoje
+ *
+ * O motor de placeholders só reconhece `{{minusculas_com_underscore}}`. Um corpo
+ * escrito com `{{TEXTO}}` não casa: o campo declarado `texto` some do formulário e
+ * o `{{TEXTO}}` vaza literal para dentro do prompt, sem aviso nenhum. Este lint
+ * torna essa classe de erro visível no editor e no card.
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+export const PromptTemplateLintCode = z.enum([
+  'placeholder_nao_reconhecido', // {{X}} fora do slug — vaza literal no prompt
+  'campo_sem_placeholder', // campo declarado que o corpo nunca usa
+  'placeholder_sem_campo', // {{x}} sem declaração — vira texto simples obrigatório
+  'select_sem_opcoes', // seleção sem opções — impossível de preencher
+]);
+export type PromptTemplateLintCode = z.infer<typeof PromptTemplateLintCode>;
+
+export interface PromptTemplateLintFinding {
+  code: PromptTemplateLintCode;
+  severity: 'error' | 'warning' | 'info';
+  /** Nome do campo ou conteúdo do placeholder ao qual o achado se refere. */
+  target: string;
+  message: string;
+}
+
+/** Captura QUALQUER `{{...}}`, inclusive os que o motor não reconhece. */
+const ANY_PLACEHOLDER_RE = /\{\{\s*([^}\n]*?)\s*\}\}/g;
+
+export function lintPromptTemplate(tpl: { body: string; fields: PromptField[] }): PromptTemplateLintFinding[] {
+  const out: PromptTemplateLintFinding[] = [];
+  const seen = new Set<string>();
+  const push = (f: PromptTemplateLintFinding): void => {
+    const key = `${f.code}:${f.target}`;
+    if (seen.has(key)) return; // placeholder repetido no corpo rende um achado só
+    seen.add(key);
+    out.push(f);
+  };
+
+  const recognized = new Set(extractPlaceholders(tpl.body));
+  const declared = new Map(tpl.fields.map((f) => [f.name, f]));
+
+  for (const match of tpl.body.matchAll(ANY_PLACEHOLDER_RE)) {
+    const raw = match[1] ?? '';
+    if (/^[a-z0-9_]+$/.test(raw)) continue;
+    const lowered = raw.toLowerCase();
+    const hint = declared.has(lowered)
+      ? ` O campo "${lowered}" existe — troque para {{${lowered}}}.`
+      : ' Placeholders aceitam apenas minúsculas, números e _.';
+    push({
+      code: 'placeholder_nao_reconhecido',
+      severity: 'error',
+      target: raw,
+      message: `{{${raw}}} não é reconhecido como campo: será inserido literalmente no prompt.${hint}`,
+    });
+  }
+
+  for (const field of tpl.fields) {
+    if (!recognized.has(field.name)) {
+      push({
+        code: 'campo_sem_placeholder',
+        severity: 'warning',
+        target: field.name,
+        message: `O campo "${field.name}" está declarado mas não aparece como {{${field.name}}} no corpo — nunca será pedido.`,
+      });
+    }
+    if (field.type === 'select' && (field.options ?? []).length === 0) {
+      push({
+        code: 'select_sem_opcoes',
+        severity: 'error',
+        target: field.name,
+        message: `O campo "${field.name}" é do tipo seleção mas não tem opções — ficará impossível de preencher.`,
+      });
+    }
+  }
+
+  for (const name of recognized) {
+    if (declared.has(name)) continue;
+    push({
+      code: 'placeholder_sem_campo',
+      severity: 'info',
+      target: name,
+      message: `{{${name}}} não tem campo declarado — vira um campo de texto simples e obrigatório.`,
+    });
+  }
+
+  return out;
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
  * Deep link (F2 fase 3) — pleiades://template/<id>?campo=valor
  * Spec: docs/feature-f2-biblioteca-de-prompts.md §6.
  *
@@ -1354,6 +1442,21 @@ export function parseTemplateDeepLink(raw: string): TemplateDeepLink | null {
     params[key] = value;
   }
   return { template_id: id, params };
+}
+
+/**
+ * Monta o link — inverso exato de `parseTemplateDeepLink` (há teste de ida e volta).
+ * Valor vazio não vira parâmetro, para o link não carregar ruído.
+ */
+export function buildTemplateDeepLink(templateId: string, values: Record<string, string> = {}): string {
+  const qs = new URLSearchParams();
+  for (const [key, value] of Object.entries(values)) {
+    if (!value) continue;
+    if (!/^[a-z0-9_]+$/.test(key)) continue; // mesma regra que o parser aplica na leitura
+    qs.append(key, value);
+  }
+  const query = qs.toString();
+  return `${DEEP_LINK_SCHEME}://template/${templateId}${query ? `?${query}` : ''}`;
 }
 
 export interface DeepLinkValues {

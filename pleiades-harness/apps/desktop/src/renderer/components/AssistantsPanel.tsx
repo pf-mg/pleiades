@@ -21,6 +21,7 @@ import {
 import { useApp } from '../store';
 import { SECRECY_LABEL, downloadJson, personaColorVar, relativeTime, slugify } from '../util';
 import { APP_EYEBROW } from '@shared/brand';
+import { useEscapeToClose } from './common';
 
 const COLOR_LABEL: Record<(typeof PERSONA_COLORS)[number], string> = {
   violet: 'Violeta',
@@ -458,6 +459,7 @@ function PersonaEditorModal({
   readOnly?: boolean;
   onClose: () => void;
 }): JSX.Element {
+  useEscapeToClose(onClose);
   const { savePersona, models, skills } = useApp();
   const [name, setName] = useState(draft.name);
   const [description, setDescription] = useState(draft.description ?? '');

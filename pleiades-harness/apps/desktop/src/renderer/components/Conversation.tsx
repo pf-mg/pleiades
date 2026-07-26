@@ -14,7 +14,7 @@ import {
 import { useActiveProject, useActiveSession, useApp } from '../store';
 import { getClient } from '../client';
 import { MODE_BY_PROVIDER, SECRECY_LABEL, fullTimestamp, isSmallModelForAnalysis, personaColorVar } from '../util';
-import { PathPill } from './common';
+import { PathPill, useEscapeToClose } from './common';
 import { Message } from './Message';
 import { Composer } from './Composer';
 import { ContextPanel, StandaloneContextPanel } from './ContextPanel';
@@ -80,6 +80,18 @@ export function Conversation(): JSX.Element {
   const [workspaceFiles, setWorkspaceFiles] = useState<WorkspaceFile[]>([]);
   const [applets, setApplets] = useState<AppletSummary[]>([]);
   const [showApplets, setShowApplets] = useState(false);
+
+  // Diálogos de confirmação inline: Esc fecha o que estiver aberto. Nunca há dois
+  // ao mesmo tempo, então a cadeia de else resolve. O input do diálogo de renomear
+  // trata Esc por conta própria com preventDefault — e o hook respeita isso.
+  useEscapeToClose(
+    () => {
+      if (showRenameDialog) setShowRenameDialog(false);
+      else if (confirmDiscard) setConfirmDiscard(false);
+      else if (confirmDelete) setConfirmDelete(false);
+    },
+    showRenameDialog || confirmDiscard || confirmDelete,
+  );
 
   // F13 — applets do projeto: alimenta o launcher (visível só quando há ≥ 1 instalado).
   useEffect(() => {

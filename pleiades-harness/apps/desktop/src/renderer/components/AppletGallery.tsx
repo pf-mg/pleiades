@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { LayoutGrid, ShieldCheck, Sparkles, X } from 'lucide-react';
 import type { AppletSummary, Project, Session } from '@pleiades/contracts';
 import { getClient } from '../client';
+import { useEscapeToClose } from './common';
 
 /**
  * F13 — galeria de applets do projeto (docs/feature-aba-recursos.md §4.2).
@@ -23,13 +24,7 @@ export function AppletGalleryOverlay({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  useEscapeToClose(onClose);
 
   const open = async (applet: AppletSummary): Promise<void> => {
     if (busyId) return;

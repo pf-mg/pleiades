@@ -18,6 +18,7 @@ import {
 } from '@pleiades/contracts';
 import { getClient } from '../client';
 import { useActiveProject } from '../store';
+import { useEscapeToClose } from './common';
 
 /**
  * Campos efetivos do template, na ordem dos placeholders do corpo: campos declarados
@@ -63,6 +64,7 @@ export function TemplateFormModal({
   onClose: () => void;
   onSubmit: (text: string, mentions: FileMention[]) => void;
 }): JSX.Element {
+  useEscapeToClose(onClose);
   const project = useActiveProject();
   const fields = useMemo(() => effectiveFields(tpl), [tpl]);
   const needsProject = fields.some((f) => f.type === 'workspace_file');

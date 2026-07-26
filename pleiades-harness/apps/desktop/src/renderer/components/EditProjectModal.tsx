@@ -4,6 +4,7 @@ import { useApp } from '../store';
 import { getClient } from '../client';
 import { SECRECY } from './NewProjectModal';
 import { KnowledgeSection } from './KnowledgeSection';
+import { useEscapeToClose } from './common';
 
 export function EditProjectModal({
   project,
@@ -15,6 +16,7 @@ export function EditProjectModal({
   /** 'knowledge' rola direto para a seção de wikis (atalho da aba Arquivos). */
   initialFocus?: 'knowledge';
 }): JSX.Element {
+  useEscapeToClose(onClose);
   const { updateProject } = useApp();
   const [name, setName] = useState(project.name);
   const [secrecy, setSecrecy] = useState<SecrecyProfile>(project.secrecy_profile);
