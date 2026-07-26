@@ -329,8 +329,16 @@ export interface BundleResourceStore {
   savePromptTemplate(input: SavePromptTemplateInput): PromptTemplate;
   skillDirNames(): string[];
   toolDirNames(): string[];
-  installSkillPackageFromDir(srcDir: string, destName: string, options?: { overwrite?: boolean }): unknown;
-  installToolPackageFromDir(srcDir: string, destName: string, options?: { overwrite?: boolean }): unknown;
+  installSkillPackageFromDir(
+    srcDir: string,
+    destName: string,
+    options?: { overwrite?: boolean; validate?: (dir: string) => void },
+  ): unknown;
+  installToolPackageFromDir(
+    srcDir: string,
+    destName: string,
+    options?: { overwrite?: boolean; validate?: (dir: string) => void },
+  ): unknown;
 }
 
 /** Índice do que já existe localmente, para o cálculo de conflito do preview. */
@@ -372,12 +380,24 @@ interface ImportCache {
  * (p.ex. `PromptTemplate.persona_id`); trocar o id para poder marcar `origin='imported'`
  * quebraria esses vínculos silenciosamente.
  */
+
+/**
+ * Validador opcional rodado com o pacote já materializado e **antes** de ser efetivado.
+ * Lançar aqui desfaz a instalação daquele item (F8 — checagem do manifesto).
+ */
+export type BundlePackageValidator = (
+  dir: string,
+  label: string,
+  type: 'skill_package' | 'tool_package',
+) => void;
+
 export function importBundleItem(
   store: BundleResourceStore,
   root: string,
   item: ResourceBundleManifestItem,
   resolution: ResourceBundleConflictResolution,
   cache: ImportCache,
+  validatePackage?: BundlePackageValidator,
 ): boolean {
   if (resolution === 'skip') return false;
 
@@ -434,11 +454,17 @@ export function importBundleItem(
   if (item.type === 'skill_package') {
     const taken = new Set(store.skillDirNames());
     const dest = resolution === 'duplicate' ? nextAvailableDirName(dirName, (n) => taken.has(n)) : dirName;
-    store.installSkillPackageFromDir(srcDir, dest, { overwrite: resolution === 'overwrite' });
+    store.installSkillPackageFromDir(srcDir, dest, {
+      overwrite: resolution === 'overwrite',
+      validate: validatePackage && ((dir) => validatePackage(dir, item.name, 'skill_package')),
+    });
   } else {
     const taken = new Set(store.toolDirNames());
     const dest = resolution === 'duplicate' ? nextAvailableDirName(dirName, (n) => taken.has(n)) : dirName;
-    store.installToolPackageFromDir(srcDir, dest, { overwrite: resolution === 'overwrite' });
+    store.installToolPackageFromDir(srcDir, dest, {
+      overwrite: resolution === 'overwrite',
+      validate: validatePackage && ((dir) => validatePackage(dir, item.name, 'tool_package')),
+    });
   }
   return true;
 }
@@ -468,6 +494,7 @@ export function importBundleItems(
   root: string,
   manifest: ResourceBundleManifest,
   resolutions: Record<string, ResourceBundleConflictResolution>,
+  validatePackage?: BundlePackageValidator,
 ): ResourceBundleImportResult {
   const conflicts = computeBundleConflicts(manifest, localResourceIndex(store));
   const cache: ImportCache = {};
@@ -481,7 +508,7 @@ export function importBundleItems(
     const resolution: ResourceBundleConflictResolution =
       conflict && conflict.local_match !== 'none' ? (resolutions[item.id] ?? 'skip') : 'overwrite';
     try {
-      if (importBundleItem(store, root, item, resolution, cache)) imported.push(item);
+      if (importBundleItem(store, root, item, resolution, cache, validatePackage)) imported.push(item);
       else skipped.push(item);
     } catch (err) {
       errors.push({ item, message: (err as Error).message });

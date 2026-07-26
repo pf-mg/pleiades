@@ -38,6 +38,7 @@ import {
   type ToolConfigStatus,
   type ToolPackage,
   type ToolRequirementsResult,
+  type PromptInjectionScanResult,
 } from '@pleiades/contracts';
 import { getClient, isElectron } from '../client';
 import { useApp } from '../store';
@@ -727,6 +728,28 @@ function ToolCard({ tool }: { tool: ToolPackage }): JSX.Element {
   );
 }
 
+
+/**
+ * Aviso de checagem de manifesto (F8) quando o pacote ENTROU mas com risco relevante.
+ * O bloqueio não passa por aqui: ele vira erro de instalação, com a mensagem do backend.
+ * Mantemos o formulário aberto para o usuário reconhecer o aviso — a trilha durável
+ * fica na Atividade (`prompt_injection.warn`).
+ */
+function ManifestScanWarning({ scan }: { scan: PromptInjectionScanResult }): JSX.Element {
+  return (
+    <div className="install-error" style={{ borderColor: 'var(--amber, #d97706)' }}>
+      <ShieldAlert size={14} style={{ flexShrink: 0, marginTop: 1 }} />
+      <span>
+        Instalado, mas o manifesto tem sinais de <b>prompt injection</b> (risco {scan.risk}).
+        O texto de um manifesto chega ao modelo — revise a origem antes de habilitar o pacote.
+        {scan.findings.length > 0 && (
+          <> Achados: {scan.findings.map((f) => f.category).join(', ')}.</>
+        )}
+      </span>
+    </div>
+  );
+}
+
 /** Instala uma ferramenta por pasta local, Git ou npm (F7 Fase 3). */
 function InstallToolForm({ onClose }: { onClose: () => void }): JSX.Element {
   const { installTool } = useApp();
@@ -734,6 +757,7 @@ function InstallToolForm({ onClose }: { onClose: () => void }): JSX.Element {
   const [location, setLocation] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [scanWarning, setScanWarning] = useState<PromptInjectionScanResult | null>(null);
 
   const pickFolder = async (): Promise<void> => {
     const selected = await window.pleiades?.selectDirectory?.();
@@ -752,10 +776,12 @@ function InstallToolForm({ onClose }: { onClose: () => void }): JSX.Element {
     setError(null);
     try {
       const result = await installTool({ kind, location: location.trim() });
-      if (result.ok) {
-        onClose();
-      } else {
+      if (!result.ok) {
         setError(result.error ?? 'Falha ao instalar a ferramenta.');
+      } else if (result.scan && (result.scan.risk === 'medium' || result.scan.risk === 'high')) {
+        setScanWarning(result.scan);
+      } else {
+        onClose();
       }
     } catch (err) {
       setError((err as Error).message);
@@ -830,7 +856,8 @@ function InstallToolForm({ onClose }: { onClose: () => void }): JSX.Element {
       <p style={{ color: 'var(--faint)', fontSize: 12, marginTop: 8 }}>
         O tool.json é validado antes de o pacote entrar no diretório gerenciado; permissões
         declaradas aparecem como selos no card, e o hash sha256 do conteúdo fica registrado
-        para auditoria.
+        para auditoria. O manifesto também passa por checagem de prompt injection — seu
+        texto chega ao modelo como schema de function calling.
       </p>
 
       {error && (
@@ -839,14 +866,24 @@ function InstallToolForm({ onClose }: { onClose: () => void }): JSX.Element {
         </div>
       )}
 
+      {scanWarning && <ManifestScanWarning scan={scanWarning} />}
+
       <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 12 }}>
-        <button className="btn ghost" onClick={onClose} disabled={busy}>
-          Cancelar
-        </button>
-        <button className="btn" onClick={() => void install()} disabled={busy || !location.trim()}>
-          {busy ? <RefreshCw size={15} className="spin" /> : <Download size={15} />}
-          {busy ? 'Instalando…' : 'Instalar'}
-        </button>
+        {scanWarning ? (
+          <button className="btn" onClick={onClose}>
+            Entendi
+          </button>
+        ) : (
+          <>
+            <button className="btn ghost" onClick={onClose} disabled={busy}>
+              Cancelar
+            </button>
+            <button className="btn" onClick={() => void install()} disabled={busy || !location.trim()}>
+              {busy ? <RefreshCw size={15} className="spin" /> : <Download size={15} />}
+              {busy ? 'Instalando…' : 'Instalar'}
+            </button>
+          </>
+        )}
       </div>
     </div>
   );
@@ -1031,6 +1068,7 @@ function InstallPackageForm({ onClose }: { onClose: () => void }): JSX.Element {
   const [location, setLocation] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [scanWarning, setScanWarning] = useState<PromptInjectionScanResult | null>(null);
 
   const active = INSTALL_KINDS.find((k) => k.kind === kind)!;
 
@@ -1051,10 +1089,12 @@ function InstallPackageForm({ onClose }: { onClose: () => void }): JSX.Element {
     setError(null);
     try {
       const result = await installSkill({ kind, location: location.trim() });
-      if (result.ok) {
-        onClose();
-      } else {
+      if (!result.ok) {
         setError(result.error ?? 'Falha ao instalar o pacote.');
+      } else if (result.scan && (result.scan.risk === 'medium' || result.scan.risk === 'high')) {
+        setScanWarning(result.scan);
+      } else {
+        onClose();
       }
     } catch (err) {
       setError((err as Error).message);
@@ -1131,14 +1171,24 @@ function InstallPackageForm({ onClose }: { onClose: () => void }): JSX.Element {
         </div>
       )}
 
+      {scanWarning && <ManifestScanWarning scan={scanWarning} />}
+
       <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 12 }}>
-        <button className="btn ghost" onClick={onClose} disabled={busy}>
-          Cancelar
-        </button>
-        <button className="btn" onClick={() => void install()} disabled={busy || !location.trim()}>
-          {busy ? <RefreshCw size={15} className="spin" /> : <Download size={15} />}
-          {busy ? 'Instalando…' : 'Instalar'}
-        </button>
+        {scanWarning ? (
+          <button className="btn" onClick={onClose}>
+            Entendi
+          </button>
+        ) : (
+          <>
+            <button className="btn ghost" onClick={onClose} disabled={busy}>
+              Cancelar
+            </button>
+            <button className="btn" onClick={() => void install()} disabled={busy || !location.trim()}>
+              {busy ? <RefreshCw size={15} className="spin" /> : <Download size={15} />}
+              {busy ? 'Instalando…' : 'Instalar'}
+            </button>
+          </>
+        )}
       </div>
     </div>
   );
