@@ -222,6 +222,8 @@ export interface SkillInstallResult {
   pkg?: SkillPackage;
   /** Refreshed global package list after the install. */
   packages: SkillPackage[];
+  /** F8 — checagem do manifesto. Presente quando a política não está em `off`. */
+  scan?: PromptInjectionScanResult;
 }
 
 /** A skill found in the machine's global ~/.agents/skills, available to import into the isolated Pi. */
@@ -489,6 +491,8 @@ export interface ToolInstallResult {
   pkg?: ToolPackage;
   /** Refreshed global package list after the install. */
   packages: ToolPackage[];
+  /** F8 — checagem do manifesto. Presente quando a política não está em `off`. */
+  scan?: PromptInjectionScanResult;
 }
 
 /** Diagnóstico de pré-requisitos de uma ferramenta (RF-020). */
@@ -2201,6 +2205,14 @@ export const PromptInjectionSourceKind = z.enum([
   'data_artifact',
   'batch_item',
   'web_page',
+  /**
+   * Manifesto de pacote (SKILL.md, tool.json) na instalação — inclusive dentro de um
+   * bundle F9. O texto de um pacote **entra no contexto do modelo**: a `description` de
+   * uma ferramenta vira schema de function calling e o corpo de um SKILL.md é lido como
+   * instrução. Como o F9 tornou trivial receber um pacote de terceiros, este é conteúdo
+   * não confiável como qualquer anexo.
+   */
+  'package_manifest',
 ]);
 export type PromptInjectionSourceKind = z.infer<typeof PromptInjectionSourceKind>;
 

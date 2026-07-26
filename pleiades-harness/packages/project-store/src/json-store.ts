@@ -74,6 +74,18 @@ export function agentsSkillsDir(): string {
  * skills the harness installs land where Pi actually reads them — and nothing leaks in
  * from the machine's global skills.
  */
+/**
+ * Rejeição vinda do `validate` da instalação (hoje: scanner de manifesto, F8).
+ * Existe para o store distinguir "pacote recusado por política" — cuja mensagem já é
+ * acionável — de "falha ao materializar a origem", que ganha prefixo genérico.
+ */
+export class PackageRejected extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'PackageRejected';
+  }
+}
+
 export function embeddedPiSkillsDir(): string {
   return path.join(dataDir(), 'pi-home', 'agent', 'skills');
 }
@@ -568,8 +580,13 @@ export class JsonStore {
       .sort((a, b) => a.name.localeCompare(b.name));
   }
 
-  /** Install a package into the managed dir (~/.pleiades/skills) from a folder, Git repo or npm. */
-  installSkillPackage(source: SkillInstallSource): SkillPackage {
+  /**
+   * Install a package into the managed dir (~/.pleiades/skills) from a folder, Git repo or npm.
+   *
+   * `validate` roda com o pacote já materializado mas **antes** de ser registrado: lançar
+   * ali desfaz a instalação por inteiro (é o gancho do scanner de manifesto, F8).
+   */
+  installSkillPackage(source: SkillInstallSource, validate?: (dir: string) => void): SkillPackage {
     const location = source.location.trim();
     if (!location) throw new Error('Informe a origem do pacote.');
 
@@ -587,6 +604,14 @@ export class JsonStore {
     } catch (err) {
       fs.rmSync(dest, { recursive: true, force: true });
       throw new Error(installErrorMessage(source.kind, err));
+    }
+
+    try {
+      validate?.(dest);
+    } catch (err) {
+      // Rejeitado na validação: nada fica no disco nem no estado.
+      fs.rmSync(dest, { recursive: true, force: true });
+      throw err;
     }
 
     const pkg = readSkillManifest(dest, destName);
@@ -684,7 +709,11 @@ export class JsonStore {
    * chama já resolveu o conflito e decidiu o nome (`overwrite` reinstala por cima,
    * `duplicate` passa um nome livre). O caminho de materialização é o mesmo.
    */
-  installSkillPackageFromDir(srcDir: string, destName: string, options: { overwrite?: boolean } = {}): SkillPackage {
+  installSkillPackageFromDir(
+    srcDir: string,
+    destName: string,
+    options: { overwrite?: boolean; validate?: (dir: string) => void } = {},
+  ): SkillPackage {
     const safe = sanitizeSkillDirName(destName);
     const dest = path.join(this.skillsDir, safe);
     if (fs.existsSync(dest)) {
@@ -697,6 +726,13 @@ export class JsonStore {
     } catch (err) {
       fs.rmSync(dest, { recursive: true, force: true });
       throw new Error(installErrorMessage('folder', err));
+    }
+
+    try {
+      options.validate?.(dest);
+    } catch (err) {
+      fs.rmSync(dest, { recursive: true, force: true });
+      throw err;
     }
 
     const pkg = readSkillManifest(dest, safe);
@@ -733,8 +769,11 @@ export class JsonStore {
       .sort((a, b) => a.name.localeCompare(b.name));
   }
 
-  /** Instala uma ferramenta por pasta, Git ou npm (F7 Fase 3 — feature-f7 §7). */
-  installToolPackage(source: SkillInstallSource): ToolPackage {
+  /**
+   * Instala uma ferramenta por pasta, Git ou npm (F7 Fase 3 — feature-f7 §7).
+   * `validate` roda no staging, antes do rename atômico — ver `installSkillPackage`.
+   */
+  installToolPackage(source: SkillInstallSource, validate?: (dir: string) => void): ToolPackage {
     const location = source.location.trim();
     if (!location) throw new Error('Informe a origem do pacote.');
 
@@ -757,10 +796,13 @@ export class JsonStore {
         throw new Error('O pacote não contém um tool.json (manifesto obrigatório de ferramenta).');
       }
       parseToolManifest(manifestJson);
+      validate?.(staging);
       fs.renameSync(staging, dest);
     } catch (err) {
       fs.rmSync(staging, { recursive: true, force: true });
-      throw new Error(installErrorMessage(source.kind, err));
+      // Rejeição da validação (F8) já vem com mensagem própria e acionável; só as falhas
+      // de materialização ganham o prefixo genérico de origem.
+      throw err instanceof PackageRejected ? err : new Error(installErrorMessage(source.kind, err));
     }
 
     const origin: ToolPackage['origin'] =
@@ -812,7 +854,11 @@ export class JsonStore {
    * gerenciado — e, com `overwrite`, a instalação existente só cai depois que a nova
    * passou na validação.
    */
-  installToolPackageFromDir(srcDir: string, destName: string, options: { overwrite?: boolean } = {}): ToolPackage {
+  installToolPackageFromDir(
+    srcDir: string,
+    destName: string,
+    options: { overwrite?: boolean; validate?: (dir: string) => void } = {},
+  ): ToolPackage {
     const safe = sanitizeSkillDirName(destName);
     const dest = path.join(this.toolsDir, safe);
     if (fs.existsSync(dest) && !options.overwrite) {
@@ -830,11 +876,12 @@ export class JsonStore {
         throw new Error('O pacote não contém um tool.json (manifesto obrigatório de ferramenta).');
       }
       parseToolManifest(manifestJson);
+      options.validate?.(staging);
       fs.rmSync(dest, { recursive: true, force: true });
       fs.renameSync(staging, dest);
     } catch (err) {
       fs.rmSync(staging, { recursive: true, force: true });
-      throw new Error(installErrorMessage('folder', err));
+      throw err instanceof PackageRejected ? err : new Error(installErrorMessage('folder', err));
     }
 
     const hash = hashPackageDir(dest);

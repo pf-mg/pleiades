@@ -82,7 +82,7 @@ import {
 } from '@pleiades/contracts';
 import { OllamaClient, type ChatTurn } from '@pleiades/core/ollama';
 import { LmStudioClient } from '@pleiades/core/lmstudio';
-import { JsonStore, hashPackageDir } from '@pleiades/project-store/json-store';
+import { JsonStore, PackageRejected, hashPackageDir } from '@pleiades/project-store/json-store';
 import {
   createKnowledgeSkeleton,
   inspectKnowledgeDir,
@@ -144,6 +144,7 @@ import { deleteToolSecrets, setToolSecrets, toolSecretsSet } from './toolSecrets
 import { closeGovernedApplet, openGovernedApplet, setAppletAudit, setAppletInfer } from './appletHost';
 import { notifyRoutine, shouldNotifyRun } from './routineNotifications';
 import { setDeepLinkAudit } from './deepLink';
+import { scanPackageManifest } from './packageScan';
 import { ServerConnector } from './serverConnector';
 import { pingHealth } from '@pleiades/core/server';
 import { readGlobalInstructions, writeGlobalInstructions, readProjectInstructions, writeProjectInstructions } from './instructions';
@@ -1350,6 +1351,42 @@ export function createRealBackend(): Backend {
     }
   }
 
+  /**
+   * F8 no caminho de instalação: escaneia o manifesto de um pacote já materializado e
+   * **lança** se a política bloquear — o store desfaz a instalação inteira ao ver o
+   * throw, então um pacote recusado nunca chega ao disco gerenciado.
+   *
+   * Vale para instalação direta e para cada pacote de um bundle F9, que é justamente o
+   * caminho que tornou fácil receber pacote de terceiros.
+   */
+  function gatePackageManifest(dir: string, label: string, kindLabel: string): PromptInjectionScanResult | null {
+    const mode = loadSettings().promptInjectionMode ?? DEFAULT_PROMPT_INJECTION_MODE;
+    const scan = scanPackageManifest(dir, label, mode);
+    if (!scan) return null;
+
+    if (scan.blocked) {
+      store.pushAudit(
+        'prompt_injection.block',
+        `${kindLabel} recusada na instalação — prompt injection no manifesto de "${label}" (risco ${scan.risk}: ${summarizeFindings(scan)})`,
+        'warning',
+      );
+      throw new PackageRejected(
+        `${kindLabel} recusada: o manifesto contém instruções típicas de prompt injection ` +
+          `(risco ${scan.risk}). Achados: ${summarizeFindings(scan)}. ` +
+          'O texto do manifesto chega ao modelo, então o pacote não foi instalado. ' +
+          'Revise a origem; para instalar mesmo assim, ajuste a checagem em Configurações.',
+      );
+    }
+    if (scan.risk === 'medium' || scan.risk === 'high') {
+      store.pushAudit(
+        'prompt_injection.warn',
+        `${kindLabel} instalada com aviso — manifesto de "${label}" (risco ${scan.risk}: ${summarizeFindings(scan)})`,
+        'warning',
+      );
+    }
+    return scan;
+  }
+
   /* ── pacote de recursos (F9 fases 2–4) ───────────────────────────────────────
    * Orquestração sobre os installers existentes. O artefato em si é
    * responsabilidade de `packages/project-store/src/resource-bundle.ts`.
@@ -2058,7 +2095,11 @@ export function createRealBackend(): Backend {
       const opened = openResourceBundle(path);
       try {
         const manifest = readBundleManifest(opened.root);
-        const result = importBundleItems(store, opened.root, manifest, resolutions);
+        // Cada skill/ferramenta do bundle passa pela mesma checagem de manifesto da
+        // instalação avulsa — receber num arquivo não abranda o gate (F9 §7).
+        const result = importBundleItems(store, opened.root, manifest, resolutions, (dir, label, type) => {
+          gatePackageManifest(dir, label, type === 'skill_package' ? 'Skill' : 'Ferramenta');
+        });
         store.pushAudit(
           'bundle.import',
           `Pacote de recursos importado de ${path}${manifest.generated_by ? ` ("${manifest.generated_by}")` : ''}: ` +
@@ -2078,12 +2119,20 @@ export function createRealBackend(): Backend {
       return store.listSkillPackages();
     },
     async installSkillPackage(source) {
+      let scan: PromptInjectionScanResult | null = null;
       try {
-        const pkg = store.installSkillPackage(source);
+        const pkg = store.installSkillPackage(source, (dir) => {
+          scan = gatePackageManifest(dir, source.location, 'Skill');
+        });
         store.pushAudit('skill.install', `Pacote "${pkg.name}" instalado (${source.kind})`, 'notice');
-        return { ok: true, pkg, packages: store.listSkillPackages() };
+        return { ok: true, pkg, packages: store.listSkillPackages(), scan: scan ?? undefined };
       } catch (err) {
-        return { ok: false, error: (err as Error).message, packages: store.listSkillPackages() };
+        return {
+          ok: false,
+          error: (err as Error).message,
+          packages: store.listSkillPackages(),
+          scan: scan ?? undefined,
+        };
       }
     },
     async setSkillPackageEnabled(packageId, enabled) {
@@ -2109,16 +2158,24 @@ export function createRealBackend(): Backend {
       return store.listToolPackages();
     },
     async installToolPackage(source) {
+      let scan: PromptInjectionScanResult | null = null;
       try {
-        const pkg = store.installToolPackage(source);
+        const pkg = store.installToolPackage(source, (dir) => {
+          scan = gatePackageManifest(dir, source.location, 'Ferramenta');
+        });
         store.pushAudit(
           'tool.install',
           `Ferramenta "${pkg.name}" instalada (${source.kind}, origem ${pkg.origin}, sha256 ${pkg.hash.slice(0, 12) || 'n/d'})`,
           'notice',
         );
-        return { ok: true, pkg, packages: store.listToolPackages() };
+        return { ok: true, pkg, packages: store.listToolPackages(), scan: scan ?? undefined };
       } catch (err) {
-        return { ok: false, error: (err as Error).message, packages: store.listToolPackages() };
+        return {
+          ok: false,
+          error: (err as Error).message,
+          packages: store.listToolPackages(),
+          scan: scan ?? undefined,
+        };
       }
     },
     async setToolPackageEnabled(toolId, enabled) {
