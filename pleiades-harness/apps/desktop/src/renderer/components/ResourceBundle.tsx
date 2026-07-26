@@ -34,6 +34,7 @@ import {
 import { getClient, isElectron } from '../client';
 import { useApp } from '../store';
 import { slugify } from '../util';
+import { useEscapeToClose } from './common';
 
 const TYPE_ICON: Record<ResourceBundleItemType, typeof Bot> = {
   persona: Bot,
@@ -79,6 +80,7 @@ function DesktopOnlyNotice(): JSX.Element | null {
 /* ── Exportar ─────────────────────────────────────────────────────────────── */
 
 export function ExportBundleModal({ onClose }: { onClose: () => void }): JSX.Element {
+  useEscapeToClose(onClose);
   const { personas, templates, skills, tools } = useApp();
   const [selection, setSelection] = useState<ResourceBundleSelection>(emptySelection);
   const [label, setLabel] = useState('');
@@ -253,6 +255,7 @@ function conflictText(conflict: ResourceBundleConflict): string | null {
 }
 
 export function ImportBundleModal({ onClose }: { onClose: () => void }): JSX.Element {
+  useEscapeToClose(onClose);
   const { refreshResources } = useApp();
   const [path, setPath] = useState<string | null>(null);
   const [manifest, setManifest] = useState<ResourceBundleManifest | null>(null);

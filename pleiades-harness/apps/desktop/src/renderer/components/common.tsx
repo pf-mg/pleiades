@@ -10,6 +10,52 @@ import type { WorkspaceFileAction } from '../../preload';
 import { PATH_IMPLICATION, PATH_LABEL, SECRECY_LABEL, pathClass } from '../util';
 import { VegaChart } from './VegaChart';
 
+/* ── Esc fecha diálogo ──────────────────────────────────────────────────────
+ * Todo `.scrim` já fechava ao clicar fora; faltava o mesmo caminho pelo teclado.
+ *
+ * A pilha existe para diálogos empilhados: um Esc fecha só o mais recente, não
+ * todos de uma vez. Handlers internos que já tratam Esc (a busca do
+ * ModelSelector, o autocomplete da Composer) chamam `stopPropagation`, que
+ * interrompe o evento nativo antes do window — então nunca chegam aqui.
+ *
+ * O `LoginTerminal` deliberadamente NÃO usa este hook: é um xterm onde Esc é
+ * tecla significativa, que precisa chegar ao Pi.
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+const escapeStack: { close: () => void }[] = [];
+let escapeListening = false;
+
+function handleEscapeKey(e: KeyboardEvent): void {
+  if (e.key !== 'Escape' || e.defaultPrevented) return;
+  const top = escapeStack[escapeStack.length - 1];
+  if (!top) return;
+  e.preventDefault();
+  top.close();
+}
+
+/**
+ * Fecha o diálogo com Esc enquanto montado.
+ * @param enabled desligue durante operação em curso (ex.: Handoff com `!busy`).
+ */
+export function useEscapeToClose(onClose: () => void, enabled = true): void {
+  const latest = useRef(onClose);
+  latest.current = onClose;
+
+  useEffect(() => {
+    if (!enabled) return;
+    const entry = { close: () => latest.current() };
+    escapeStack.push(entry);
+    if (!escapeListening) {
+      window.addEventListener('keydown', handleEscapeKey);
+      escapeListening = true;
+    }
+    return () => {
+      const i = escapeStack.lastIndexOf(entry);
+      if (i >= 0) escapeStack.splice(i, 1);
+    };
+  }, [enabled]);
+}
+
 /** Parse tolerante de JSON (aceita cercas de código já removidas); nulo se inválido. */
 function tryParseJson(text: string): Record<string, unknown> | null {
   try {

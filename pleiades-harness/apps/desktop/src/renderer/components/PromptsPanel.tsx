@@ -7,9 +7,11 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   BookOpen,
   Copy,
   Download,
+  Link2,
   Pencil,
   Play,
   Plus,
@@ -18,7 +20,9 @@ import {
   X,
 } from 'lucide-react';
 import {
+  applyDeepLinkValues,
   extractPlaceholders,
+  lintPromptTemplate,
   serializePromptTemplates,
   type PromptField,
   type PromptFieldType,
@@ -29,7 +33,8 @@ import { useApp } from '../store';
 import { APP_EYEBROW } from '@shared/brand';
 import { downloadJson, relativeTime, slugify } from '../util';
 import { TemplateFormModal, effectiveFields } from './TemplateForm';
-import { applyDeepLinkValues } from '@pleiades/contracts';
+import { TemplateLinkModal } from './TemplateLink';
+import { useEscapeToClose } from './common';
 
 const FIELD_TYPE_LABEL: Record<PromptFieldType, string> = {
   text: 'Texto',
@@ -54,6 +59,7 @@ export function PromptsPanel(): JSX.Element {
   const [areaFilter, setAreaFilter] = useState<string | null>(null);
   const [editing, setEditing] = useState<SavePromptTemplateInput | null>(null);
   const [using, setUsing] = useState<PromptTemplate | null>(null);
+  const [linking, setLinking] = useState<PromptTemplate | null>(null);
   const [linkPrefill, setLinkPrefill] = useState<{ values: Record<string, string>; notice?: string } | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
@@ -216,6 +222,7 @@ export function PromptsPanel(): JSX.Element {
                 setEditing({ ...tpl, template_id: undefined, title: `${tpl.title} (cópia)` })
               }
               onExport={() => exportOne(tpl)}
+              onLink={() => setLinking(tpl)}
               onDelete={() => void remove(tpl)}
             />
           ))}
@@ -235,6 +242,7 @@ export function PromptsPanel(): JSX.Element {
       </div>
 
       {editing && <TemplateEditorModal draft={editing} onClose={() => setEditing(null)} />}
+      {linking && <TemplateLinkModal tpl={linking} onClose={() => setLinking(null)} />}
       {using && (
         <TemplateFormModal
           // Remonta ao trocar de origem, para o estado inicial refletir o link.
@@ -267,6 +275,7 @@ function TemplateCard({
   onEdit,
   onDuplicate,
   onExport,
+  onLink,
   onDelete,
 }: {
   tpl: PromptTemplate;
@@ -274,10 +283,13 @@ function TemplateCard({
   onEdit: () => void;
   onDuplicate: () => void;
   onExport: () => void;
+  onLink: () => void;
   onDelete: () => void;
 }): JSX.Element {
   const fields = effectiveFields(tpl);
   const needsProject = fields.some((f) => f.type === 'workspace_file');
+  const lint = lintPromptTemplate(tpl);
+  const problems = lint.filter((f) => f.severity !== 'info');
   return (
     <div className="card raise row-between">
       <div style={{ minWidth: 0 }}>
@@ -292,6 +304,16 @@ function TemplateCard({
           {needsProject && (
             <span className="tag" style={{ fontSize: 10, color: 'var(--amber-ink)' }}>
               requer projeto
+            </span>
+          )}
+          {problems.length > 0 && (
+            <span
+              className="tag"
+              style={{ fontSize: 10, color: 'var(--red-ink, var(--amber-ink))', display: 'inline-flex', alignItems: 'center', gap: 4 }}
+              title={problems.map((f) => f.message).join('\n\n')}
+            >
+              <AlertTriangle size={11} />
+              {problems.length === 1 ? '1 problema' : `${problems.length} problemas`}
             </span>
           )}
         </div>
@@ -320,6 +342,14 @@ function TemplateCard({
         <button className="icon-btn" title="Exportar JSON" aria-label={`Exportar ${tpl.title}`} onClick={onExport}>
           <Download size={15} />
         </button>
+        <button
+          className="icon-btn"
+          title="Gerar link pleiades:// para intranet ou apresentação"
+          aria-label={`Gerar link de ${tpl.title}`}
+          onClick={onLink}
+        >
+          <Link2 size={15} />
+        </button>
         <button className="icon-btn danger" title="Excluir" aria-label={`Excluir ${tpl.title}`} onClick={onDelete}>
           <Trash2 size={15} />
         </button>
@@ -340,6 +370,7 @@ function TemplateEditorModal({
   draft: SavePromptTemplateInput;
   onClose: () => void;
 }): JSX.Element {
+  useEscapeToClose(onClose);
   const { saveTemplate } = useApp();
   const [title, setTitle] = useState(draft.title);
   const [description, setDescription] = useState(draft.description ?? '');
@@ -352,6 +383,7 @@ function TemplateEditorModal({
   const placeholders = useMemo(() => extractPlaceholders(body), [body]);
   const declaredNames = new Set(fields.map((f) => f.name));
   const undeclared = placeholders.filter((p) => !declaredNames.has(p));
+  const lintFindings = useMemo(() => lintPromptTemplate({ body, fields }), [body, fields]);
 
   const addField = (name = ''): void => {
     setFields((list) => [
@@ -455,6 +487,21 @@ function TemplateEditorModal({
               ))}
             </div>
           )}
+
+          {/* Achados do lint que o hint acima não cobre — sobretudo o {{MAIÚSCULO}},
+              que hoje some do formulário e vaza literal para dentro do prompt. */}
+          {lintFindings
+            .filter((f) => f.code !== 'placeholder_sem_campo')
+            .map((f) => (
+              <div
+                className="banner"
+                key={`${f.code}:${f.target}`}
+                style={f.severity === 'error' ? { borderColor: 'var(--red, #b91c1c)' } : undefined}
+              >
+                <AlertTriangle size={16} style={{ flexShrink: 0 }} />
+                <span>{f.message}</span>
+              </div>
+            ))}
 
           <div className="form-field">
             <label>Campos do formulário</label>

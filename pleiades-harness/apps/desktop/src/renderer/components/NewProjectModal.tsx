@@ -3,6 +3,7 @@ import { FolderOpen } from 'lucide-react';
 import type { PermissionProfile, SecrecyProfile } from '@pleiades/contracts';
 import { useApp } from '../store';
 import { getClient } from '../client';
+import { useEscapeToClose } from './common';
 
 export const SECRECY: { id: SecrecyProfile; title: string; desc: string }[] = [
   { id: 'local_strict', title: 'Local estrito', desc: 'Apenas local_only; conteúdo de arquivos nunca sai da máquina.' },
@@ -24,6 +25,7 @@ export function NewProjectModal({
   onClose: () => void;
   onCreated?: (projectId: string) => void;
 }): JSX.Element {
+  useEscapeToClose(onClose);
   const { createProject, newSession } = useApp();
   const [name, setName] = useState('');
   const [rootPath, setRootPath] = useState('~/');

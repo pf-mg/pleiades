@@ -15,7 +15,7 @@ import {
 import type { Project, ServiceStatus, Session } from '@pleiades/contracts';
 import { useApp } from '../store';
 import { fullTimestamp, relativeTime, pathClass } from '../util';
-import { PathPill, SecrecyDot, StatusDot } from './common';
+import { PathPill, SecrecyDot, StatusDot, useEscapeToClose } from './common';
 import { NewProjectModal } from './NewProjectModal';
 import { EditProjectModal } from './EditProjectModal';
 import { BRAND_NAME } from '@shared/brand';
@@ -64,6 +64,16 @@ export function Sidebar(): JSX.Element {
   const [archivingProject, setArchivingProject] = useState<Project | null>(null);
   const [deletingSession, setDeletingSession] = useState<Session | null>(null);
   const footRef = useRef<HTMLDivElement>(null);
+
+  // Diálogos de confirmação inline: Esc cancela o que estiver aberto.
+  useEscapeToClose(
+    () => {
+      if (deletingProject) setDeletingProject(null);
+      else if (archivingProject) setArchivingProject(null);
+      else if (deletingSession) setDeletingSession(null);
+    },
+    !!deletingProject || !!archivingProject || !!deletingSession,
+  );
 
   // Publica a altura de repouso do rodapé de status (--sidebar-foot-h) para o composer poder
   // espelhá-la de volta — os dois docks inferiores (sidebar-foot e composer) ficam com a mesma

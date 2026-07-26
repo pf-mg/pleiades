@@ -12,7 +12,7 @@ import {
 } from '@pleiades/contracts';
 import { useActiveSession, useApp } from '../store';
 import { PATH_LABEL } from '../util';
-import { PathPill } from './common';
+import { PathPill, useEscapeToClose } from './common';
 
 /**
  * Barra fina na composer com a estimativa de uso da janela de contexto do modelo atual.
@@ -79,6 +79,9 @@ export function HandoffModal({ onClose }: { onClose: () => void }): JSX.Element 
   const session = useActiveSession();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Mesma guarda do clique fora: durante a sumarização o diálogo não fecha.
+  useEscapeToClose(onClose, !busy);
 
   if (!session) return null;
   const convo = (messages[session.session_id] ?? []).filter((m) => m.role !== 'system');
