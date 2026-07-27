@@ -25,9 +25,10 @@ const DEFAULT_CHART_HEIGHT = 320;
  * precisa medir o container no momento do embed para resolver o "fit"; nesse layout (dentro de
  * um card recém-montado) a medição às vezes captura o container antes do layout estabilizar,
  * produzindo um canvas de poucos px de largura (gráfico "vazio"). Como o CSS
- * (`.chart-embed canvas { max-width:100%; height:auto }`) já cuida do responsivo, ignoramos o
+ * (que escala o canvas para a largura do card) já cuida do responsivo, ignoramos o
  * autosize do modelo e usamos um tamanho fixo — o Vega-Lite dimensiona a partir daí de forma
- * previsível, e o CSS encolhe para caber no card se precisar.
+ * previsível, e o CSS escala o canvas para a largura do card preservando a proporção
+ * (`.chart-embed canvas { width:100% !important; height:auto !important }`).
  */
 function prepareSpec(spec: Record<string, unknown>): Record<string, unknown> {
   const { autosize: _autosize, width, height, ...rest } = spec;

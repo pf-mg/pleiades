@@ -1256,10 +1256,17 @@ pre.data-sql {
   display: flex;
   justify-content: center;
 }
+/*
+ * O Vega escreve `style="width:Npx;height:Mpx"` inline no canvas/svg; sem `!important` a regra
+ * abaixo perde para o inline e o gráfico fica comprimido (largura encolhida pelo card, altura
+ * travada no valor da spec). Forçando `width:100%` + `height:auto`, o elemento ocupa toda a
+ * largura disponível e a altura acompanha a proporção intrínseca da spec.
+ */
 .chart-embed canvas,
 .chart-embed svg {
+  width: 100% !important;
+  height: auto !important;
   max-width: 100%;
-  height: auto;
 }
 .chart-actions {
   position: absolute;
