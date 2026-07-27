@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
-import { Check, Copy, ExternalLink, FolderSearch } from 'lucide-react';
+import { BookOpen, Check, Copy, ExternalLink, FolderSearch } from 'lucide-react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
@@ -7,6 +7,7 @@ import rehypeKatex from 'rehype-katex';
 import 'katex/dist/katex.min.css';
 import type { InferencePath, SecrecyProfile, ServiceStatus, WorkspaceFile } from '@pleiades/contracts';
 import type { WorkspaceFileAction } from '../../preload';
+import { useApp } from '../store';
 import { PATH_IMPLICATION, PATH_LABEL, SECRECY_LABEL, pathClass } from '../util';
 import { VegaChart } from './VegaChart';
 
@@ -194,10 +195,31 @@ const INLINE_EMAIL_RE = /^(mailto:)?[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2
 export interface FileReferenceContext {
   rootPath: string;
   files: WorkspaceFile[];
+  /** Habilita "Ler no Pleiades" nas referências `.md` (F3 — leitor embutido). */
+  projectId?: string;
+}
+
+/** Extensões que o leitor embutido renderiza; o resto continua indo para o app externo. */
+const READABLE_EXTS = ['.md', '.markdown', '.mdx'];
+
+export function isReadableDoc(relativePath: string): boolean {
+  const lower = relativePath.toLowerCase();
+  return READABLE_EXTS.some((ext) => lower.endsWith(ext));
+}
+
+/**
+ * Link para outro arquivo do projeto (relativo), não para a web: usado pelo leitor de
+ * wiki para transformar as arestas do bundle OKF em navegação. Rejeita esquemas
+ * (`http:`, `mailto:`), protocol-relative (`//host`) e âncoras puras (`#secao`).
+ */
+export function isInternalDocLink(href: string): boolean {
+  const trimmed = href.trim();
+  return !!trimmed && !/^([a-z][a-z0-9+.-]*:|#|\/\/)/i.test(trimmed);
 }
 
 interface FileReferenceLookup {
   rootPath: string;
+  projectId?: string;
   byReference: Map<string, { relativePath: string; kind: 'file' | 'dir' }>;
 }
 
@@ -205,14 +227,22 @@ interface FileReferenceTarget {
   rootPath: string;
   relativePath: string;
   kind: 'file' | 'dir';
+  projectId?: string;
 }
 
 export function Md({
   children,
   fileContext,
+  onInternalLink,
 }: {
   children: string;
   fileContext?: FileReferenceContext;
+  /**
+   * F3 — quando presente, links relativos viram navegação interna (leitor de wiki).
+   * Fora do leitor eles continuam sendo texto inerte: uma resposta do chat não deve
+   * abrir arquivos só porque o modelo escreveu um link.
+   */
+  onInternalLink?: (href: string) => void;
 }): JSX.Element {
   const fileLookup = useMemo(
     () => (fileContext ? buildFileReferenceLookup(fileContext) : null),
@@ -226,7 +256,23 @@ export function Md({
       components={{
         // Links (inclusive URLs/e-mails soltos autolinkados pelo remark-gfm) abrem no
         // navegador/app de e-mail padrão via setWindowOpenHandler → shell.openExternal.
-        a: ({ href, children: c }) => <ExternalTextLink href={href}>{c}</ExternalTextLink>,
+        a: ({ href, children: c }) => {
+          if (onInternalLink && href && isInternalDocLink(href)) {
+            return (
+              <a
+                className="wiki-link"
+                href={href}
+                onClick={(event) => {
+                  event.preventDefault();
+                  onInternalLink(href);
+                }}
+              >
+                {c}
+              </a>
+            );
+          }
+          return <ExternalTextLink href={href}>{c}</ExternalTextLink>;
+        },
         // A CSP bloqueia imagens externas; um `![gráfico](url)` viraria ícone quebrado.
         // Degradamos para uma legenda discreta (o texto alternativo), sem <img>.
         img: ({ alt }) => (alt ? <span className="md-img-caption">🖼 {alt}</span> : <></>),
@@ -282,7 +328,9 @@ export function Md({
 
           // Fallback: a lista de arquivos pode estar incompleta (projetos grandes),
           // então verifica direto no disco se a referência parece um caminho de arquivo.
-          const probe = fileContext ? probeFileReference(fileContext.rootPath, text) : null;
+          const probe = fileContext
+            ? probeFileReference(fileContext.rootPath, text, fileContext.projectId)
+            : null;
           if (probe) return <ProbedFileReferenceCode label={text} target={probe} />;
 
           return <code>{c}</code>;
@@ -309,6 +357,7 @@ function FileReferenceCode({
         rootPath={target.rootPath}
         relativePath={target.relativePath}
         kind={target.kind}
+        projectId={target.projectId}
       />
     </span>
   );
@@ -319,13 +368,18 @@ export function WorkspaceFileActions({
   relativePath,
   className = 'file-ref-actions',
   kind = 'file',
+  projectId,
 }: {
   rootPath: string;
   relativePath: string;
   className?: string;
   kind?: 'file' | 'dir';
+  /** Com projeto conhecido, arquivos Markdown ganham "Ler no Pleiades" (F3). */
+  projectId?: string;
 }): JSX.Element {
   const canOpenNative = typeof window !== 'undefined' && !!window.pleiades?.openWorkspacePath;
+  const { openWikiDoc } = useApp();
+  const canRead = kind === 'file' && !!projectId && isReadableDoc(relativePath);
   const [copyMenuOpen, setCopyMenuOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const closeTimerRef = useRef<number | null>(null);
@@ -437,11 +491,26 @@ export function WorkspaceFileActions({
           </span>
         )}
       </span>
+      {canRead && (
+        <button
+          type="button"
+          className="file-ref-action"
+          title="Ler no Pleiades"
+          aria-label={`Ler ${relativePath} no Pleiades`}
+          onClick={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            openWikiDoc({ projectId: projectId!, rootPath, relativePath });
+          }}
+        >
+          <BookOpen size={13} />
+        </button>
+      )}
       {kind === 'file' && (
         <button
           type="button"
           className="file-ref-action"
-          title={canOpenNative ? 'Abrir arquivo' : 'Disponível no app desktop'}
+          title={canOpenNative ? 'Abrir no app externo' : 'Disponível no app desktop'}
           aria-label={`Abrir ${relativePath}`}
           disabled={!canOpenNative}
           onClick={(event) => onActionClick(event, 'open')}
@@ -474,7 +543,11 @@ export function WorkspaceFileActions({
 // Cache de checagens no disco, para não repetir IPC a cada re-render da conversa.
 const fileExistenceCache = new Map<string, boolean | Promise<boolean>>();
 
-function probeFileReference(rootPath: string, value: string): FileReferenceTarget | null {
+function probeFileReference(
+  rootPath: string,
+  value: string,
+  projectId?: string,
+): FileReferenceTarget | null {
   if (typeof window === 'undefined' || !window.pleiades?.workspacePathExists) return null;
 
   let relativePath = normalizeFileReference(value);
@@ -496,7 +569,7 @@ function probeFileReference(rootPath: string, value: string): FileReferenceTarge
     return null;
   }
 
-  return { rootPath, relativePath, kind: 'file' };
+  return { rootPath, relativePath, kind: 'file', projectId };
 }
 
 function ProbedFileReferenceCode({
@@ -546,7 +619,12 @@ function resolveFileReference(
   const key = normalizeFileReference(value);
   const entry = lookup.byReference.get(key);
   if (!entry) return null;
-  return { rootPath: lookup.rootPath, relativePath: entry.relativePath, kind: entry.kind };
+  return {
+    rootPath: lookup.rootPath,
+    relativePath: entry.relativePath,
+    kind: entry.kind,
+    projectId: lookup.projectId,
+  };
 }
 
 function buildFileReferenceLookup(context: FileReferenceContext): FileReferenceLookup {
@@ -586,7 +664,7 @@ function buildFileReferenceLookup(context: FileReferenceContext): FileReferenceL
     if (entry) byReference.set(key, entry);
   }
 
-  return { rootPath: context.rootPath, byReference };
+  return { rootPath: context.rootPath, projectId: context.projectId, byReference };
 }
 
 function flattenFiles(files: WorkspaceFile[]): WorkspaceFile[] {

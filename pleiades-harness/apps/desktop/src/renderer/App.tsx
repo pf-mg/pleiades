@@ -13,6 +13,7 @@ import { PromptsPanel } from './components/PromptsPanel';
 import { RoutinesPanel } from './components/RoutinesPanel';
 import { AssistantsPanel } from './components/AssistantsPanel';
 import { Toast } from './components/common';
+import { WikiReader } from './components/WikiReader';
 import { useApp } from './store';
 
 export function App(): JSX.Element {
@@ -46,6 +47,9 @@ export function App(): JSX.Element {
       {view === 'skills' && <SkillsPanel />}
       {view === 'atividade' && <ActivityPanel />}
       {view === 'config' && <SettingsPanel />}
+      {/* F3 — leitor de wiki: sobrepõe qualquer view, porque é aberto tanto pelo bloco
+          📚 Fontes da conversa quanto pela árvore de arquivos e pelas configurações. */}
+      <WikiReader />
       <Toast message={toast} />
     </div>
   );

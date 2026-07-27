@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { BookOpen, ShieldCheck, Trash2 } from 'lucide-react';
+import { BookOpen, BookText, ShieldCheck, Trash2 } from 'lucide-react';
 import { knowledgeRootLabel, normalizeRelativeFolder } from '@pleiades/contracts';
 import type { KnowledgeBundle, Project, WorkspaceFile } from '@pleiades/contracts';
 import { getClient } from '../client';
+import { useApp } from '../store';
 import { WorkspaceFileActions } from './common';
 
 /** Achata os diretórios da árvore em caminhos relativos (sugestões do registro de wiki). */
@@ -38,6 +39,7 @@ export function KnowledgeSection({
   const [entryFile, setEntryFile] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { openWikiDoc } = useApp();
 
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -155,6 +157,21 @@ export function KnowledgeSection({
             <BookOpen size={14} className="kb-card-icon" />
             <b className="kb-card-name" title={b.name}>{b.name}</b>
             <span className="kb-card-actions">
+              <button
+                type="button"
+                className="file-ref-action"
+                title="Ler o sumário da wiki no Pleiades"
+                aria-label={`Ler o sumário da wiki ${b.name}`}
+                onClick={() =>
+                  openWikiDoc({
+                    projectId: project.project_id,
+                    rootPath: project.root_path,
+                    relativePath: [b.root_relative_path, b.entry_file].filter(Boolean).join('/'),
+                  })
+                }
+              >
+                <BookText size={13} />
+              </button>
               <WorkspaceFileActions
                 className="tree-node-actions-inner"
                 rootPath={project.root_path}

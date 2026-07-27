@@ -91,6 +91,38 @@ describe('matchBundleSourcePaths', () => {
     const payload = { a: '../segredo.md', b: '/etc/passwd', c: '~/outro/x.md' };
     expect(matchBundleSourcePaths(payload, ROOT, ['.'])).toEqual([]);
   });
+
+  // Vault pessoal (Obsidian) nomeia notas em linguagem natural: quebrar a string em
+  // tokens registrava só "Casal.md", que não existe no disco.
+  it('preserva caminho com espaço no nome do arquivo', () => {
+    const payload = { path: 'Casa/Organização/Cômodos/Quarto do Casal.md' };
+    expect(matchBundleSourcePaths(payload, ROOT, [''])).toEqual([
+      'Casa/Organização/Cômodos/Quarto do Casal.md',
+    ]);
+  });
+
+  it('preserva caminho com espaço também em bundle de subpasta e absoluto', () => {
+    const payload = {
+      a: 'docs/wiki/Quarto do Casal.md',
+      b: `${ROOT}/docs/wiki/Lei do Ar.md`,
+    };
+    expect(matchBundleSourcePaths(payload, ROOT, BUNDLES)).toEqual([
+      'docs/wiki/Lei do Ar.md',
+      'docs/wiki/Quarto do Casal.md',
+    ]);
+  });
+
+  it('ignora globs de busca, que não são arquivos lidos', () => {
+    const payload = { pattern: '**/*.md', glob: 'docs/wiki/*.md', path: 'docs/wiki/index.md' };
+    expect(matchBundleSourcePaths(payload, ROOT, BUNDLES)).toEqual(['docs/wiki/index.md']);
+  });
+
+  it('ainda quebra em tokens quando a string é um comando com o caminho entre aspas', () => {
+    const payload = { command: 'cat "docs/wiki/Quarto do Casal.md"' };
+    expect(matchBundleSourcePaths(payload, ROOT, BUNDLES)).toEqual([
+      'docs/wiki/Quarto do Casal.md',
+    ]);
+  });
 });
 
 describe('buildOkfNavigationInstructions', () => {

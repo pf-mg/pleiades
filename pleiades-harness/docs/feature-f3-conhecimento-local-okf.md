@@ -1173,3 +1173,81 @@ padrão OKF não exige e que inviabilizavam vaults existentes:
   pelas ferramentas do Pi, sem passar por esse walker.
 - Registrar a raiz significa que **todo** arquivo do projeto é conhecimento citável; o
   indicador de wiki da aba Arquivos deixa de discriminar uma pasta específica.
+
+## Apêndice D — Leitor Markdown embutido (2026-07-27)
+
+Antes deste apêndice, clicar numa fonte do bloco 📚 chamava `shell.openPath`: conferir a
+citação de uma resposta tirava o usuário do app justamente no momento em que ele estava
+avaliando a resposta. Pior, num vault Obsidian isso abre o Obsidian — outro aplicativo,
+outro contexto — para ler um parágrafo.
+
+O leitor renderiza a página dentro do Pleiades e transforma os links internos do bundle
+em navegação: **as arestas do grafo OKF passam a ser percorríveis pelo humano, não só
+pelo agente**.
+
+### Escopo — deliberadamente só leitura
+
+Escrever continua sendo trabalho do editor externo. A edição de páginas **propostas pelo
+agente** é a Fase 2 (§9), e é outra tela: ela existe por causa da revisão e da trilha de
+auditoria, não por causa da conveniência de digitar. Confundir as duas transformaria o
+harness num editor de Markdown — território de Obsidian, OpenKnowledge e VS Code, onde
+não há diferencial a construir.
+
+### O que foi implementado
+
+- `WikiReader` (`renderer/components/WikiReader.tsx`) — diálogo sobre qualquer view, com
+  histórico de navegação (voltar), ações do arquivo no cabeçalho e Esc para fechar.
+  Estado global em `store.tsx` (`wikiDoc` / `openWikiDoc`), porque os gatilhos estão
+  espalhados: chip do bloco 📚, árvore de arquivos e card da wiki nas configurações.
+- `wikiDoc.ts` — lógica pura, testada em `wikiDoc.test.ts`: resolução de links relativos
+  à página atual, frontmatter YAML (título e tags) e expansão de wikilinks.
+- **Wikilinks do Obsidian.** `[[Nota]]` e `[[pasta/Nota|rótulo]]` não são sintaxe
+  Markdown; sem conversão, um vault fica não navegável. São reescritos como links
+  Markdown antes da renderização, preservando blocos de código.
+- **Resolução por nome.** Se o caminho relativo não existir, o alvo é procurado pelo nome
+  do arquivo em todo o projeto (`searchWorkspaceFiles`) — é assim que o Obsidian resolve
+  `[[Nota]]` independente da pasta.
+- Nenhum backend novo: `readWorkspaceFile` já existia para as menções `@`. O mock do
+  `preview:web` passou a devolver uma página com frontmatter e links, para que a
+  navegação seja demonstrável sem disco real.
+- Links para arquivos não renderizáveis (PDF, planilha, imagem) continuam indo para o
+  app do sistema — o leitor não tenta ser visualizador universal.
+
+### Limites conhecidos
+
+- Âncoras (`#secao`) são descartadas do alvo: a página abre no topo.
+- Caminho iniciado por `/` é resolvido a partir da raiz do **projeto**, não da raiz do
+  bundle. Coincidem no caso comum (vault registrado como projeto inteiro); numa wiki em
+  subpasta com links absolutos, não.
+- Imagens continuam degradadas para legenda pelo `Md` (a CSP bloqueia `<img>` externo),
+  então uma página com diagramas perde os diagramas.
+
+### Correções após o primeiro uso real (2026-07-27)
+
+Duas falhas apareceram ao abrir fontes de um vault Obsidian real
+(`~/Obsidian/Claudio`), ambas anteriores ao leitor — ele só as tornou visíveis, porque
+antes ninguém tentava de fato abrir o caminho citado.
+
+**D1. `matchBundleSourcePaths` desmontava nomes com espaço.** O matcher quebrava toda
+string em tokens por espaço antes de testá-la. `Casa/Organização/Cômodos/Quarto do
+Casal.md` virava `Casal.md` — o único token com extensão. O bloco 📚 exibia um caminho
+que não existe, e o leitor falhava com `ENOENT` na raiz do projeto. Nome de arquivo em
+linguagem natural é a norma num vault pessoal, não exceção.
+
+- A string inteira é tentada primeiro, quando parece um caminho puro (espaços sim,
+  aspas e metacaracteres de shell não). Só então vem a quebra em tokens, que continua
+  cobrindo comandos de shell.
+- Trechos entre aspas dentro de um comando são considerados como argumento único —
+  é assim que um caminho com espaço chega ao shell.
+- Globs (`**/*.md`) passam a ser recusados: são alvo de busca, não arquivo lido. O chip
+  `*.md` que aparecia no bloco 📚 vinha daí.
+
+Mensagens já gravadas mantêm as fontes truncadas; a correção vale para turnos novos.
+
+**D2. O leitor não tinha estilo de prosa.** As regras de tabela, código, lista e negrito
+estavam presas ao seletor `.bubble` (a bolha do chat). No leitor, uma tabela GFM era
+parseada e inserida no DOM, mas renderizava sem borda nem espaçamento — visualmente,
+"não aparecia nada". As regras passaram a ser compartilhadas entre `.bubble` e
+`.wiki-reader-body`, e o leitor ganhou o que uma página de wiki exige e uma resposta de
+chat nunca exercitou: hierarquia de títulos, citação, separador e rolagem horizontal
+própria para tabela larga.

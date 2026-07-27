@@ -348,7 +348,12 @@ function TreeNode({
             <MessageSquarePlus size={13} />
           </button>
         )}
-        <WorkspaceFileActions className="tree-node-actions-inner" rootPath={project.root_path} relativePath={node.relative_path} />
+        <WorkspaceFileActions
+          className="tree-node-actions-inner"
+          rootPath={project.root_path}
+          relativePath={node.relative_path}
+          projectId={project.project_id}
+        />
       </span>
     </div>
   );

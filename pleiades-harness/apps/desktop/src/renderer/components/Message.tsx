@@ -4,7 +4,7 @@ import type { ApprovalScope } from '@pleiades/contracts';
 import { ImageThumb } from '../imageAttachments';
 import { useActiveSession, useApp, useEffectiveShowAgentSteps, type UiMessage } from '../store';
 import { durationBetween, fullTimestamp, messageTimestamp, personaColorVar } from '../util';
-import { Md, PathPill, WorkspaceFileActions, type FileReferenceContext } from './common';
+import { Md, PathPill, WorkspaceFileActions, isReadableDoc, type FileReferenceContext } from './common';
 import { ChartCard, DataTableCard, DiffCard, ImageCard, PermissionCard, ToolCallCard } from './artifacts';
 
 function CopyButton({ text }: { text: string }): JSX.Element {
@@ -103,6 +103,57 @@ function StreamingActivity({ m }: { m: UiMessage }): JSX.Element | null {
         </span>
       )}
     </div>
+  );
+}
+
+/**
+ * F3 — chip de uma fonte citada no turno. Sendo uma página Markdown de projeto
+ * conhecido, o chip inteiro abre o leitor embutido: conferir a citação é a ação
+ * óbvia, e antes ela exigia sair do app para o editor externo.
+ */
+function BundleSourceChip({
+  relativePath,
+  fileContext,
+}: {
+  relativePath: string;
+  fileContext?: FileReferenceContext;
+}): JSX.Element {
+  const { openWikiDoc } = useApp();
+  const projectId = fileContext?.projectId;
+  const readable = !!projectId && isReadableDoc(relativePath);
+  const open = (): void => {
+    if (!readable || !fileContext) return;
+    openWikiDoc({ projectId: projectId!, rootPath: fileContext.rootPath, relativePath });
+  };
+
+  return (
+    <span
+      className="chip file-ref"
+      style={{ cursor: readable ? 'pointer' : 'default' }}
+      role={readable ? 'button' : undefined}
+      tabIndex={readable ? 0 : undefined}
+      title={
+        readable
+          ? 'Ler esta página da base de conhecimento no Pleiades'
+          : 'Arquivo da base de conhecimento consultado neste turno'
+      }
+      onClick={open}
+      onKeyDown={(e) => {
+        if (readable && (e.key === 'Enter' || e.key === ' ')) {
+          e.preventDefault();
+          open();
+        }
+      }}
+    >
+      <FileText size={12} /> {relativePath}
+      {fileContext && (
+        <WorkspaceFileActions
+          rootPath={fileContext.rootPath}
+          relativePath={relativePath}
+          projectId={projectId}
+        />
+      )}
+    </span>
   );
 }
 
@@ -287,7 +338,11 @@ export function Message({
             >
               {mn.attach ? <Paperclip size={12} /> : <FileText size={12} />} {mn.relative_path}
               {fileContext && (
-                <WorkspaceFileActions rootPath={fileContext.rootPath} relativePath={mn.relative_path} />
+                <WorkspaceFileActions
+                  rootPath={fileContext.rootPath}
+                  relativePath={mn.relative_path}
+                  projectId={fileContext.projectId}
+                />
               )}
             </span>
           ))}
@@ -302,17 +357,7 @@ export function Message({
           </div>
           <div className="mention-chips" style={{ marginBottom: 0 }}>
             {m.bundle_sources!.map((p) => (
-              <span
-                className="chip file-ref"
-                key={p}
-                style={{ cursor: 'default' }}
-                title="Arquivo da base de conhecimento consultado neste turno"
-              >
-                <FileText size={12} /> {p}
-                {fileContext && (
-                  <WorkspaceFileActions rootPath={fileContext.rootPath} relativePath={p} />
-                )}
-              </span>
+              <BundleSourceChip key={p} relativePath={p} fileContext={fileContext} />
             ))}
           </div>
         </div>
