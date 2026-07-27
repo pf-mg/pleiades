@@ -347,8 +347,10 @@ export function WorkspaceFileActions({
 
   useEffect(() => cancelCloseTimer, []);
 
-  const fileName = relativePath.split('/').filter(Boolean).pop() ?? relativePath;
-  const fullPath = `${trimTrailingSlash(rootPath)}/${relativePath}`;
+  // relativePath vazio = a própria raiz do projeto (ex.: wiki registrada no vault inteiro).
+  const root = trimTrailingSlash(rootPath);
+  const fileName = relativePath.split('/').filter(Boolean).pop() ?? root.split('/').filter(Boolean).pop() ?? root;
+  const fullPath = relativePath ? `${root}/${relativePath}` : root;
 
   const copyValue = async (value: string): Promise<void> => {
     setCopyMenuOpen(false);

@@ -43,22 +43,47 @@ describe('inspectKnowledgeDir (validação mínima de wiki OKF — F3 D6)', () =
     fs.writeFileSync(path.join(wiki, 'normas', 'anexo.pdf'), '');
     const info = inspectKnowledgeDir(root, 'docs/wiki');
     expect(info.ok).toBe(true);
-    expect(info.has_index).toBe(true);
+    expect(info.entry_file).toBe('index.md');
     expect(info.doc_count).toBe(3);
   });
 
-  it('reporta ausência de index.md sem falhar (a mensagem é do chamador)', () => {
+  it('reporta ausência de sumário sem falhar (a mensagem é do chamador)', () => {
     const dir = path.join(root, 'conhecimento');
     fs.mkdirSync(dir);
     fs.writeFileSync(path.join(dir, 'nota.md'), '');
     const info = inspectKnowledgeDir(root, 'conhecimento');
     expect(info.ok).toBe(true);
-    expect(info.has_index).toBe(false);
+    expect(info.entry_file).toBeNull();
     expect(info.doc_count).toBe(1);
   });
 
-  it('recusa raiz do projeto, pasta externa e pasta inexistente', () => {
-    expect(inspectKnowledgeDir(root, '').ok).toBe(false);
+  it('detecta sumário de vault com outro nome (ex.: inicio.md do Obsidian)', () => {
+    const dir = path.join(root, 'vault');
+    fs.mkdirSync(dir);
+    fs.writeFileSync(path.join(dir, 'inicio.md'), '# Início');
+    fs.writeFileSync(path.join(dir, 'nota.md'), '');
+    expect(inspectKnowledgeDir(root, 'vault').entry_file).toBe('inicio.md');
+  });
+
+  it('aceita sumário informado explicitamente e recusa nome inexistente', () => {
+    const dir = path.join(root, 'vault2');
+    fs.mkdirSync(dir);
+    fs.writeFileSync(path.join(dir, 'MOC.md'), '# Mapa');
+    expect(inspectKnowledgeDir(root, 'vault2', 'MOC.md').entry_file).toBe('MOC.md');
+    expect(inspectKnowledgeDir(root, 'vault2', 'ausente.md').entry_file).toBeNull();
+  });
+
+  it('aceita a raiz do projeto como wiki (vault aberto como projeto)', () => {
+    fs.writeFileSync(path.join(root, 'inicio.md'), '# Vault');
+    for (const rel of ['', '.', './']) {
+      const info = inspectKnowledgeDir(root, rel);
+      expect(info.ok).toBe(true);
+      expect(info.entry_file).toBe('inicio.md');
+      expect(info.doc_count).toBeGreaterThan(0);
+    }
+  });
+
+  it('recusa pasta externa e pasta inexistente', () => {
     expect(inspectKnowledgeDir(root, '../fora').reason).toMatch(/fora do workspace/);
     expect(inspectKnowledgeDir(root, 'sem_pasta').reason).toMatch(/não encontrada/);
   });
@@ -69,16 +94,25 @@ describe('inspectKnowledgeDir (validação mínima de wiki OKF — F3 D6)', () =
     fs.writeFileSync(path.join(dir, 'index.md'), '# Wiki');
     const info = inspectKnowledgeDir(root, '.llm-wiki');
     expect(info.ok).toBe(true);
-    expect(info.has_index).toBe(true);
+    expect(info.entry_file).toBe('index.md');
   });
 
   it('cria esqueleto com pasta e index.md quando solicitado', () => {
-    createKnowledgeSkeleton(root, 'docs/nova-wiki', 'Nova Wiki');
+    expect(createKnowledgeSkeleton(root, 'docs/nova-wiki', 'Nova Wiki')).toBe('index.md');
     const indexPath = path.join(root, 'docs', 'nova-wiki', 'index.md');
     expect(fs.readFileSync(indexPath, 'utf8')).toContain('# Nova Wiki');
     const info = inspectKnowledgeDir(root, 'docs/nova-wiki');
     expect(info.ok).toBe(true);
-    expect(info.has_index).toBe(true);
+    expect(info.entry_file).toBe('index.md');
     expect(info.doc_count).toBe(1);
+  });
+
+  it('cria o sumário com o nome pedido e preserva um já existente', () => {
+    expect(createKnowledgeSkeleton(root, 'docs/wiki-br', 'Wiki BR', 'inicio.md')).toBe('inicio.md');
+    expect(fs.existsSync(path.join(root, 'docs', 'wiki-br', 'inicio.md'))).toBe(true);
+    // segunda chamada não sobrescreve nem cria um segundo sumário
+    fs.writeFileSync(path.join(root, 'docs', 'wiki-br', 'inicio.md'), '# Editado');
+    expect(createKnowledgeSkeleton(root, 'docs/wiki-br', 'Wiki BR', 'inicio.md')).toBe('inicio.md');
+    expect(fs.readFileSync(path.join(root, 'docs', 'wiki-br', 'inicio.md'), 'utf8')).toBe('# Editado');
   });
 });

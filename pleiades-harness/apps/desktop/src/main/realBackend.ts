@@ -49,6 +49,8 @@ import {
   type HarnessEvent,
   type HarnessEventType,
   KnowledgeBundle,
+  knowledgeRootLabel,
+  OKF_ENTRY_CANDIDATES,
   buildOkfNavigationInstructions,
   matchBundleSourcePaths,
   normalizeRelativeFolder,
@@ -2230,38 +2232,47 @@ export function createRealBackend(): Backend {
     async registerKnowledgeBundle(input: RegisterKnowledgeBundleInput): Promise<KnowledgeBundle> {
       const project = store.getProject(input.project_id);
       if (!project) throw new Error('Projeto não encontrado.');
+      // rel vazio = raiz do projeto inteira como wiki (vault Obsidian aberto como projeto).
       const rel = normalizeRelativeFolder(input.root_relative_path);
-      if (!rel) throw new Error('Indique uma subpasta do projeto (ex.: docs/wiki), não a raiz inteira.');
+      const label = knowledgeRootLabel(rel);
       if (store.listKnowledgeBundles(input.project_id).some((b) => b.root_relative_path === rel)) {
-        throw new Error(`A pasta "${rel}" já está registrada como wiki deste projeto.`);
+        throw new Error(`A pasta "${label}" já está registrada como wiki deste projeto.`);
       }
-      // Validação mínima síncrona (D6): dentro do workspace + index.md presente na raiz.
+      // Validação mínima síncrona (D6): dentro do workspace + sumário presente na raiz.
       let createdSkeleton = false;
-      let info = inspectKnowledgeDir(project.root_path, rel);
-      if (!info.ok && input.create_if_missing && info.reason === `Pasta não encontrada no projeto: ${rel}`) {
-        createKnowledgeSkeleton(project.root_path, rel, input.name);
+      let info = inspectKnowledgeDir(project.root_path, rel, input.entry_file);
+      // create_if_missing cobre os dois "faltando": a pasta e o sumário. Registrar a raiz
+      // de um projeto sem sumário cai no segundo caso — a pasta sempre existe.
+      const missingDir = !info.ok && info.reason === `Pasta não encontrada no projeto: ${rel}`;
+      if (input.create_if_missing && (missingDir || (info.ok && !info.entry_file))) {
+        createKnowledgeSkeleton(project.root_path, rel, input.name, input.entry_file);
         createdSkeleton = true;
-        info = inspectKnowledgeDir(project.root_path, rel);
+        info = inspectKnowledgeDir(project.root_path, rel, input.entry_file);
       }
       if (!info.ok) throw new Error(info.reason ?? 'Pasta inválida.');
-      if (!info.has_index) {
+      if (!info.entry_file) {
         throw new Error(
-          `A pasta "${rel}" não tem um index.md na raiz. O padrão OKF usa o index.md como sumário de navegação — crie o arquivo listando as páginas da wiki e registre novamente.`,
+          input.entry_file?.trim()
+            ? `Não encontrei "${input.entry_file.trim()}" em ${label}. Confira o nome do arquivo de sumário.`
+            : `A pasta "${label}" não tem um sumário na raiz (${OKF_ENTRY_CANDIDATES.join(', ')}). ` +
+              'O padrão OKF navega a wiki a partir de um sumário — crie o arquivo listando as páginas, ou informe o nome do sumário existente.',
         );
       }
+      const resolvedRoot = resolveRoot(project.root_path);
       const bundle = KnowledgeBundle.parse({
         bundle_id: uid('kb'),
         project_id: input.project_id,
-        name: input.name.trim() || rel.split('/').pop() || rel,
-        root_path: `${resolveRoot(project.root_path)}/${rel}`,
+        name: input.name.trim() || rel.split('/').pop() || project.name,
+        root_path: rel ? `${resolvedRoot}/${rel}` : resolvedRoot,
         root_relative_path: rel,
+        entry_file: info.entry_file,
         doc_count: info.doc_count,
         registered_at: new Date().toISOString(),
       });
       store.addKnowledgeBundle(bundle);
       store.pushAudit(
         'knowledge.register',
-        `Wiki "${bundle.name}" ${createdSkeleton ? 'criada e registrada' : 'registrada'} em ${rel} no projeto "${project.name}" (${bundle.doc_count} página(s))`,
+        `Wiki "${bundle.name}" ${createdSkeleton ? 'criada e registrada' : 'registrada'} em ${label} no projeto "${project.name}" (${bundle.doc_count} página(s), sumário ${bundle.entry_file})`,
         'notice',
       );
       return bundle;
@@ -2271,7 +2282,7 @@ export function createRealBackend(): Backend {
       store.removeKnowledgeBundle(bundleId);
       store.pushAudit(
         'knowledge.remove',
-        `Wiki ${bundle ? `"${bundle.name}" (${bundle.root_relative_path})` : bundleId} removida do registro (arquivos preservados)`,
+        `Wiki ${bundle ? `"${bundle.name}" (${knowledgeRootLabel(bundle.root_relative_path)})` : bundleId} removida do registro (arquivos preservados)`,
         'notice',
       );
     },

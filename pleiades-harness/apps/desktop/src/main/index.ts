@@ -227,12 +227,15 @@ function registerIpc(backend: Backend): void {
 }
 
 function resolveWorkspaceTarget(rootPath: string, relativePath: string): string {
-  if (!rootPath.trim() || !relativePath.trim() || relativePath.includes('\0')) {
+  if (!rootPath.trim() || relativePath.includes('\0')) {
     throw new Error('caminho inválido');
   }
 
   const expandedRoot = rootPath.startsWith('~') ? join(homedir(), rootPath.slice(1)) : rootPath;
   const base = resolve(expandedRoot);
+  // Caminho relativo vazio = a própria raiz do projeto (wiki registrada no projeto inteiro);
+  // abrir/revelar a raiz já é possível pelo botão de pasta do projeto.
+  if (!relativePath.trim()) return base;
   const target = resolve(base, relativePath);
   const rel = relative(base, target);
   if (rel === '' || rel.startsWith('..') || isAbsolute(rel)) {
