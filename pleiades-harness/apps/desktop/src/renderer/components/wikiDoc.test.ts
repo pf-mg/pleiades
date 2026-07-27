@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { buildWikiPage, expandWikiLinks, resolveDocHref, stripFrontmatter } from './wikiDoc';
+import {
+  buildWikiPage,
+  bundleSourceLabels,
+  expandWikiLinks,
+  resolveDocHref,
+  stripFrontmatter,
+} from './wikiDoc';
 
 describe('resolveDocHref', () => {
   it('resolve link relativo à pasta da página atual', () => {
@@ -57,6 +63,38 @@ describe('expandWikiLinks', () => {
   it('não mexe em wikilinks dentro de bloco de código', () => {
     const md = 'antes\n\n```\n[[isto e codigo]]\n```\n\n[[Nota]]';
     expect(expandWikiLinks(md)).toBe('antes\n\n```\n[[isto e codigo]]\n```\n\n[Nota](Nota.md)');
+  });
+});
+
+describe('bundleSourceLabels', () => {
+  it('mostra só o nome do arquivo quando não há colisão', () => {
+    expect(
+      bundleSourceLabels([
+        'Casa/Organização/Cômodos/Quarto do Henrique.md',
+        'docs/wiki/normas/lei-x.md',
+      ]),
+    ).toEqual(['Quarto do Henrique.md', 'lei-x.md']);
+  });
+
+  it('acrescenta a pasta só nos rótulos que colidem', () => {
+    expect(
+      bundleSourceLabels(['wiki/normas/index.md', 'wiki/glossario/index.md', 'wiki/log.md']),
+    ).toEqual(['normas/index.md', 'glossario/index.md', 'log.md']);
+  });
+
+  it('sobe mais níveis enquanto a colisão persistir', () => {
+    expect(
+      bundleSourceLabels(['a/comum/index.md', 'b/comum/index.md']),
+    ).toEqual(['a/comum/index.md', 'b/comum/index.md']);
+  });
+
+  it('não quebra com caminho de um segmento só nem com lista vazia', () => {
+    expect(bundleSourceLabels(['inicio.md'])).toEqual(['inicio.md']);
+    expect(bundleSourceLabels([])).toEqual([]);
+  });
+
+  it('tolera caminhos idênticos repetidos sem entrar em laço', () => {
+    expect(bundleSourceLabels(['wiki/a.md', 'wiki/a.md'])).toEqual(['wiki/a.md', 'wiki/a.md']);
   });
 });
 

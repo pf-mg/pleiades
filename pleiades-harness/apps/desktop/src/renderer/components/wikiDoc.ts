@@ -19,6 +19,41 @@ export function baseName(relativePath: string): string {
 }
 
 /**
+ * Rótulos dos chips do bloco 📚: caminho inteiro não cabe lado a lado, então mostra só o
+ * nome do arquivo. O caminho completo continua no tooltip e nas ações do chip.
+ *
+ * A desambiguação não é preciosismo: no OKF cada subpasta tem seu próprio `index.md`, e
+ * uma resposta que leu dois deles exibiria "index.md" duas vezes. Quando dois rótulos
+ * colidem, os envolvidos ganham mais um nível de pasta — só eles, e só o necessário.
+ */
+export function bundleSourceLabels(paths: string[]): string[] {
+  const segments = paths.map((p) => p.split('/').filter(Boolean));
+  const depth = paths.map(() => 1);
+  const render = (): string[] => segments.map((parts, i) => parts.slice(-depth[i]!).join('/') || paths[i]!);
+
+  let labels = render();
+  // Cada rodada acrescenta um nível; o teto evita laço em caminhos patológicos.
+  for (let round = 0; round < 8; round += 1) {
+    const byLabel = new Map<string, number[]>();
+    labels.forEach((label, i) => byLabel.set(label, [...(byLabel.get(label) ?? []), i]));
+
+    let grew = false;
+    for (const indexes of byLabel.values()) {
+      if (indexes.length < 2) continue;
+      for (const i of indexes) {
+        if (depth[i]! < segments[i]!.length) {
+          depth[i] = depth[i]! + 1;
+          grew = true;
+        }
+      }
+    }
+    if (!grew) break;
+    labels = render();
+  }
+  return labels;
+}
+
+/**
  * Resolve o alvo de um link relativo à página atual. Caminho iniciado por `/` é tratado
  * como relativo à raiz do projeto — que é onde a raiz da wiki fica no caso mais comum
  * (vault registrado como projeto inteiro, `root_relative_path` vazio).
