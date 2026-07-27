@@ -1251,3 +1251,13 @@ parseada e inserida no DOM, mas renderizava sem borda nem espaçamento — visua
 `.wiki-reader-body`, e o leitor ganhou o que uma página de wiki exige e uma resposta de
 chat nunca exercitou: hierarquia de títulos, citação, separador e rolagem horizontal
 própria para tabela larga.
+
+**D3. Rótulo curto nos chips do bloco 📚.** Caminho inteiro não cabe lado a lado —
+`Casa/Organização/Cômodos/Quarto do Henrique.md` ocupava a linha toda. O chip passa a
+mostrar só o nome do arquivo; o caminho completo continua no tooltip, nas ações de
+copiar e no destino da abertura.
+
+A desambiguação (`bundleSourceLabels`) não é preciosismo: no OKF cada subpasta tem seu
+próprio `index.md`, então uma resposta que leu dois deles exibiria "index.md" duas
+vezes, sem como distinguir. Quando dois rótulos colidem, os envolvidos — e só eles —
+ganham mais um nível de pasta, repetindo enquanto a colisão persistir.
