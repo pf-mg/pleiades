@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { BookMarked, BookOpen, Check, Copy, FileText, Paperclip, Trash2 } from 'lucide-react';
 import type { ApprovalScope } from '@pleiades/contracts';
 import { ImageThumb } from '../imageAttachments';
 import { useActiveSession, useApp, useEffectiveShowAgentSteps, type UiMessage } from '../store';
 import { durationBetween, fullTimestamp, messageTimestamp, personaColorVar } from '../util';
 import { Md, PathPill, WorkspaceFileActions, isReadableDoc, type FileReferenceContext } from './common';
+import { bundleSourceLabels } from './wikiDoc';
 import { ChartCard, DataTableCard, DiffCard, ImageCard, PermissionCard, ToolCallCard } from './artifacts';
 
 function CopyButton({ text }: { text: string }): JSX.Element {
@@ -113,9 +114,12 @@ function StreamingActivity({ m }: { m: UiMessage }): JSX.Element | null {
  */
 function BundleSourceChip({
   relativePath,
+  label,
   fileContext,
 }: {
   relativePath: string;
+  /** Nome curto exibido; o caminho completo fica no tooltip e nas ações. */
+  label: string;
   fileContext?: FileReferenceContext;
 }): JSX.Element {
   const { openWikiDoc } = useApp();
@@ -134,8 +138,8 @@ function BundleSourceChip({
       tabIndex={readable ? 0 : undefined}
       title={
         readable
-          ? 'Ler esta página da base de conhecimento no Pleiades'
-          : 'Arquivo da base de conhecimento consultado neste turno'
+          ? `${relativePath}\nLer no Pleiades`
+          : `${relativePath}\nConsultado neste turno`
       }
       onClick={open}
       onKeyDown={(e) => {
@@ -145,7 +149,7 @@ function BundleSourceChip({
         }
       }}
     >
-      <FileText size={12} /> {relativePath}
+      <FileText size={12} /> {label}
       {fileContext && (
         <WorkspaceFileActions
           rootPath={fileContext.rootPath}
@@ -218,6 +222,7 @@ export function Message({
   const deleteCount = messageIndex >= 0 ? sessionMessages.length - messageIndex : 0;
   const governed = m.inference_path === 'pleiades_server' || m.inference_path === 'openshift_ai';
   const waitingGoverned = m.streaming && governed && m.content.length === 0;
+  const sourceLabels = useMemo(() => bundleSourceLabels(m.bundle_sources ?? []), [m.bundle_sources]);
 
   // Resumo de transição (F5 §5.4): primeira mensagem da sessão continuada, com estilo
   // distinto — não é fala do assistente nem do usuário.
@@ -356,8 +361,13 @@ export function Message({
             <BookMarked size={12} /> Fontes
           </div>
           <div className="mention-chips" style={{ marginBottom: 0 }}>
-            {m.bundle_sources!.map((p) => (
-              <BundleSourceChip key={p} relativePath={p} fileContext={fileContext} />
+            {m.bundle_sources!.map((p, i) => (
+              <BundleSourceChip
+                key={p}
+                relativePath={p}
+                label={sourceLabels[i] ?? p}
+                fileContext={fileContext}
+              />
             ))}
           </div>
         </div>

@@ -868,7 +868,13 @@ export class ProjectStore {
       'assistant',
       'A cláusula 12 do contrato prevê rescisão unilateral sem aviso prévio, o que diverge do modelo padrão registrado na wiki do projeto (aviso de 30 dias).\n\nAs demais cláusulas de rescisão estão alinhadas.',
     );
-    seedWikiAnswer.bundle_sources = ['docs/wiki/index.md', 'docs/wiki/normas/conama-420-solo.md'];
+    // Inclui dois `index.md` de propósito: é a convenção OKF (um por subpasta) e exercita
+    // a desambiguação dos rótulos dos chips do bloco 📚.
+    seedWikiAnswer.bundle_sources = [
+      'docs/wiki/index.md',
+      'docs/wiki/normas/index.md',
+      'docs/wiki/normas/conama-420-solo.md',
+    ];
     this.appendMessage(seedWikiAnswer);
 
     this.promptTemplates = [
