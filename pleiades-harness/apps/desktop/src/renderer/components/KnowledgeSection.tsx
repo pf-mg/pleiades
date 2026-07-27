@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { BookOpen, ShieldCheck, Trash2 } from 'lucide-react';
+import { knowledgeRootLabel, normalizeRelativeFolder } from '@pleiades/contracts';
 import type { KnowledgeBundle, Project, WorkspaceFile } from '@pleiades/contracts';
 import { getClient } from '../client';
 import { WorkspaceFileActions } from './common';
@@ -18,8 +19,9 @@ function collectDirPaths(nodes: WorkspaceFile[], acc: string[] = []): string[] {
 /**
  * F3 — gestão de wikis OKF do projeto (ver docs/feature-conhecimento-config-projeto.md):
  * era a aba Conhecimento do painel de contexto; agora é uma seção das configurações do
- * projeto. Registrar aponta uma pasta do workspace com index.md na raiz (validação
- * mínima D6, feita no backend com erro acionável); a wiki registrada fica ativa
+ * projeto. Registrar aponta uma pasta do workspace com um sumário na raiz (validação
+ * mínima D6, feita no backend com erro acionável); `.` registra o projeto inteiro, para
+ * vaults (Obsidian etc.) abertos como projeto. A wiki registrada fica ativa
  * automaticamente nas conversas do projeto (D1). As operações aplicam imediatamente.
  */
 export function KnowledgeSection({
@@ -33,6 +35,7 @@ export function KnowledgeSection({
   const [dirs, setDirs] = useState<string[]>([]);
   const [relPath, setRelPath] = useState('');
   const [name, setName] = useState('');
+  const [entryFile, setEntryFile] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -73,25 +76,29 @@ export function KnowledgeSection({
       project_id: project.project_id,
       root_relative_path: relPath,
       name,
+      entry_file: entryFile.trim() || undefined,
+    };
+    const clear = (): void => {
+      setRelPath('');
+      setName('');
+      setEntryFile('');
     };
     try {
       await getClient().registerKnowledgeBundle(input);
-      setRelPath('');
-      setName('');
+      clear();
       await reload();
       onChanged?.();
     } catch (err) {
       const message = (err as Error).message;
       if (message.startsWith('Pasta não encontrada no projeto:')) {
-        const rel = relPath.trim();
+        const rel = normalizeRelativeFolder(relPath);
         const ok = window.confirm(
-          `A pasta "${rel}" ainda não existe no projeto. Criar a pasta com um index.md inicial e registrar como wiki?`,
+          `A pasta "${rel}" ainda não existe no projeto. Criar a pasta com um ${entryFile.trim() || 'index.md'} inicial e registrar como wiki?`,
         );
         if (ok) {
           try {
             await getClient().registerKnowledgeBundle({ ...input, create_if_missing: true });
-            setRelPath('');
-            setName('');
+            clear();
             await reload();
             onChanged?.();
             return;
@@ -109,7 +116,7 @@ export function KnowledgeSection({
 
   const remove = async (bundle: KnowledgeBundle): Promise<void> => {
     const ok = window.confirm(
-      `Remover a wiki "${bundle.name}" do projeto? Os arquivos em ${bundle.root_relative_path}/ não serão apagados.`,
+      `Remover a wiki "${bundle.name}" do projeto? Os arquivos em ${knowledgeRootLabel(bundle.root_relative_path)} não serão apagados.`,
     );
     if (!ok) return;
     await getClient().removeKnowledgeBundle(bundle.bundle_id);
@@ -165,11 +172,13 @@ export function KnowledgeSection({
               </button>
             </span>
           </div>
-          <div className="mono kb-card-path" title={b.root_relative_path}>
-            {b.root_relative_path}/
+          <div className="mono kb-card-path" title={knowledgeRootLabel(b.root_relative_path)}>
+            {knowledgeRootLabel(b.root_relative_path)}
           </div>
           <div className="kb-card-meta">
             <span>{b.doc_count} {b.doc_count === 1 ? 'página' : 'páginas'}</span>
+            <span>·</span>
+            <span className="mono">{b.entry_file}</span>
             <span>·</span>
             <span>desde {new Date(b.registered_at).toLocaleDateString('pt-BR')}</span>
             <span className="tag">
@@ -186,9 +195,10 @@ export function KnowledgeSection({
           list="kb-dir-suggestions"
           value={relPath}
           onChange={(e) => setRelPath(e.target.value)}
-          placeholder="Pasta no projeto (ex.: docs/wiki)"
+          placeholder="Pasta no projeto (ex.: docs/wiki, ou . para o projeto inteiro)"
         />
         <datalist id="kb-dir-suggestions">
+          <option value="." />
           {dirs.map((d) => (
             <option key={d} value={d} />
           ))}
@@ -199,6 +209,12 @@ export function KnowledgeSection({
           onChange={(e) => setName(e.target.value)}
           placeholder="Nome (opcional)"
         />
+        <input
+          type="text"
+          value={entryFile}
+          onChange={(e) => setEntryFile(e.target.value)}
+          placeholder="Sumário (opcional — ex.: inicio.md)"
+        />
         <button
           className="btn subtle sm"
           disabled={!relPath.trim() || busy}
@@ -207,7 +223,11 @@ export function KnowledgeSection({
           <BookOpen size={14} /> {busy ? 'Registrando…' : 'Registrar wiki'}
         </button>
         <p className="kb-form-hint">
-          Se a pasta não existir, o app pode criar um esqueleto com <span className="mono">index.md</span>.
+          Use <span className="mono">.</span> para registrar o projeto inteiro (vault Obsidian). Sem
+          sumário informado, procura-se <span className="mono">index.md</span>,{' '}
+          <span className="mono">inicio.md</span>, <span className="mono">home.md</span> ou{' '}
+          <span className="mono">README.md</span> na raiz. Se a pasta não existir, o app pode criar
+          um esqueleto.
         </p>
         {error && <p className="kb-form-error">{error}</p>}
       </div>
@@ -215,8 +235,8 @@ export function KnowledgeSection({
       <p className="ctx-footnote">
         <ShieldCheck size={14} />
         <span>
-          O assistente consulta a wiki pelo <span className="mono">index.md</span>, cita os
-          arquivos lidos no bloco 📚 Fontes e avisa quando a resposta não está na base.
+          O assistente consulta a wiki pelo sumário, cita os arquivos lidos no bloco 📚 Fontes e
+          avisa quando a resposta não está na base.
         </span>
       </p>
     </div>

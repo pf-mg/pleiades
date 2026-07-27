@@ -1140,3 +1140,36 @@ ausência para pergunta fora da base.*
 Verificações transversais ao longo dos passos: `typecheck` e `build` do monorepo
 passando, preview web (`npm run preview:web`) funcionando com a aba nova (mock B2.6),
 e testes vitest para o que for lógica pura (validação de registro, matcher de fontes).
+
+## Apêndice C — Wiki na raiz do projeto e sumário flexível (2026-07-27)
+
+Implementado depois de tentar registrar um vault Obsidian (`~/Obsidian/Claudio`, sumário
+`inicio.md`) como wiki de projeto. A validação original impunha duas restrições que o
+padrão OKF não exige e que inviabilizavam vaults existentes:
+
+1. **a pasta da wiki tinha de ser uma subpasta** (`dir === base` era recusado);
+2. **o sumário tinha de se chamar `index.md`**.
+
+### O que mudou
+
+- `normalizeRelativeFolder` reduz `.`, `./` e `/` a string vazia. **Raiz do bundle vazia
+  = o projeto inteiro é a wiki** — convenção usada em todo o código de conhecimento.
+- `KnowledgeBundle` ganha `entry_file` (padrão `index.md`). O registro detecta o sumário
+  entre `OKF_ENTRY_CANDIDATES` (`index.md`, `inicio.md`, `início.md`, `home.md`,
+  `README.md`) ou aceita um nome informado pelo usuário no formulário.
+- `buildOkfNavigationInstructions` usa o `entry_file` do bundle e descreve a raiz como
+  "todo o projeto é a wiki", em vez de emitir um caminho `/index.md` inválido.
+- `matchBundleSourcePaths` trata raiz vazia como "qualquer arquivo do workspace é fonte"
+  (antes o `.filter(Boolean)` a descartava e o bloco 📚 Fontes ficava vazio em silêncio).
+- `create_if_missing` passa a cobrir os dois "faltando": a pasta **e** o sumário — na
+  raiz a pasta sempre existe, então só o sumário pode faltar.
+- `resolveWorkspaceTarget` (IPC de abrir/revelar) aceita caminho relativo vazio = a
+  própria raiz, para os botões do card de uma wiki registrada no projeto inteiro.
+
+### Limites conhecidos
+
+- `doc_count` continua derivado do walker com `MAX_DEPTH`/`MAX_ENTRIES`: em vault grande
+  ou profundo o número exibido subestima o total. É cosmético — o agente lê os arquivos
+  pelas ferramentas do Pi, sem passar por esse walker.
+- Registrar a raiz significa que **todo** arquivo do projeto é conhecimento citável; o
+  indicador de wiki da aba Arquivos deixa de discriminar uma pasta específica.

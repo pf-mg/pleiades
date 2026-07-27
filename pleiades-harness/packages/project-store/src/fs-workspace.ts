@@ -7,7 +7,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { WorkspaceFile } from '@pleiades/contracts';
+import { normalizeRelativeFolder, OKF_ENTRY_CANDIDATES, type WorkspaceFile } from '@pleiades/contracts';
 
 const IGNORE = new Set(['.git', 'node_modules', '.DS_Store', 'dist', 'out', '.vite', '.next', '__pycache__', '.venv']);
 const MAX_ENTRIES = 4000;
@@ -174,44 +174,59 @@ export function workspaceFileExists(root: string, relativePath: string): boolean
 export interface KnowledgeDirInspection {
   ok: boolean;
   reason?: string;
-  /** `index.md` presente na raiz da pasta (sumário OKF). */
-  has_index: boolean;
+  /**
+   * Sumário encontrado na raiz da pasta (`index.md` e outros nomes usuais de vault), ou
+   * null quando nenhum candidato existe. Substitui o antigo `has_index` booleano.
+   */
+  entry_file: string | null;
   /** Total (limitado) de páginas Markdown sob a pasta. */
   doc_count: number;
 }
 
-/**
- * Valida a pasta de uma wiki de conhecimento (F3): dentro do workspace, existente e
- * diferente da raiz do projeto; informa se há `index.md` e quantas páginas `.md` existem.
- * Aceita pastas ocultas como `.llm-wiki/` (a restrição a nomes ocultos vale só para o
- * conteúdo interno, herdada do walker padrão).
- */
-export function inspectKnowledgeDir(root: string, relativeFolder: string): KnowledgeDirInspection {
-  const base = resolveRoot(root);
-  const rel = relativeFolder.trim();
-  const dir = path.resolve(base, rel || '.');
-  if (!rel || dir === base) {
-    return { ok: false, reason: 'Indique uma subpasta do projeto (ex.: docs/wiki), não a raiz inteira.', has_index: false, doc_count: 0 };
+const fail = (reason: string): KnowledgeDirInspection => ({ ok: false, reason, entry_file: null, doc_count: 0 });
+
+/** Primeiro sumário existente na raiz da wiki: `preferred`, se informado, ou os candidatos OKF. */
+export function findKnowledgeEntryFile(dir: string, preferred?: string): string | null {
+  const names = preferred?.trim() ? [preferred.trim()] : OKF_ENTRY_CANDIDATES;
+  for (const name of names) {
+    try {
+      if (fs.statSync(path.join(dir, name)).isFile()) return name;
+    } catch {
+      /* próximo candidato */
+    }
   }
-  if (!dir.startsWith(base + path.sep)) {
-    return { ok: false, reason: 'Pasta fora do workspace do projeto.', has_index: false, doc_count: 0 };
+  return null;
+}
+
+/**
+ * Valida a pasta de uma wiki de conhecimento (F3): dentro do workspace e existente;
+ * informa qual sumário foi encontrado na raiz e quantas páginas `.md` existem.
+ * `relativeFolder` vazio (ou `.`) registra a raiz do projeto inteira como wiki — o caso
+ * de um vault Obsidian aberto como projeto. Aceita pastas ocultas como `.llm-wiki/` (a
+ * restrição a nomes ocultos vale só para o conteúdo interno, herdada do walker padrão).
+ */
+export function inspectKnowledgeDir(
+  root: string,
+  relativeFolder: string,
+  preferredEntryFile?: string,
+): KnowledgeDirInspection {
+  const base = resolveRoot(root);
+  const rel = normalizeRelativeFolder(relativeFolder);
+  const dir = path.resolve(base, rel || '.');
+  if (dir !== base && !dir.startsWith(base + path.sep)) {
+    return fail('Pasta fora do workspace do projeto.');
   }
   let stat: fs.Stats;
   try {
     stat = fs.statSync(dir);
   } catch {
-    return { ok: false, reason: `Pasta não encontrada no projeto: ${rel}`, has_index: false, doc_count: 0 };
+    return fail(`Pasta não encontrada no projeto: ${rel}`);
   }
   if (!stat.isDirectory()) {
-    return { ok: false, reason: `"${rel}" não é uma pasta.`, has_index: false, doc_count: 0 };
+    return fail(`"${rel}" não é uma pasta.`);
   }
 
-  let hasIndex = false;
-  try {
-    hasIndex = fs.statSync(path.join(dir, 'index.md')).isFile();
-  } catch {
-    hasIndex = false;
-  }
+  const entryFile = findKnowledgeEntryFile(dir, preferredEntryFile);
 
   let count = 0;
   const walk = (d: string, depth: number): void => {
@@ -231,26 +246,37 @@ export function inspectKnowledgeDir(root: string, relativeFolder: string): Knowl
   };
   walk(dir, 0);
 
-  return { ok: true, has_index: hasIndex, doc_count: count };
+  return { ok: true, entry_file: entryFile, doc_count: count };
 }
 
-/** Cria uma wiki OKF mínima no workspace, com pasta e `index.md`. */
-export function createKnowledgeSkeleton(root: string, relativeFolder: string, title?: string): void {
+/**
+ * Cria uma wiki OKF mínima no workspace, com pasta e sumário (`index.md` por padrão).
+ * Aceita a raiz do projeto (`relativeFolder` vazio): nesse caso só o sumário é criado.
+ * Devolve o nome do arquivo de sumário criado (ou já existente).
+ */
+export function createKnowledgeSkeleton(
+  root: string,
+  relativeFolder: string,
+  title?: string,
+  entryFile?: string,
+): string {
   const base = resolveRoot(root);
-  const rel = relativeFolder.trim();
+  const rel = normalizeRelativeFolder(relativeFolder);
   const dir = path.resolve(base, rel || '.');
-  if (!rel || dir === base) {
-    throw new Error('Indique uma subpasta do projeto (ex.: docs/wiki), não a raiz inteira.');
-  }
-  if (!dir.startsWith(base + path.sep)) {
+  if (dir !== base && !dir.startsWith(base + path.sep)) {
     throw new Error('Pasta fora do workspace do projeto.');
   }
   fs.mkdirSync(dir, { recursive: true });
-  const indexPath = path.join(dir, 'index.md');
-  if (!fs.existsSync(indexPath)) {
-    const heading = (title?.trim() || rel.split('/').pop() || 'Wiki').replace(/\s+/g, ' ');
-    fs.writeFileSync(indexPath, `# ${heading}\n\n## Páginas\n\n- Adicione links para as páginas da wiki aqui.\n`, 'utf8');
-  }
+  const existing = findKnowledgeEntryFile(dir, entryFile);
+  if (existing) return existing;
+  const name = entryFile?.trim() || 'index.md';
+  const heading = (title?.trim() || rel.split('/').pop() || 'Wiki').replace(/\s+/g, ' ');
+  fs.writeFileSync(
+    path.join(dir, name),
+    `# ${heading}\n\n## Páginas\n\n- Adicione links para as páginas da wiki aqui.\n`,
+    'utf8',
+  );
+  return name;
 }
 
 export interface MentionContent {

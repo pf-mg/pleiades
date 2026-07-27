@@ -32,7 +32,9 @@ import {
   type ImageAttachment,
   ImageAttachmentMime,
   KnowledgeBundle,
+  knowledgeRootLabel,
   type ModelEndpoint,
+  OKF_ENTRY_CANDIDATES,
   type PiRuntimeUpdateInfo,
   normalizeRelativeFolder,
   type RegisterKnowledgeBundleInput,
@@ -814,37 +816,49 @@ export function createBackend(): Backend {
     async registerKnowledgeBundle(input: RegisterKnowledgeBundleInput): Promise<KnowledgeBundle> {
       const project = store.getProject(input.project_id);
       if (!project) throw new Error('Projeto não encontrado.');
+      // rel vazio = raiz do projeto inteira como wiki (mesma regra do backend real).
       const rel = normalizeRelativeFolder(input.root_relative_path);
-      if (!rel) throw new Error('Indique uma subpasta do projeto (ex.: docs/wiki), não a raiz inteira.');
+      const label = knowledgeRootLabel(rel);
       if (store.listKnowledgeBundles(input.project_id).some((b) => b.root_relative_path === rel)) {
-        throw new Error(`A pasta "${rel}" já está registrada como wiki deste projeto.`);
+        throw new Error(`A pasta "${label}" já está registrada como wiki deste projeto.`);
       }
       let createdSkeleton = false;
-      let dir = findDirNode(store.listWorkspaceFiles(input.project_id), rel);
-      if (!dir && input.create_if_missing) {
-        dir = store.createKnowledgeSkeleton(input.project_id, rel);
+      const roots = store.listWorkspaceFiles(input.project_id);
+      const candidates = input.entry_file?.trim() ? [input.entry_file.trim()] : OKF_ENTRY_CANDIDATES;
+      const findEntry = (nodes: WorkspaceFile[]): string | undefined =>
+        candidates.find((name) =>
+          nodes.some((c) => c.kind === 'file' && c.name.toLowerCase() === name.toLowerCase()),
+        );
+      let children = rel ? findDirNode(roots, rel)?.children ?? null : roots;
+      // create_if_missing cobre a pasta e o sumário (a raiz sempre existe — falta o sumário).
+      if (input.create_if_missing && (!children || !findEntry(children))) {
+        children = store.createKnowledgeSkeleton(input.project_id, rel, input.entry_file?.trim() || 'index.md');
         createdSkeleton = true;
       }
-      if (!dir) throw new Error(`Pasta não encontrada no projeto: ${rel}`);
-      const hasIndex = (dir.children ?? []).some((c) => c.kind === 'file' && c.name.toLowerCase() === 'index.md');
-      if (!hasIndex) {
+      if (!children) throw new Error(`Pasta não encontrada no projeto: ${rel}`);
+      const entryFile = findEntry(children);
+      if (!entryFile) {
         throw new Error(
-          `A pasta "${rel}" não tem um index.md na raiz. O padrão OKF usa o index.md como sumário de navegação — crie o arquivo listando as páginas da wiki e registre novamente.`,
+          input.entry_file?.trim()
+            ? `Não encontrei "${input.entry_file.trim()}" em ${label}. Confira o nome do arquivo de sumário.`
+            : `A pasta "${label}" não tem um sumário na raiz (${OKF_ENTRY_CANDIDATES.join(', ')}). ` +
+              'O padrão OKF navega a wiki a partir de um sumário — crie o arquivo listando as páginas, ou informe o nome do sumário existente.',
         );
       }
       const bundle = KnowledgeBundle.parse({
         bundle_id: uid('kb'),
         project_id: input.project_id,
-        name: input.name.trim() || rel.split('/').pop() || rel,
-        root_path: `${project.root_path}/${rel}`,
+        name: input.name.trim() || rel.split('/').pop() || project.name,
+        root_path: rel ? `${project.root_path}/${rel}` : project.root_path,
         root_relative_path: rel,
-        doc_count: countMarkdownFiles(dir),
+        entry_file: entryFile,
+        doc_count: countMarkdownFiles(children),
         registered_at: new Date().toISOString(),
       });
       store.addKnowledgeBundle(bundle);
       store.pushAudit(
         'knowledge.register',
-        `Wiki "${bundle.name}" ${createdSkeleton ? 'criada e registrada' : 'registrada'} em ${rel} (${bundle.doc_count} página(s))`,
+        `Wiki "${bundle.name}" ${createdSkeleton ? 'criada e registrada' : 'registrada'} em ${label} (${bundle.doc_count} página(s), sumário ${bundle.entry_file})`,
         'notice',
       );
       return bundle;
@@ -1045,16 +1059,16 @@ function findDirNode(nodes: WorkspaceFile[], relativePath: string): WorkspaceFil
   return null;
 }
 
-/** Conta páginas .md sob um nó de diretório da árvore mock (F3 — doc_count derivado). */
-function countMarkdownFiles(dir: WorkspaceFile): number {
+/** Conta páginas .md sob um conjunto de nós da árvore mock (F3 — doc_count derivado). */
+function countMarkdownFiles(nodes: WorkspaceFile[]): number {
   let count = 0;
-  const walk = (nodes: WorkspaceFile[]): void => {
-    for (const n of nodes) {
+  const walk = (list: WorkspaceFile[]): void => {
+    for (const n of list) {
       if (n.kind === 'file' && n.name.toLowerCase().endsWith('.md')) count += 1;
       if (n.children) walk(n.children);
     }
   };
-  walk(dir.children ?? []);
+  walk(nodes);
   return count;
 }
 

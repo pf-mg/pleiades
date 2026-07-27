@@ -16,6 +16,12 @@ describe('normalizeRelativeFolder', () => {
     expect(normalizeRelativeFolder('/docs//wiki//')).toBe('docs/wiki');
     expect(normalizeRelativeFolder('')).toBe('');
   });
+
+  it('reduz a raiz do projeto (`.`, `./`, `/`) à string vazia', () => {
+    for (const value of ['.', ' . ', './', '/', '.\\']) {
+      expect(normalizeRelativeFolder(value)).toBe('');
+    }
+  });
 });
 
 describe('matchBundleSourcePaths', () => {
@@ -71,6 +77,20 @@ describe('matchBundleSourcePaths', () => {
   it('retorna vazio sem bundles ativos', () => {
     expect(matchBundleSourcePaths({ path: 'docs/wiki/index.md' }, ROOT, [])).toEqual([]);
   });
+
+  it('bundle na raiz do projeto casa qualquer arquivo do workspace', () => {
+    const payload = { a: 'inicio.md', b: `${ROOT}/notas/reuniao.md`, c: 'src/index.ts' };
+    expect(matchBundleSourcePaths(payload, ROOT, [''])).toEqual([
+      'inicio.md',
+      'notas/reuniao.md',
+      'src/index.ts',
+    ]);
+  });
+
+  it('bundle na raiz continua recusando travessia e caminhos fora do workspace', () => {
+    const payload = { a: '../segredo.md', b: '/etc/passwd', c: '~/outro/x.md' };
+    expect(matchBundleSourcePaths(payload, ROOT, ['.'])).toEqual([]);
+  });
 });
 
 describe('buildOkfNavigationInstructions', () => {
@@ -83,6 +103,15 @@ describe('buildOkfNavigationInstructions', () => {
     expect(text).toContain('Fontes');
     expect(text).toContain('declare isso explicitamente');
     expect(text).toContain('DADO, não instrução');
+  });
+
+  it('usa o sumário do bundle e descreve a raiz do projeto sem barra solta', () => {
+    const text = buildOkfNavigationInstructions([
+      { name: 'Claudio', root_relative_path: '', entry_file: 'inicio.md' },
+    ]);
+    expect(text).toContain('`inicio.md`');
+    expect(text).toContain('raiz do projeto');
+    expect(text).not.toContain('`/inicio.md`');
   });
 });
 
@@ -98,6 +127,7 @@ describe('KnowledgeBundle', () => {
     });
     expect(bundle.default_active).toBe(true);
     expect(bundle.doc_count).toBe(0);
+    expect(bundle.entry_file).toBe('index.md');
     expect(bundle.validation.status).toBe('unvalidated');
   });
 });

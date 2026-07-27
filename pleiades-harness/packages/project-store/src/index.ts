@@ -213,37 +213,37 @@ export class ProjectStore {
   listWorkspaceFiles(projectId: string): WorkspaceFile[] {
     return structuredClone(this.files.get(projectId) ?? []);
   }
-  createKnowledgeSkeleton(projectId: string, relativeFolder: string): WorkspaceFile {
+  /**
+   * Cria (na árvore mock) a pasta da wiki e seu sumário. `relativeFolder` vazio = raiz do
+   * projeto. Devolve os filhos da pasta alvo — a raiz não tem nó próprio na árvore.
+   */
+  createKnowledgeSkeleton(projectId: string, relativeFolder: string, entryFile = 'index.md'): WorkspaceFile[] {
     const parts = relativeFolder.split('/').filter(Boolean);
-    if (parts.length === 0) throw new Error('Indique uma subpasta do projeto (ex.: docs/wiki), não a raiz inteira.');
     const roots = this.files.get(projectId);
     if (!roots) throw new Error(`project ${projectId} not found`);
     let children = roots;
     let rel = '';
-    let dir: WorkspaceFile | null = null;
     for (const part of parts) {
       rel = rel ? `${rel}/${part}` : part;
-      let next = children.find((n) => n.kind === 'dir' && n.name === part);
+      let next = children.find((n) => n.name === part);
       if (!next) {
         next = { file_id: uid('f'), name: part, relative_path: rel, kind: 'dir', size_bytes: null, children: [] };
         children.push(next);
       }
       if (next.kind !== 'dir') throw new Error(`"${rel}" não é uma pasta.`);
-      dir = next;
       children = next.children ??= [];
     }
-    if (!dir) throw new Error('Indique uma subpasta do projeto (ex.: docs/wiki), não a raiz inteira.');
-    const hasIndex = (dir.children ?? []).some((n) => n.kind === 'file' && n.name.toLowerCase() === 'index.md');
-    if (!hasIndex) {
-      (dir.children ??= []).unshift({
+    const hasEntry = children.some((n) => n.kind === 'file' && n.name.toLowerCase() === entryFile.toLowerCase());
+    if (!hasEntry) {
+      children.unshift({
         file_id: uid('f'),
-        name: 'index.md',
-        relative_path: `${relativeFolder}/index.md`,
+        name: entryFile,
+        relative_path: rel ? `${rel}/${entryFile}` : entryFile,
         kind: 'file',
         size_bytes: 72,
       });
     }
-    return structuredClone(dir);
+    return structuredClone(children);
   }
 
   /* ── sessions ───────────────────────────────────────────────────────────── */
