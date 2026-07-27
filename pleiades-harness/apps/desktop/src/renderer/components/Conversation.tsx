@@ -147,8 +147,11 @@ export function Conversation(): JSX.Element {
   const showSmallModelWarning = analysisModeActive && isSmallModelForAnalysis(activeModel);
   const latestCompletedAssistantId = latestCompletedAssistantMessageId(list);
   const fileContext = useMemo(
-    () => (project ? { rootPath: project.root_path, files: workspaceFiles } : undefined),
-    [project?.root_path, workspaceFiles],
+    () =>
+      project
+        ? { rootPath: project.root_path, files: workspaceFiles, projectId: project.project_id }
+        : undefined,
+    [project?.root_path, project?.project_id, workspaceFiles],
   );
 
   const completedToolCallCount = useMemo(() => {

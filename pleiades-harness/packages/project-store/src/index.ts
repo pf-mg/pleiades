@@ -861,6 +861,15 @@ export class ProjectStore {
     seedAssistant.tool_call_ids = seedAssistant.tool_calls.map((t) => t.tool_call_id);
     this.appendMessage(seedAssistant);
     this.appendMessage(this.msg(s2, 'user', 'Compare as cláusulas de rescisão do contrato-2024.pdf com o modelo padrão.'));
+    // F3 — turno com fontes da wiki: o preview demonstra o bloco 📚 Fontes e, a partir
+    // dele, o leitor Markdown embutido (as páginas citadas abrem dentro do app).
+    const seedWikiAnswer = this.msg(
+      s2,
+      'assistant',
+      'A cláusula 12 do contrato prevê rescisão unilateral sem aviso prévio, o que diverge do modelo padrão registrado na wiki do projeto (aviso de 30 dias).\n\nAs demais cláusulas de rescisão estão alinhadas.',
+    );
+    seedWikiAnswer.bundle_sources = ['docs/wiki/index.md', 'docs/wiki/normas/conama-420-solo.md'];
+    this.appendMessage(seedWikiAnswer);
 
     this.promptTemplates = [
       PromptTemplate.parse({

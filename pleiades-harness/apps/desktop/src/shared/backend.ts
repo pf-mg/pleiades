@@ -501,11 +501,37 @@ export function createBackend(): Backend {
       if (!isPrompt) {
         return { relative_path: relativePath, ok: false, text: '', truncated: false, reason: 'Formato não suportado.' };
       }
+      // Página sintética no formato que o leitor de wiki (F3) encontra no disco —
+      // frontmatter, link Markdown relativo e wikilink — para que o preview:web
+      // exercite a navegação, e não só a renderização de um parágrafo solto.
+      const name = relativePath.split('/').pop() ?? relativePath;
       return {
         relative_path: relativePath,
         ok: true,
         truncated: false,
-        text: `Conteúdo simulado de "${relativePath}" (preview:web não lê o disco real).`,
+        text: [
+          '---',
+          `title: ${name}`,
+          'tags: [simulado, preview]',
+          '---',
+          '',
+          `# ${name}`,
+          '',
+          `Conteúdo simulado de \`${relativePath}\` — o preview:web não lê o disco real.`,
+          '',
+          '## Links de exemplo',
+          '',
+          '- [Outra página da wiki](outra-pagina.md)',
+          '- [[Nota no estilo Obsidian]]',
+          '- [Site externo](https://example.org)',
+          '',
+          '## Tabela de exemplo',
+          '',
+          '| Norma | Ano | Situação |',
+          '| --- | --- | --- |',
+          '| CONAMA 420 | 2009 | vigente |',
+          '| Lei 9.605 | 1998 | vigente |',
+        ].join('\n'),
       };
     },
 

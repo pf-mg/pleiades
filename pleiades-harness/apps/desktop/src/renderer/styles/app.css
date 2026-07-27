@@ -888,31 +888,39 @@ select {
   border: 1px solid var(--line);
   box-shadow: var(--shadow-soft);
 }
-.bubble > :first-child {
+.bubble > :first-child,
+.wiki-reader-body > :first-child {
   margin-top: 0;
 }
-.bubble > :last-child {
+.bubble > :last-child,
+.wiki-reader-body > :last-child {
   margin-bottom: 0;
 }
-.bubble p {
+.bubble p,
+.wiki-reader-body p {
   margin: 0 0 10px;
 }
 .bubble ul,
-.bubble ol {
+.bubble ol,
+.wiki-reader-body ul,
+.wiki-reader-body ol {
   margin: 0 0 10px;
   padding-left: 20px;
 }
-.bubble li {
+.bubble li,
+.wiki-reader-body li {
   margin: 3px 0;
 }
-.bubble code {
+.bubble code,
+.wiki-reader-body code {
   font-family: var(--font-mono);
   font-size: 0.86em;
   padding: 1px 5px;
   border-radius: var(--r-xs);
   background: color-mix(in srgb, var(--ink) 8%, transparent);
 }
-.bubble pre {
+.bubble pre,
+.wiki-reader-body pre {
   margin: 0 0 10px;
   padding: 12px 14px;
   border-radius: var(--r-sm);
@@ -920,11 +928,13 @@ select {
   border: 1px solid var(--line);
   overflow-x: auto;
 }
-.bubble pre code {
+.bubble pre code,
+.wiki-reader-body pre code {
   background: none;
   padding: 0;
 }
-.bubble table {
+.bubble table,
+.wiki-reader-body table {
   width: 100%;
   margin: 0 0 10px;
   border-collapse: collapse;
@@ -933,7 +943,8 @@ select {
   border-radius: var(--r-sm);
   border: 1px solid var(--line);
 }
-.bubble thead th {
+.bubble thead th,
+.wiki-reader-body thead th {
   padding: 7px 12px;
   background: color-mix(in srgb, var(--ink) 9%, var(--panel));
   color: var(--ink);
@@ -941,11 +952,13 @@ select {
   text-align: left;
   border-bottom: 1px solid var(--line);
 }
-.bubble tbody td {
+.bubble tbody td,
+.wiki-reader-body tbody td {
   padding: 6px 12px;
   border-top: 1px solid var(--line-soft);
 }
-.bubble tbody tr:nth-child(even) td {
+.bubble tbody tr:nth-child(even) td,
+.wiki-reader-body tbody tr:nth-child(even) td {
   background: color-mix(in srgb, var(--ink) 3%, transparent);
 }
 .file-ref {
@@ -1073,7 +1086,8 @@ select {
   background: color-mix(in srgb, var(--green) 13%, transparent);
   color: var(--green-ink);
 }
-.bubble strong {
+.bubble strong,
+.wiki-reader-body strong {
   font-weight: 700;
 }
 .mention {
@@ -2239,6 +2253,150 @@ pre.data-sql {
   font-size: 12px;
   line-height: 1.5;
   margin: 2px 2px 0;
+}
+
+/* ── Leitor de wiki (F3 — leitura in-app das páginas Markdown) ─────────────── */
+.modal.wiki-reader {
+  width: min(760px, 100%);
+  max-height: 88vh;
+  display: grid;
+  grid-template-rows: auto auto 1fr;
+  overflow: hidden;
+}
+.wiki-reader-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px var(--space-5);
+  border-bottom: 1px solid var(--line);
+}
+.wiki-reader-id {
+  flex: 1;
+  min-width: 0;
+}
+.wiki-reader-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wiki-reader-title svg {
+  flex: 0 0 auto;
+  color: var(--green);
+}
+.wiki-reader-path {
+  font-size: 11px;
+  color: var(--faint);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* O menu de ações do cabeçalho está sempre visível: não há chip para revelá-lo no hover,
+   então anula o posicionamento flutuante e a transição de opacidade do `.file-ref-actions`. */
+.wiki-reader-actions {
+  position: static;
+  opacity: 1;
+  pointer-events: auto;
+  transform: none;
+  flex: 0 0 auto;
+}
+.wiki-reader-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 8px var(--space-5) 0;
+}
+.wiki-reader-body {
+  padding: 14px var(--space-5) var(--space-5);
+  overflow-y: auto;
+  font-size: 13.5px;
+  line-height: 1.62;
+  overflow-wrap: anywhere;
+}
+/* Tabela larga rola dentro de si; a página não ganha barra horizontal. */
+.wiki-reader-body table {
+  display: block;
+  width: max-content;
+  max-width: 100%;
+  overflow-x: auto;
+}
+/* Uma página de wiki é um documento, não um parágrafo de resposta: títulos, citações e
+   separadores precisam de hierarquia que a bolha do chat nunca exercitou. */
+.wiki-reader-body h1,
+.wiki-reader-body h2,
+.wiki-reader-body h3,
+.wiki-reader-body h4 {
+  font-family: var(--font-display);
+  font-weight: 500;
+  line-height: 1.25;
+  margin: 22px 0 8px;
+}
+.wiki-reader-body h1 {
+  font-size: 22px;
+}
+.wiki-reader-body h2 {
+  font-size: 18px;
+}
+.wiki-reader-body h3 {
+  font-size: 15px;
+}
+.wiki-reader-body h4 {
+  font-size: 13.5px;
+  font-weight: 700;
+}
+.wiki-reader-body blockquote {
+  margin: 0 0 10px;
+  padding: 2px 0 2px 12px;
+  border-left: 2px solid var(--line-strong);
+  color: var(--muted);
+}
+.wiki-reader-body hr {
+  margin: 18px 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+.wiki-reader-body input[type='checkbox'] {
+  margin-right: 6px;
+}
+.wiki-reader-error {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+.wiki-reader-error svg {
+  flex: 0 0 auto;
+  color: var(--amber);
+  margin-top: 2px;
+}
+.wiki-reader-error .mono {
+  color: var(--faint);
+  font-size: 11px;
+  margin-top: 3px;
+}
+.wiki-reader-truncated {
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--line);
+  color: var(--faint);
+  font-size: 11.5px;
+}
+/* Aresta do bundle: link para outra página da wiki, navegado dentro do leitor. */
+.wiki-link {
+  color: var(--green);
+  text-decoration: none;
+  border-bottom: 1px solid color-mix(in srgb, var(--green) 35%, transparent);
+  cursor: pointer;
+}
+.wiki-link:hover {
+  border-bottom-color: var(--green);
 }
 
 /* folder title row, with an actions row (open/refresh/expand/collapse) below it */

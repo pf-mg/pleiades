@@ -2128,6 +2128,11 @@ export function buildOkfNavigationInstructions(
  * Retorna caminhos relativos ao projeto, únicos e ordenados. Best-effort (D4): cobre
  * read/grep/ls e parte dos usos de shell.
  */
+/** String que é plausivelmente um caminho inteiro (espaços sim; aspas e metacaracteres de shell não). */
+const BARE_PATH_RE = /^[^\n\r"'`|;<>()[\]{}]+$/;
+/** Argumento entre aspas dentro de um comando (mantido inteiro, com espaços). */
+const QUOTED_ARG_RE = /["'`]([^"'`\n]+)["'`]/g;
+
 export function matchBundleSourcePaths(
   payload: unknown,
   projectRoot: string,
@@ -2140,7 +2145,8 @@ export function matchBundleSourcePaths(
   const rootAbs = projectRoot.replace(/\\/g, '/').replace(/\/+$/, '');
   const found = new Set<string>();
 
-  const consider = (raw: string): void => {
+  /** @returns true se o token virou fonte. */
+  const consider = (raw: string): boolean => {
     let token = raw
       .replace(/\\/g, '/')
       .replace(/^[,;:]+/, '')
@@ -2149,23 +2155,36 @@ export function matchBundleSourcePaths(
       .replace(/[.,;:]+$/, '');
     if (rootAbs && token.startsWith(`${rootAbs}/`)) token = token.slice(rootAbs.length + 1);
     token = token.replace(/^\.\//, '');
-    if (!token || token.startsWith('/') || token.startsWith('~') || token.includes('..')) return;
+    if (!token || token.startsWith('/') || token.startsWith('~') || token.includes('..')) return false;
     // Só caminhos de arquivo (com extensão) — listagens de diretório ficam de fora.
-    if (!/\.[A-Za-z0-9]+$/.test(token)) return;
+    if (!/\.[A-Za-z0-9]+$/.test(token)) return false;
+    // Glob é o alvo de uma busca, não um arquivo lido: `**/*.md` virava uma "fonte"
+    // inexistente no bloco 📚, e o leitor só descobria isso ao tentar abrir.
+    if (/[*?]/.test(token)) return false;
     if (matchesAll) {
       found.add(token);
-      return;
+      return true;
     }
     for (const root of roots) {
       if (token.startsWith(`${root}/`)) {
         found.add(token);
-        return;
+        return true;
       }
     }
+    return false;
   };
 
   const visit = (value: unknown): void => {
     if (typeof value === 'string') {
+      // Nome de arquivo com espaço ("Quarto do Casal.md") é a norma em vault pessoal.
+      // Quebrar a string em tokens antes de tentá-la inteira registrava só o último
+      // pedaço ("Casal.md") — um caminho que não existe no disco, que o bloco 📚 exibia
+      // e o leitor não conseguia abrir. Argumento que já é um caminho puro vem primeiro.
+      const whole = value.trim();
+      if (whole && BARE_PATH_RE.test(whole) && consider(whole)) return;
+      // Num comando, o trecho entre aspas é UM argumento — é assim que um caminho com
+      // espaço chega ao shell, e a quebra por tokens o desmontaria.
+      for (const quoted of value.matchAll(QUOTED_ARG_RE)) consider(quoted[1]!);
       for (const part of value.split(/[\s"'`|;<>()[\]{}]+/)) if (part) consider(part);
     } else if (Array.isArray(value)) {
       for (const item of value) visit(item);

@@ -48,6 +48,18 @@ export interface ComposerInsert {
 }
 export type Theme = 'light' | 'dark';
 
+/**
+ * F3 — página aberta no leitor Markdown embutido. Ler uma fonte citada no bloco 📚
+ * jogava o usuário para fora do app (`shell.openPath` → Obsidian/editor padrão);
+ * o leitor mantém a navegação da wiki dentro da conversa. Só leitura: editar
+ * continua sendo trabalho do editor externo.
+ */
+export interface WikiDocRef {
+  projectId: string;
+  rootPath: string;
+  relativePath: string;
+}
+
 export interface ToolCallView {
   tool_call_id: string;
   tool_name: string;
@@ -81,6 +93,8 @@ interface AppState {
   pendingInsert: ComposerInsert | null;
   /** Rascunho pré-preenchido para o editor de templates ("Salvar como template"). */
   templateDraft: SavePromptTemplateInput | null;
+  /** Página aberta no leitor Markdown embutido (F3), ou null. */
+  wikiDoc: WikiDocRef | null;
   /**
    * Deep link `pleiades://template/...` aguardando a view de Prompts (F2 fase 3).
    * A resolução (achar o template, filtrar os parâmetros) acontece no PromptsPanel,
@@ -160,6 +174,9 @@ interface AppState {
   /** Insere texto na composer da conversa ativa (ex.: perguntas quebra-gelo), sem enviar. */
   insertToComposer(text: string, mentions?: FileMention[]): void;
   openTemplateEditor(draft: SavePromptTemplateInput): void;
+  /** Abre uma página Markdown do projeto no leitor embutido (F3). */
+  openWikiDoc(ref: WikiDocRef): void;
+  closeWikiDoc(): void;
   clearTemplateDraft(): void;
   clearPendingDeepLink(): void;
   clearPendingInsert(): void;
@@ -247,6 +264,7 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
   const [personas, setPersonas] = useState<Persona[]>([]);
   const [pendingInsert, setPendingInsert] = useState<ComposerInsert | null>(null);
   const [templateDraft, setTemplateDraft] = useState<SavePromptTemplateInput | null>(null);
+  const [wikiDoc, setWikiDoc] = useState<WikiDocRef | null>(null);
   const [pendingDeepLink, setPendingDeepLink] = useState<TemplateDeepLink | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   /** Sessões com um turno em andamento — liga o botão "Parar" da Composer independente do
@@ -930,6 +948,9 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
     setView('prompts');
   }, []);
 
+  const openWikiDoc = useCallback((ref: WikiDocRef) => setWikiDoc(ref), []);
+  const closeWikiDoc = useCallback(() => setWikiDoc(null), []);
+
   const clearTemplateDraft = useCallback(() => setTemplateDraft(null), []);
   const clearPendingDeepLink = useCallback(() => setPendingDeepLink(null), []);
   const clearPendingInsert = useCallback(() => setPendingInsert(null), []);
@@ -967,6 +988,7 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
     personas,
     pendingInsert,
     templateDraft,
+    wikiDoc,
     pendingDeepLink,
     toast,
     generatingSessions,
@@ -1024,6 +1046,8 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
     useTemplate,
     insertToComposer,
     openTemplateEditor,
+    openWikiDoc,
+    closeWikiDoc,
     clearTemplateDraft,
     clearPendingDeepLink,
     clearPendingInsert,
