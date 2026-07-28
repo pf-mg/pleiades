@@ -22,7 +22,9 @@ import {
 import {
   applyDeepLinkValues,
   extractPlaceholders,
+  isFilePromptField,
   lintPromptTemplate,
+  requiresProject,
   serializePromptTemplates,
   type PromptField,
   type PromptFieldType,
@@ -42,6 +44,7 @@ const FIELD_TYPE_LABEL: Record<PromptFieldType, string> = {
   date: 'Data',
   select: 'Seleção',
   workspace_file: 'Arquivo do projeto',
+  file: 'Arquivo adicionado ou de projeto',
 };
 
 export function PromptsPanel(): JSX.Element {
@@ -287,7 +290,7 @@ function TemplateCard({
   onDelete: () => void;
 }): JSX.Element {
   const fields = effectiveFields(tpl);
-  const needsProject = fields.some((f) => f.type === 'workspace_file');
+  const needsProject = requiresProject(fields);
   const lint = lintPromptTemplate(tpl);
   const problems = lint.filter((f) => f.severity !== 'info');
   return (
@@ -564,7 +567,7 @@ function TemplateEditorModal({
                           placeholder="Placeholder (dica dentro do campo)"
                         />
                       )}
-                      {f.type !== 'workspace_file' && (
+                      {!isFilePromptField(f.type) && (
                         <input
                           type="text"
                           value={f.default_value ?? ''}
