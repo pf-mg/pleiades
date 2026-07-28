@@ -1210,8 +1210,27 @@ export const PromptFieldType = z.enum([
   'date', // date picker → ISO 8601 (yyyy-mm-dd)
   'select', // lista fechada (options)
   'workspace_file', // arquivo do projeto atual → vira menção @ (FileMention)
+  'file', // arquivo do projeto OU adicionado na hora → vira menção @ (FileMention)
 ]);
 export type PromptFieldType = z.infer<typeof PromptFieldType>;
+
+/**
+ * Campos cujo valor é um arquivo (menção @ + conteúdo anexado), não texto.
+ *
+ * Os dois tipos produzem o mesmo `FileMention`; o que muda é a origem aceita.
+ * `workspace_file` só aceita arquivo do projeto — usado quando a procedência
+ * importa (lote de rotina, classificação de acervo). `file` também aceita um
+ * arquivo adicionado na hora, o que deixa o template utilizável em conversa
+ * avulsa. Toda regra de segurança (deep link, default_value) vale para ambos.
+ */
+export function isFilePromptField(type: PromptFieldType): boolean {
+  return type === 'workspace_file' || type === 'file';
+}
+
+/** Só `workspace_file` obriga a conversa a ter projeto anexado. */
+export function requiresProject(fields: { type: PromptFieldType }[]): boolean {
+  return fields.some((f) => f.type === 'workspace_file');
+}
 
 export const PromptField = z.object({
   /** Identificador usado em {{name}} no corpo (slug: [a-z0-9_]+). */
@@ -1396,8 +1415,8 @@ export function lintPromptTemplate(tpl: { body: string; fields: PromptField[] })
  *   1. nunca envia mensagem — o formulário continua exigindo ação do usuário;
  *   2. nunca escolhe modelo nem rota de inferência;
  *   3. nunca cria template — id que não existe localmente é erro, não cadastro;
- *   4. nunca preenche campo `workspace_file` — senão um link escolheria qual
- *      arquivo do projeto vai anexado à conversa;
+ *   4. nunca preenche campo de arquivo (`workspace_file` ou `file`) — senão um
+ *      link escolheria qual arquivo vai anexado à conversa;
  *   5. parâmetro desconhecido ou malformado é descartado e reportado à UI.
  * ──────────────────────────────────────────────────────────────────────────── */
 
@@ -1493,8 +1512,8 @@ export function applyDeepLinkValues(
       reject(key);
       continue;
     }
-    // Invariante 4: arquivo do projeto nunca vem por URL.
-    if (field.type === 'workspace_file') {
+    // Invariante 4: campo de arquivo nunca vem por URL — vale para os dois tipos.
+    if (isFilePromptField(field.type)) {
       reject(key);
       continue;
     }

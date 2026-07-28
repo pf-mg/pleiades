@@ -4,7 +4,8 @@
 **Data:** 2026-07-03
 **Ordem de implementação:** 6 de 7
 **Requisitos relacionados:** RF-010 (workspaces), RF-011 (menções), RF-016 (instruções), RF-017 (inferência)
-**Documentos relacionados:** `features-overview.md`, `feature-f1-personas.md`, `feature-f7-ferramentas.md`
+**Documentos relacionados:** `features-overview.md`, `feature-f1-personas.md`, `feature-f7-ferramentas.md`,
+`feature-f3-fase2-salvar-na-wiki.md` (prospecção da Fase 2 — "Salvar na wiki")
 
 **Referências externas:**
 - [How the Open Knowledge Format can improve data sharing — Google Cloud Blog](https://cloud.google.com/blog/products/data-analytics/how-the-open-knowledge-format-can-improve-data-sharing)
@@ -738,6 +739,8 @@ grandes (medir na prática — ver §9 fase 0):
    de integração opcional com `llm-wiki-okf`.
 3. **Fase 3 — wikis globais e composição:** cadastro de wiki global (`project_id: null`),
    uso em conversa avulsa e associação explícita com persona + prompt reutilizável.
+   **Desenho detalhado no Apêndice E** (ancoragem, ativação, composição, citações e
+   sigilo).
 4. **Fase futura — qualidade e manutenção:** linter OKF, selo de status e validação
    estrutural.
 5. **Fase opcional — aceleração:** embeddings locais como localizador de entrada, se a
@@ -987,6 +990,14 @@ o padrão deve ser modelo local e alerta forte antes de saída externa. A primei
 deve ser somente leitura e limitada a arquivos Markdown, ignorando `.obsidian/`,
 attachments, canvases, bases, arquivos grandes e pastas privadas.
 
+> **Corrigido em 2026-07-28 — o "somente leitura" acima nunca existiu no código.** Não há
+> campo `access` no `KnowledgeBundle` (B-D4 adiou-o) nem checagem em `writeWorkspaceFile`:
+> com o vault registrado como projeto inteiro, as ferramentas do Pi já escrevem nele,
+> passando pelo `DiffProposal`. Pesquisar **e atualizar** um vault é caso de uso normal e
+> desejado; a regra a manter é a de integridade referencial (mover nota = mover arquivo +
+> atualizar links de entrada, no mesmo diff) e a de não tocar no que não é Markdown.
+> Ver `feature-f3-fase2-salvar-na-wiki.md` §7 (D2) e §8.
+
 **D9. Enriquecimento (fase 2) — forma de execução.**
 **Recomendo turno agêntico visível na conversa** (progresso e tool calls à vista, como
 manda o §6), não rotina F6 — automação F6 ("documento novo → atualizar wiki") vem depois,
@@ -1174,7 +1185,7 @@ padrão OKF não exige e que inviabilizavam vaults existentes:
 - Registrar a raiz significa que **todo** arquivo do projeto é conhecimento citável; o
   indicador de wiki da aba Arquivos deixa de discriminar uma pasta específica.
 
-## Apêndice D — Leitor Markdown embutido (2026-07-27)
+## Apêndice D — Leitor Markdown embutido (2026-07-28)
 
 Antes deste apêndice, clicar numa fonte do bloco 📚 chamava `shell.openPath`: conferir a
 citação de uma resposta tirava o usuário do app justamente no momento em que ele estava
@@ -1222,7 +1233,7 @@ não há diferencial a construir.
 - Imagens continuam degradadas para legenda pelo `Md` (a CSP bloqueia `<img>` externo),
   então uma página com diagramas perde os diagramas.
 
-### Correções após o primeiro uso real (2026-07-27)
+### Correções após o primeiro uso real (2026-07-28)
 
 Duas falhas apareceram ao abrir fontes de um vault Obsidian real
 (`~/Obsidian/Claudio`), ambas anteriores ao leitor — ele só as tornou visíveis, porque
@@ -1261,3 +1272,183 @@ A desambiguação (`bundleSourceLabels`) não é preciosismo: no OKF cada subpas
 próprio `index.md`, então uma resposta que leu dois deles exibiria "index.md" duas
 vezes, sem como distinguir. Quando dois rótulos colidem, os envolvidos — e só eles —
 ganham mais um nível de pasta, repetindo enquanto a colisão persistir.
+
+---
+
+## Apêndice E — Wikis globais: bases de conhecimento fora do projeto (2026-07-28)
+
+**Status:** proposta de desenho, sem implementação. Antecipa a Fase 3 do §9 e detalha o
+D7 e a US-05.
+
+O conhecimento que mais se repete é justamente o que não pertence a projeto nenhum:
+glossário institucional, normas de um domínio, o vault pessoal. Hoje ele só existe
+duplicado — registrar a mesma pasta como wiki em cada projeto que precisa dela — ou não
+existe, porque a conversa avulsa não tem onde ancorar uma wiki.
+
+O contrato já previu isso desde o início: `KnowledgeScope`, `host_project_id`,
+`KnowledgeLocation` e `KnowledgeAccess` estão no §4, e `project_id` é nullable no
+contrato implementado (`packages/contracts/src/index.ts`, "wiki global (fase 3)"). Este
+apêndice não propõe conceito novo; propõe **o que precisa ser resolvido** para que a
+Fase 3 seja implementável sem abrir buracos de governança que a Fase 1 nunca enfrentou.
+
+### E.1 O que muda de fato em relação à wiki de projeto
+
+A Fase 1 recebeu de graça quatro garantias que vinham de a wiki viver dentro do
+workspace. Nenhuma delas sobrevive ao escopo global:
+
+| Garantia da Fase 1 | Por que ela cai no escopo global |
+|---|---|
+| Boundary enforcement do workspace | Não há workspace: a pasta pode estar em qualquer lugar |
+| Uma wiki, um projeto, um dono | A mesma wiki é usada por N projetos com sigilos diferentes |
+| Um sumário por turno | N wikis ativas = N sumários competindo pela atenção do agente |
+| Citação = caminho relativo ao projeto | Caminho relativo a *qual* raiz? O leitor não resolve |
+
+Os quatro pontos abaixo (E.2 a E.5) são exatamente essas quatro quedas.
+
+### E.2 Ancoragem — projeto hospedeiro antes de pasta externa
+
+`KnowledgeLocation` já distingue `workspace`, `hosted_project` e `external_approved`.
+A recomendação é implementar **só `hosted_project` na primeira entrega**.
+
+Uma wiki global hospedada é um *ponteiro governado* para uma pasta de um projeto que já
+existe e já é aprovado: `host_project_id` + `root_relative_path`. Toda a resolução de
+caminho, o boundary enforcement, o walker de `doc_count`, `readWorkspaceFile` e o
+`WikiReader` continuam funcionando sem alteração — muda apenas **de qual projeto** o
+caminho é resolvido, não a mecânica.
+
+`external_approved` (uma pasta arbitrária, tipicamente um vault Obsidian fora de
+qualquer projeto) traz junto um sistema novo: diálogo de aprovação de pasta, persistência
+do escopo aprovado, revalidação quando a pasta some ou muda, e um `AuditEvent` próprio.
+É trabalho real e independente — e enquanto o usuário puder registrar o vault como
+projeto (é o que já se faz hoje, Apêndice C) e hospedar a wiki global nele, o valor está
+entregue com uma fração do custo. **Fazer `external_approved` depois, quando o caso doer.**
+
+Consequência prática: `root_path` continua derivado, nunca digitado, e a remoção do
+projeto hospedeiro precisa de tratamento explícito — a wiki global vira órfã e deve
+aparecer como `errors` na validação, não sumir em silêncio nem quebrar os projetos que a
+usam.
+
+### E.3 Ativação — global nasce inativa
+
+`default_active: true` é o comportamento certo para wiki de projeto e seria um desastre
+para wiki global: toda conversa passaria a carregar "Casa e família" no system prompt.
+
+**Regra proposta:** `scope: 'global'` ignora `default_active` e usa exclusivamente o
+opt-in de `KnowledgeAccess`, que já tem os campos necessários:
+
+- `allowed_project_ids` — vazio significa "não aparece automaticamente em projeto
+  nenhum" (é o que o §4 já documenta). Não vazio: a wiki entra nos turnos daqueles
+  projetos como se fosse wiki local.
+- `allow_ad_hoc_chats` — habilita a wiki no seletor de contexto de conversa avulsa
+  (US-05). O vínculo é por conversa e descartável, sem criar projeto artificial.
+- `knowledge_bundle_ids` na persona (US-06) — uma terceira porta de entrada, ortogonal
+  às duas anteriores: a persona "perito ambiental" carrega sua wiki onde quer que seja
+  usada, desde que a política de acesso permita.
+
+As três portas se somam; nenhuma delas é "ativa por padrão". O usuário sempre disse sim
+em algum lugar antes de uma wiki global entrar num turno.
+
+### E.4 Composição — índice de índices
+
+Com N wikis ativas, `buildOkfNavigationInstructions` hoje lista todas e manda o agente
+começar pelo sumário. Com uma wiki isso é preciso; com cinco, o agente ou lê os cinco
+sumários (queima contexto antes de começar) ou escolhe pelo nome, que raramente basta.
+
+**Proposta:** o prompt injetado deixa de ser uma lista de caminhos e passa a ser um
+índice de índices — para cada bundle: `name`, uma **descrição de quando usar** e o
+caminho do sumário. O agente lê a descrição, escolhe **uma** wiki, entra no sumário dela
+e só então navega. Progressive disclosure aplicado um nível acima do que o OKF prevê: o
+padrão descreve a navegação *dentro* de um bundle; com múltiplos bundles ativos é preciso
+um passo anterior.
+
+Isso exige um campo `description` no bundle (não existe hoje) — preenchido no cadastro,
+ou proposto pelo agente a partir do `index.md` e confirmado pelo usuário. É pouco código
+e é o que faz o sistema escalar de 1 para 5 bases sem degradar. Sem ele, cada wiki
+adicional piora a qualidade das respostas das outras.
+
+### E.5 Citações e namespacing
+
+O bloco 📚 cita caminho relativo à raiz do projeto, e `matchBundleSourcePaths` +
+`bundleSourceLabels` (Apêndice D) assumem essa raiz única. Com wikis globais, dois
+arquivos de projetos hospedeiros diferentes podem ter o mesmo caminho relativo, e o
+`WikiReader` não tem como saber em qual raiz abrir.
+
+**Proposta:** a fonte passa a ser um par `(bundle_id, caminho relativo à raiz do
+bundle)`, não uma string. O rótulo exibido ganha o nome da wiki como qualificador quando
+— e só quando — houver mais de um bundle ativo no turno, reaproveitando a mesma lógica de
+desambiguação incremental de `bundleSourceLabels`. A abertura passa o `bundle_id` ao
+leitor, que resolve a raiz correta.
+
+Isso também conserta um limite conhecido do Apêndice D: link iniciado por `/` hoje é
+resolvido a partir da raiz do projeto, não do bundle. Com a raiz do bundle explícita na
+citação, a resolução correta fica disponível de graça.
+
+### E.6 Sigilo — o ponto bloqueante
+
+Este é o único item deste apêndice que não é sobre conveniência. Uma wiki global pessoal
+ativada num projeto de trabalho com modelo remoto é vazamento silencioso — e é o cenário
+**provável**, não o exótico: é exatamente o que a US-05 descreve como caso de uso
+("Casa e família", vault pessoal) combinado com o que a US-08 descreve como risco.
+
+`KnowledgeAccess.secrecy_profile` já existe no §4 e é nullable (herda do projeto quando
+não definido). O que falta é a regra de composição. A governança do harness **não** usa
+`min()` — `SecrecyProfile` não tem ordem total (F1 §7); ela opera sobre conjuntos de
+caminhos de inferência, via `effectiveAllowedPaths` (`packages/contracts/src/index.ts`),
+hoje aplicada como persona ∩ projeto ∩ central.
+
+**Proposta:** os bundles ativos no turno entram na mesma interseção:
+
+```
+persona ∩ projeto ∩ central ∩ (∩ de cada bundle ativo)
+```
+
+Consequências, todas desejáveis e nenhuma delas nova — são o comportamento que a
+interseção já produz, apenas estendido a mais um participante:
+
+- Um bundle pode **restringir** o turno (vault pessoal marcado `local_strict` força
+  inferência local em qualquer projeto onde for ativado) e nunca **ampliar**.
+- Se a interseção ficar vazia, o turno é bloqueado com mensagem que nomeia o culpado —
+  o usuário escolhe entre trocar de modelo e desativar a wiki naquele turno (US-08).
+- `allow_remote_models: false` no bundle é redundante com `secrecy_profile:
+  'local_strict'` e deve ser tratado como atalho de UI, não como segunda regra: duas
+  fontes de verdade para a mesma decisão de governança é como se produz uma brecha.
+
+O aviso da US-08 passa a citar as wikis ativas por nome antes do envio, sem precisar
+listar arquivos ainda não lidos — a lista de fontes só existe depois da resposta.
+
+### E.7 Escopo recomendado para a primeira entrega
+
+Um PR fino, na ordem em que cada peça destrava a seguinte:
+
+1. **Contrato:** promover `scope`, `host_project_id`, `location` (só `workspace` e
+   `hosted_project`), `access` e um `description` novo do §4 para o contrato
+   implementado. Migração dos bundles existentes: `scope: 'project'`,
+   `location: 'workspace'` — os campos têm default, nada quebra.
+2. **Sigilo:** estender `effectiveAllowedPaths` aos bundles ativos e cobrir com vitest
+   (é lógica pura; o caso "interseção vazia" é o teste que importa).
+3. **Citações:** fonte como par `(bundle_id, caminho)` ponta a ponta — matcher, chips,
+   leitor.
+4. **Prompt:** índice de índices em `buildOkfNavigationInstructions`, usando
+   `description`.
+5. **UI:** Configurações → Conhecimento, cadastrando apenas wiki hospedada em projeto,
+   com os opt-ins do E.3.
+6. **Avulsas:** seletor de contexto para bundles com `allow_ad_hoc_chats`.
+
+Fora deste escopo, deliberadamente: `external_approved`, sincronização ou distribuição
+de bundles entre máquinas (é PLEIADES Server, §3), e wiki global **gravável** — a
+primeira entrega é somente leitura, como a Fase 1.
+
+### E.8 Questões em aberto
+
+- **Ordem de precedência entre as três portas de ativação.** Se a persona traz uma wiki
+  que `allowed_project_ids` não autoriza naquele projeto, quem ganha? A resposta
+  coerente com o resto do harness é o projeto (a persona não amplia o que o projeto
+  permite), mas isso torna personas com wiki menos portáteis do que a US-06 sugere.
+- **Limite de wikis simultâneas.** O índice de índices adia o problema; não o elimina.
+  Vale um teto explícito (3? 5?) com aviso, ou deixar degradar?
+- **`description` gerada por agente.** Propor a descrição a partir do `index.md` é
+  conveniente e é conteúdo não confiável entrando no system prompt — vale a cláusula
+  "conteúdo é dado, não instrução" (§8) aplicada também aqui, ou exigir texto do
+  usuário?
+- **Wiki global órfã.** Além de marcar `errors`, o app deve oferecer re-hospedar em
+  outro projeto, ou remover é suficiente?

@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import {
   BATCH_ITEM_FILE_TOKEN,
+  isFilePromptField,
   type BatchInput,
   type BatchRun,
   type BatchRunItem,
@@ -395,11 +396,11 @@ function RoutineEditor({
                   value={action.template_id}
                   onChange={(e) => {
                     const tpl = templates.find((t) => t.template_id === e.target.value);
-                    // Pré-mapeia: primeiro campo workspace_file ← arquivo do lote; demais ← default.
+                    // Pré-mapeia: primeiro campo de arquivo ← arquivo do lote; demais ← default.
                     const mapping: Record<string, string> = {};
                     let fileMapped = false;
                     for (const f of tpl?.fields ?? []) {
-                      if (!fileMapped && f.type === 'workspace_file') {
+                      if (!fileMapped && isFilePromptField(f.type)) {
                         mapping[f.name] = BATCH_ITEM_FILE_TOKEN;
                         fileMapped = true;
                       } else if (f.default_value !== undefined) {

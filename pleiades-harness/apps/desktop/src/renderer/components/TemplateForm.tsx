@@ -1,23 +1,29 @@
 /**
  * TemplateFormModal — formulário gerado a partir dos campos de um PromptTemplate (F2).
  *
- * Renderiza um input por campo (texto, multilinha, data, seleção, arquivo do workspace),
- * valida obrigatórios e devolve o corpo preenchido + menções reais. Campos
- * `workspace_file` exigem sessão com projeto: sem projeto o envio fica bloqueado com
- * mensagem acionável (decisão §11.7 do doc da feature) — nunca degrada para texto livre.
+ * Renderiza um input por campo (texto, multilinha, data, seleção, arquivo) valida
+ * obrigatórios e devolve o corpo preenchido + menções reais.
+ *
+ * Dois tipos de campo produzem arquivo. `workspace_file` exige sessão com projeto:
+ * sem projeto o envio fica bloqueado com mensagem acionável (decisão §11.7 do doc
+ * da feature) — nunca degrada para texto livre. `file` aceita também um arquivo
+ * adicionado na hora pelo diálogo do SO (mesmo caminho do "+" da Composer), então
+ * funciona em conversa avulsa e não bloqueia nada.
  */
 import { useEffect, useMemo, useState } from 'react';
-import { FileText, ShieldAlert } from 'lucide-react';
+import { FileText, Paperclip, ShieldAlert } from 'lucide-react';
 import {
   extractPlaceholders,
+  isFilePromptField,
   renderPromptBody,
+  requiresProject,
   type FileMention,
   type PromptField,
   type PromptTemplate,
   type WorkspaceFile,
 } from '@pleiades/contracts';
 import { getClient } from '../client';
-import { useActiveProject } from '../store';
+import { useActiveProject, useActiveSession } from '../store';
 import { useEscapeToClose } from './common';
 
 /**
@@ -66,8 +72,10 @@ export function TemplateFormModal({
 }): JSX.Element {
   useEscapeToClose(onClose);
   const project = useActiveProject();
+  const session = useActiveSession();
   const fields = useMemo(() => effectiveFields(tpl), [tpl]);
-  const needsProject = fields.some((f) => f.type === 'workspace_file');
+  const needsProject = requiresProject(fields);
+  const hasFileField = fields.some((f) => isFilePromptField(f.type));
   const blocked = needsProject && !project;
 
   const [values, setValues] = useState<Record<string, string>>(() => {
@@ -76,19 +84,38 @@ export function TemplateFormModal({
     for (const f of fields) init[f.name] = initialValues?.[f.name] ?? f.default_value ?? '';
     return init;
   });
-  const [fileValues, setFileValues] = useState<Record<string, WorkspaceFile | null>>({});
+  // Um campo de arquivo guarda direto a menção final, venha ela do projeto ou do
+  // diálogo do SO — assim `submit` não precisa saber de onde o arquivo veio.
+  const [fileValues, setFileValues] = useState<Record<string, FileMention | null>>({});
   const [files, setFiles] = useState<WorkspaceFile[]>([]);
+  const [attachError, setAttachError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!project || !needsProject) return;
+    if (!project || !hasFileField) return;
     void getClient()
       .listWorkspaceFiles(project.project_id)
       .then((tree) => setFiles(flattenFiles(tree)));
-  }, [project?.project_id, needsProject]);
+  }, [project?.project_id, hasFileField]);
+
+  /** Adiciona um arquivo de fora do projeto: o backend o copia para o dir da sessão. */
+  const addExternalFile = async (fieldName: string): Promise<void> => {
+    if (!session) return;
+    setAttachError(null);
+    const paths = await window.pleiades?.selectFiles?.();
+    if (!paths || paths.length === 0) return;
+    try {
+      // O campo aceita um arquivo; se o usuário escolher vários, vale o primeiro.
+      const added = await getClient().importAttachedFiles(session.session_id, paths.slice(0, 1));
+      const mention = added[0];
+      if (mention) setFileValues((v) => ({ ...v, [fieldName]: { ...mention, attach: true } }));
+    } catch (e) {
+      setAttachError((e as Error).message);
+    }
+  };
 
   const missing = fields.filter((f) => {
     if (!f.required) return false;
-    if (f.type === 'workspace_file') return !fileValues[f.name];
+    if (isFilePromptField(f.type)) return !fileValues[f.name];
     return !(values[f.name] ?? '').trim();
   });
 
@@ -97,25 +124,15 @@ export function TemplateFormModal({
     const rendered: Record<string, string> = { ...values };
     const mentions: FileMention[] = [];
     for (const f of fields) {
-      if (f.type !== 'workspace_file') continue;
+      if (!isFilePromptField(f.type)) continue;
       const file = fileValues[f.name];
       if (!file) {
         rendered[f.name] = '';
         continue;
       }
       // Mesmo formato do autocomplete @ da Composer: menção legível + referência estruturada.
-      rendered[f.name] = `@${file.name}`;
-      if (!mentions.some((m) => m.file_id === file.file_id)) {
-        mentions.push({
-          file_id: file.file_id,
-          label: `@${file.name}`,
-          relative_path: file.relative_path,
-          hash: null,
-          size_bytes: file.size_bytes,
-          // Campo de template = escolha explícita do autor do template; equivale ao "+" (anexa).
-          attach: true,
-        });
-      }
+      rendered[f.name] = file.label;
+      if (!mentions.some((m) => m.file_id === file.file_id)) mentions.push(file);
     }
     onSubmit(renderPromptBody(tpl.body, rendered), mentions);
   };
@@ -192,30 +209,78 @@ export function TemplateFormModal({
                   ))}
                 </select>
               )}
-              {f.type === 'workspace_file' && (
-                <select
-                  disabled={blocked}
-                  value={fileValues[f.name]?.file_id ?? ''}
-                  onChange={(e) => {
-                    const file = files.find((x) => x.file_id === e.target.value) ?? null;
-                    setFileValues((v) => ({ ...v, [f.name]: file }));
-                  }}
-                >
-                  <option value="">{blocked ? 'requer projeto' : '— escolher arquivo —'}</option>
-                  {files.map((file) => (
-                    <option key={file.file_id} value={file.file_id}>
-                      {file.relative_path}
+              {isFilePromptField(f.type) && (
+                <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                  <select
+                    style={{ flex: 1, minWidth: 0 }}
+                    disabled={blocked}
+                    value={
+                      // O arquivo adicionado na hora não está na lista do projeto: some do
+                      // select, mas continua visível no chip abaixo.
+                      files.some((x) => x.file_id === fileValues[f.name]?.file_id)
+                        ? (fileValues[f.name]?.file_id ?? '')
+                        : ''
+                    }
+                    onChange={(e) => {
+                      const file = files.find((x) => x.file_id === e.target.value);
+                      setFileValues((v) => ({
+                        ...v,
+                        [f.name]: file
+                          ? {
+                              file_id: file.file_id,
+                              label: `@${file.name}`,
+                              relative_path: file.relative_path,
+                              hash: null,
+                              size_bytes: file.size_bytes,
+                              // Campo de template = escolha explícita do autor; equivale ao "+".
+                              attach: true,
+                            }
+                          : null,
+                      }));
+                    }}
+                  >
+                    <option value="">
+                      {blocked
+                        ? 'requer projeto'
+                        : project
+                          ? '— arquivo do projeto —'
+                          : '— sem projeto —'}
                     </option>
-                  ))}
-                </select>
+                    {files.map((file) => (
+                      <option key={file.file_id} value={file.file_id}>
+                        {file.relative_path}
+                      </option>
+                    ))}
+                  </select>
+                  {f.type === 'file' && (
+                    <button
+                      className="btn ghost"
+                      onClick={() => void addExternalFile(f.name)}
+                      disabled={!session}
+                      title={
+                        session
+                          ? 'Escolher um arquivo do computador para anexar a esta conversa'
+                          : 'Abra uma conversa para anexar arquivos'
+                      }
+                    >
+                      <Paperclip size={14} /> Adicionar…
+                    </button>
+                  )}
+                </div>
               )}
               {f.help && <p style={{ color: 'var(--faint)', fontSize: 11.5, margin: '4px 0 0' }}>{f.help}</p>}
             </div>
           ))}
-          {fileValues && Object.values(fileValues).some(Boolean) && (
+          {attachError && (
+            <div className="banner">
+              <ShieldAlert size={16} style={{ flexShrink: 0 }} />
+              <span>{attachError}</span>
+            </div>
+          )}
+          {Object.values(fileValues).some(Boolean) && (
             <div className="mention-chips">
               {Object.values(fileValues)
-                .filter((f): f is WorkspaceFile => !!f)
+                .filter((f): f is FileMention => !!f)
                 .map((f) => (
                   <span className="chip" key={f.file_id} style={{ cursor: 'default' }}>
                     <FileText size={12} /> {f.relative_path}

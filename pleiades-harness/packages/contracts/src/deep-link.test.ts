@@ -46,6 +46,7 @@ describe('applyDeepLinkValues', () => {
     { name: 'prazo', label: 'Prazo', type: 'date', required: false },
     { name: 'urgencia', label: 'Urgência', type: 'select', required: false, options: ['baixa', 'alta'] },
     { name: 'anexo', label: 'Anexo', type: 'workspace_file', required: false },
+    { name: 'documento', label: 'Documento', type: 'file', required: false },
   ];
 
   it('aceita valores válidos e reporta parâmetro desconhecido', () => {
@@ -54,10 +55,13 @@ describe('applyDeepLinkValues', () => {
     expect(out.ignored).toEqual(['desconhecido']);
   });
 
-  it('NUNCA preenche campo de arquivo do projeto vindo de URL', () => {
-    const out = applyDeepLinkValues(fields, { anexo: '../../../etc/passwd' });
+  it('NUNCA preenche campo de arquivo vindo de URL — nos dois tipos', () => {
+    const out = applyDeepLinkValues(fields, {
+      anexo: '../../../etc/passwd',
+      documento: '/Users/alguem/.ssh/id_rsa',
+    });
     expect(out.values).toEqual({});
-    expect(out.ignored).toEqual(['anexo']);
+    expect(out.ignored).toEqual(['anexo', 'documento']);
   });
 
   it('exige que select esteja entre as opções declaradas', () => {

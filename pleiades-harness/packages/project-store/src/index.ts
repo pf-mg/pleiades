@@ -881,12 +881,12 @@ export class ProjectStore {
       PromptTemplate.parse({
         template_id: 'tpl_classificacao',
         title: 'Classificar documento recebido',
-        description: 'Classifica um documento do projeto em categorias periciais e extrai metadados básicos.',
+        description: 'Classifica um documento em categorias periciais e extrai metadados básicos.',
         area: 'Triagem',
         tags: ['classificação', 'documentos'],
         body: 'Você é um analista de triagem documental. Classifique o arquivo {{arquivo}} em uma das categorias: {{categorias}}.\n\nRetorne em Markdown:\n- **Categoria**\n- **Justificativa** (1 frase)\n- **Entidades citadas** (pessoas, empresas, CNPJs)\n- **Datas relevantes**',
         fields: [
-          { name: 'arquivo', label: 'Documento a classificar', type: 'workspace_file', required: true },
+          { name: 'arquivo', label: 'Documento a classificar', type: 'file', required: true },
           { name: 'categorias', label: 'Categorias possíveis', type: 'text', required: true, default_value: 'ofício, contrato, laudo, mídia, outros' },
         ],
         created_at: iso(-12 * DAY),

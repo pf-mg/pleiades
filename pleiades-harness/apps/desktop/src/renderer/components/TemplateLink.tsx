@@ -5,12 +5,12 @@
  * `template_id` direto do `store.json`. Aqui o usuário escolhe valores opcionais e leva
  * a URL pronta, mais o trecho HTML já escapado para colar em página de intranet ou slide.
  *
- * Campos `workspace_file` não aparecem: a invariante de segurança do deep link nunca os
+ * Campos de arquivo não aparecem: a invariante de segurança do deep link nunca os
  * preenche por URL, então oferecê-los aqui só produziria um link com aviso de ignorado.
  */
 import { useMemo, useState } from 'react';
 import { Check, Copy, Link2 } from 'lucide-react';
-import { buildTemplateDeepLink, type PromptTemplate } from '@pleiades/contracts';
+import { buildTemplateDeepLink, isFilePromptField, type PromptTemplate } from '@pleiades/contracts';
 import { effectiveFields } from './TemplateForm';
 import { useEscapeToClose } from './common';
 
@@ -45,8 +45,8 @@ export function TemplateLinkModal({
 }): JSX.Element {
   useEscapeToClose(onClose);
   const fields = useMemo(() => effectiveFields(tpl), [tpl]);
-  const linkable = fields.filter((f) => f.type !== 'workspace_file');
-  const fileFields = fields.filter((f) => f.type === 'workspace_file');
+  const linkable = fields.filter((f) => !isFilePromptField(f.type));
+  const fileFields = fields.filter((f) => isFilePromptField(f.type));
 
   const [values, setValues] = useState<Record<string, string>>({});
   const url = buildTemplateDeepLink(tpl.template_id, values);
