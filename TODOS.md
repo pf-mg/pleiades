@@ -61,7 +61,19 @@ spec, não reimplementar.
   `second-instance`, nunca envia automaticamente) e o assistente de criação
   CAPTEI/CO-STAR por meta-prompting. Fonte:
   [`feature-f2-biblioteca-de-prompts.md`](pleiades-harness/docs/feature-f2-biblioteca-de-prompts.md) §6–§7.
-- [ ] **F7 — Ferramentas, Fase 4 (biblioteca).** Existem 11 ferramentas de exemplo em
+- [ ] **F7 — Resolver `python3` no Windows (portabilidade das ferramentas Python).** Todos
+  os manifestos de exemplo declaram `"binaries": ["python3"]` e executam
+  `command: ["python3", "run.py"]`. No Windows esse nome só existe na instalação da
+  Microsoft Store; o instalador do python.org cria `python.exe` e `py.exe`. O diagnóstico
+  em [`tool-requirements.ts:21`](pleiades-harness/packages/project-store/src/tool-requirements.ts)
+  já cobre as extensões `.exe/.cmd/.bat` e os App Execution Aliases, mas a **execução**
+  falha do mesmo jeito. Escopo: resolver o interpretador por plataforma no spawn (aceitar
+  `python3` → `python` → `py -3`), ou permitir comando por plataforma no manifesto —
+  e acrescentar `ffmpeg` ao `INSTALL_HINTS`, hoje sem entrada (cai na dica genérica).
+  Afeta **todas** as ferramentas Python de exemplo, não uma em particular; levantado ao
+  implementar `transcrever_audio`, que documenta a limitação no README e falha com
+  mensagem explícita no Windows.
+- [ ] **F7 — Ferramentas, Fase 4 (biblioteca).** Existem 12 ferramentas de exemplo em
   `pleiades-harness/docs/examples/tools/`, mas nenhuma é **distribuída** com o app: falta
   decidir a composição da primeira onda e como ela chega ao usuário (embarcada,
   instalável, via bundle F9). Incluir a ferramenta `imagem_converter` — conversão de
