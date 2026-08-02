@@ -140,6 +140,13 @@ E é genérico por natureza: o recorte é o parecer que vai por e-mail, a seçã
 relatório, o resumo que se arquiva, o anexo de um laudo. A forma é a mesma — conclusão mais
 proveniência, num formato que se confere.
 
+> **Redefinição, após a análise dos usos reais**
+> ([`analise-usos-reais.md`](analise-usos-reais.md) §7): descrever isto como "extrair a conclusão
+> de uma conversa" estava estreito demais. Na prática, a peça publicável **já é o artefato** — o
+> PDF, a apresentação, o vídeo produzido. O que falta não é extrair conclusão; é **anexar ao
+> artefato a receita que o produziu**. A definição correta é **artefato + receita + autoria** — e
+> ela resolve de uma vez "como refaço isto?" e "como provo como isto foi feito?".
+
 **Veredito:** construir. Vale sozinho, e é a peça que torna qualquer publicação segura.
 
 ---
@@ -222,9 +229,19 @@ pessoas, no mesmo canal, vendo o que os outros produziram.
 Existe um caso solo imaginável — uma persona "revisora" checando o trabalho de uma persona
 "analista" — mas é especulativo, ninguém pediu, e resolveria um problema que talvez não exista.
 
-**Veredito: não construir.** Este é precisamente o pedaço que só se paga se o time adotar uma
-praça de verdade. Deixe para o dia em que isso for concreto — e note que, com 4.1–4.4 prontas,
-esse dia fica bem mais barato.
+**Veredito original: não construir.** Este seria o pedaço que só se paga se o time adotar uma
+praça de verdade.
+
+> **Revisão (2026-08-02).** O dia chegou antes do previsto. O usuário integra a Unidade de Gestão
+> Estratégica da PF em Minas Gerais, cujo time **recebe muitas demandas de transformação de
+> arquivos** e as discute hoje por Teams e WhatsApp. O pedido explícito inclui agentes que
+> respondem a partir de conhecimento OKF e de dados locais autorizados, **na ausência das
+> pessoas**. Isso é evidência direta, não hipótese.
+>
+> **4.5 sai de "adiado" e entra em "no caminho"** — sem virar prioridade sobre 4.1–4.4, que
+> continuam sendo suas fundações. O desenho de como fazer isso sem transformar a máquina de cada
+> um numa superfície de vazamento está em
+> [`agentes-nao-assistidos.md`](agentes-nao-assistidos.md).
 
 ---
 
@@ -236,7 +253,7 @@ esse dia fica bem mais barato.
 | 4.3 Identidade e autoria | Sim | **Muito** — assinatura de pacote; destrava F10 sem contas | ✅ Construir (nível 3 é reforço) |
 | 4.2 Recorte publicável | Sim | **Muito** — é o anexo de laudo; evolução do F5 | ✅ Construir |
 | 4.4 Caixa de entrada | Sim | Razoável — é a interface de 4.1 | ✅ Construir junto com 4.1 |
-| 4.5 Vários agentes no mesmo assunto | Sim | **Pouco** | ⏸️ Só quando houver praça de verdade |
+| 4.5 Vários agentes no mesmo assunto | Sim | **Pouco** | ▶️ Revisto — demanda real apareceu (ver 4.5) |
 
 **Quatro de cinco se pagam sozinhas.** É esse o argumento: nenhuma dessas quatro é uma aposta no
 Buzz. Todas são coisas que o harness deveria ter de qualquer forma, e que a análise do Buzz
@@ -274,6 +291,37 @@ composição do que já existe: um pacote de domínio (`pleiades-cyber` já prev
 para inteligência, resposta a incidentes e exame pericial") somado a um perfil de política mais
 estrito, com o nível 3 de proveniência ligado. Sem fork, sem edição separada, sem ramo de
 código. O harness já tem a máquina para ser aberto por padrão e reforçado sob demanda.
+
+---
+
+## 6A. O argumento que eu tinha subestimado: onde a conversa mora hoje
+
+Eu havia tratado a auto-hospedagem do Buzz como **custo** — mais um relay, mais um PostgreSQL,
+mais um Redis para a instituição operar. Faltava a outra metade da conta.
+
+A discussão do time hoje acontece em **Teams e WhatsApp**. Ou seja: o artefato passa por perfis de
+sigilo, permission gates e auditoria dentro do PLEIADES — e depois é anexado num grupo de
+mensagens, onde perde proveniência, perde autoria verificável, e passa a residir fora do domínio
+institucional.
+
+**A governança é rigorosa no meio do processo e evapora na ponta.** Isso é pior do que não ter
+governança, porque produz sensação de controle sem controle.
+
+Sob essa luz, "guardar tudo em base nossa" deixa de ser conforto e vira correção de uma brecha
+concreta — e é o argumento mais forte a favor do Buzz em toda esta análise. Duas ressalvas o
+mantêm como opção e não como plano:
+
+- **O Buzz tem doze dias de vida** (lançado em 21/07/2026). Apostar o fluxo de trabalho de uma
+  unidade da PF numa plataforma dessa idade é imprudente, por melhor que seja a ideia. E os
+  *gates de aprovação de workflow* — exatamente a peça que agentes não assistidos exigem — ainda
+  constam como "em andamento".
+- **O `pleiades-server` também não está pronto** para o papel: não tem modelo de usuário nem
+  canais. Nenhuma das duas praças existe hoje.
+
+Daí a recomendação prática: **há um ganho disponível antes de escolher praça alguma.** Um artefato
+que carrega receita e autoria já é melhor do que um arquivo solto no grupo — *mesmo enviado pelo
+mesmo WhatsApp de sempre*. Quem recebe passa a saber de onde veio, como foi feito e por quem, o
+que hoje se perde por completo. Isso não depende de decisão institucional nenhuma.
 
 ---
 
