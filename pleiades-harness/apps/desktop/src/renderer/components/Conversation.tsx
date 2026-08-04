@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { AlertTriangle, Bot, ChevronDown, ClipboardCopy, Eye, EyeOff, Folder, Forward, LayoutGrid, Pencil, Trash2} from 'lucide-react';
 import {
-  effectiveAllowedPaths,
+  effectiveAllowedZones,
+  isEndpointAllowed,
   SYSTEM_PERSONA_ANALISTA_ID,
   SYSTEM_PERSONA_ANALISTA_PUBLICOS_ID,
   TABULAR_DATA_EXTS,
@@ -13,7 +14,7 @@ import {
 } from '@pleiades/contracts';
 import { useActiveProject, useActiveSession, useApp } from '../store';
 import { getClient } from '../client';
-import { MODE_BY_PROVIDER, SECRECY_LABEL, fullTimestamp, isSmallModelForAnalysis, personaColorVar } from '../util';
+import { SECRECY_LABEL, fullTimestamp, isSmallModelForAnalysis, modeForEndpoint, personaColorVar } from '../util';
 import { PathPill, useEscapeToClose } from './common';
 import { Message } from './Message';
 import { Composer } from './Composer';
@@ -674,18 +675,22 @@ function PersonaHeaderChip({
     if (next) {
       // Alinha o modelo ao teto: usa o padrão da persona se permitido; se o modelo atual
       // ficou acima do teto, cai para o primeiro modelo disponível dentro da interseção.
-      const allowed = new Set(effectiveAllowedPaths([next.secrecy_ceiling, project?.secrecy_profile]));
+      // F16: gate por ENDPOINT — a custódia de um provedor OpenAI-compat é declarada nele.
+      const profiles = [next.secrecy_ceiling, project?.secrecy_profile];
       const preferred = next.default_model
-        ? models.find((m) => m.model_id === next.default_model && m.available && allowed.has(m.inference_path))
+        ? models.find((m) => m.model_id === next.default_model && m.available && isEndpointAllowed(m, profiles))
         : undefined;
-      const currentOk = allowed.has(session.inference_path);
-      const fallback = currentOk ? undefined : models.find((m) => m.available && allowed.has(m.inference_path));
+      // O modelo corrente só continua se o SEU endpoint passar no teto novo. Se ele sumiu do
+      // inventário não dá para atestar a custódia, então troca-se por um permitido (fail-closed).
+      const currentEndpoint = models.find((m) => m.model_id === session.model);
+      const currentOk = currentEndpoint ? isEndpointAllowed(currentEndpoint, profiles) : false;
+      const fallback = currentOk ? undefined : models.find((m) => m.available && isEndpointAllowed(m, profiles));
       const chosen = preferred ?? fallback;
       if (chosen) {
         patch.model = chosen.model_id;
         patch.provider = chosen.provider;
         patch.inference_path = chosen.inference_path;
-        patch.inference_policy = MODE_BY_PROVIDER[chosen.provider];
+        patch.inference_policy = modeForEndpoint(chosen);
       }
     }
     try {
@@ -746,7 +751,7 @@ function PersonaHeaderChip({
             </span>
           </button>
           {personas.map((p) => {
-            const compatible = effectiveAllowedPaths([p.secrecy_ceiling, project?.secrecy_profile]).length > 0;
+            const compatible = effectiveAllowedZones([p.secrecy_ceiling, project?.secrecy_profile]).length > 0;
             return (
               <button
                 key={p.persona_id}

@@ -13,14 +13,36 @@ export const CONTRACTS_VERSION = '0.1.0';
  * Inference paths & policy (§10A, RF-006, RF-017)
  * ──────────────────────────────────────────────────────────────────────────── */
 
-/** The four initial inference paths, with distinct streaming/offline/governance traits. */
+/**
+ * Eixo 1 — MECANISMO: por onde o tráfego trafega. NÃO expressa custódia (ver `TrustZone`).
+ *
+ * Até a F16 cada rota tinha exatamente uma custódia associada, e por isso a governança de
+ * sigilo pôde ser indexada por rota. `openai_compat` quebra essa coincidência — um mesmo
+ * mecanismo pode ter três custódias — o que separou os dois eixos em definitivo.
+ */
 export const InferencePath = z.enum([
-  'local_only', // Pi → Ollama direct. Streams. Offline. Not centrally governed.
+  'local_only', // Pi → Ollama/OpenAI-compat em loopback. Streams. Offline. Não governado centralmente.
   'pleiades_server', // App → PLEIADES Server → node. No streaming in MVP. Governed.
   'openshift_ai', // App → Red Hat OpenShift AI. Treated as remote institutional.
   'pi_provider', // Pi → external provider via /login. Streams. External.
+  'openai_compat', // F16 — App → servidor OpenAI-compat REMOTO configurado pelo usuário. Streams.
 ]);
 export type InferencePath = z.infer<typeof InferencePath>;
+
+/**
+ * Eixo 2 — CUSTÓDIA: até onde o conteúdo viaja, em termos de controle (F16 §4).
+ *
+ * `machine` é a única zona VERIFICADA (exige loopback, que por construção não sai do host);
+ * as demais são DECLARADAS pelo usuário, porque custódia não é inferível da rede — uma VPS
+ * sob controle do usuário tem IP público, e um PC na rede segmentada tem IP privado sem ser
+ * a máquina do usuário. Rede serve para corroborar e avisar, nunca para bloquear (F16 §6.5).
+ */
+export const TrustZone = z.enum([
+  'machine', // não sai desta máquina (loopback — verificado, não declarado)
+  'institutional', // sob controle institucional, fora do domínio físico do usuário
+  'external', // sem controle institucional algum (pode estar em outra jurisdição)
+]);
+export type TrustZone = z.infer<typeof TrustZone>;
 
 /** Per-project / per-thread inference policy mode (RF-017). */
 export const InferenceMode = z.enum([
@@ -71,6 +93,8 @@ export const ModelProvider = z.enum([
   'pleiades_server',
   'openshift_ai',
   'pi_authenticated_provider',
+  /** F16 — servidor OpenAI-compat REMOTO configurado pelo usuário. Em loopback usa-se `local`. */
+  'openai_compatible',
   'future_provider',
 ]);
 export type ModelProvider = z.infer<typeof ModelProvider>;
@@ -86,11 +110,24 @@ export const ModelRuntime = z.enum([
 export type ModelRuntime = z.infer<typeof ModelRuntime>;
 
 export const ModelEndpoint = z.object({
+  /**
+   * F16 §5.4: para provedores OpenAI-compat o id é `<provider_id>::<model_id_remoto>`, porque
+   * dois servidores podem servir um modelo de mesmo nome — resolver pelo nome nu roteava para
+   * o servidor errado, possivelmente um de ZONA MAIS PERMISSIVA. Rotas fixas mantêm o id nu.
+   */
   model_id: z.string(),
   display_name: z.string(),
   provider: ModelProvider,
   runtime: ModelRuntime,
   inference_path: InferencePath,
+  /**
+   * Custódia deste endpoint (F16 §4.1). Ausente nas rotas fixas, onde é constante e derivada
+   * por `zoneOfPath`; obrigatória na rota `openai_compat`, onde é declarada por provedor.
+   * Use sempre `zoneOf(endpoint)` em vez de ler este campo direto.
+   */
+  trust_zone: TrustZone.optional(),
+  /** Provedor OpenAI-compat configurado que serviu este modelo (F16 §5.1); ausente nas rotas fixas. */
+  provider_id: z.string().optional(),
   supports_streaming: z.boolean(),
   available: z.boolean(),
   /** Dual whitelist (RF-003): local sharing + central approval. */
@@ -873,6 +910,131 @@ export const ServiceStatus = z.enum([
 ]);
 export type ServiceStatus = z.infer<typeof ServiceStatus>;
 
+/**
+ * F16 §7 — estado de um provedor OpenAI-compat configurado. Um provedor desabilitado, fora
+ * do ar ou suspenso por troca de certificado aparece aqui com o motivo, mas NÃO contribui
+ * modelos selecionáveis.
+ */
+export const ProviderStatus = z.object({
+  provider_id: z.string(),
+  label: z.string(),
+  base_url: z.string(),
+  trust_zone: TrustZone,
+  state: ServiceStatus,
+  detail: z.string(),
+  model_count: z.number().int().nonnegative(),
+  /** Fato de rede exibido ao lado da zona declarada (corroboração, §6.5). */
+  is_loopback: z.boolean(),
+  /** Se a declaração de zona é coerente com a URL — só `machine` pode ser incoerente. */
+  zone_valid: z.boolean(),
+  uses_tls: z.boolean(),
+  cert_pinned: z.boolean(),
+  api_key_configured: z.boolean(),
+});
+export type ProviderStatus = z.infer<typeof ProviderStatus>;
+
+/**
+ * F16 §8.1 — provedor como o renderer o enxerga: a configuração SEM segredo, mais o estado
+ * apurado. O token nunca cruza o IPC; `api_key_configured` no status é o que a UI mostra.
+ */
+export const OpenAiProviderView = z.object({
+  id: z.string(),
+  label: z.string(),
+  base_url: z.string(),
+  trust_zone: TrustZone,
+  enabled: z.boolean(),
+  runtime: ModelRuntime,
+  tls_fingerprint: z.string().nullable(),
+  suspended_reason: z.string().nullable(),
+  declared_at: z.string(),
+  declared_zone_history: z.array(z.object({ zone: TrustZone, at: z.string() })),
+});
+export type OpenAiProviderView = z.infer<typeof OpenAiProviderView>;
+
+/** Dados que a UI envia ao criar/editar um provedor. `id` vazio significa "criar". */
+export const OpenAiProviderInput = z.object({
+  id: z.string(),
+  label: z.string().min(1),
+  base_url: z.string().min(1),
+  trust_zone: TrustZone,
+  enabled: z.boolean(),
+  runtime: ModelRuntime,
+  /** PEM do certificado a fixar (fluxo do §6.3); null mantém o atual. */
+  tls_cert_pem: z.string().nullable().default(null),
+  tls_fingerprint: z.string().nullable().default(null),
+});
+export type OpenAiProviderInput = z.infer<typeof OpenAiProviderInput>;
+
+/** Certificado apresentado por um servidor, para o usuário conferir antes de fixar. */
+export interface CertificateInfo {
+  fingerprint: string;
+  pem: string;
+  subject: string;
+  issuer: string;
+  validTo: string;
+}
+
+/**
+ * Natureza REAL do endereço (F16 §6.5). Serve para corroborar a zona declarada e avisar numa
+ * divergência — nunca para bloquear: uma VPS sob controle do usuário tem IP público, e um PC
+ * na rede segmentada tem IP privado sem ser a máquina dele.
+ */
+export type HostKind = 'loopback' | 'private' | 'public' | 'hostname';
+
+export function describeHost(baseUrl: string): { kind: HostKind; label: string } {
+  let host: string;
+  try {
+    host = new URL(baseUrl).hostname.toLowerCase();
+  } catch {
+    return { kind: 'hostname', label: 'endereço inválido' };
+  }
+  if (host.startsWith('[') && host.endsWith(']')) host = host.slice(1, -1);
+
+  if (host === 'localhost' || host === '::1' || host === '0:0:0:0:0:0:0:1' || host.startsWith('127.')) {
+    return { kind: 'loopback', label: 'loopback — não sai desta máquina' };
+  }
+  const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (v4) {
+    const [a, b] = [Number(v4[1]), Number(v4[2])];
+    const isPrivate =
+      a === 10 ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168) ||
+      (a === 169 && b === 254) || // link-local
+      (a === 100 && b >= 64 && b <= 127); // CGNAT
+    return isPrivate
+      ? { kind: 'private', label: 'IP privado (rede interna)' }
+      : { kind: 'public', label: 'IP público — alcançável pela internet' };
+  }
+  // IPv6 de uso local: fc00::/7 (ULA) e fe80::/10 (link-local).
+  if (/^f[cd][0-9a-f]{2}:/.test(host) || /^fe[89ab][0-9a-f]:/.test(host)) {
+    return { kind: 'private', label: 'IPv6 de uso local (rede interna)' };
+  }
+  if (/^[0-9a-f:]+$/.test(host) && host.includes(':')) {
+    return { kind: 'public', label: 'IPv6 público — alcançável pela internet' };
+  }
+  return { kind: 'hostname', label: 'nome de host — o destino depende do DNS' };
+}
+
+/**
+ * Divergência entre a zona declarada e o que o endereço de fato é. Devolve o aviso ou `null`.
+ * É AVISO, não bloqueio (§6.5) — a única recusa dura é `machine` fora do loopback, tratada na
+ * validação da configuração.
+ */
+export function zoneCorroborationWarning(baseUrl: string, zone: TrustZone): string | null {
+  const { kind } = describeHost(baseUrl);
+  if (zone === 'institutional' && kind === 'public') {
+    return 'Você declarou custódia institucional, mas este é um endereço público. Confirme que a máquina é mesmo administrada pela sua instituição.';
+  }
+  if (zone === 'external' && kind === 'loopback') {
+    return 'Você declarou custódia externa para um endereço desta máquina. Se o servidor é seu e roda aqui, "Só esta máquina" descreve melhor o destino.';
+  }
+  if (zone === 'institutional' && kind === 'hostname') {
+    return 'O destino é um nome de host: para onde ele resolve depende do DNS. Confirme que aponta para a máquina institucional que você espera.';
+  }
+  return null;
+}
+
 export const SystemStatus = z.object({
   node: z.object({
     state: ServiceStatus,
@@ -888,7 +1050,8 @@ export const SystemStatus = z.object({
   }),
   openshift_ai: z.object({ state: ServiceStatus, detail: z.string() }),
   ollama: z.object({ state: ServiceStatus, secure: z.boolean(), detail: z.string() }),
-  lm_studio: z.object({ state: ServiceStatus, secure: z.boolean(), detail: z.string() }),
+  /** F16 §7 — um item por provedor OpenAI-compat configurado. */
+  providers: z.array(ProviderStatus).default([]),
   pi: z.object({ state: ServiceStatus, detail: z.string() }),
   offline: z.boolean(),
 });
@@ -1121,29 +1284,117 @@ export function buildSystemPersonas(now: string): Persona[] {
 export const SYSTEM_PERSONA_IDS = [SYSTEM_PERSONA_ANALISTA_ID, SYSTEM_PERSONA_ANALISTA_PUBLICOS_ID] as const;
 
 /**
- * Caminhos de inferência que cada perfil de sigilo permite. `SecrecyProfile` não tem
- * ordem total (F1 §7), então a governança opera sobre CONJUNTOS: a política efetiva é a
- * interseção persona ∩ projeto ∩ central. O caminho local é permitido em todos os perfis
- * por ser o mais restritivo possível (conteúdo nunca sai da máquina).
+ * Custódias que cada perfil de sigilo permite (F16 §4.2). `SecrecyProfile` não tem ordem
+ * total (F1 §7), então a governança opera sobre CONJUNTOS: a política efetiva é a interseção
+ * persona ∩ projeto ∩ central. A zona `machine` é permitida em todos os perfis por ser a mais
+ * restritiva possível (o conteúdo nunca sai da máquina).
+ *
+ * Esta tabela substitui a antiga `SECRECY_ALLOWED_PATHS` e é ISOMÓRFICA a ela para as quatro
+ * rotas que já existiam — propriedade travada por teste em `secrecy-zones.test.ts`. A única
+ * expressividade nova é a zona declarada dos provedores OpenAI-compat.
  */
-export const SECRECY_ALLOWED_PATHS: Record<SecrecyProfile, readonly InferencePath[]> = {
-  local_strict: ['local_only'],
-  institutional_internal: ['local_only', 'pleiades_server', 'openshift_ai'],
-  pi_subscriptions_allowed: ['local_only', 'pleiades_server', 'openshift_ai', 'pi_provider'],
-  mixed_controlled: ['local_only', 'pleiades_server', 'openshift_ai', 'pi_provider'],
+export const SECRECY_ALLOWED_ZONES: Record<SecrecyProfile, readonly TrustZone[]> = {
+  local_strict: ['machine'],
+  institutional_internal: ['machine', 'institutional'],
+  pi_subscriptions_allowed: ['machine', 'institutional', 'external'],
+  mixed_controlled: ['machine', 'institutional', 'external'],
 };
 
-/** Interseção dos caminhos permitidos pelos perfis dados (nulos/indefinidos são ignorados). */
+/**
+ * Custódia constante das rotas de mecanismo fixo. `openai_compat` retorna `null` porque sua
+ * zona é declarada por provedor e só se conhece no endpoint — use `zoneOf`.
+ */
+export function zoneOfPath(path: InferencePath): TrustZone | null {
+  switch (path) {
+    case 'local_only':
+      return 'machine';
+    case 'pleiades_server':
+      return 'institutional';
+    case 'openshift_ai':
+      return 'institutional';
+    case 'pi_provider':
+      return 'external';
+    case 'openai_compat':
+      return null;
+  }
+}
+
+/** Custódia efetiva de um endpoint: a declarada, ou a constante da rota. */
+export function zoneOf(
+  endpoint: Pick<ModelEndpoint, 'inference_path'> & { trust_zone?: TrustZone },
+): TrustZone | null {
+  return endpoint.trust_zone ?? zoneOfPath(endpoint.inference_path);
+}
+
+/** Interseção das custódias permitidas pelos perfis dados (nulos/indefinidos são ignorados). */
+export function effectiveAllowedZones(
+  profiles: (SecrecyProfile | null | undefined)[],
+): TrustZone[] {
+  let allowed: readonly TrustZone[] = TrustZone.options;
+  for (const profile of profiles) {
+    if (!profile) continue;
+    const set = new Set(SECRECY_ALLOWED_ZONES[profile]);
+    allowed = allowed.filter((z) => set.has(z));
+  }
+  return [...allowed];
+}
+
+/**
+ * Gate de governança para um modelo concreto — a checagem correta a partir da F16, porque só
+ * o endpoint conhece a custódia de um provedor OpenAI-compat.
+ *
+ * Fail-closed: endpoint cuja zona não se pode determinar (rota `openai_compat` sem
+ * `trust_zone` declarada) é BLOQUEADO, nunca liberado por omissão.
+ */
+export function isEndpointAllowed(
+  endpoint: Pick<ModelEndpoint, 'inference_path'> & { trust_zone?: TrustZone },
+  profiles: (SecrecyProfile | null | undefined)[],
+): boolean {
+  const zone = zoneOf(endpoint);
+  if (zone === null) return false;
+  return effectiveAllowedZones(profiles).includes(zone);
+}
+
+/**
+ * Modo de política de inferência implicado por um endpoint (F16 §8.3).
+ *
+ * Antes da F16 bastava mapear `ModelProvider → InferenceMode`, porque provedor e custódia
+ * andavam juntos. Um provedor OpenAI-compat quebra isso: o mesmo provedor pode ser
+ * institucional ou externo, então o modo tem de sair da ZONA.
+ *
+ * `InferenceMode` é hoje um quase-duplicado do eixo de custódia (questão em aberto §11.1 do
+ * spec) — daí o mapeamento institucional → `openshift_ai_allowed` ser aproximado: é o modo
+ * "institucional remoto" que existe. Consolidar os dois enums é migração de dado persistido
+ * em sessões e projetos, deliberadamente fora do escopo da F16.
+ */
+export function modeForZone(zone: TrustZone): InferenceMode {
+  switch (zone) {
+    case 'machine':
+      return 'local_only';
+    case 'institutional':
+      return 'openshift_ai_allowed';
+    case 'external':
+      return 'pi_authenticated_providers_allowed';
+  }
+}
+
+/**
+ * Rotas de custódia constante permitidas pelos perfis dados.
+ *
+ * DELIBERADAMENTE não inclui `openai_compat`: a zona daquela rota varia por provedor, então
+ * responder no eixo do mecanismo seria uma resposta grosseira usada como portão — exatamente
+ * o buraco de governança que a F16 fecha. Para decidir sobre um modelo concreto use
+ * `isEndpointAllowed`; esta função serve a UI que lista rotas e aos pontos que ainda não têm
+ * o endpoint em mãos (onde o efeito é fail-closed: cai para o local).
+ */
 export function effectiveAllowedPaths(
   profiles: (SecrecyProfile | null | undefined)[],
 ): InferencePath[] {
-  let allowed: readonly InferencePath[] = InferencePath.options;
-  for (const profile of profiles) {
-    if (!profile) continue;
-    const set = new Set(SECRECY_ALLOWED_PATHS[profile]);
-    allowed = allowed.filter((p) => set.has(p));
-  }
-  return [...allowed];
+  const zones = new Set(effectiveAllowedZones(profiles));
+  return InferencePath.options.filter((p) => {
+    const zone = zoneOfPath(p);
+    return zone !== null && zones.has(zone);
+  });
 }
 
 /**
@@ -2343,10 +2594,6 @@ export interface AppSettings {
   analysisSampleLimit: number;
   /** F4 — timeout, em segundos, de cada consulta SQL somente-leitura. */
   analysisTimeoutSeconds: number;
-  /** LM Studio — URL base do servidor local (API OpenAI-compat). */
-  lmStudioUrl: string;
-  /** LM Studio — se um token de API está configurado (status only — o token nunca é exposto). */
-  lmStudioTokenConfigured: boolean;
 }
 
 /**
@@ -2395,16 +2642,22 @@ export interface PleiadesClient {
   saveServerConfig(apiUrl: string, nodeToken: string, adminToken: string): Promise<void>;
   /** Unauthenticated `GET /health` probe against a candidate URL — used by the Settings UI's "Testar" button. */
   testServerConnection(apiUrl: string): Promise<{ ok: boolean; detail: string }>;
+
+  /* F16 — provedores OpenAI-compat configuráveis (§8.1). Segredos nunca cruzam o IPC. */
+  /** Provedores configurados, sem segredos. O estado apurado vem em `SystemStatus.providers`. */
+  listProviders(): Promise<OpenAiProviderView[]>;
   /**
-   * Reconfigures the LM Studio local runtime (URL + optional API token). The token is
-   * write-only: pass `null` to keep the current one, `''` to clear it. Returns merged settings.
+   * Cria (id vazio) ou atualiza um provedor. Token write-only: `null` mantém o atual, `''`
+   * remove, string não vazia substitui. Rejeita se a zona declarada for incompatível com a URL.
    */
-  saveLmStudioConfig(baseUrl: string, apiKey: string | null): Promise<AppSettings>;
-  /**
-   * Probe `/v1/models` on a candidate LM Studio URL — the Settings UI's "Testar" button.
-   * Uses the given apiKey when non-null; otherwise falls back to the stored token.
-   */
-  testLmStudioConnection(baseUrl: string, apiKey: string | null): Promise<{ ok: boolean; detail: string }>;
+  saveProvider(input: OpenAiProviderInput, apiKey: string | null): Promise<OpenAiProviderView[]>;
+  removeProvider(providerId: string): Promise<OpenAiProviderView[]>;
+  /** Sonda uma configuração candidata sem gravá-la — o botão "Testar". */
+  testProvider(input: OpenAiProviderInput, apiKey: string | null): Promise<{ ok: boolean; detail: string }>;
+  /** Lê o certificado do servidor para o usuário conferir o fingerprint antes de fixá-lo. */
+  inspectProviderCertificate(baseUrl: string): Promise<CertificateInfo>;
+  /** Reativa um provedor suspenso, opcionalmente fixando o certificado novo. */
+  resumeProvider(providerId: string, tlsCertPem: string | null, tlsFingerprint: string | null): Promise<OpenAiProviderView[]>;
   /** Forces a fresh registration/heartbeat attempt against the configured PLEIADES Server. */
   reconnectServer(): Promise<void>;
 

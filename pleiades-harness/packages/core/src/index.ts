@@ -31,6 +31,9 @@ export const PATH_TRAITS: Record<
   pleiades_server: { label: 'PLEIADES Server', streams: false, offline: false, governed: true, external: false },
   openshift_ai: { label: 'OpenShift AI', streams: false, offline: false, governed: true, external: false },
   pi_provider: { label: 'Provedor Pi', streams: true, offline: false, governed: false, external: true },
+  // F16: `external` aqui é indicativo — a custódia real de um provedor OpenAI-compat é a zona
+  // declarada (`zoneOf`), não uma constante da rota. Use zoneOf para qualquer decisão.
+  openai_compat: { label: 'Servidor OpenAI-compat', streams: true, offline: false, governed: false, external: false },
 };
 
 export class ModelInventory {
@@ -79,6 +82,40 @@ function seedModels(): ModelEndpoint[] {
     m('openai-codex/gpt-5.5', 'openai-codex · gpt-5.5', 'pi_authenticated_provider', 'pleiades', { stream: true, shared: true, approved: true, ctx: 200000, caps: ['chat', 'tools', 'vision'], external: true }),
     m('openai-codex/gpt-5.4', 'openai-codex · gpt-5.4', 'pi_authenticated_provider', 'pleiades', { stream: true, shared: true, approved: true, ctx: 200000, caps: ['chat', 'tools', 'vision'], external: true }),
     m('openai-codex/gpt-5.4-mini', 'openai-codex · gpt-5.4-mini', 'pi_authenticated_provider', 'pleiades', { stream: true, shared: true, approved: true, ctx: 128000, caps: ['chat', 'tools'], external: true }),
+    // F16 — modelos servidos por um provedor OpenAI-compat configurado (id com namespace,
+    // custódia declarada). Sob um projeto `local_strict` estes têm de aparecer bloqueados.
+    {
+      model_id: 'lab-inferencia::llama-3.3-70b',
+      display_name: 'llama-3.3-70b · Laboratório · vLLM',
+      provider: 'openai_compatible',
+      runtime: 'vllm',
+      inference_path: 'openai_compat',
+      trust_zone: 'institutional',
+      provider_id: 'lab-inferencia',
+      supports_streaming: true,
+      available: true,
+      shared_locally: false,
+      approved_centrally: false,
+      blocked_reason: null,
+      context_window: 65536,
+      capabilities: ['chat', 'tools'],
+    },
+    {
+      model_id: 'lab-inferencia::qwen2.5:14b',
+      display_name: 'qwen2.5:14b · Laboratório · vLLM',
+      provider: 'openai_compatible',
+      runtime: 'vllm',
+      inference_path: 'openai_compat',
+      trust_zone: 'institutional',
+      provider_id: 'lab-inferencia',
+      supports_streaming: true,
+      available: true,
+      shared_locally: false,
+      approved_centrally: false,
+      blocked_reason: null,
+      context_window: 32768,
+      capabilities: ['chat'],
+    },
   ];
 }
 
@@ -119,7 +156,8 @@ export function seedSystemStatus(): SystemStatus {
     },
     openshift_ai: { state: 'unavailable', detail: 'Endpoint institucional não configurado' },
     ollama: { state: 'active', secure: true, detail: 'localhost:11434 · 6 modelos · origem verificada' },
-    lm_studio: { state: 'unconfigured', secure: false, detail: 'LM Studio não detectado em localhost:1234' },
+    // F16 — o mock não configura provedores; o preview web exercita a lista vazia.
+    providers: [],
     pi: { state: 'active', detail: 'Harness Pi ativo (RPC JSONL)' },
     offline: false,
   };

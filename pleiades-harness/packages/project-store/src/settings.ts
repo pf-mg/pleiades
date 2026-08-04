@@ -6,8 +6,36 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import type { PromptInjectionMode } from '@pleiades/contracts';
+import type { ModelRuntime, PromptInjectionMode, TrustZone } from '@pleiades/contracts';
 import { dataDir } from './json-store.js';
+
+/**
+ * F16 §5.1 — um servidor com API compatível com OpenAI configurado pelo usuário.
+ *
+ * NÃO guarda o token: segredos vivem no cofre do main (`providerSecrets.ts`, cifrado com o
+ * safeStorage do Electron) e são indexados pelo `id` deste registro. Este arquivo pode ser
+ * lido, copiado e versionado sem vazar credencial.
+ */
+export interface OpenAiProviderConfig {
+  id: string;
+  label: string;
+  /** IP/host e porta vão embutidos aqui (ex.: `https://192.0.2.10:8000`). */
+  baseUrl: string;
+  /** Custódia DECLARADA pelo usuário. `machine` só é aceita em loopback (F16 §6.2). */
+  trustZone: TrustZone;
+  enabled: boolean;
+  runtime: ModelRuntime;
+  /** Certificado fixado (PEM) para CA própria/self-signed — vira CA da conexão (§6.3). */
+  tlsCertPem?: string | null;
+  /** Fingerprint SHA-256 do certificado fixado, exibido ao usuário para conferência. */
+  tlsFingerprint?: string | null;
+  /** Suspenso automaticamente quando o certificado muda; exige reconfirmação (§6.3). */
+  suspendedReason?: string | null;
+  /** Atestação (§6.4): quando a zona vigente foi declarada. */
+  declaredAt: string;
+  /** Trilha de auditoria das declarações de zona — nunca reescrita, só acrescida. */
+  declaredZoneHistory: { zone: TrustZone; at: string }[];
+}
 
 export interface HarnessSettings {
   apiUrl?: string;
@@ -18,10 +46,15 @@ export interface HarnessSettings {
   applicationId?: string;
   nodeId?: string;
   ollamaUrl?: string;
-  /** LM Studio (runtime local, API OpenAI-compat) — URL base do servidor. */
+  /**
+   * @deprecated F16 — migrado para `openAiProviders` no primeiro boot (ver
+   * `migrateLmStudioProvider`). Mantido só para a leitura da migração.
+   */
   lmStudioUrl?: string;
-  /** LM Studio — token de API opcional (o servidor pode exigir autenticação). Segredo: mesmo MVP dos demais. */
+  /** @deprecated F16 — o token migra para o cofre cifrado; o campo é apagado na migração. */
   lmStudioApiKey?: string;
+  /** F16 — servidores OpenAI-compat configurados pelo usuário. Sem segredos (ver o tipo). */
+  openAiProviders?: OpenAiProviderConfig[];
   /** Max seconds to wait for a Pi turn before aborting (UI-editable). */
   piTimeoutSeconds?: number;
   /** F4 — teto de linhas do artefato (tabela) por consulta (UI-editable). */
@@ -83,6 +116,116 @@ export function loadSettings(): HarnessSettings {
     lmStudioApiKey: process.env.LMSTUDIO_API_KEY || onDisk.lmStudioApiKey,
     promptInjectionMode: isPromptInjectionMode(envInjection) ? envInjection : onDisk.promptInjectionMode,
   };
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
+ * F16 — registro de provedores OpenAI-compat
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+/** Id do provedor herdado da configuração singleton do LM Studio (F16 §5.2). */
+export const LMSTUDIO_MIGRATED_PROVIDER_ID = 'lmstudio-migrado';
+
+export function newProviderId(label: string): string {
+  const slug = label
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 24);
+  return `${slug || 'provedor'}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+/**
+ * Migração do LM Studio singleton para a lista (F16 §5.2). Idempotente: só roda enquanto
+ * `openAiProviders` for `undefined` no disco, e a URL herdada é sempre de loopback, então a
+ * zona `machine` é válida e verificada — o comportamento observável não muda.
+ *
+ * Devolve o token legado para o chamador movê-lo ao cofre cifrado; este módulo nunca grava
+ * segredo.
+ */
+export function migrateLmStudioProvider(
+  settings: HarnessSettings,
+  now: string,
+): { providers: OpenAiProviderConfig[]; legacyApiKey: string | null; migrated: boolean } {
+  if (settings.openAiProviders !== undefined) {
+    return { providers: settings.openAiProviders, legacyApiKey: null, migrated: false };
+  }
+  const baseUrl = settings.lmStudioUrl?.trim() || 'http://127.0.0.1:1234';
+  const provider: OpenAiProviderConfig = {
+    id: LMSTUDIO_MIGRATED_PROVIDER_ID,
+    label: 'LM Studio (local)',
+    baseUrl,
+    trustZone: 'machine',
+    enabled: true,
+    runtime: 'lm_studio',
+    tlsCertPem: null,
+    tlsFingerprint: null,
+    suspendedReason: null,
+    declaredAt: now,
+    declaredZoneHistory: [{ zone: 'machine', at: now }],
+  };
+  return {
+    providers: [provider],
+    legacyApiKey: settings.lmStudioApiKey?.trim() || null,
+    migrated: true,
+  };
+}
+
+/** Grava a lista e apaga em definitivo os campos singleton do LM Studio. */
+export function saveProviders(providers: OpenAiProviderConfig[]): HarnessSettings {
+  const next = saveSettings({ openAiProviders: providers });
+  if (next.lmStudioUrl !== undefined || next.lmStudioApiKey !== undefined) {
+    return deleteSettingsKeys(['lmStudioUrl', 'lmStudioApiKey']);
+  }
+  return next;
+}
+
+/**
+ * Insere ou atualiza um provedor, mantendo a trilha de declarações de zona (§6.4).
+ *
+ * A trilha só é ACRESCIDA — trocar a zona não reescreve o passado, porque é justamente sob a
+ * classificação antiga que o conteúdo já enviado foi enviado. Rebaixar zona (ex.: external →
+ * institutional) não retroage a sessões existentes (invariante 3 do §6.2).
+ */
+export function upsertProvider(
+  providers: OpenAiProviderConfig[],
+  next: OpenAiProviderConfig,
+  now: string,
+): OpenAiProviderConfig[] {
+  const previous = providers.find((p) => p.id === next.id);
+  if (!previous) return [...providers, next];
+  const zoneChanged = previous.trustZone !== next.trustZone;
+  const merged: OpenAiProviderConfig = {
+    ...next,
+    declaredAt: zoneChanged ? now : previous.declaredAt,
+    declaredZoneHistory: zoneChanged
+      ? [...previous.declaredZoneHistory, { zone: next.trustZone, at: now }]
+      : previous.declaredZoneHistory,
+  };
+  return providers.map((p) => (p.id === next.id ? merged : p));
+}
+
+export function removeProvider(
+  providers: OpenAiProviderConfig[],
+  id: string,
+): OpenAiProviderConfig[] {
+  return providers.filter((p) => p.id !== id);
+}
+
+/** Remove chaves do arquivo (o spread de `saveSettings` não consegue apagar). */
+export function deleteSettingsKeys(keys: (keyof HarnessSettings)[]): HarnessSettings {
+  const dir = dataDir();
+  fs.mkdirSync(dir, { recursive: true });
+  let current: HarnessSettings = {};
+  try {
+    current = JSON.parse(fs.readFileSync(file(), 'utf8')) as HarnessSettings;
+  } catch {
+    /* none */
+  }
+  for (const key of keys) delete current[key];
+  fs.writeFileSync(file(), JSON.stringify(current, null, 2), 'utf8');
+  return current;
 }
 
 export function saveSettings(patch: Partial<HarnessSettings>): HarnessSettings {

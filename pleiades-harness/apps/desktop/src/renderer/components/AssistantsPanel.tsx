@@ -11,7 +11,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Bot, Copy, Download, Eye, Lock, MessageSquarePlus, Pencil, Plus, Trash2, Upload } from 'lucide-react';
 import {
   PERSONA_COLORS,
-  effectiveAllowedPaths,
+  isEndpointAllowed,
   serializePersonas,
   type ModelEndpoint,
   type Persona,
@@ -472,11 +472,11 @@ function PersonaEditorModal({
   const [skillIds, setSkillIds] = useState<string[]>(draft.enabled_skill_ids ?? []);
   const [busy, setBusy] = useState(false);
 
-  // Modelos elegíveis como padrão: apenas rotas dentro do teto de sigilo escolhido.
-  const allowedPaths = useMemo(() => new Set(effectiveAllowedPaths([ceiling])), [ceiling]);
+  // Modelos elegíveis como padrão: apenas os endpoints dentro do teto de sigilo escolhido.
+  // F16: por endpoint, porque a custódia de um provedor OpenAI-compat é declarada nele.
   const eligibleModels = useMemo(
-    () => models.filter((m) => allowedPaths.has(m.inference_path)),
-    [models, allowedPaths],
+    () => models.filter((m) => isEndpointAllowed(m, [ceiling])),
+    [models, ceiling],
   );
   const defaultModelBlocked = !!defaultModel && !eligibleModels.some((m) => m.model_id === defaultModel);
 

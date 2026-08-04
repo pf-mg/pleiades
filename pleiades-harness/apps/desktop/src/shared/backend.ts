@@ -54,6 +54,10 @@ import {
   type SystemStatus,
   type WorkspaceFile,
   type WorkspaceFileContent,
+  describeHost,
+  type CertificateInfo,
+  type OpenAiProviderInput,
+  type OpenAiProviderView,
 } from '@pleiades/contracts';
 import { ModelInventory, seedSystemStatus } from '@pleiades/core';
 import { HarnessAdapter } from '@pleiades/harness-adapter';
@@ -69,6 +73,76 @@ export function createBackend(): Backend {
   const inventory = new ModelInventory();
   const adapter = new HarnessAdapter();
   const status: SystemStatus = seedSystemStatus();
+
+  /**
+   * F16 — provedores do preview. Dois exemplos deliberadamente contrastantes: um loopback com
+   * custódia `machine` e um remoto `institutional`, para a UI de zona ficar exercitada.
+   */
+  const mockProviders: OpenAiProviderView[] = [
+    {
+      id: 'lmstudio-migrado',
+      label: 'LM Studio (local)',
+      base_url: 'http://127.0.0.1:1234',
+      trust_zone: 'machine',
+      enabled: true,
+      runtime: 'lm_studio',
+      tls_fingerprint: null,
+      suspended_reason: null,
+      declared_at: '2026-08-04T10:00:00.000Z',
+      declared_zone_history: [{ zone: 'machine', at: '2026-08-04T10:00:00.000Z' }],
+    },
+    {
+      id: 'lab-inferencia',
+      label: 'Laboratório · vLLM',
+      base_url: 'https://192.0.2.10:8000',
+      trust_zone: 'institutional',
+      enabled: true,
+      runtime: 'vllm',
+      tls_fingerprint: 'A1:B2:C3:D4:E5:F6:07:18:29:3A:4B:5C:6D:7E:8F:90:A1:B2:C3:D4:E5:F6:07:18:29:3A:4B:5C:6D:7E:8F:90',
+      suspended_reason: null,
+      declared_at: '2026-08-04T10:00:00.000Z',
+      declared_zone_history: [{ zone: 'machine', at: '2026-08-03T09:00:00.000Z' }, { zone: 'institutional', at: '2026-08-04T10:00:00.000Z' }],
+    },
+    {
+      // Terceiro estado exercitado pelo preview: suspenso por troca de certificado. O
+      // fingerprint fixado aqui é DIFERENTE do que o mock devolve em
+      // `inspectProviderCertificate`, então o fluxo de reativação mostra o aviso de
+      // divergência — que é justamente o que o §6.3 quer que o usuário veja.
+      id: 'vps-externa',
+      label: 'VPS · llama.cpp',
+      base_url: 'https://203.0.113.9:8443',
+      trust_zone: 'external',
+      enabled: true,
+      runtime: 'llama_cpp',
+      tls_fingerprint: '11:22:33:44:55:66:77:88:99:00:AA:BB:CC:DD:EE:FF:11:22:33:44:55:66:77:88:99:00:AA:BB:CC:DD:EE:FF',
+      suspended_reason:
+        'Certificado do servidor não confere com o fixado. O provedor foi suspenso: a máquina do outro lado pode não ser a que você declarou.',
+      declared_at: '2026-08-02T08:00:00.000Z',
+      declared_zone_history: [{ zone: 'external', at: '2026-08-02T08:00:00.000Z' }],
+    },
+  ];
+  const mockProviderKeys = new Set<string>(['lab-inferencia']);
+
+  /** Reflete a lista de provedores no painel de status (o preview não vai à rede). */
+  function syncProviderStatuses(): void {
+    status.providers = mockProviders.map((p) => ({
+      provider_id: p.id,
+      label: p.label,
+      base_url: p.base_url,
+      trust_zone: p.trust_zone,
+      state: !p.enabled ? 'unconfigured' : p.suspended_reason ? 'blocked' : 'unavailable',
+      detail: !p.enabled
+        ? 'Desabilitado'
+        : p.suspended_reason ?? `Sem resposta em ${p.base_url} (preview do navegador)`,
+      model_count: 0,
+      is_loopback: describeHost(p.base_url).kind === 'loopback',
+      zone_valid: true,
+      uses_tls: p.base_url.startsWith('https:'),
+      cert_pinned: !!p.tls_fingerprint,
+      api_key_configured: mockProviderKeys.has(p.id),
+    }));
+  }
+
   const mockSettings: AppSettings = {
     piTimeoutSeconds: 300,
     openRouterKeyConfigured: false,
@@ -78,8 +152,6 @@ export function createBackend(): Backend {
     analysisTimeoutSeconds: 30,
     promptInjectionMode: 'block_high',
     promptInjectionMandatoryForLocalStrict: true,
-    lmStudioUrl: 'http://127.0.0.1:1234',
-    lmStudioTokenConfigured: false,
   };
   let mockGlobalInstructions = '';
   const mockProjectInstructions = new Map<string, string>();
@@ -310,6 +382,9 @@ export function createBackend(): Backend {
     store.pushAudit('routine.finish', `Rotina "${routine.name}" concluída: ${parts.join(' · ')}`, failed > 0 ? 'warning' : 'notice');
   }
 
+  // F16 — reflete os provedores de exemplo no painel de status já na abertura.
+  syncProviderStatuses();
+
   return {
     async getSystemStatus(): Promise<SystemStatus> {
       return structuredClone(status);
@@ -366,27 +441,84 @@ export function createBackend(): Backend {
       if (nodeToken.trim()) status.server.node_token_configured = true;
       if (adminToken.trim()) status.server.admin_token_configured = true;
     },
-    async saveLmStudioConfig(baseUrl: string, apiKey: string | null): Promise<AppSettings> {
-      mockSettings.lmStudioUrl = baseUrl.trim() || 'http://127.0.0.1:1234';
-      if (apiKey !== null) mockSettings.lmStudioTokenConfigured = !!apiKey.trim();
-      status.lm_studio.detail = `LM Studio não detectado em ${mockSettings.lmStudioUrl} (preview)`;
-      return { ...mockSettings };
+    /* F16 — provedores no mock: em memória, para o preview web exercitar a UI de configuração. */
+    async listProviders(): Promise<OpenAiProviderView[]> {
+      return mockProviders.map((p) => ({ ...p }));
     },
-    async testLmStudioConnection(baseUrl: string, apiKey: string | null): Promise<{ ok: boolean; detail: string }> {
-      // Browser-preview fallback: real `fetch` (subject to CORS — the Electron backend
-      // does a raw Node request with no such restriction).
-      try {
-        const headers: Record<string, string> = apiKey?.trim() ? { Authorization: `Bearer ${apiKey.trim()}` } : {};
-        const res = await fetch(`${baseUrl.trim().replace(/\/$/, '')}/v1/models`, { headers });
-        if (res.status === 401 || res.status === 403) return { ok: false, detail: 'token de API exigido ou inválido' };
-        if (!res.ok) return { ok: false, detail: `HTTP ${res.status}` };
-        const body = (await res.json()) as { data?: unknown[] };
-        return Array.isArray(body.data)
-          ? { ok: true, detail: `${body.data.length} modelo(s) disponível(is)` }
-          : { ok: false, detail: 'Resposta inesperada' };
-      } catch (err) {
-        return { ok: false, detail: (err as Error).message };
+    async saveProvider(input: OpenAiProviderInput, apiKey: string | null): Promise<OpenAiProviderView[]> {
+      // Mesma recusa dura do backend real: `machine` exige loopback (F16 §6.2).
+      const host = describeHost(input.base_url.trim());
+      if (input.trust_zone === 'machine' && host.kind !== 'loopback') {
+        throw new Error(
+          'A zona "Só esta máquina" exige um endereço de loopback (127.0.0.1, ::1 ou localhost). Para uma máquina remota, declare "Institucional interno" ou "Externo".',
+        );
       }
+      const now = new Date().toISOString();
+      const id = input.id.trim() || `prov-${Math.random().toString(36).slice(2, 8)}`;
+      const existing = mockProviders.find((p) => p.id === id);
+      const zoneChanged = !!existing && existing.trust_zone !== input.trust_zone;
+      const next: OpenAiProviderView = {
+        id,
+        label: input.label.trim(),
+        base_url: input.base_url.trim(),
+        trust_zone: input.trust_zone,
+        enabled: input.enabled,
+        runtime: input.runtime,
+        tls_fingerprint: input.tls_fingerprint ?? existing?.tls_fingerprint ?? null,
+        suspended_reason: null,
+        declared_at: zoneChanged || !existing ? now : existing.declared_at,
+        declared_zone_history: existing
+          ? zoneChanged
+            ? [...existing.declared_zone_history, { zone: input.trust_zone, at: now }]
+            : existing.declared_zone_history
+          : [{ zone: input.trust_zone, at: now }],
+      };
+      if (existing) mockProviders.splice(mockProviders.indexOf(existing), 1, next);
+      else mockProviders.push(next);
+      if (apiKey !== null) {
+        if (apiKey.trim()) mockProviderKeys.add(id);
+        else mockProviderKeys.delete(id);
+      }
+      syncProviderStatuses();
+      return mockProviders.map((p) => ({ ...p }));
+    },
+    async removeProvider(providerId: string): Promise<OpenAiProviderView[]> {
+      const at = mockProviders.findIndex((p) => p.id === providerId);
+      if (at >= 0) mockProviders.splice(at, 1);
+      mockProviderKeys.delete(providerId);
+      syncProviderStatuses();
+      return mockProviders.map((p) => ({ ...p }));
+    },
+    async testProvider(input: OpenAiProviderInput): Promise<{ ok: boolean; detail: string }> {
+      return { ok: false, detail: 'teste real indisponível no preview do navegador (use o app)' };
+    },
+    async inspectProviderCertificate(baseUrl: string): Promise<CertificateInfo> {
+      // O preview roda no navegador e não faz handshake TLS bruto. Devolvemos um certificado
+      // plausível para que o fluxo de conferência/fixação seja exercitável na UI; no app o
+      // valor vem do servidor de verdade (`probeCertificate`).
+      if (!baseUrl.trim().startsWith('https:')) {
+        throw new Error('o endereço precisa usar https para ter certificado');
+      }
+      const host = (() => {
+        try {
+          return new URL(baseUrl.trim()).hostname;
+        } catch {
+          return 'desconhecido';
+        }
+      })();
+      return {
+        fingerprint: 'A1:B2:C3:D4:E5:F6:07:18:29:3A:4B:5C:6D:7E:8F:90:A1:B2:C3:D4:E5:F6:07:18:29:3A:4B:5C:6D:7E:8F:90',
+        pem: '-----BEGIN CERTIFICATE-----\n(exemplo do preview)\n-----END CERTIFICATE-----\n',
+        subject: host,
+        issuer: 'CA interna (exemplo do preview)',
+        validTo: 'Dec 31 23:59:59 2027 GMT',
+      };
+    },
+    async resumeProvider(providerId: string): Promise<OpenAiProviderView[]> {
+      const p = mockProviders.find((x) => x.id === providerId);
+      if (p) p.suspended_reason = null;
+      syncProviderStatuses();
+      return mockProviders.map((x) => ({ ...x }));
     },
     async testServerConnection(apiUrl: string): Promise<{ ok: boolean; detail: string }> {
       // Browser-preview fallback: real `fetch` against the given URL (subject to CORS —

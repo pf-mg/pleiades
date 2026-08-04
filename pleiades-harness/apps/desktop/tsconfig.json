@@ -10,7 +10,7 @@
     "baseUrl": ".",
     "paths": {
       "@pleiades/core/ollama": ["../../packages/core/src/ollama.ts"],
-      "@pleiades/core/lmstudio": ["../../packages/core/src/lmstudio.ts"],
+      "@pleiades/core/openai-compat": ["../../packages/core/src/openai-compat.ts"],
       "@pleiades/core/server": ["../../packages/core/src/server.ts"],
       "@pleiades/project-store/json-store": ["../../packages/project-store/src/json-store.ts"],
       "@pleiades/project-store/fs-workspace": ["../../packages/project-store/src/fs-workspace.ts"],

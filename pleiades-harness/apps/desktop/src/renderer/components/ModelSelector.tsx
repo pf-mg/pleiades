@@ -1,15 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, Lock, Search } from 'lucide-react';
-import { effectiveAllowedPaths, type InferencePath, type ModelEndpoint, type ModelProvider } from '@pleiades/contracts';
-import { inferencePathForProvider } from '@pleiades/core';
+import { isEndpointAllowed, zoneOf, type ModelEndpoint, type ModelProvider } from '@pleiades/contracts';
 import { useActiveProject, useActiveSession, useApp } from '../store';
-import { MODE_BY_PROVIDER, PATH_LABEL, pathClass } from '../util';
+import { PATH_LABEL, ZONE_LABEL, modeForEndpoint, pathClass } from '../util';
 
 const GROUP_ORDER: { provider: ModelProvider; label: string }[] = [
   { provider: 'local', label: 'Local · Ollama (Pi direto)' },
   { provider: 'pleiades_server', label: 'PLEIADES Server (governado)' },
   { provider: 'openshift_ai', label: 'Red Hat OpenShift AI' },
   { provider: 'pi_authenticated_provider', label: 'Provedores Pi (assinatura)' },
+  // F16 — servidores remotos configurados pelo usuário. Os de loopback entram no grupo
+  // `local`, porque em custódia eles são indistinguíveis de um runtime local.
+  { provider: 'openai_compatible', label: 'Servidores OpenAI-compat (configurados)' },
 ];
 
 export function ModelSelector(): JSX.Element | null {
@@ -54,13 +56,13 @@ export function ModelSelector(): JSX.Element | null {
 
   // Governança F1 §7: política efetiva = interseção teto da persona ∩ perfil do projeto.
   // Rotas fora da interseção aparecem desabilitadas com o motivo — ampliar não é possível.
+  // F16: a decisão é por ENDPOINT, não por rota — só o endpoint conhece a custódia declarada
+  // de um provedor OpenAI-compat (dois servidores na mesma rota podem ter zonas diferentes).
   const persona = session.persona_id ? personas.find((p) => p.persona_id === session.persona_id) : undefined;
-  const allowedPaths = new Set<InferencePath>(
-    effectiveAllowedPaths([persona?.secrecy_ceiling, project?.secrecy_profile]),
-  );
+  const profiles = [persona?.secrecy_ceiling, project?.secrecy_profile];
   const blockReason = (m: ModelEndpoint): string | null => {
-    if (allowedPaths.has(m.inference_path)) return null;
-    if (persona && !effectiveAllowedPaths([persona.secrecy_ceiling]).includes(m.inference_path)) {
+    if (isEndpointAllowed(m, profiles)) return null;
+    if (persona && !isEndpointAllowed(m, [persona.secrecy_ceiling])) {
       return `bloqueado pelo teto de sigilo da persona ${persona.name}`;
     }
     return `bloqueado pelo perfil de sigilo do projeto ${project?.name ?? ''}`.trim();
@@ -71,8 +73,10 @@ export function ModelSelector(): JSX.Element | null {
     void patchSession({
       model: m.model_id,
       provider: m.provider,
-      inference_path: inferencePathForProvider(m.provider),
-      inference_policy: MODE_BY_PROVIDER[m.provider],
+      // F16: usa a rota DO ENDPOINT, não uma derivada do provedor — `local` cobre tanto o
+      // Ollama quanto provedores OpenAI-compat em loopback, e a rota distingue os dois.
+      inference_path: m.inference_path,
+      inference_policy: modeForEndpoint(m),
     });
     setOpen(false);
   };
@@ -149,6 +153,10 @@ function ModelOption({
   const path = m.inference_path;
   const governed = m.approved_centrally && (path === 'pleiades_server' || path === 'openshift_ai');
   const reason = blocked ?? m.blocked_reason;
+  // F16 — a custódia é o que decide onde o modelo pode ser usado, então ela é mostrada
+  // explicitamente nos modelos de provedor configurado (nas rotas fixas ela é redundante
+  // com o rótulo da própria rota).
+  const zone = m.provider_id ? zoneOf(m) : null;
   return (
     <button
       className={`model-opt ${pathClass(path)}`}
@@ -164,6 +172,7 @@ function ModelOption({
           <span className="mono">{m.runtime}</span>
           {m.size_label && <span>{m.size_label}</span>}
           {m.context_window && <span>{(m.context_window / 1000).toFixed(0)}k ctx</span>}
+          {zone && <span className={`pill xs zone-${zone}`}>{ZONE_LABEL[zone]}</span>}
           {reason && (
             <span style={{ color: 'var(--red)', display: 'inline-flex', gap: 3, alignItems: 'center' }}>
               <Lock size={11} /> {reason}

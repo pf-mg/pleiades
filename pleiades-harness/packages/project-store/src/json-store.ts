@@ -52,6 +52,10 @@ let seq = 0;
 const uid = (p: string): string => `${p}_${Date.now().toString(36)}${(seq++).toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
 export function dataDir(): string {
+  // Override explícito — mesma convenção de env de `loadSettings` (PLEIADES_API_URL etc.).
+  // Existe para que testes escrevam num diretório temporário em vez do ~/.pleiades real.
+  const override = process.env.PLEIADES_DATA_DIR;
+  if (override) return override;
   if (process.platform === 'win32') {
     return path.join(process.env.APPDATA ?? path.join(os.homedir(), 'AppData', 'Roaming'), 'Pleiades');
   }
@@ -310,6 +314,10 @@ export class JsonStore {
         path = pathForMode(policy);
       }
       // Teto de sigilo (F1 §7): interseção persona ∩ projeto; rota fora dela cai para o local.
+      // F16: aqui só há a rota — o inventário de modelos (e portanto a custódia declarada de um
+      // provedor OpenAI-compat) não alcança o store. `effectiveAllowedPaths` nunca devolve
+      // `openai_compat`, então o efeito é FAIL-CLOSED: uma persona cujo padrão aponte para um
+      // provedor configurado cai para o local até a Fase 2 injetar o resolvedor de zona.
       const allowed = effectiveAllowedPaths([persona.secrecy_ceiling, project?.secrecy_profile]);
       if (!allowed.includes(path)) {
         provider = 'local';

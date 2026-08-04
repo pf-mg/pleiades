@@ -1,4 +1,5 @@
-import type { InferenceMode, InferencePath, ModelEndpoint, ModelProvider, SecrecyProfile } from '@pleiades/contracts';
+import { modeForZone, zoneOf } from '@pleiades/contracts';
+import type { InferenceMode, InferencePath, ModelEndpoint, ModelProvider, SecrecyProfile, TrustZone } from '@pleiades/contracts';
 
 /** Compact pt-BR relative time, right-aligned in the sidebar (§12.3). */
 export function relativeTime(iso: string): string {
@@ -69,27 +70,70 @@ export const PATH_LABEL: Record<InferencePath, string> = {
   pleiades_server: 'PLEIADES Server',
   openshift_ai: 'OpenShift AI',
   pi_provider: 'Provedor Pi',
+  openai_compat: 'Servidor OpenAI-compat',
 };
 
+/**
+ * F16: a implicação de custódia de `openai_compat` depende da ZONA declarada do provedor, não
+ * da rota — por isso a entrada aqui é genérica. Para o texto exato mostre `ZONE_IMPLICATION`
+ * com `zoneOf(endpoint)`.
+ */
 export const PATH_IMPLICATION: Record<InferencePath, string> = {
   local_only: 'Offline · transmite tokens · fora da governança central',
   pleiades_server: 'Interno governado · sem streaming no MVP · requer servidor',
   openshift_ai: 'Interno institucional · sem streaming no MVP · requer endpoint',
   pi_provider: 'Externo (assinatura) · transmite tokens · fora da governança',
+  openai_compat: 'Servidor configurado por você · custódia conforme a zona declarada',
+};
+
+/**
+ * F16 §8.1 — o que cada custódia significa para o usuário, em termos de CONTROLE e não de
+ * rede. Este é o texto que torna a declaração de zona uma escolha informada.
+ */
+export const ZONE_LABEL: Record<TrustZone, string> = {
+  machine: 'Só esta máquina',
+  institutional: 'Institucional interno',
+  external: 'Externo',
+};
+
+export const ZONE_IMPLICATION: Record<TrustZone, string> = {
+  machine: 'O conteúdo não trafega em rede — não sai desta máquina.',
+  institutional:
+    'Máquina sob controle institucional, fora do seu domínio físico. O conteúdo trafega na rede e repousa numa máquina que não é a sua.',
+  external:
+    'Sem controle institucional algum. Pode estar em outro país, sob outra jurisdição.',
 };
 
 export function pathClass(path: InferencePath): string {
   return `path-${path}`;
 }
 
-/** Modo de política de inferência implicado por cada provedor (usado ao trocar modelo/persona). */
+/**
+ * Modo de política de inferência implicado por cada provedor.
+ *
+ * F16 §8.3: para `openai_compatible` o provedor NÃO determina o modo — a custódia é
+ * declarada por servidor, então o mesmo provedor pode ser institucional ou externo. A
+ * entrada abaixo é o piso conservador (o mais restritivo); use `modeForEndpoint`, que lê a
+ * zona, sempre que houver o endpoint em mãos.
+ */
 export const MODE_BY_PROVIDER: Record<ModelProvider, InferenceMode> = {
   local: 'local_only',
   pleiades_server: 'pleiades_server_allowed',
   openshift_ai: 'openshift_ai_allowed',
   pi_authenticated_provider: 'pi_authenticated_providers_allowed',
+  openai_compatible: 'local_only',
   future_provider: 'pi_authenticated_providers_allowed',
 };
+
+/**
+ * Modo implicado por um endpoint concreto — a forma correta a partir da F16, porque só o
+ * endpoint conhece a custódia declarada. Cai no mapa por provedor quando a zona é
+ * indeterminada (endpoint inconsistente), o que mantém o comportamento fail-closed.
+ */
+export function modeForEndpoint(endpoint: ModelEndpoint): InferenceMode {
+  const zone = zoneOf(endpoint);
+  return zone ? modeForZone(zone) : MODE_BY_PROVIDER[endpoint.provider];
+}
 
 export const SECRECY_LABEL: Record<SecrecyProfile, string> = {
   local_strict: 'Sigilo máximo · só local',
