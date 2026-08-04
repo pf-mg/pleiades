@@ -18,7 +18,16 @@ export function Onboarding(): JSX.Element {
 
   const detect = [
     { label: 'Ollama local', ok: status?.ollama.state === 'active', detail: status?.ollama.detail ?? '—', Icon: Cpu },
-    { label: 'LM Studio local', ok: status?.lm_studio.state === 'active', detail: status?.lm_studio.detail ?? '—', Icon: Cpu },
+    // F16 — em vez de um item fixo do LM Studio, o agregado dos provedores configurados.
+    {
+      label: 'Provedores configurados',
+      ok: (status?.providers ?? []).some((p) => p.state === 'active'),
+      detail:
+        (status?.providers ?? []).length === 0
+          ? 'nenhum configurado — adicione em Configurações'
+          : `${(status?.providers ?? []).filter((p) => p.state === 'active').length}/${(status?.providers ?? []).length} ativo(s)`,
+      Icon: Cpu,
+    },
     { label: 'Harness Pi/Node', ok: status?.pi.state === 'active', detail: 'RPC JSONL pronto', Icon: Boxes },
     { label: 'PLEIADES Server', ok: status?.server.state === 'active', detail: status?.server.detail ?? '—', Icon: Server },
   ];

@@ -273,6 +273,7 @@ export class ProjectStore {
         path = pathForMode(policy);
       }
       // Teto de sigilo (F1 §7): interseção persona ∩ projeto; rota fora dela cai para o local.
+      // F16: mesmo fail-closed do json-store — sem inventário aqui, `openai_compat` nunca passa.
       const allowed = effectiveAllowedPaths([persona.secrecy_ceiling, project?.secrecy_profile]);
       if (!allowed.includes(path)) {
         provider = 'local';

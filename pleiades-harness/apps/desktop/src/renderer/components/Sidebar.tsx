@@ -331,7 +331,10 @@ export function Sidebar(): JSX.Element {
             <StatusFootRow name="Nodo" detail={status.node.detail} state={status.node.state} />
             <StatusFootRow name="Servidor" detail={status.server.detail} state={status.server.state} />
             <StatusFootRow name="Ollama" detail={status.ollama.detail} state={status.ollama.state} />
-            <StatusFootRow name="LM Studio" detail={status.lm_studio.detail} state={status.lm_studio.state} />
+            {/* F16 — uma linha por provedor OpenAI-compat configurado. */}
+            {(status.providers ?? []).map((prov) => (
+              <StatusFootRow key={prov.provider_id} name={prov.label} detail={prov.detail} state={prov.state} />
+            ))}
             <StatusFootRow name="Assinaturas" detail={status.pi.detail} state={status.pi.state} />
           </>
         )}

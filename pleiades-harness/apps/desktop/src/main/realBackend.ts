@@ -74,6 +74,10 @@ import {
   type PiRuntimeUpdateInfo,
   type Session,
   type SkillPackage,
+  type CertificateInfo,
+  type OpenAiProviderInput,
+  type OpenAiProviderView,
+  type ProviderStatus,
   type SystemStatus,
   type ToolConfigStatus,
   type ToolPackage,
@@ -83,7 +87,8 @@ import {
   missingToolConfig,
 } from '@pleiades/contracts';
 import { OllamaClient, type ChatTurn } from '@pleiades/core/ollama';
-import { LmStudioClient } from '@pleiades/core/lmstudio';
+import { OpenAiCompatClient, validateZoneDeclaration } from '@pleiades/core/openai-compat';
+import { ProviderRegistry } from './providerRegistry';
 import { JsonStore, PackageRejected, hashPackageDir } from '@pleiades/project-store/json-store';
 import {
   createKnowledgeSkeleton,
@@ -123,6 +128,9 @@ import {
   MIN_ANALYSIS_SAMPLE_LIMIT,
   MIN_ANALYSIS_TIMEOUT_SECONDS,
   MIN_PI_TIMEOUT_SECONDS,
+  LMSTUDIO_MIGRATED_PROVIDER_ID,
+  newProviderId,
+  type OpenAiProviderConfig,
   loadSettings,
   saveSettings,
 } from '@pleiades/project-store/settings';
@@ -199,10 +207,16 @@ export function createRealBackend(): Backend {
   const store = new JsonStore();
   const ollama = new OllamaClient(process.env.OLLAMA_URL || 'http://127.0.0.1:11434');
   const bootSettings = loadSettings();
-  const lmstudio = new LmStudioClient(bootSettings.lmStudioUrl, bootSettings.lmStudioApiKey ?? null);
+  // F16 — provedores OpenAI-compat configurados (o LM Studio migra para cá no 1º boot).
+  const providers = new ProviderRegistry((kind, message, level) =>
+    store.pushAudit(kind, message, level),
+  );
   const listeners = new Set<(e: HarnessEvent) => void>();
   const pi = new PiHarness(emit);
   const server = new ServerConnector();
+
+  // F16 — carrega o registro de provedores (migra o LM Studio singleton na primeira vez).
+  providers.init();
 
   // F7 — instala/atualiza a extensão-shim de ferramentas e poda registros antigos.
   ensureToolsExtension();
@@ -221,8 +235,6 @@ export function createRealBackend(): Backend {
       analysisTimeoutSeconds: s.analysisTimeoutSeconds ?? DEFAULT_ANALYSIS_TIMEOUT_SECONDS,
       promptInjectionMode: s.promptInjectionMode ?? DEFAULT_PROMPT_INJECTION_MODE,
       promptInjectionMandatoryForLocalStrict: true,
-      lmStudioUrl: s.lmStudioUrl ?? 'http://127.0.0.1:1234',
-      lmStudioTokenConfigured: !!s.lmStudioApiKey,
     };
   };
 
@@ -346,19 +358,23 @@ export function createRealBackend(): Backend {
   }
 
   async function ensureModels(): Promise<ModelEndpoint[]> {
-    // Cada runtime local falha de forma independente — Ollama parado não esconde o LM Studio.
-    const [viaOllama, viaLmStudio] = await Promise.all([
+    // Cada origem falha de forma independente (F16 §7) — Ollama parado não esconde os
+    // provedores configurados, e um provedor pendurado não atrasa os demais nem o Ollama.
+    const [viaOllama, viaProviders] = await Promise.all([
       ollama.listModels().catch(() => [] as ModelEndpoint[]),
-      lmstudio.listModels().catch(() => [] as ModelEndpoint[]),
+      providers.listModels().catch(() => [] as ModelEndpoint[]),
     ]);
-    models = [...viaOllama, ...viaLmStudio];
+    models = [...viaOllama, ...viaProviders];
     if (models[0]) store.setDefaultModel(models[0].model_id);
     return models;
   }
 
-  /** Roteia o chat local pelo runtime do modelo selecionado (Ollama ou LM Studio). */
-  const localClientFor = (modelId: string): OllamaClient | LmStudioClient =>
-    models.find((m) => m.model_id === modelId)?.runtime === 'lm_studio' ? lmstudio : ollama;
+  /**
+   * Roteia o chat pelo dono do modelo. F16: um `model_id` com namespace pertence a um
+   * provedor configurado; sem namespace, é do Ollama.
+   */
+  const clientForModel = (modelId: string): OllamaClient | OpenAiCompatClient =>
+    providers.clientForModel(modelId) ?? ollama;
 
   async function probePi(): Promise<boolean> {
     return pi.available(true);
@@ -758,8 +774,9 @@ export function createRealBackend(): Backend {
     if (!endpoint || !endpoint.capabilities.includes('vision')) {
       return `⚠️ O modelo \`${session.model}\` não declara suporte a imagens (visão). A imagem não foi enviada — troque para um modelo com visão (ex.: llava, qwen2.5vl, gemma3) ou remova a imagem colada.`;
     }
-    if (session.inference_path === 'local_only' && endpoint.runtime === 'lm_studio') {
-      return '⚠️ O envio de imagens ainda não é suportado para modelos do LM Studio. Use um modelo do Ollama com visão ou remova a imagem colada.';
+    // F16: o caminho de imagens só está implementado para o formato nativo do Ollama.
+    if (endpoint.provider_id) {
+      return '⚠️ O envio de imagens ainda não é suportado para modelos de provedores OpenAI-compat configurados. Use um modelo do Ollama com visão ou remova a imagem colada.';
     }
     return null;
   }
@@ -912,12 +929,12 @@ export function createRealBackend(): Backend {
     // provedor lá (ollama/<model>, provedores autenticados, PLEIADES Server), ganhando
     // ferramentas F7 e skills inclusive com modelos locais. Degradação honesta: LM Studio
     // (sem provedor no Pi) e Pi indisponível caem no chat direto abaixo, sem ferramentas.
-    const lmStudioModel =
-      path === 'local_only' &&
-      (models.length > 0 ? models : await ensureModels()).find((m) => m.model_id === session.model)?.runtime === 'lm_studio';
+    // F16: modelo de provedor configurado não tem provider correspondente no Pi (o mesmo
+    // que já valia para o LM Studio), então cai no chat direto — sem ferramentas, honestamente.
+    const providerModel = providers.clientForModel(session.model) !== null;
     const piEligible =
       path === 'pi_provider' ||
-      (path === 'local_only' && !lmStudioModel) ||
+      (path === 'local_only' && !providerModel) ||
       (path === 'pleiades_server' && server.canServe());
     if (piEligible && (await pi.canRunAgentic())) {
       try {
@@ -957,16 +974,19 @@ export function createRealBackend(): Backend {
       return;
     }
 
-    if (path === 'local_only') {
+    // F16: as duas rotas de streaming direto. `local_only` cobre Ollama e provedores em
+    // loopback; `openai_compat` cobre os remotos. O cliente sai do dono do modelo.
+    if (path === 'local_only' || path === 'openai_compat') {
       emit(sid, 'message', { message_id: messageId, role: 'assistant', streaming: true, model: session.model, inference_path: path });
       const turns = buildTurns(session, history, input, project, persona, attachmentBlocks);
       const controller = new AbortController();
       let accumulated = '';
       activeStops.set(sid, () => controller.abort());
-      const client = localClientFor(session.model);
+      const client = clientForModel(session.model);
       try {
         const full = await client.chatStream(
-          session.model,
+          // O servidor remoto não conhece o namespace — só o Ollama usa o id como está.
+          client instanceof OpenAiCompatClient ? providers.remoteModelId(session.model) : session.model,
           turns,
           (delta) => {
             accumulated += delta;
@@ -979,9 +999,12 @@ export function createRealBackend(): Backend {
         if (controller.signal.aborted) {
           persistAssistant(sid, messageId, accumulated, session, personaHash);
         } else {
+          // F16 §6.3 — se a falha for de certificado trocado, suspende já; sem isto o turno
+          // seguinte ainda sairia por um servidor que não é o que o usuário confirmou.
+          if (client instanceof OpenAiCompatClient) providers.reportModelFailure(session.model, err as Error);
           const msg =
-            client === lmstudio
-              ? `⚠️ Falha ao chamar o LM Studio: ${(err as Error).message}. Verifique se o servidor está ativo (${lmstudio.url()}) e se o modelo \`${session.model}\` está carregado.`
+            client instanceof OpenAiCompatClient
+              ? `⚠️ Falha ao chamar o provedor "${client.label}": ${(err as Error).message}. Verifique se o servidor está ativo (${client.url()}) e se o modelo está carregado.`
               : `⚠️ Falha ao chamar o Ollama: ${(err as Error).message}. Verifique se o modelo \`${session.model}\` está instalado (\`ollama pull\`).`;
           emit(sid, 'token', { message_id: messageId, text: msg });
           persistAssistant(sid, messageId, msg, session, personaHash);
@@ -1029,8 +1052,11 @@ export function createRealBackend(): Backend {
    * novo destino de dados → sem nova confirmação de saída de conteúdo, §6 da spec).
    */
   async function generateHandoffSummary(session: Session, prompt: string): Promise<string> {
-    if (session.inference_path === 'local_only') {
-      return localClientFor(session.model).chatStream(session.model, [{ role: 'user', content: prompt }], () => undefined);
+    if (session.inference_path === 'local_only' || session.inference_path === 'openai_compat') {
+      const client = clientForModel(session.model);
+      const modelId =
+        client instanceof OpenAiCompatClient ? providers.remoteModelId(session.model) : session.model;
+      return client.chatStream(modelId, [{ role: 'user', content: prompt }], () => undefined);
     }
     if (session.inference_path === 'pleiades_server' && server.canServe()) {
       return server.chat(session.model, [{ role: 'user', content: prompt }], session.session_id);
@@ -1416,9 +1442,11 @@ export function createRealBackend(): Backend {
   const backend: Backend = {
     async getSystemStatus(): Promise<SystemStatus> {
       void ensureServer();
-      const [sec, lmSec] = await Promise.all([ollama.validateSecurity(), lmstudio.validateSecurity()]);
+      const [sec, providerStatuses] = await Promise.all([
+        ollama.validateSecurity(),
+        providers.statuses().catch(() => [] as ProviderStatus[]),
+      ]);
       const pingPi = await probePi();
-      const lmModelCount = models.filter((m) => m.runtime === 'lm_studio').length;
       const srv = server.status();
       return {
         node: {
@@ -1435,11 +1463,7 @@ export function createRealBackend(): Backend {
         },
         openshift_ai: { state: 'unavailable', detail: 'Endpoint institucional não configurado' },
         ollama: { state: sec.safe_to_use ? 'active' : 'degraded', secure: sec.safe_to_use, detail: sec.safe_to_use ? `${sec.ollama_url} · ${models.filter((m) => m.runtime === 'ollama').length} modelos · origem verificada` : `Inseguro: ${sec.warnings.join(', ') || 'verifique o runtime'}` },
-        lm_studio: lmSec.safe_to_use
-          ? { state: 'active', secure: true, detail: `${lmSec.lmstudio_url} · ${lmModelCount} modelos · origem verificada` }
-          : lmSec.auth_required
-            ? { state: 'degraded', secure: false, detail: `${lmSec.lmstudio_url} · token de API exigido — configure em Configurações` }
-            : { state: 'unconfigured', secure: false, detail: `LM Studio não detectado em ${lmSec.lmstudio_url}` },
+        providers: providerStatuses,
         pi: { state: pingPi ? 'active' : 'unavailable', detail: pingPi ? `Harness Pi disponível (${pi.commandLabel()})` : 'Runtime do Pi embutido indisponível — chat básico' },
         offline: srv.configured ? !srv.connected : true,
       };
@@ -1570,31 +1594,66 @@ export function createRealBackend(): Backend {
     async testServerConnection(apiUrl: string): Promise<{ ok: boolean; detail: string }> {
       return pingHealth(apiUrl.trim());
     },
-    async saveLmStudioConfig(baseUrl: string, apiKey: string | null): Promise<AppSettings> {
-      const url = baseUrl.trim() || 'http://127.0.0.1:1234';
-      const current = loadSettings();
-      // Token write-only: null mantém o atual; string vazia limpa; não-vazia substitui.
-      const nextKey = apiKey === null ? current.lmStudioApiKey : apiKey.trim() || undefined;
-      saveSettings({ lmStudioUrl: url, lmStudioApiKey: nextKey });
-      lmstudio.configure(url, nextKey ?? null);
-      void ensureModels();
-      store.pushAudit('settings.update', `LM Studio reconfigurado: ${url}${nextKey ? ' · token configurado' : ' · sem token'}`, 'info');
-      return appSettings();
+    /* F16 — CRUD de provedores OpenAI-compat. Nenhum segredo sai daqui. */
+    async listProviders(): Promise<OpenAiProviderView[]> {
+      return providers.list().map(toProviderView);
     },
-    async testLmStudioConnection(baseUrl: string, apiKey: string | null): Promise<{ ok: boolean; detail: string }> {
-      // Sonda a URL candidata sem tocar na configuração salva; apiKey null → token já salvo.
-      const key = apiKey === null ? loadSettings().lmStudioApiKey ?? null : apiKey.trim() || null;
-      const probe = new LmStudioClient(baseUrl.trim() || 'http://127.0.0.1:1234', key);
-      const sec = await probe.validateSecurity();
-      if (!sec.host_allowed) return { ok: false, detail: 'URL fora do loopback (apenas 127.0.0.1/localhost)' };
-      if (sec.auth_required) return { ok: false, detail: 'token de API exigido ou inválido' };
-      if (!sec.models_endpoint_valid) return { ok: false, detail: `sem resposta válida em ${sec.lmstudio_url}/v1/models` };
-      try {
-        const count = (await probe.listModels()).length;
-        return { ok: true, detail: `${count} modelo(s) disponível(is)` };
-      } catch (err) {
-        return { ok: false, detail: (err as Error).message };
-      }
+    async saveProvider(input: OpenAiProviderInput, apiKey: string | null): Promise<OpenAiProviderView[]> {
+      const now = new Date().toISOString();
+      const id = input.id.trim() || newProviderId(input.label);
+      const existing = providers.find(id);
+      const invalid = validateZoneDeclaration(input.base_url.trim(), input.trust_zone);
+      if (invalid) throw new Error(invalid);
+      providers.save(
+        {
+          id,
+          label: input.label.trim(),
+          baseUrl: input.base_url.trim(),
+          trustZone: input.trust_zone,
+          enabled: input.enabled,
+          runtime: input.runtime,
+          // PEM/fingerprint null mantêm o que já estava fixado (edição não desfaz a pinagem).
+          tlsCertPem: input.tls_cert_pem ?? existing?.tlsCertPem ?? null,
+          tlsFingerprint: input.tls_fingerprint ?? existing?.tlsFingerprint ?? null,
+          // Reconfigurar é a reconfirmação que o §6.3 pede: limpa a suspensão.
+          suspendedReason: null,
+          declaredAt: existing?.declaredAt ?? now,
+          declaredZoneHistory: existing?.declaredZoneHistory ?? [{ zone: input.trust_zone, at: now }],
+        },
+        apiKey,
+      );
+      await ensureModels();
+      return providers.list().map(toProviderView);
+    },
+    async removeProvider(providerId: string): Promise<OpenAiProviderView[]> {
+      providers.remove(providerId);
+      await ensureModels();
+      return providers.list().map(toProviderView);
+    },
+    async testProvider(input: OpenAiProviderInput, apiKey: string | null): Promise<{ ok: boolean; detail: string }> {
+      const id = input.id.trim() || 'candidato';
+      const existing = providers.find(id);
+      return providers.test(
+        {
+          id,
+          label: input.label.trim() || 'Provedor',
+          baseUrl: input.base_url.trim(),
+          trustZone: input.trust_zone,
+          enabled: true,
+          runtime: input.runtime,
+          tlsCertPem: input.tls_cert_pem ?? existing?.tlsCertPem ?? null,
+          tlsFingerprint: input.tls_fingerprint ?? existing?.tlsFingerprint ?? null,
+        },
+        apiKey,
+      );
+    },
+    async inspectProviderCertificate(baseUrl: string): Promise<CertificateInfo> {
+      return providers.inspectCertificate(baseUrl.trim());
+    },
+    async resumeProvider(providerId: string, tlsCertPem: string | null, tlsFingerprint: string | null): Promise<OpenAiProviderView[]> {
+      providers.resume(providerId, tlsCertPem, tlsFingerprint);
+      await ensureModels();
+      return providers.list().map(toProviderView);
     },
     async reconnectServer(): Promise<void> {
       serverKicked = false;
@@ -2559,7 +2618,54 @@ export function createRealBackend(): Backend {
   return backend;
 }
 
+/**
+ * Texto do destino ainda não conectado. O `switch` é EXAUSTIVO de propósito (F16 §5.3): das
+ * cinco rotas, três chegam aqui só quando o destino não está configurado, e `local_only` e
+ * `openai_compat` nunca chegam — são tratadas no ramo de streaming. Se um valor novo entrar
+ * em `InferencePath`, `assertNever` faz o compilador apontar este ponto, em vez de a rota
+ * cair em silêncio num texto genérico.
+ */
 function pathPlaceholder(path: Session['inference_path']): string {
-  const dest = path === 'pleiades_server' ? 'o PLEIADES Server' : path === 'openshift_ai' ? 'o Red Hat OpenShift AI' : 'um provedor autenticado do Pi';
+  const dest = destinationLabel(path);
   return `Este caminho de inferência (**${dest}**) ainda não está conectado neste build. Configure o destino em **Configurações**, ou troque para um modelo **local** (Ollama) para conversar agora — o caminho local já está totalmente funcional, com streaming.`;
+}
+
+function destinationLabel(path: Session['inference_path']): string {
+  switch (path) {
+    case 'pleiades_server':
+      return 'o PLEIADES Server';
+    case 'openshift_ai':
+      return 'o Red Hat OpenShift AI';
+    case 'pi_provider':
+      return 'um provedor autenticado do Pi';
+    case 'openai_compat':
+      return 'um servidor OpenAI-compat configurado';
+    case 'local_only':
+      return 'o runtime local';
+    default:
+      return assertNever(path);
+  }
+}
+
+/** Falha de compilação se algum valor do enum ficar sem tratamento. */
+function assertNever(value: never): never {
+  throw new Error(`rota de inferência não tratada: ${String(value)}`);
+}
+
+
+/** Config → view do renderer: descarta tudo que é segredo ou detalhe de transporte (F16 §8.1). */
+function toProviderView(config: OpenAiProviderConfig): OpenAiProviderView {
+  return {
+    id: config.id,
+    label: config.label,
+    base_url: config.baseUrl,
+    trust_zone: config.trustZone,
+    enabled: config.enabled,
+    runtime: config.runtime,
+    // O PEM fica no main; a UI só precisa do fingerprint para o usuário conferir.
+    tls_fingerprint: config.tlsFingerprint ?? null,
+    suspended_reason: config.suspendedReason ?? null,
+    declared_at: config.declaredAt,
+    declared_zone_history: config.declaredZoneHistory,
+  };
 }
