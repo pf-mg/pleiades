@@ -9,8 +9,8 @@ specs declaravam pendentes mas que já estão implementados foram movidos para a
 Onde a spec e o código divergem, **vale o código** — e o item que resta é atualizar a
 spec, não reimplementar.
 
-*Adição posterior à auditoria: **F17 — Exportação/importação de projeto** (spec escrita em
-2026-08-05), em P2.*
+*Adição posterior à auditoria: **F17 — Exportação/importação de projeto** — spec escrita e
+fases 0–3 implementadas em 2026-08-05.*
 
 ## Como usar
 
@@ -126,16 +126,16 @@ spec, não reimplementar.
   abertura de URL, representação Markdown e workspace do acervo; depois implementar Gmail
   incremental e a tradução/exportação. Fonte:
   [`feature-f15-applet-neuron-skills.md`](pleiades-harness/docs/feature-f15-applet-neuron-skills.md).
-- [ ] **F17 — Exportação/importação de projeto: falta a UI (Fase 2).** *(Fases 0 e 1
-  entregues em 2026-08-05.)* O núcleo está pronto e coberto por 16 testes de round-trip
-  entre duas máquinas: contratos, escrita e leitura do pacote em pasta e `.zip`, bundle F9
-  embutido com os recursos referenciados, adoção preservando identidades (reimportar
-  atualiza, não duplica) e o modo `full` com os arquivos do workspace. Os três métodos estão
-  no `PleiadesClient` e na allowlist de IPC. **O que falta é o que torna a feature usável:**
-  ponto de entrada no menu de contexto do projeto, diálogo de exportação (modo, recursos,
-  estimativa de tamanho, aviso de sigilo) e a tela de preview/resolução de conflito por
-  sessão. Sem isso nada no renderer chama os métodos. Fonte:
-  [`feature-f17-exportacao-importacao-de-projeto.md`](pleiades-harness/docs/feature-f17-exportacao-importacao-de-projeto.md) §15.
+- [x] **F17 — Exportação/importação de projeto, Fases 0–3.** *(Entregue em 2026-08-05.)*
+  Leva um caso inteiro entre instalações — configurações, instruções, conversas, auditoria e
+  metadados F3/F4/F6, opcionalmente com os arquivos do workspace — como pasta ou `.zip`,
+  reaproveitando manifesto, zip e vocabulário de conflito da F9, com bundle F9 embutido dos
+  recursos referenciados. Reimportar atualiza em vez de duplicar; a governança local só é
+  substituída por ato explícito. Telas de exportar/importar na Sidebar. 18 testes de
+  round-trip entre duas máquinas. Notas nos §14–§16 da spec. **Resta**: oferta de
+  `.gitignore` ao importar em repositório (§8.6) e a Fase 4 opcional (encadeamento de hash na
+  auditoria). Fonte:
+  [`feature-f17-exportacao-importacao-de-projeto.md`](pleiades-harness/docs/feature-f17-exportacao-importacao-de-projeto.md).
 - [ ] **Consertar `npm run typecheck` do harness.** O script é `tsc -b`, que procura
   `pleiades-harness/tsconfig.json` — arquivo que não existe e nunca esteve no Git (só
   `tsconfig.base.json` e `apps/desktop/tsconfig.json`). Ou seja, o comando de typecheck do

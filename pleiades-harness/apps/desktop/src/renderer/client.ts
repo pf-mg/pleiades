@@ -98,6 +98,7 @@ function ipcClient(bridge: PleiadesBridge): PleiadesClient {
     importResourceBundle: (path, resolutions) => inv('importResourceBundle', path, resolutions),
     exportProjectBundle: (projectId, options, destPath) => inv('exportProjectBundle', projectId, options, destPath),
     previewProjectBundle: (path) => inv('previewProjectBundle', path),
+    estimateProjectBundle: (projectId, options) => inv('estimateProjectBundle', projectId, options),
     importProjectBundle: (path, input) => inv('importProjectBundle', path, input),
     listSkillPackages: () => inv('listSkillPackages'),
     installSkillPackage: (source) => inv('installSkillPackage', source),
