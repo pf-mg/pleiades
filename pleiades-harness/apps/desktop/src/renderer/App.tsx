@@ -2,13 +2,8 @@ import { Rail } from './components/Rail';
 import { Sidebar } from './components/Sidebar';
 import { Conversation } from './components/Conversation';
 import { Onboarding } from './components/Onboarding';
-import {
-  ActivityPanel,
-  ModelsPanel,
-  NodePanel,
-  SettingsPanel,
-  SkillsPanel,
-} from './components/Panels';
+import { ActivityPanel, ModelsPanel, NodePanel, SkillsPanel } from './components/Panels';
+import { SettingsPanel } from './components/SettingsPanel';
 import { PromptsPanel } from './components/PromptsPanel';
 import { RoutinesPanel } from './components/RoutinesPanel';
 import { AssistantsPanel } from './components/AssistantsPanel';
