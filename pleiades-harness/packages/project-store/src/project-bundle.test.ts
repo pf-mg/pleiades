@@ -23,6 +23,7 @@ import {
   restoreWorkspaceFiles,
   writeProjectBundle,
 } from './project-bundle';
+import { projectPolicyDifferences } from '@pleiades/contracts';
 import type { BatchRun, BatchRunItem, DataSource, KnowledgeBundle, Project, Session } from '@pleiades/contracts';
 
 const NOW = '2026-08-05T12:00:00.000Z';
@@ -432,6 +433,70 @@ describe('reimportação', () => {
     expect(computeSessionConflicts(destino, data.sessions)[0]!.local_match).toBe('local_newer');
   });
 
+  it('duplicar cria uma segunda conversa e não toca na local', () => {
+    const seed = seedCase();
+    const dest = join(tempDir('pleiades-out-'), 'caso');
+    exportTo(seed, dest);
+
+    const destino = machine();
+    const destRoot = tempDir('pleiades-destino-');
+    const data = readProjectBundle(dest);
+    importProjectBundle(destino, data, { rootPath: destRoot });
+
+    // Diverge localmente e reimporta pedindo cópia.
+    destino.appendMessage({
+      message_id: 'msg_local',
+      session_id: seed.session.session_id,
+      role: 'user',
+      content: 'só nesta máquina',
+      mentions: [],
+      streaming: false,
+      created_at: new Date().toISOString(),
+      tool_call_ids: [],
+      diff_proposal_id: null,
+    });
+    const out = importProjectBundle(destino, readProjectBundle(dest), {
+      rootPath: destRoot,
+      sessionResolutions: { [seed.session.session_id]: 'duplicate' },
+      newSessionId: () => 'ses_copia',
+    });
+
+    expect(out.duplicatedSessions).toEqual(['ses_copia']);
+    expect(destino.listSessions()).toHaveLength(2);
+    // A local ficou intacta, com a mensagem que só existe aqui.
+    expect(destino.getMessages(seed.session.session_id)).toHaveLength(3);
+    // A cópia tem as mensagens do pacote, reancoradas no id novo.
+    const copia = destino.getMessages('ses_copia');
+    expect(copia).toHaveLength(2);
+    expect(copia.every((m) => m.session_id === 'ses_copia')).toBe(true);
+    expect(destino.getSession('ses_copia')!.title).toBe('Análise inicial (importado)');
+  });
+
+  it('preserva as políticas locais por padrão e as adota só com overwrite', () => {
+    const seed = seedCase();
+    const dest = join(tempDir('pleiades-out-'), 'caso');
+    exportTo(seed, dest);
+
+    const destino = machine();
+    const destRoot = tempDir('pleiades-destino-');
+    const data = readProjectBundle(dest);
+    importProjectBundle(destino, data, { rootPath: destRoot });
+
+    // Endurece a política nesta máquina; o pacote continua com a antiga.
+    destino.updateProject(seed.project.project_id, { write_policy: 'denied', network_policy: 'blocked' });
+    const diff = projectPolicyDifferences(destino.getProject(seed.project.project_id)!, data.project);
+    expect(diff.map((d) => d.field)).toEqual(['write_policy']);
+    expect(diff[0]).toMatchObject({ local: 'denied', bundle: 'approval' });
+
+    // Default (`skip`): a governança local sobrevive à reimportação.
+    importProjectBundle(destino, data, { rootPath: destRoot });
+    expect(destino.getProject(seed.project.project_id)!.write_policy).toBe('denied');
+
+    // `overwrite`: ato explícito, e só então o pacote manda.
+    importProjectBundle(destino, data, { rootPath: destRoot, projectResolution: 'overwrite' });
+    expect(destino.getProject(seed.project.project_id)!.write_policy).toBe('approval');
+  });
+
   it('pular uma sessão preserva o que está local', () => {
     const seed = seedCase();
     const dest = join(tempDir('pleiades-out-'), 'caso');
@@ -441,7 +506,7 @@ describe('reimportação', () => {
     const data = readProjectBundle(dest);
     const out = importProjectBundle(destino, data, {
       rootPath: tempDir('pleiades-destino-'),
-      skipSessions: new Set([seed.session.session_id]),
+      sessionResolutions: { [seed.session.session_id]: 'skip' },
     });
 
     expect(out.importedSessions).toEqual([]);

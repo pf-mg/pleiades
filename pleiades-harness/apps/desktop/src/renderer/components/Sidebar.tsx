@@ -5,6 +5,8 @@ import {
   ChevronRight,
   ChevronsDownUp,
   ChevronsUpDown,
+  FolderInput,
+  FolderOutput,
   FolderPlus,
   MoreVertical,
   Pencil,
@@ -17,6 +19,7 @@ import { useApp } from '../store';
 import { fullTimestamp, relativeTime, pathClass } from '../util';
 import { PathPill, SecrecyDot, StatusDot, useEscapeToClose } from './common';
 import { NewProjectModal } from './NewProjectModal';
+import { ExportProjectModal, ImportProjectModal } from './ProjectBundle';
 import { EditProjectModal } from './EditProjectModal';
 import { BRAND_NAME } from '@shared/brand';
 
@@ -60,6 +63,8 @@ export function Sidebar(): JSX.Element {
   });
   const [showNew, setShowNew] = useState(false);
   const [editingProject, setEditingProject] = useState<Project | null>(null);
+  const [exportingProject, setExportingProject] = useState<Project | null>(null);
+  const [importingProject, setImportingProject] = useState(false);
   const [deletingProject, setDeletingProject] = useState<Project | null>(null);
   const [archivingProject, setArchivingProject] = useState<Project | null>(null);
   const [deletingSession, setDeletingSession] = useState<Session | null>(null);
@@ -247,6 +252,16 @@ export function Sidebar(): JSX.Element {
           >
             <ChevronsUpDown size={15} />
           </button>
+          {/* F17 — importar caso vindo de outra instalação, irmão de "adicionar projeto". */}
+          <button
+            className="group-action"
+            data-tip="Importar projeto de um pacote"
+            data-tip-align="right"
+            aria-label="Importar projeto"
+            onClick={() => setImportingProject(true)}
+          >
+            <FolderInput size={15} />
+          </button>
           <button
             className="group-action"
             data-tip="Adicionar projeto (pasta)"
@@ -283,6 +298,7 @@ export function Sidebar(): JSX.Element {
                 <ProjectMenuButton
                   project={p}
                   onEdit={() => setEditingProject(p)}
+                  onExport={() => setExportingProject(p)}
                   onArchive={() => setArchivingProject(p)}
                   onDelete={() => setDeletingProject(p)}
                 />
@@ -347,6 +363,10 @@ export function Sidebar(): JSX.Element {
         />
       )}
       {editingProject && <EditProjectModal project={editingProject} onClose={() => setEditingProject(null)} />}
+      {exportingProject && (
+        <ExportProjectModal project={exportingProject} onClose={() => setExportingProject(null)} />
+      )}
+      {importingProject && <ImportProjectModal onClose={() => setImportingProject(false)} />}
       {deletingProject && (
         <div className="scrim" onMouseDown={() => setDeletingProject(null)}>
           <div
@@ -455,11 +475,13 @@ export function Sidebar(): JSX.Element {
 function ProjectMenuButton({
   project,
   onEdit,
+  onExport,
   onArchive,
   onDelete,
 }: {
   project: Project;
   onEdit: () => void;
+  onExport: () => void;
   onArchive: () => void;
   onDelete: () => void;
 }): JSX.Element {
@@ -496,6 +518,15 @@ function ProjectMenuButton({
             }}
           >
             <Pencil size={13} /> Editar projeto
+          </button>
+          <button
+            className="model-opt"
+            onClick={() => {
+              setOpen(false);
+              onExport();
+            }}
+          >
+            <FolderOutput size={13} /> Exportar projeto…
           </button>
           <button
             className="model-opt"

@@ -40,6 +40,7 @@ import {
   sessionContentHash,
   type ProjectBundleContents,
   type ProjectBundleExportResult,
+  type ProjectBundleConflictResolution,
   type ProjectBundleMode,
   type ProjectBundleSessionConflict,
   type ResourceBundleManifest,
@@ -537,18 +538,29 @@ export interface ProjectBundleImportInput {
   /** Pasta local do projeto nesta máquina. É ela que reconstrói todo caminho absoluto. */
   rootPath: string;
   /**
-   * Sessões a pular, por id (a resolução de conflito da Fase 2 alimenta isto). Vazio na
-   * Fase 1: projeto novo não tem com o que conflitar.
+   * Por `session_id`. Ausente = `overwrite` (o caso comum: sessão nova, ou divergente que o
+   * usuário mandou trazer). `skip` preserva o que está local; `duplicate` cria uma segunda
+   * conversa em vez de decidir entre as duas.
    */
-  skipSessions?: Set<string>;
+  sessionResolutions?: Record<string, ProjectBundleConflictResolution>;
+  /**
+   * Registro do projeto quando ele já existe aqui. `skip` (default) preserva as políticas
+   * locais e só atualiza nome e caminho; `overwrite` adota as do pacote. Governança local
+   * não é sobrescrita em silêncio por um arquivo (§8.5).
+   */
+  projectResolution?: ProjectBundleConflictResolution;
   /** Grava o `.AGENTS.md` do projeto — injetado porque escrever na pasta é do `realBackend`. */
   writeInstructions?: (rootPath: string, text: string) => void;
+  /** Injetado para o teste fixar o id da conversa duplicada. */
+  newSessionId?: () => string;
 }
 
 export interface ProjectBundleImportOutcome {
   project: Project;
   importedSessions: string[];
   skippedSessions: string[];
+  /** Conversas que entraram como cópia, por id novo (resolução `duplicate`). */
+  duplicatedSessions: string[];
   missingDataFiles: string[];
 }
 
@@ -567,9 +579,17 @@ export function importProjectBundle(
   input: ProjectBundleImportInput,
 ): ProjectBundleImportOutcome {
   const rootPath = path.resolve(input.rootPath);
-  const skip = input.skipSessions ?? new Set<string>();
+  const resolutions = input.sessionResolutions ?? {};
+  const nextSessionId = input.newSessionId ?? (() => `ses_imp_${Math.random().toString(36).slice(2, 10)}`);
 
-  const project = store.adoptProject({ ...data.project, root_path: rootPath });
+  // Projeto já existente + `skip` (o default): preserva a governança local e atualiza só o
+  // que é identidade e localização. Sem isto, importar seria uma porta lateral para trocar
+  // política de escrita, perfil de sigilo e rota de inferência sem passar por decisão.
+  const existing = store.getProject(data.project.project_id);
+  const project =
+    existing && (input.projectResolution ?? 'skip') === 'skip'
+      ? store.adoptProject({ ...existing, name: data.project.name, root_path: rootPath })
+      : store.adoptProject({ ...data.project, root_path: rootPath });
 
   if (data.instructions.trim() && input.writeInstructions) {
     input.writeInstructions(rootPath, data.instructions);
@@ -577,13 +597,34 @@ export function importProjectBundle(
 
   const importedSessions: string[] = [];
   const skippedSessions: string[] = [];
+  const duplicatedSessions: string[] = [];
   for (const { session, messages } of data.sessions) {
-    if (skip.has(session.session_id)) {
+    const resolution = resolutions[session.session_id] ?? 'overwrite';
+    if (resolution === 'skip') {
       skippedSessions.push(session.session_id);
       continue;
     }
-    // A sessão pode ter nascido noutro projeto homônimo? Não: `project_id` viaja com ela e
-    // é o mesmo do pacote. Reafirmá-lo protege contra pacote editado à mão.
+    if (resolution === 'duplicate') {
+      // Sai do lado das duas: o histórico local fica intacto e o do pacote entra como
+      // conversa própria. Não há merge de mensagens — dois históricos divergentes de LLM
+      // mesclados produzem um terceiro que nunca aconteceu (§9).
+      const id = nextSessionId();
+      store.adoptSession(
+        {
+          ...session,
+          session_id: id,
+          project_id: project.project_id,
+          title: `${session.title} (importado)`,
+          // A cadeia de continuação (F5) aponta para ids da origem: numa cópia ela mentiria.
+          continued_from_session_id: null,
+          continued_to_session_id: null,
+        },
+        messages.map((m) => ({ ...m, session_id: id })),
+      );
+      duplicatedSessions.push(id);
+      continue;
+    }
+    // `project_id` viaja com a sessão; reafirmá-lo protege contra pacote editado à mão.
     store.adoptSession({ ...session, project_id: project.project_id }, messages);
     importedSessions.push(session.session_id);
   }
@@ -614,7 +655,7 @@ export function importProjectBundle(
     store.createBatchRun({ ...run, project_id: project.project_id }, items);
   }
 
-  return { project, importedSessions, skippedSessions, missingDataFiles };
+  return { project, importedSessions, skippedSessions, duplicatedSessions, missingDataFiles };
 }
 
 /**

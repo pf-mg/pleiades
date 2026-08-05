@@ -155,6 +155,8 @@ interface AppState {
   refreshSkills(): Promise<void>;
   /** Recarrega personas, templates, skills e ferramentas (após importar um pacote, F9). */
   refreshResources(): Promise<void>;
+  /** Recarrega projetos + conversas + auditoria (F17 — importação de pacote de projeto). */
+  refreshProjects(): Promise<void>;
   /** Recarrega os pacotes de ferramentas instalados (ex.: arquivos copiados manualmente na pasta). */
   refreshTools(): Promise<void>;
   installSkill(source: SkillInstallSource): Promise<SkillInstallResult>;
@@ -760,6 +762,22 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
   }, [client]);
 
   /**
+   * Recarrega projetos, conversas e auditoria. Usado pela importação de pacote de projeto
+   * (F17), que traz um caso inteiro de uma vez — sem isto a Sidebar só mostraria o projeto
+   * novo depois de reabrir o app.
+   */
+  const refreshProjects = useCallback(async () => {
+    const [pj, se, au] = await Promise.all([
+      client.listProjects(),
+      client.listSessions(),
+      client.listAuditEvents(),
+    ]);
+    setProjects(pj);
+    setSessions(se);
+    setAudit(au);
+  }, [client]);
+
+  /**
    * Recarrega os quatro tipos de recurso de uma vez. Usado pela importação de pacote
    * (F9), que pode mexer em todos eles num único fluxo.
    */
@@ -1038,6 +1056,7 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
     refreshSkills,
     refreshTools,
     refreshResources,
+    refreshProjects,
     installSkill,
     setSkillEnabled,
     removeSkill,

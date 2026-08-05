@@ -882,6 +882,9 @@ export function createBackend(): Backend {
     async previewProjectBundle() {
       throw new Error('Importar projeto exige o aplicativo desktop (o preview no navegador não acessa arquivos).');
     },
+    async estimateProjectBundle() {
+      throw new Error('Estimar o tamanho do pacote exige o aplicativo desktop (o preview no navegador não acessa arquivos).');
+    },
     async importProjectBundle() {
       throw new Error('Importar projeto exige o aplicativo desktop (o preview no navegador não acessa arquivos).');
     },

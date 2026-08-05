@@ -1979,6 +1979,56 @@ export type ProjectBundleSessionConflict = z.infer<typeof ProjectBundleSessionCo
 export const ProjectBundleConflictResolution = ResourceBundleConflictResolution;
 export type ProjectBundleConflictResolution = ResourceBundleConflictResolution;
 
+/**
+ * Campos de governança do projeto. São o que a resolução `overwrite` do registro do projeto
+ * altera, e por isso o que a UI precisa mostrar lado a lado antes de qualquer escrita: um
+ * pacote não pode afrouxar em silêncio a política desta máquina (F17 §8.5).
+ */
+export const PROJECT_POLICY_FIELDS = [
+  'secrecy_profile',
+  'default_inference_policy',
+  'permission_profile',
+  'read_policy',
+  'write_policy',
+  'command_policy',
+  'network_policy',
+  'git_policy',
+] as const;
+export type ProjectPolicyField = (typeof PROJECT_POLICY_FIELDS)[number];
+
+export const PROJECT_POLICY_LABEL: Record<ProjectPolicyField, string> = {
+  secrecy_profile: 'Perfil de sigilo',
+  default_inference_policy: 'Rota de inferência padrão',
+  permission_profile: 'Perfil de permissões',
+  read_policy: 'Leitura',
+  write_policy: 'Escrita',
+  command_policy: 'Comandos',
+  network_policy: 'Rede',
+  git_policy: 'Git',
+};
+
+export interface ProjectPolicyDifference {
+  field: ProjectPolicyField;
+  label: string;
+  /** Valor nesta máquina — o que vale se a resolução for `skip` (o default). */
+  local: string;
+  /** Valor no pacote — o que passa a valer se a resolução for `overwrite`. */
+  bundle: string;
+}
+
+/** Diferenças de governança entre o projeto local e o que vem no pacote. */
+export function projectPolicyDifferences(
+  local: Pick<Project, ProjectPolicyField>,
+  incoming: Pick<Project, ProjectPolicyField>,
+): ProjectPolicyDifference[] {
+  return PROJECT_POLICY_FIELDS.filter((field) => local[field] !== incoming[field]).map((field) => ({
+    field,
+    label: PROJECT_POLICY_LABEL[field],
+    local: String(local[field]),
+    bundle: String(incoming[field]),
+  }));
+}
+
 export interface ProjectBundlePreview {
   manifest: ProjectBundleManifest;
   /** Já existe projeto com este `project_id` nesta máquina. */
@@ -1986,6 +2036,11 @@ export interface ProjectBundlePreview {
   session_conflicts: ProjectBundleSessionConflict[];
   /** Conflitos do bundle F9 embutido, pela mecânica já existente da F9. */
   resource_conflicts: ResourceBundleConflict[];
+  /**
+   * Diferenças de governança quando o projeto já existe aqui. Vazio quando é projeto novo
+   * (não há com o que comparar) ou quando as políticas coincidem.
+   */
+  project_policy_diff: ProjectPolicyDifference[];
   /** Avisos não bloqueantes: sigilo, memória do Pi, fontes ausentes, tamanho. */
   warnings: string[];
 }
@@ -2935,11 +2990,26 @@ export interface PleiadesClient {
     path: string,
     input: {
       root_path: string;
-      skip_session_ids?: string[];
+      /**
+       * Por `session_id`. Ausente = `overwrite` para sessão nova ou divergente. O default
+       * que a UI oferece é `skip` quando o local é mais recente (§9).
+       */
+      session_resolutions?: Record<string, ProjectBundleConflictResolution>;
+      /**
+       * O que fazer com o registro do projeto quando ele já existe aqui. `skip` (default)
+       * preserva as políticas locais; `overwrite` adota as do pacote.
+       */
+      project_resolution?: ProjectBundleConflictResolution;
       resource_resolutions?: Record<string, ResourceBundleConflictResolution>;
       restore_workspace_files?: boolean;
     },
   ): Promise<ProjectBundleImportResult>;
+
+  /** Contagens e tamanho estimado antes de gravar — o modo `full` precisa disso. */
+  estimateProjectBundle(
+    projectId: string,
+    options: { mode: ProjectBundleMode; include_git?: boolean },
+  ): Promise<ProjectBundleContents>;
 
   listSkillPackages(): Promise<SkillPackage[]>;
   /** Install a global skill/workflow/tool package from a folder, Git repo or npm (RF-015). */

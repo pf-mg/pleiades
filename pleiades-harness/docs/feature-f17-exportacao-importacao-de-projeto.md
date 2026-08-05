@@ -1,7 +1,7 @@
 # F17 — Exportação e importação de projeto (caso completo)
 
-**Status:** **Fases 0 e 1 implementadas em 2026-08-05** (notas no §14 e §15); falta a UI
-(Fase 2) e o modo `full` na interface — o núcleo do modo `full` já existe (§15)
+**Status:** **Fases 0–2 implementadas em 2026-08-05** (notas nos §14–§16); a feature está
+usável fim a fim. Resta a Fase 4 opcional (integridade da auditoria)
 **Data:** 2026-08-05
 **Ordem de implementação:** depende da F9 (entregue em 2026-07-25); independente de F10–F16
 **Requisitos relacionados:** RF-010 (projetos como pastas), RF-020 (persistência durável),
@@ -404,12 +404,14 @@ Contratos do §4; escrita e leitura do layout do §5
 (pasta e zip); bundle F9 embutido (§6); importação sem conflito (projeto novo). Entregável
 isoladamente: já resolve o caso de uso (b) da motivação.
 
-**Fase 2 — reimportação e conflitos.** `sessionContentHash`, cálculo de `local_match`,
+**Fase 2 — reimportação e conflitos.** ✅ **Entregue em 2026-08-05** — ver §16.
+`sessionContentHash`, cálculo de `local_match`,
 resoluções por sessão, diff de políticas do projeto, união da auditoria (§9), e a tela de
 preview completa (§10.3).
 
-**Fase 3 — modo `full`.** `workspace/` no pacote, exclusões do §3.2, `estimateProjectBundle` e
-a estimativa ao vivo na UI, opção de incluir `.git`, oferta de `.gitignore` (§8.6).
+**Fase 3 — modo `full`.** ✅ **Entregue junto das fases 1 e 2** — `workspace/` no pacote,
+exclusões do §3.2, `estimateProjectBundle` e a estimativa ao vivo na UI, opção de incluir
+`.git`. *Resta apenas a oferta de acrescentar `.pleiades/` ao `.gitignore` (§8.6).*
 
 **Fase 4 (opcional) — integridade.** Encadeamento de hash no `audit.jsonl` (cada evento carrega
 o hash do anterior) e verificação na importação, tornando adulteração *detectável* a custo
@@ -578,3 +580,59 @@ exatamente a divergência que a resolução de conflito precisa enxergar. O test
 chama: exportar e importar ainda não têm ponto de entrada. É a Fase 2 (§11), que traz o menu
 de contexto do projeto, o diálogo de exportação e a tela de preview/conflito. Até lá, a
 feature é exercitável por teste e por chamada direta ao cliente, não pelo usuário.
+
+## 16. Notas de implementação — Fase 2 (2026-08-05)
+
+Com esta fase a feature fecha o ciclo: há por onde exportar e importar pela interface, e a
+Fase 3 (modo `full`) entrou junto — só a oferta de `.gitignore` do §8.6 ficou de fora.
+
+### Onde ficou o quê
+
+- **Telas** (`renderer/components/ProjectBundle.tsx`): `ExportProjectModal` e
+  `ImportProjectModal`, no padrão visual do `ResourceBundle.tsx` da F9.
+- **Pontos de entrada** (`Sidebar.tsx`): "Exportar projeto…" no menu ⋮ do projeto — onde já
+  moram editar, arquivar e excluir — e um botão de importar no cabeçalho do grupo
+  **Projetos**, à esquerda de "adicionar projeto".
+- **`refreshProjects()`** no `store.tsx`: recarrega projetos, conversas e auditoria de uma
+  vez. Sem ele, o projeto importado só apareceria na Sidebar depois de reabrir o app.
+- **Núcleo restante**: `duplicate` por sessão, `projectPolicyDifferences` e a preservação da
+  governança local por padrão.
+
+### Decisões de interface
+
+1. **Os rótulos de resolução não são "pular/substituir/duplicar".** Na F9 a unidade é o
+   recurso e o vocabulário genérico serve; aqui a unidade é uma conversa, e o que o usuário
+   precisa entender é *de quem fica a versão*. Ficaram **"Manter a daqui" / "Trazer do
+   pacote" / "Ficar com as duas"**.
+2. **Default por conversa, não global.** Conversa nova entra; divergente com o local mais
+   recente nasce em "Manter a daqui"; divergente com o pacote mais recente nasce em "Trazer
+   do pacote"; idêntica não oferece decisão nenhuma — não há o que decidir.
+3. **A governança tem seção própria, com tabela lado a lado.** "Aqui" × "No pacote" por
+   política divergente, e o default é manter a daqui. Um pacote não afrouxa política de
+   escrita ou perfil de sigilo sem ato explícito (§8.5).
+4. **A pasta do projeto é escolhida antes de importar, e o botão fica desabilitado sem ela.**
+   É ela que reconstrói todo caminho absoluto; deixar para depois seria pedir uma decisão
+   estrutural no meio de um fluxo já confirmado.
+5. **Aviso de sigilo condicionado ao perfil.** Aparece em `local_strict` e
+   `institutional_internal`, com o texto dizendo que a exportação não está sendo impedida —
+   o preceito exige escolha informada, não tutela.
+6. **Estimativa ao vivo por gravação descartável.** `estimateProjectBundle` grava num
+   temporário e mede. Contar bytes "na mão" divergiria do writer assim que o layout mudasse,
+   e é justamente no modo `full` — onde a conta importa — que o erro seria maior.
+
+### Ajuste pedido na revisão
+
+Os botões **Importar** e **Adicionar projeto** trocaram de posição no cabeçalho do grupo, a
+pedido do usuário durante a verificação: importar vem primeiro.
+
+### Verificação
+
+`npx tsc -p apps/desktop/tsconfig.json --noEmit` limpo, 397 testes passando, build do
+Electron OK. As duas telas foram abertas e navegadas no `preview:web`: modal de importação
+com a faixa de "só no desktop", modal de exportação com a troca de modo revelando o checkbox
+de `.git` e o aviso de sigilo estrito do projeto de exemplo. Sem erros no console.
+
+### O que ainda falta na feature
+
+- Oferta de acrescentar `.pleiades/` ao `.gitignore` ao importar num repositório (§8.6).
+- Fase 4 opcional: encadeamento de hash no `audit.jsonl` e verificação na importação (§11).

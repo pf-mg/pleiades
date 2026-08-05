@@ -7,7 +7,8 @@
  * via the same HarnessEvent contract (see piHarness.ts). The mock backend remains for
  * `preview:web` browser design review.
  */
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import {
   basename,
   extname,
@@ -66,9 +67,11 @@ import {
   type ResourceBundleImportResult,
   type ResourceBundleManifestItem,
   type ResourceBundlePreview,
+  type ProjectBundleContents,
   type ProjectBundleExportResult,
   type ProjectBundleImportResult,
   type ProjectBundlePreview,
+  projectPolicyDifferences,
   type ResourceBundleSelection,
   PROVIDER_KEY_IDS,
   PROVIDER_KEY_OPTIONS,
@@ -2328,11 +2331,29 @@ export function createRealBackend(): Backend {
       return result;
     },
 
+    async estimateProjectBundle(projectId, options): Promise<ProjectBundleContents> {
+      // Grava num temporário e mede: é o único jeito honesto de estimar — contar bytes
+      // "na mão" divergiria do que o writer produz assim que o layout mudasse. Custa uma
+      // escrita descartável, e o modo `full` é justamente onde saber o tamanho antes importa.
+      const temp = mkdtempSync(joinPath(tmpdir(), 'pleiades-estimate-'));
+      try {
+        const result = await backend.exportProjectBundle(
+          projectId,
+          { mode: options.mode, include_resources: false, include_git: options.include_git },
+          joinPath(temp, 'estimativa'),
+        );
+        return result.manifest.contents;
+      } finally {
+        rmSync(temp, { recursive: true, force: true });
+      }
+    },
+
     async previewProjectBundle(path: string): Promise<ProjectBundlePreview> {
       const opened = openProjectBundle(path);
       try {
         const data = readProjectBundle(opened.root);
-        const projectExists = !!store.getProject(data.manifest.project_id);
+        const local = store.getProject(data.manifest.project_id);
+        const projectExists = !!local;
         let resourceConflicts: ResourceBundleConflict[] = [];
         if (data.resourcesDir) {
           const manifest = readBundleManifest(data.resourcesDir);
@@ -2343,6 +2364,7 @@ export function createRealBackend(): Backend {
           project_exists: projectExists,
           session_conflicts: computeSessionConflicts(store, data.sessions),
           resource_conflicts: resourceConflicts,
+          project_policy_diff: local ? projectPolicyDifferences(local, data.project) : [],
           warnings: importWarnings(data, projectExists),
         };
       } finally {
@@ -2379,8 +2401,10 @@ export function createRealBackend(): Backend {
 
         const outcome = importProjectBundleData(store, data, {
           rootPath: input.root_path,
-          skipSessions: new Set(input.skip_session_ids ?? []),
+          sessionResolutions: input.session_resolutions,
+          projectResolution: input.project_resolution,
           writeInstructions: (root, text) => writeProjectInstructions(root, text),
+          newSessionId: () => uid('ses'),
         });
         restorePastedImages(opened.root, data, input.root_path);
         if (data.manifest.mode === 'full' && input.restore_workspace_files !== false) {
@@ -2391,7 +2415,7 @@ export function createRealBackend(): Backend {
           'project_bundle.import',
           `Projeto "${data.manifest.project_name}" importado de ${path}: ` +
             `${outcome.importedSessions.length} conversa(s), ${outcome.skippedSessions.length} pulada(s), ` +
-            `${importedResources.length} recurso(s)` +
+            `${outcome.duplicatedSessions.length} duplicada(s), ${importedResources.length} recurso(s)` +
             (outcome.missingDataFiles.length > 0 ? ` · ${outcome.missingDataFiles.length} fonte(s) sem arquivo` : '') +
             (errors.length > 0 ? ` · ${errors.length} erro(s)` : ''),
           errors.length > 0 ? 'warning' : 'notice',
@@ -2400,7 +2424,7 @@ export function createRealBackend(): Backend {
 
         return {
           project: outcome.project,
-          imported_sessions: outcome.importedSessions,
+          imported_sessions: [...outcome.importedSessions, ...outcome.duplicatedSessions],
           skipped_sessions: outcome.skippedSessions,
           imported_resources: importedResources,
           errors,
