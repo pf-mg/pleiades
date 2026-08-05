@@ -1,6 +1,6 @@
 # F17 — Exportação e importação de projeto (caso completo)
 
-**Status:** proposta — aguardando aprovação; sem implementação iniciada
+**Status:** **Fase 0 implementada em 2026-08-05** (notas no §14); fases 1–3 pendentes
 **Data:** 2026-08-05
 **Ordem de implementação:** depende da F9 (entregue em 2026-07-25); independente de F10–F16
 **Requisitos relacionados:** RF-010 (projetos como pastas), RF-020 (persistência durável),
@@ -391,7 +391,7 @@ possível.
 
 ## 11. Plano de implementação (fases)
 
-**Fase 0 — pré-condições, sem mudança de comportamento visível.**
+**Fase 0 — pré-condições, sem mudança de comportamento visível.** ✅ **Entregue em 2026-08-05** — ver §14.
 `project_id`/`session_id` em `AuditEvent` e em `pushAudit` (§3.5); serializador
 `projectSubgraph(projectId)` no `project-store`, com o inventário do §3 explícito num só lugar;
 correção da cascata órfã de `deleteProject`; escrita atômica (`writeFileSync(tmp)` +
@@ -457,3 +457,62 @@ avançar, implementa-se uma vez só.
 5. **Ordem em relação ao `.pleiades/meta/`.** Esta spec assume que a Fase 0 é comum às duas e
    que esta feature vem primeiro (é menor e destrava o caso (b)). Se a decisão do `meta/` vier
    antes, a Fase 1 aqui encolhe: exportar passa a ser "zipar o `meta/`".
+
+## 14. Notas de implementação — Fase 0 (2026-08-05)
+
+### Onde ficou o quê
+
+- **Contrato** (`packages/contracts/src/index.ts`): `AuditEvent` ganhou `project_id` e
+  `session_id`, ambos `nullable().default(null)`, mais o tipo auxiliar `AuditScope`.
+- **Serializador** (`packages/project-store/src/project-subgraph.ts`): `projectSubgraph(source,
+  projectId)` sobre a interface estreita `ProjectSubgraphSource` — satisfeita tanto pelo
+  `JsonStore` quanto pelo `ProjectStore` em memória —, sem I/O e sem Electron, pelo mesmo motivo
+  que levou a orquestração da F9 para fora do `realBackend`: lá não seria testável.
+- **Cascata e escrita atômica** (`json-store.ts`), com paridade no mock (`index.ts`).
+- **Testes** (`project-subgraph.test.ts`, 10 casos) exercitam o `JsonStore` real contra um
+  `~/.pleiades` temporário via `PLEIADES_DATA_DIR` — um dublê repetiria justamente o
+  esquecimento que os testes existem para pegar. Suíte completa: 379 testes, todos passando.
+
+### Divergências e decisões tomadas na implementação
+
+1. **`pushAudit` deriva o projeto a partir da sessão.** Passar `{ session_id }` basta: o store
+   resolve o `project_id` pela sessão. Sem isso, cada call site precisaria saber das duas
+   coisas, e o escopo dependeria da ordem em que o chamador as descobriu.
+2. **`persona.use` mudou de lugar.** Era emitido antes de a sessão existir, o que o condenava a
+   nascer sem `session_id`; passou para depois do `unshift`. Mesma mudança nos dois stores.
+3. **Eventos antigos ficam com `null`, sem heurística.** `normalizePersisted` só preenche os
+   campos ausentes. Inferir escopo pelo texto do `summary` contaminaria a trilha com palpites
+   — e trilha pericial com palpite é pior do que trilha incompleta.
+4. **O Anexo de Método deixou de filtrar por nome — para os eventos que têm escopo.**
+   `buildMethodAnnex` selecionava a seção 8 por menção ao nome do projeto no texto, e o
+   `realBackend` lhe passava a lista global. Agora o chamador passa `listAuditEvents({
+   project_id })` e o builder usa `project_id` quando existe, caindo na heurística antiga só
+   para eventos legados. Sem isso, a mudança teria **estreitado** silenciosamente o anexo, para
+   a interseção dos dois critérios. A seção "Limitações" do anexo foi reescrita de acordo.
+5. **A auditoria não é cascateada em `deleteProject`.** A trilha sobrevive ao que ela audita, e
+   o próprio `project.delete` faz parte dela.
+6. **`PROJECT_SCOPED_COLLECTIONS`** existe para o próximo `project_id` não repetir a história:
+   é a lista das coleções do projeto, e o lugar onde uma entidade nova precisa ser declarada.
+7. **Escopo dos call sites.** Dos ~67 `pushAudit` do `realBackend`, receberam escopo os que têm
+   projeto ou sessão em mãos (git, dados, conhecimento, rotinas, imagens, prompt injection de
+   anexo, anexo de método, truncamento de conversa). Continuam sem escopo, corretamente, os de
+   máquina — inventário de modelos, atualização do Pi, configurações — e os de recurso global
+   (persona, template, skill, ferramenta). Três ficaram sem escopo **por limitação real, não
+   por escolha**: `permission.grant`/`deny` e `patch.apply` só recebem `requestId`/`proposalId`,
+   sem a sessão; e os callbacks de applet/deep link (`setAppletAudit`, `setDeepLinkAudit`) têm
+   assinatura de três parâmetros. Resolver os dois casos exige mudar assinaturas fora do
+   escopo da Fase 0 — anotado para a Fase 1, que precisa desses eventos no pacote.
+
+### Achado colateral
+
+`npm run typecheck` na raiz do harness está quebrado e provavelmente há tempo: o script é
+`tsc -b`, que procura um `tsconfig.json` na raiz, e esse arquivo não existe (nem no histórico do
+Git — só `tsconfig.base.json` e `apps/desktop/tsconfig.json`). O comando que de fato verifica a
+árvore inteira, incluindo `packages/*/src`, é:
+
+```
+npx tsc -p apps/desktop/tsconfig.json --noEmit
+```
+
+Foi o usado nesta fase. Corrigir o script (ou criar o `tsconfig.json` raiz como solution file)
+é item à parte — não entra nesta feature.

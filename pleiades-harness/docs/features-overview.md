@@ -53,7 +53,7 @@ Prioridade (P0–P3) é assunto do `TODOS.md`; este mapa não a repete.
 | F14 | **Visualizador de arquivos** (imagens, PDF, Office) | Reservada — sem spec | Escrever a spec; a superfície de applet da F13 §13 é a base | — (reserva em [feature-f13-applets-governados.md](feature-f13-applets-governados.md) §13) |
 | F15 | **Applet "Neuron Skills"** | Parcial (fase 0 — exemplo vivo) | Gmail incremental e tradução/exportação; decidir OAuth/cofre | [feature-f15-applet-neuron-skills.md](feature-f15-applet-neuron-skills.md) |
 | F16 | **Provedores OpenAI-compat** com zona de confiança | Entregue (fases 1–5) | Verificação contra servidor real de intranet (depende de endpoint do usuário) | [feature-f16-provedores-openai-compat.md](feature-f16-provedores-openai-compat.md) |
-| F17 | **Export/import de projeto** (o caso inteiro) | Proposta (2026-08-05) | Aprovação; fase 0 é comum ao `.pleiades/meta/` | [feature-f17-exportacao-importacao-de-projeto.md](feature-f17-exportacao-importacao-de-projeto.md) |
+| F17 | **Export/import de projeto** (o caso inteiro) | Parcial (fase 0 — fundação, comum ao `.pleiades/meta/`) | Escrita/leitura do pacote, bundle F9 embutido, conflitos por sessão, modo com arquivos | [feature-f17-exportacao-importacao-de-projeto.md](feature-f17-exportacao-importacao-de-projeto.md) |
 
 A **F14 está reservada** ao visualizador de arquivos e ainda não tem documento — o buraco na
 numeração é deliberado, não um extravio. A reserva está registrada na F13 §13 e repetida no
