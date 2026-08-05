@@ -35,6 +35,11 @@ import { ProvidersSection } from './ProvidersSection';
  */
 type SettingsSection = 'preferencias' | 'modelos' | 'agente' | 'privacidade' | 'sistema';
 
+/**
+ * `desc` alimenta o subtítulo do cabeçalho, que troca a cada seção. Mantenha cada um em uma única
+ * linha (~60 caracteres): um subtítulo de duas linhas empurra a coluna inteira para baixo e o
+ * conteúdo dança na tela a cada troca de seção.
+ */
 const SECTIONS: {
   id: SettingsSection;
   label: string;
@@ -50,25 +55,25 @@ const SECTIONS: {
   {
     id: 'modelos',
     label: 'Modelos e chaves',
-    desc: 'De onde vêm os modelos: servidores próprios com API compatível com OpenAI e chaves de provedores comerciais.',
+    desc: 'De onde vêm os modelos: servidores próprios e chaves de API.',
     Icon: Cpu,
   },
   {
     id: 'agente',
     label: 'Agente e dados',
-    desc: 'Instruções que valem para toda conversa e limites das ferramentas de análise.',
+    desc: 'Instruções globais e limites das ferramentas de análise.',
     Icon: Bot,
   },
   {
     id: 'privacidade',
     label: 'Privacidade',
-    desc: 'Proteção contra prompt injection, isolamento do sandbox e armazenamento das sessões.',
+    desc: 'Prompt injection, sandbox e armazenamento das sessões.',
     Icon: ShieldCheck,
   },
   {
     id: 'sistema',
     label: 'Sistema',
-    desc: 'Conexão com o PLEIADES Server, runtime Pi embutido e ações destrutivas.',
+    desc: 'Conexão com o servidor, runtime Pi e ações destrutivas.',
     Icon: Server,
   },
 ];
