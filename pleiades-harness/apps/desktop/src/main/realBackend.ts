@@ -62,8 +62,13 @@ import {
   type PromptTemplate,
   type ResourceBundleConflictResolution,
   type ResourceBundleExportResult,
+  type ResourceBundleConflict,
   type ResourceBundleImportResult,
+  type ResourceBundleManifestItem,
   type ResourceBundlePreview,
+  type ProjectBundleExportResult,
+  type ProjectBundleImportResult,
+  type ProjectBundlePreview,
   type ResourceBundleSelection,
   PROVIDER_KEY_IDS,
   PROVIDER_KEY_OPTIONS,
@@ -102,7 +107,19 @@ import {
   writeWorkspaceFile,
 } from '@pleiades/project-store/fs-workspace';
 import { changedFiles, commit as gitCommitTree, getGitState, initRepo } from '@pleiades/project-store/git';
-import { buildMethodAnnex, methodAnnexFilename } from '@pleiades/project-store';
+import { buildMethodAnnex, methodAnnexFilename, projectSubgraph } from '@pleiades/project-store';
+import {
+  computeSessionConflicts,
+  // Renomeado no import: o método do backend tem o mesmo nome, e o erro de chamar a si
+  // mesmo por engano seria uma recursão infinita silenciosa.
+  importProjectBundle as importProjectBundleData,
+  importWarnings,
+  openProjectBundle,
+  readProjectBundle,
+  restorePastedImages,
+  restoreWorkspaceFiles,
+  writeProjectBundle,
+} from '@pleiades/project-store/project-bundle';
 import {
   computeBundleConflicts,
   importBundleItems,
@@ -110,6 +127,7 @@ import {
   openResourceBundle,
   readBundleManifest,
   writeResourceBundle,
+  type BundleExportInput,
   type BundlePackageSource,
 } from '@pleiades/project-store/resource-bundle';
 import {
@@ -1145,6 +1163,10 @@ export function createRealBackend(): Backend {
 
   const batchStopRequests = new Set<string>();
   const batchActiveSession = new Map<string, string>(); // run_id → sessão do item corrente
+  // request_id | proposal_id → sessão que originou a pendência (F17 Fase 1 — ver o listener
+  // que o alimenta, no fim deste arquivo). Entradas saem na resolução; o que sobra é pedido
+  // nunca respondido, e o mapa morre com o processo.
+  const pendingScopeBySession = new Map<string, string>();
   const scheduleTimers = new Map<string, NodeJS.Timeout>(); // run_id 'scheduled' → timer armado
 
   /** Transição scheduled → running (timer disparou ou "Executar agora"). */
@@ -2218,6 +2240,178 @@ export function createRealBackend(): Backend {
       }
     },
 
+    /* ── F17 — pacote de projeto ─────────────────────────────────────────────── */
+
+    async exportProjectBundle(projectId, options, destPath): Promise<ProjectBundleExportResult> {
+      const project = store.getProject(projectId);
+      if (!project) throw new Error('Projeto não encontrado.');
+      const subgraph = projectSubgraph(store, projectId);
+
+      // Fecho dos recursos globais que o caso referencia (§6). O que não estiver instalado
+      // aqui vira aviso no manifesto, nunca erro: um caso com uma ferramenta a menos ainda
+      // é um caso; um export que falha por isso não serve para nada.
+      const unresolved: string[] = [];
+      let resources: BundleExportInput | null = null;
+      if (options.include_resources !== false) {
+        const { persona_ids, template_ids, skill_package_ids, tool_package_ids } = subgraph.references;
+        const personas = store.listPersonas().filter((p) => persona_ids.includes(p.persona_id) && p.origin !== 'system');
+        const templates = store.listPromptTemplates().filter((t) => template_ids.includes(t.template_id));
+        const skillsById = new Map(store.listSkillPackages().map((s) => [s.skill_package_id, s]));
+        const toolsById = new Map(store.listToolPackages().map((t) => [t.tool_package_id, t]));
+
+        const skills: BundlePackageSource[] = [];
+        for (const id of skill_package_ids) {
+          const pkg = skillsById.get(id);
+          if (!pkg || !existsSync(pkg.install_path)) {
+            unresolved.push(id);
+            continue;
+          }
+          skills.push({
+            id,
+            name: pkg.name,
+            version: pkg.version,
+            dir: pkg.install_path,
+            content_hash: hashPackageDir(pkg.install_path),
+          });
+        }
+        const tools: BundlePackageSource[] = [];
+        for (const id of tool_package_ids) {
+          const pkg = toolsById.get(id);
+          if (!pkg || !existsSync(pkg.install_path)) {
+            unresolved.push(id);
+            continue;
+          }
+          tools.push({
+            id,
+            name: pkg.name,
+            version: pkg.version,
+            dir: pkg.install_path,
+            content_hash: pkg.hash || hashPackageDir(pkg.install_path),
+          });
+        }
+        for (const id of persona_ids) {
+          if (!personas.some((p) => p.persona_id === id) && !store.getPersona(id)) unresolved.push(id);
+        }
+        for (const id of template_ids) {
+          if (!templates.some((t) => t.template_id === id)) unresolved.push(id);
+        }
+
+        const total = personas.length + templates.length + skills.length + tools.length;
+        resources = total > 0 ? { personas, templates, skills, tools, label: options.label?.trim() ?? '', now: new Date().toISOString() } : null;
+      }
+
+      const result = writeProjectBundle(
+        {
+          subgraph,
+          mode: options.mode,
+          instructions: readProjectInstructions(project.root_path),
+          resources,
+          unresolvedReferences: unresolved,
+          label: options.label?.trim() ?? '',
+          now: new Date().toISOString(),
+          includeGit: options.include_git ?? false,
+        },
+        destPath,
+      );
+
+      const c = result.manifest.contents;
+      store.pushAudit(
+        'project_bundle.export',
+        `Projeto "${project.name}" exportado para ${destPath} (modo ${options.mode === 'full' ? 'caso completo' : 'só o caso'}, ` +
+          `sigilo ${project.secrecy_profile}): ${c.sessions} conversa(s), ${c.messages} mensagem(ns), ` +
+          `${c.audit_events} evento(s) de auditoria` +
+          (options.mode === 'full' ? `, ${c.workspace_files} arquivo(s) do workspace` : '') +
+          (unresolved.length > 0 ? ` · ${unresolved.length} referência(s) não empacotada(s)` : ''),
+        'notice',
+        { project_id: projectId },
+      );
+      return result;
+    },
+
+    async previewProjectBundle(path: string): Promise<ProjectBundlePreview> {
+      const opened = openProjectBundle(path);
+      try {
+        const data = readProjectBundle(opened.root);
+        const projectExists = !!store.getProject(data.manifest.project_id);
+        let resourceConflicts: ResourceBundleConflict[] = [];
+        if (data.resourcesDir) {
+          const manifest = readBundleManifest(data.resourcesDir);
+          resourceConflicts = computeBundleConflicts(manifest, localResourceIndex(store));
+        }
+        return {
+          manifest: data.manifest,
+          project_exists: projectExists,
+          session_conflicts: computeSessionConflicts(store, data.sessions),
+          resource_conflicts: resourceConflicts,
+          warnings: importWarnings(data, projectExists),
+        };
+      } finally {
+        opened.cleanup();
+      }
+    },
+
+    async importProjectBundle(path, input): Promise<ProjectBundleImportResult> {
+      const opened = openProjectBundle(path);
+      try {
+        const data = readProjectBundle(opened.root);
+
+        // Recursos primeiro: as sessões referenciam personas e ferramentas, e cada pacote
+        // do bundle embutido passa pelo MESMO gate da instalação avulsa (F9 §7) — estar
+        // dentro de um pacote de projeto não abranda nada.
+        let importedResources: ResourceBundleManifestItem[] = [];
+        let missingReferences: string[] = [...data.manifest.unresolved_references];
+        const errors: { item: string; message: string }[] = [];
+        if (data.resourcesDir) {
+          const manifest = readBundleManifest(data.resourcesDir);
+          const res = importBundleItems(
+            store,
+            data.resourcesDir,
+            manifest,
+            input.resource_resolutions ?? {},
+            (dir, label, type) => {
+              gatePackageManifest(dir, label, type === 'skill_package' ? 'Skill' : 'Ferramenta');
+            },
+          );
+          importedResources = res.imported;
+          missingReferences = [...new Set([...missingReferences, ...res.missing_references])];
+          errors.push(...res.errors.map((e) => ({ item: e.item.name, message: e.message })));
+        }
+
+        const outcome = importProjectBundleData(store, data, {
+          rootPath: input.root_path,
+          skipSessions: new Set(input.skip_session_ids ?? []),
+          writeInstructions: (root, text) => writeProjectInstructions(root, text),
+        });
+        restorePastedImages(opened.root, data, input.root_path);
+        if (data.manifest.mode === 'full' && input.restore_workspace_files !== false) {
+          restoreWorkspaceFiles(opened.root, input.root_path);
+        }
+
+        store.pushAudit(
+          'project_bundle.import',
+          `Projeto "${data.manifest.project_name}" importado de ${path}: ` +
+            `${outcome.importedSessions.length} conversa(s), ${outcome.skippedSessions.length} pulada(s), ` +
+            `${importedResources.length} recurso(s)` +
+            (outcome.missingDataFiles.length > 0 ? ` · ${outcome.missingDataFiles.length} fonte(s) sem arquivo` : '') +
+            (errors.length > 0 ? ` · ${errors.length} erro(s)` : ''),
+          errors.length > 0 ? 'warning' : 'notice',
+          { project_id: outcome.project.project_id },
+        );
+
+        return {
+          project: outcome.project,
+          imported_sessions: outcome.importedSessions,
+          skipped_sessions: outcome.skippedSessions,
+          imported_resources: importedResources,
+          errors,
+          missing_data_files: outcome.missingDataFiles,
+          missing_references: missingReferences,
+        };
+      } finally {
+        opened.cleanup();
+      }
+    },
+
     async importResourceBundle(
       path: string,
       resolutions: Record<string, ResourceBundleConflictResolution>,
@@ -2608,8 +2802,8 @@ export function createRealBackend(): Backend {
           );
         }
       }
-      setAppletAudit((kind, summary, severity) => store.pushAudit(kind, summary, severity ?? 'info'));
-      setDeepLinkAudit((kind, summary, severity) => store.pushAudit(kind, summary, severity ?? 'info'));
+      setAppletAudit((kind, summary, severity, scope) => store.pushAudit(kind, summary, severity ?? 'info', scope));
+      setDeepLinkAudit((kind, summary, severity, scope) => store.pushAudit(kind, summary, severity ?? 'info', scope));
       // Fase 2 — inferência do applet: SEMPRE rota local (o mais restritivo por
       // construção no MVP; rotas institucionais/Pi entram quando a política RF-017
       // for exposta como serviço único). O applet nunca escolhe modelo nem rota.
@@ -2650,12 +2844,25 @@ export function createRealBackend(): Backend {
 
     async resolvePermission(requestId, decision): Promise<void> {
       pi.resolvePermission(requestId, decision);
-      store.pushAudit('permission.' + (decision === 'approved' ? 'grant' : 'deny'), `Permissão ${decision === 'approved' ? 'concedida' : 'negada'} (${requestId})`, 'notice');
+      const sessionId = pendingScopeBySession.get(requestId) ?? null;
+      pendingScopeBySession.delete(requestId);
+      store.pushAudit(
+        'permission.' + (decision === 'approved' ? 'grant' : 'deny'),
+        `Permissão ${decision === 'approved' ? 'concedida' : 'negada'} (${requestId})`,
+        'notice',
+        { session_id: sessionId },
+      );
     },
     async resolveDiff(proposalId, decisions): Promise<void> {
       const approved = Object.entries(decisions).filter(([, d]) => d === 'approved');
-      await pi.applyDiff(proposalId, decisions, (kind, summary) => store.pushAudit(kind, summary, 'notice'));
-      store.pushAudit('patch.apply', `Diff ${proposalId}: ${approved.length} arquivo(s) aplicados`, 'notice');
+      const sessionId = pendingScopeBySession.get(proposalId) ?? null;
+      await pi.applyDiff(proposalId, decisions, (kind, summary) =>
+        store.pushAudit(kind, summary, 'notice', { session_id: sessionId }),
+      );
+      pendingScopeBySession.delete(proposalId);
+      store.pushAudit('patch.apply', `Diff ${proposalId}: ${approved.length} arquivo(s) aplicados`, 'notice', {
+        session_id: sessionId,
+      });
     },
 
     onHarnessEvent(cb): () => void {
@@ -2667,6 +2874,20 @@ export function createRealBackend(): Backend {
       return () => listeners.delete(cb);
     },
   };
+
+  // F17 Fase 1 — de que conversa veio cada pendência. `resolvePermission`/`resolveDiff`
+  // recebem só o id do pedido, e sem este mapa os eventos de aprovação e de aplicação de
+  // diff nasceriam sem escopo — justamente os que mais importam numa trilha pericial. O
+  // registro vem do próprio fluxo de eventos, então vale para o Pi real e para o mock.
+  listeners.add((e) => {
+    if (e.type === 'permission_request') {
+      const id = (e.payload as { request_id?: string } | undefined)?.request_id;
+      if (id) pendingScopeBySession.set(id, e.session_id);
+    } else if (e.type === 'diff_proposal') {
+      const id = (e.payload as { proposal_id?: string } | undefined)?.proposal_id;
+      if (id) pendingScopeBySession.set(id, e.session_id);
+    }
+  });
 
   // F6 fase 1 — fila de pendências mínima: gate (permissão/diff) durante um item de
   // batch marca item + run como waiting_approval. A execução é serial, então o lote

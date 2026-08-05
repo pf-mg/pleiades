@@ -1,6 +1,7 @@
 # F17 — Exportação e importação de projeto (caso completo)
 
-**Status:** **Fase 0 implementada em 2026-08-05** (notas no §14); fases 1–3 pendentes
+**Status:** **Fases 0 e 1 implementadas em 2026-08-05** (notas no §14 e §15); falta a UI
+(Fase 2) e o modo `full` na interface — o núcleo do modo `full` já existe (§15)
 **Data:** 2026-08-05
 **Ordem de implementação:** depende da F9 (entregue em 2026-07-25); independente de F10–F16
 **Requisitos relacionados:** RF-010 (projetos como pastas), RF-020 (persistência durável),
@@ -398,7 +399,8 @@ correção da cascata órfã de `deleteProject`; escrita atômica (`writeFileSyn
 `renameSync`) no `persist()`. *Tudo isto é compartilhado com o `.pleiades/meta/` — se aquela
 decisão for tomada depois, esta fase não é retrabalho, é a migração dela.*
 
-**Fase 1 — núcleo do modo `metadata`.** Contratos do §4; escrita e leitura do layout do §5
+**Fase 1 — núcleo do modo `metadata`.** ✅ **Entregue em 2026-08-05** — ver §15.
+Contratos do §4; escrita e leitura do layout do §5
 (pasta e zip); bundle F9 embutido (§6); importação sem conflito (projeto novo). Entregável
 isoladamente: já resolve o caso de uso (b) da motivação.
 
@@ -516,3 +518,63 @@ npx tsc -p apps/desktop/tsconfig.json --noEmit
 
 Foi o usado nesta fase. Corrigir o script (ou criar o `tsconfig.json` raiz como solution file)
 é item à parte — não entra nesta feature.
+
+## 15. Notas de implementação — Fase 1 (2026-08-05)
+
+### Onde ficou o quê
+
+- **Contratos** (`packages/contracts/src/index.ts`): tudo o que o §4 previa, mais
+  `sessionContentHash` e os três métodos novos do `PleiadesClient`.
+- **Artefato e adoção** (`packages/project-store/src/project-bundle.ts`): escrita (pasta e
+  zip), leitura validada pelos contratos, cálculo de conflito por sessão, adoção,
+  restauração de imagens coladas e de arquivos do workspace, e os avisos do §10.4.
+- **Adoção no store** (`json-store.ts`): `adoptProject`, `adoptSession`, `adoptRoutine`,
+  `adoptAuditEvents`. Existem porque `create*` **gera id novo**, e adotar é o oposto: a
+  entidade chega com identidade própria e precisa entrar preservando-a. É o que faz
+  reimportar atualizar em vez de duplicar — e é o que a adoção de pasta do `.pleiades/meta/`
+  vai reaproveitar inteira.
+- **Orquestração** (`realBackend.ts`): resolve o fecho de recursos referenciados num bundle
+  F9 embutido, e na importação consome esse bundle pela mecânica da própria F9 — cada
+  skill/ferramenta passa pelo mesmo `gatePackageManifest` da instalação avulsa.
+- **Testes** (`project-bundle.test.ts`, 16 casos): round-trip entre duas máquinas isoladas
+  por `PLEIADES_DATA_DIR`, em pasta e em zip. Suíte: 395 testes.
+
+### Decisões tomadas na implementação
+
+1. **O modo `full` entrou junto.** A spec o colocava na Fase 3, mas a serialização do
+   workspace é ~40 linhas sobre o mesmo writer, e adiá-la significaria mexer no formato do
+   pacote depois. O que fica para a Fase 3 é a **UI**: estimativa de tamanho ao vivo,
+   checkbox de `.git`, oferta de `.gitignore`.
+2. **`restoreWorkspaceFiles` nunca sobrescreve.** O usuário pode apontar a importação para
+   uma pasta que já tem trabalho dentro; a importação de um caso não é lugar para decidir
+   sozinho por cima disso. Os arquivos pulados voltam na lista de resultado.
+3. **Imagens coladas por basename.** O nome é `<image_id>.<ext>`, único por construção, então
+   `pasted-images/<basename>` basta como chave, e a restauração as devolve ao
+   `relative_path` que a própria mensagem declara — sem supor onde ficam.
+4. **Auditoria em JSONL, ordem cronológica crescente** (a lista em memória é decrescente).
+   Linha corrompida é pulada, não fatal: perder o pacote inteiro por um evento ilegível é
+   pior do que importar a trilha com um evento a menos.
+5. **`project.json` e `knowledge.json` validam com `root_path: ''`.** Os contratos exigem o
+   campo, o pacote não pode carregá-lo (§3.4). Valida-se com placeholder e devolve-se o
+   objeto sem ele; o absoluto nasce na adoção, a partir da pasta escolhida. Há teste de que
+   nenhum caminho da máquina de origem aparece no pacote.
+6. **Personas de sistema não são exportadas** — semeadas em toda instalação, como na F9 §11.5.
+7. **`project-bundle.ts` não é reexportado pelo índice do pacote.** É node-only, e o índice
+   é importado pelo renderer: reexportá-lo quebra o build do browser. Vai por subpath
+   (`@pleiades/project-store/project-bundle`), como `resource-bundle` — e o alias precisa
+   existir nos **dois** lugares, `tsconfig.json` e `electron.vite.config.ts`.
+
+### Bug encontrado e corrigido no caminho
+
+`adoptSession` guardava o array de mensagens **do chamador**, por referência. Efeito: o
+estado do store e o objeto de quem importou passavam a mutar juntos, e uma mensagem
+acrescentada depois da importação aparecia como "já presente" no pacote lido — escondendo
+exatamente a divergência que a resolução de conflito precisa enxergar. O teste de
+`local_newer` pegou. Os três `adopt*` agora clonam na entrada e na saída.
+
+### O que falta para a feature ser usável
+
+**Não há UI.** Os três métodos existem e estão na allowlist de IPC, mas nada no renderer os
+chama: exportar e importar ainda não têm ponto de entrada. É a Fase 2 (§11), que traz o menu
+de contexto do projeto, o diálogo de exportação e a tela de preview/conflito. Até lá, a
+feature é exercitável por teste e por chamada direta ao cliente, não pelo usuário.

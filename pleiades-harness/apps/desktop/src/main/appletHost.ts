@@ -60,7 +60,13 @@ interface AppletUseSession {
 /** Sessões de uso ativas, por token (delimitam aprovações "até fechar" — F13 §9). */
 const useSessions = new Map<string, AppletUseSession>();
 
-type AuditFn = (kind: string, summary: string, severity?: AuditEvent['severity']) => void;
+type AuditFn = (
+  kind: string,
+  summary: string,
+  severity?: AuditEvent['severity'],
+  /** F17 Fase 1 — todo evento de applet pertence ao projeto em que ele foi aberto. */
+  scope?: { project_id?: string | null; session_id?: string | null },
+) => void;
 let auditFn: AuditFn = () => {};
 
 /** Inferência local governada, injetada pelo realBackend (rota resolvida pela política). */
@@ -339,7 +345,7 @@ async function handleGovernedCall(s: AppletUseSession, method: unknown, args: un
 
     case 'workspace.list': {
       if (s.capabilities.filesystem === 'none') {
-        auditFn('applet_denied', `Applet ${s.pkg.name}: workspace.list negado (filesystem: none)`, 'warning');
+        auditFn('applet_denied', `Applet ${s.pkg.name}: workspace.list negado (filesystem: none)`, 'warning', { project_id: s.project.project_id });
         return bridgeError('PERMISSION_DENIED', 'este applet não declara acesso ao workspace');
       }
       try {
@@ -351,7 +357,7 @@ async function handleGovernedCall(s: AppletUseSession, method: unknown, args: un
 
     case 'workspace.read': {
       if (s.capabilities.filesystem === 'none') {
-        auditFn('applet_denied', `Applet ${s.pkg.name}: workspace.read negado (filesystem: none)`, 'warning');
+        auditFn('applet_denied', `Applet ${s.pkg.name}: workspace.read negado (filesystem: none)`, 'warning', { project_id: s.project.project_id });
         return bridgeError('PERMISSION_DENIED', 'este applet não declara acesso ao workspace');
       }
       const rel = a.path;
@@ -362,7 +368,7 @@ async function handleGovernedCall(s: AppletUseSession, method: unknown, args: un
       if (!res.ok) {
         const fora = res.reason === 'fora do workspace';
         if (fora) {
-          auditFn('applet_denied', `Applet ${s.pkg.name}: leitura fora do workspace bloqueada (${rel})`, 'warning');
+          auditFn('applet_denied', `Applet ${s.pkg.name}: leitura fora do workspace bloqueada (${rel})`, 'warning', { project_id: s.project.project_id });
         }
         return bridgeError(fora ? 'OUT_OF_WORKSPACE' : 'READ_ERROR', res.reason ?? 'falha na leitura');
       }
@@ -373,7 +379,7 @@ async function handleGovernedCall(s: AppletUseSession, method: unknown, args: un
      * volta em base64 e o applet exibe via blob: (CSP permite img/media blob:). */
     case 'workspace.readBinary': {
       if (s.capabilities.filesystem === 'none') {
-        auditFn('applet_denied', `Applet ${s.pkg.name}: workspace.readBinary negado (filesystem: none)`, 'warning');
+        auditFn('applet_denied', `Applet ${s.pkg.name}: workspace.readBinary negado (filesystem: none)`, 'warning', { project_id: s.project.project_id });
         return bridgeError('PERMISSION_DENIED', 'este applet não declara acesso ao workspace');
       }
       const rel = a.path as string;
@@ -381,7 +387,7 @@ async function handleGovernedCall(s: AppletUseSession, method: unknown, args: un
       if (!res.ok) {
         const fora = res.reason === 'fora do workspace';
         if (fora) {
-          auditFn('applet_denied', `Applet ${s.pkg.name}: leitura fora do workspace bloqueada (${rel})`, 'warning');
+          auditFn('applet_denied', `Applet ${s.pkg.name}: leitura fora do workspace bloqueada (${rel})`, 'warning', { project_id: s.project.project_id });
         }
         return bridgeError(fora ? 'OUT_OF_WORKSPACE' : 'READ_ERROR', res.reason ?? 'falha na leitura');
       }
@@ -414,7 +420,7 @@ async function handleGovernedCall(s: AppletUseSession, method: unknown, args: un
     /* ── Fase 2 — escrita gated com aprovação por arquivo+applet+sessão (§7.2) ── */
     case 'workspace.write': {
       if (s.capabilities.filesystem !== 'workspace_write') {
-        auditFn('applet_denied', `Applet ${s.pkg.name}: workspace.write negado (manifesto: ${s.capabilities.filesystem})`, 'warning');
+        auditFn('applet_denied', `Applet ${s.pkg.name}: workspace.write negado (manifesto: ${s.capabilities.filesystem})`, 'warning', { project_id: s.project.project_id });
         return bridgeError('PERMISSION_DENIED', 'este applet não declara workspace_write');
       }
       const rel = a.path;
@@ -432,7 +438,7 @@ async function handleGovernedCall(s: AppletUseSession, method: unknown, args: un
           sessionLabel: 'Permitir neste arquivo até fechar o applet',
         });
         if (answer === 'deny') {
-          auditFn('applet_write_denied', `Applet ${s.pkg.name}: escrita em ${rel} NEGADA pelo usuário`, 'notice');
+          auditFn('applet_write_denied', `Applet ${s.pkg.name}: escrita em ${rel} NEGADA pelo usuário`, 'notice', { project_id: s.project.project_id });
           return bridgeError('PERMISSION_DENIED', 'o usuário negou a escrita');
         }
         if (answer === 'session') s.writeGrants.add(rel);
@@ -440,10 +446,10 @@ async function handleGovernedCall(s: AppletUseSession, method: unknown, args: un
       try {
         writeWorkspaceFile(s.project.root_path, rel, content);
       } catch (err) {
-        auditFn('applet_denied', `Applet ${s.pkg.name}: escrita bloqueada (${(err as Error).message})`, 'warning');
+        auditFn('applet_denied', `Applet ${s.pkg.name}: escrita bloqueada (${(err as Error).message})`, 'warning', { project_id: s.project.project_id });
         return bridgeError('OUT_OF_WORKSPACE', (err as Error).message);
       }
-      auditFn('applet_write', `Applet ${s.pkg.name} gravou ${rel} (${stat})`, 'notice');
+      auditFn('applet_write', `Applet ${s.pkg.name} gravou ${rel} (${stat})`, 'notice', { project_id: s.project.project_id });
       return { ok: true, value: { path: rel, diff_stat: stat } };
     }
 
@@ -474,7 +480,7 @@ async function handleGovernedCall(s: AppletUseSession, method: unknown, args: un
           sessionLabel: 'Permitir até fechar o applet',
         });
         if (answer === 'deny') {
-          auditFn('applet_infer_denied', `Applet ${s.pkg.name}: inferência NEGADA pelo usuário`, 'notice');
+          auditFn('applet_infer_denied', `Applet ${s.pkg.name}: inferência NEGADA pelo usuário`, 'notice', { project_id: s.project.project_id });
           return bridgeError('PERMISSION_DENIED', 'o usuário negou o uso de IA');
         }
         s.inferApproved = answer === 'session';
@@ -493,6 +499,8 @@ async function handleGovernedCall(s: AppletUseSession, method: unknown, args: un
           'applet_infer',
           `Applet ${s.pkg.name}: inferência via ${out.route}/${out.model} ` +
             `(${req.messages.reduce((n, m) => n + m.content.length, 0)}→${out.text.length} chars, ${Date.now() - started}ms)`,
+          'info',
+          { project_id: s.project.project_id },
         );
         return { ok: true, value: { text: out.text, route: out.route, model: out.model } };
       } catch (err) {
@@ -504,7 +512,7 @@ async function handleGovernedCall(s: AppletUseSession, method: unknown, args: un
     case 'tools.run': {
       const name = a.name;
       if (typeof name !== 'string' || !s.capabilities.tools.includes(name)) {
-        auditFn('applet_denied', `Applet ${s.pkg.name}: tools.run('${String(name)}') fora da interseção habilitada`, 'warning');
+        auditFn('applet_denied', `Applet ${s.pkg.name}: tools.run('${String(name)}') fora da interseção habilitada`, 'warning', { project_id: s.project.project_id });
         return bridgeError('TOOL_NOT_ENABLED', `ferramenta não habilitada para este applet: ${String(name)}`);
       }
       const tool = s.tools.get(name);
@@ -526,7 +534,7 @@ async function handleGovernedCall(s: AppletUseSession, method: unknown, args: un
           detail: `Permissão workspace_write declarada no manifesto de ${tool.name}.`,
         });
         if (answer === 'deny') {
-          auditFn('applet_tool_denied', `Applet ${s.pkg.name}: escrita da tool ${tool.name} negada`, 'notice');
+          auditFn('applet_tool_denied', `Applet ${s.pkg.name}: escrita da tool ${tool.name} negada`, 'notice', { project_id: s.project.project_id });
           return bridgeError('PERMISSION_DENIED', 'o usuário negou a escrita da ferramenta');
         }
       }
@@ -538,7 +546,7 @@ async function handleGovernedCall(s: AppletUseSession, method: unknown, args: un
           sessionLabel: 'Permitir até fechar o applet',
         });
         if (answer === 'deny') {
-          auditFn('applet_tool_denied', `Applet ${s.pkg.name}: rede da tool ${tool.name} negada`, 'notice');
+          auditFn('applet_tool_denied', `Applet ${s.pkg.name}: rede da tool ${tool.name} negada`, 'notice', { project_id: s.project.project_id });
           return bridgeError('PERMISSION_DENIED', 'o usuário negou o acesso à rede');
         }
         if (answer === 'session') s.networkGrants.add(tool.name);
@@ -546,10 +554,10 @@ async function handleGovernedCall(s: AppletUseSession, method: unknown, args: un
       try {
         const started = Date.now();
         const result = await runToolSubprocess(tool, params, resolveRoot(s.project.root_path));
-        auditFn('applet_tool_run', `Applet ${s.pkg.name} executou ${tool.name} (${Date.now() - started}ms)`, 'notice');
+        auditFn('applet_tool_run', `Applet ${s.pkg.name} executou ${tool.name} (${Date.now() - started}ms)`, 'notice', { project_id: s.project.project_id });
         return { ok: true, value: { result } };
       } catch (err) {
-        auditFn('applet_tool_error', `Applet ${s.pkg.name}: ${tool.name} falhou — ${(err as Error).message}`, 'warning');
+        auditFn('applet_tool_error', `Applet ${s.pkg.name}: ${tool.name} falhou — ${(err as Error).message}`, 'warning', { project_id: s.project.project_id });
         return bridgeError('TOOL_ERROR', (err as Error).message);
       }
     }
@@ -697,7 +705,9 @@ export function openGovernedApplet(pkg: ToolPackage, project: Project, available
   useSessions.set(token, s);
   win.on('closed', () => {
     if (useSessions.delete(token)) {
-      auditFn('applet_close', `Applet ${pkg.name} fechado (projeto ${project.name})`);
+      auditFn('applet_close', `Applet ${pkg.name} fechado (projeto ${project.name})`, 'info', {
+        project_id: project.project_id,
+      });
     }
   });
 
@@ -705,6 +715,8 @@ export function openGovernedApplet(pkg: ToolPackage, project: Project, available
     'applet_open',
     `Applet ${pkg.name} v${pkg.version} aberto no projeto ${project.name} ` +
       `(filesystem: ${capabilities.filesystem}, hash ${pkg.hash ? pkg.hash.slice(0, 12) : 'n/d'})`,
+    'info',
+    { project_id: project.project_id },
   );
 
   return {
@@ -719,7 +731,9 @@ export function closeGovernedApplet(sessionToken: string): void {
   const s = useSessions.get(sessionToken);
   if (!s) return;
   useSessions.delete(sessionToken);
-  auditFn('applet_close', `Applet ${s.pkg.name} fechado (projeto ${s.project.name})`);
+  auditFn('applet_close', `Applet ${s.pkg.name} fechado (projeto ${s.project.name})`, 'info', {
+    project_id: s.project.project_id,
+  });
   if (!s.win.isDestroyed()) s.win.close();
 }
 

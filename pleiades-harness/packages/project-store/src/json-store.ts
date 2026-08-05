@@ -300,6 +300,54 @@ export class JsonStore {
     this.persist();
     return structuredClone(p);
   }
+
+  /* ── adoção (F17 Fase 1) ──────────────────────────────────────────────────
+   * `create*` gera id novo; adotar é o oposto: a entidade chega com identidade própria e
+   * precisa entrar preservando-a. É o que permite reimportar um pacote sobre o mesmo
+   * projeto em vez de duplicá-lo — e o que a adoção de pasta do `.pleiades/meta/` vai usar.
+   * Substituem por id quando já existe: a decisão de sobrescrever é de quem chama.
+   */
+  adoptProject(project: Project): Project {
+    const copy = structuredClone(project);
+    const idx = this.state.projects.findIndex((p) => p.project_id === copy.project_id);
+    if (idx >= 0) this.state.projects[idx] = copy;
+    else this.state.projects.push(copy);
+    this.persist();
+    return structuredClone(copy);
+  }
+  adoptSession(session: Session, messages: ChatMessage[]): Session {
+    // Clona: guardar o array do chamador por referência faria o estado do store e o objeto
+    // de quem importou mutarem juntos — e uma mensagem nova aqui apareceria "já presente"
+    // no pacote lido, escondendo divergência que a resolução de conflito precisa enxergar.
+    const copy = structuredClone(session);
+    const idx = this.state.sessions.findIndex((s) => s.session_id === copy.session_id);
+    if (idx >= 0) this.state.sessions[idx] = copy;
+    else this.state.sessions.unshift(copy);
+    this.state.messages[copy.session_id] = structuredClone(messages);
+    this.persist();
+    return structuredClone(copy);
+  }
+  adoptRoutine(routine: Routine): Routine {
+    const copy = structuredClone(routine);
+    const list = (this.state.routines ??= []);
+    const idx = list.findIndex((r) => r.routine_id === copy.routine_id);
+    if (idx >= 0) list[idx] = copy;
+    else list.unshift(copy);
+    this.persist();
+    return structuredClone(copy);
+  }
+  adoptAuditEvents(events: AuditEvent[]): void {
+    // União por `event_id`, nunca substituição: perder evento de auditoria por importação
+    // seria o pior default possível (F17 §9).
+    const known = new Set(this.state.audit.map((e) => e.event_id));
+    const novos = events.filter((e) => !known.has(e.event_id));
+    if (novos.length === 0) return;
+    this.state.audit = [...novos, ...this.state.audit].sort(
+      (a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp),
+    );
+    if (this.state.audit.length > 500) this.state.audit.length = 500;
+    this.persist();
+  }
   /**
    * Remove o projeto e **todo** o subgrafo que pertence a ele. A lista precisa cobrir cada
    * entidade com `project_id`: sessões/mensagens, bundles de conhecimento (F3), fontes de
@@ -539,7 +587,11 @@ export class JsonStore {
     return (this.state.knowledgeBundles ?? []).find((b) => b.bundle_id === bundleId);
   }
   addKnowledgeBundle(bundle: KnowledgeBundle): KnowledgeBundle {
-    (this.state.knowledgeBundles ??= []).push(bundle);
+    // Idempotente por id, como `addDataSource` — senão reimportar um pacote duplicaria a wiki.
+    const list = (this.state.knowledgeBundles ??= []);
+    const idx = list.findIndex((b) => b.bundle_id === bundle.bundle_id);
+    if (idx >= 0) list[idx] = bundle;
+    else list.push(bundle);
     this.persist();
     return structuredClone(bundle);
   }
