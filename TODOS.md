@@ -9,6 +9,9 @@ specs declaravam pendentes mas que já estão implementados foram movidos para a
 Onde a spec e o código divergem, **vale o código** — e o item que resta é atualizar a
 spec, não reimplementar.
 
+*Adição posterior à auditoria: **F17 — Exportação/importação de projeto** (spec escrita em
+2026-08-05), em P2.*
+
 ## Como usar
 
 - **P0**: fechar antes de considerar a Community Preview pronta.
@@ -123,6 +126,20 @@ spec, não reimplementar.
   abertura de URL, representação Markdown e workspace do acervo; depois implementar Gmail
   incremental e a tradução/exportação. Fonte:
   [`feature-f15-applet-neuron-skills.md`](pleiades-harness/docs/feature-f15-applet-neuron-skills.md).
+- [ ] **F17 — Exportação/importação de projeto, Fases 0–3.** Spec nova (2026-08-05), com
+  contratos, layout de pacote, fases e critérios de aceite. Leva um caso inteiro entre
+  instalações — configurações, instruções, conversas, auditoria, metadados F3/F4/F6 e,
+  opcionalmente, os arquivos do workspace — reaproveitando o formato de manifesto, o zip e a
+  UI de conflito da F9, com um bundle F9 embutido para os recursos globais que as sessões
+  referenciam. Atende o caso da pasta avulsa (`~/Downloads`); **não** substitui o
+  `.pleiades/meta/` para pastas sincronizadas (§1 da spec). Está em P2, e não em P1, porque a
+  decisão do `meta/` (seção seguinte) define o tamanho da Fase 1 — mas a **Fase 0 é comum às
+  duas** e pode começar antes: `project_id`/`session_id` em `AuditEvent` (hoje o contrato não
+  tem escopo de projeto, e a trilha de um caso é inextraível), serializador do subgrafo do
+  projeto, escrita atômica no `persist()` e correção da cascata órfã de
+  `JsonStore.deleteProject` (`dataSources`, `routines`, `batchRuns` e `batchRunItems` ficam
+  apontando para projeto inexistente — `json-store.ts:279`). Fonte:
+  [`feature-f17-exportacao-importacao-de-projeto.md`](pleiades-harness/docs/feature-f17-exportacao-importacao-de-projeto.md).
 - [ ] **Integração Git — escrita remota.** A fundação de escrita está entregue
   (`gitInit`, `gitCommit`, `changedFiles`, `hasChanges`). Restam: remotes com credencial
   efêmera e push assistido. A política institucional de commit automático continua sem ser
@@ -145,7 +162,11 @@ spec, não reimplementar.
 ## Decisões necessárias — não iniciar integralmente
 
 - [ ] **Metadados dentro do projeto (`.pleiades/meta/`).** Decidir nome, sessões avulsas,
-  retenção da auditoria e restrição por política institucional antes das fases 0–3. Fonte:
+  retenção da auditoria e restrição por política institucional antes das fases 0–3.
+  **Acoplado à F17** (P2): as duas resolvem faces distintas da portabilidade — sync contínuo
+  aqui, snapshot manual lá — compartilham a Fase 0 e usariam o mesmo layout de arquivos (uma
+  sessão por arquivo + `audit.jsonl`). A ordem entre elas é a questão §13.5 da spec da F17.
+  Fonte:
   [`analise-metadados-no-projeto.md`](pleiades-harness/docs/analise-metadados-no-projeto.md).
 - [ ] **Pacotes de domínio e edições.** Detalhar extensibilidade de UI, dependências,
   atomicidade de atualização, aceitação parcial de políticas, canais de release e primeira
