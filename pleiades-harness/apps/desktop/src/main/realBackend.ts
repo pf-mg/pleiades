@@ -553,7 +553,12 @@ export function createRealBackend(): Backend {
           });
           store.addDataSource(source);
           existing.set(rel, source);
-          store.pushAudit('data.auto_register', `Fonte "${source.view_name}" (${rel}) registrada automaticamente (menção @)`, 'info');
+          store.pushAudit(
+            'data.auto_register',
+            `Fonte "${source.view_name}" (${rel}) registrada automaticamente (menção @)`,
+            'info',
+            { project_id: project.project_id },
+          );
         }
       } catch {
         /* arquivo ilegível/formato não suportado — ignora silenciosamente */
@@ -578,7 +583,12 @@ export function createRealBackend(): Backend {
           sourceId: uid('src'),
         });
         store.addDataSource(source);
-        store.pushAudit('data.auto_register', `Fonte "${source.view_name}" (${rel}) registrada automaticamente`, 'info');
+        store.pushAudit(
+          'data.auto_register',
+          `Fonte "${source.view_name}" (${rel}) registrada automaticamente`,
+          'info',
+          { project_id: project.project_id },
+        );
       } catch {
         /* arquivo ilegível/formato não suportado — ignora silenciosamente */
       }
@@ -653,9 +663,19 @@ export function createRealBackend(): Backend {
         `Pleiades-Message: ${messageId}`,
       ].join('\n');
       const result = await commitProjectTree(project, message);
-      store.pushAudit('git.commit', `Commit automático ${result.hash} (${result.files} arquivo(s)) em "${project.name}"`, 'info');
+      store.pushAudit(
+        'git.commit',
+        `Commit automático ${result.hash} (${result.files} arquivo(s)) em "${project.name}"`,
+        'info',
+        { project_id: project.project_id, session_id: session.session_id },
+      );
     } catch (err) {
-      store.pushAudit('git.commit', `Falha no commit automático em "${project.name}": ${(err as Error).message}`, 'warning');
+      store.pushAudit(
+        'git.commit',
+        `Falha no commit automático em "${project.name}": ${(err as Error).message}`,
+        'warning',
+        { project_id: project.project_id, session_id: session.session_id },
+      );
     }
   }
 
@@ -675,9 +695,19 @@ export function createRealBackend(): Backend {
         `Pleiades-Run: ${runId}`,
       ].join('\n');
       const result = await commitProjectTree(project, message);
-      store.pushAudit('git.commit', `Commit automático ${result.hash} (${result.files} arquivo(s)) em "${project.name}" — ${taskLabel}`, 'info');
+      store.pushAudit(
+        'git.commit',
+        `Commit automático ${result.hash} (${result.files} arquivo(s)) em "${project.name}" — ${taskLabel}`,
+        'info',
+        { project_id: project.project_id },
+      );
     } catch (err) {
-      store.pushAudit('git.commit', `Falha no commit automático da rotina em "${project.name}": ${(err as Error).message}`, 'warning');
+      store.pushAudit(
+        'git.commit',
+        `Falha no commit automático da rotina em "${project.name}": ${(err as Error).message}`,
+        'warning',
+        { project_id: project.project_id },
+      );
     }
   }
 
@@ -725,6 +755,7 @@ export function createRealBackend(): Backend {
             'prompt_injection.block',
             `Prompt injection bloqueado em "${rel}" (risco ${scan.risk}: ${summarizeFindings(scan)})`,
             'warning',
+            { project_id: project?.project_id ?? null, session_id: session.session_id },
           );
           continue;
         }
@@ -733,6 +764,7 @@ export function createRealBackend(): Backend {
             'prompt_injection.warn',
             `Prompt injection: aviso em "${rel}" (risco ${scan.risk}: ${summarizeFindings(scan)})`,
             'warning',
+            { project_id: project?.project_id ?? null, session_id: session.session_id },
           );
         }
       }
@@ -907,7 +939,12 @@ export function createRealBackend(): Backend {
         );
         const readCount = bundleSourcesBySession.get(sid)?.found.size ?? 0;
         if (readCount > 0) {
-          store.pushAudit('knowledge.read', `${readCount} arquivo(s) da base de conhecimento lidos no turno (${session.title})`, 'info');
+          store.pushAudit(
+            'knowledge.read',
+            `${readCount} arquivo(s) da base de conhecimento lidos no turno (${session.title})`,
+            'info',
+            { project_id: project.project_id, session_id: sid },
+          );
         }
         await autoCommitTurn(project, session, input, messageId);
       } catch (err) {
@@ -1142,7 +1179,12 @@ export function createRealBackend(): Backend {
       if (Date.parse(run.schedule.start_at) > Date.now()) {
         armScheduleTimer(run);
       } else if (run.schedule.run_on_next_launch === 'run') {
-        store.pushAudit('routine.run', `Run agendado ${run.run_id} vencido com o app fechado — executando agora (política da rotina)`, 'notice');
+        store.pushAudit(
+          'routine.run',
+          `Run agendado ${run.run_id} vencido com o app fechado — executando agora (política da rotina)`,
+          'notice',
+          { project_id: run.project_id },
+        );
         beginScheduledRun(run.run_id);
       } else if (run.schedule.run_on_next_launch === 'skip') {
         store.updateBatchRun(run.run_id, {
@@ -1150,7 +1192,12 @@ export function createRealBackend(): Backend {
           finished_at: new Date().toISOString(),
           summary: 'Horário perdido com o app fechado (política: não executar).',
         });
-        store.pushAudit('routine.skip', `Run agendado ${run.run_id} cancelado — horário perdido com o app fechado`, 'notice');
+        store.pushAudit(
+          'routine.skip',
+          `Run agendado ${run.run_id} cancelado — horário perdido com o app fechado`,
+          'notice',
+          { project_id: run.project_id },
+        );
       }
     }
   }
@@ -1296,7 +1343,12 @@ export function createRealBackend(): Backend {
     if (batchStopRequests.has(runId)) {
       batchStopRequests.delete(runId);
       store.updateBatchRun(runId, { status: 'paused' });
-      store.pushAudit('routine.pause', `Execução da rotina "${routine.name}" pausada pelo usuário`, 'notice');
+      store.pushAudit(
+        'routine.pause',
+        `Execução da rotina "${routine.name}" pausada pelo usuário`,
+        'notice',
+        { project_id: routine.project_id },
+      );
       return;
     }
 
@@ -1373,6 +1425,7 @@ export function createRealBackend(): Backend {
       'routine.finish',
       `Rotina "${routine.name}" concluída: ${parts.join(' · ')} (${items.length} item(ns))`,
       failed > 0 ? 'warning' : 'notice',
+      { project_id: routine.project_id },
     );
     if (shouldNotifyRun(run)) {
       notifyRoutine(routine.name, { kind: 'finished', failed, summary: parts.join(' · ') });
@@ -1678,7 +1731,9 @@ export function createRealBackend(): Backend {
       const project = store.getProject(projectId);
       if (!project) throw new Error('Projeto não encontrado');
       writeProjectInstructions(project.root_path, text);
-      store.pushAudit('settings.update', `Instruções do projeto "${project.name}" atualizadas`, 'info');
+      store.pushAudit('settings.update', `Instruções do projeto "${project.name}" atualizadas`, 'info', {
+        project_id: project.project_id,
+      });
     },
 
     async listProjects(): Promise<Project[]> {
@@ -1706,7 +1761,9 @@ export function createRealBackend(): Backend {
       const project = store.getProject(projectId);
       if (!project) throw new Error('Projeto não encontrado');
       await initRepo(project.root_path);
-      store.pushAudit('git.init', `Repositório Git inicializado em "${project.name}"`, 'notice');
+      store.pushAudit('git.init', `Repositório Git inicializado em "${project.name}"`, 'notice', {
+        project_id: project.project_id,
+      });
       return getGitState(projectId, project.root_path, project.git_policy);
     },
     async gitCommit(projectId: string, message?: string): Promise<GitCommitResult> {
@@ -1714,7 +1771,9 @@ export function createRealBackend(): Backend {
       if (!project) throw new Error('Projeto não encontrado');
       const msg = message?.trim() || `pleiades: alterações do projeto ${project.name}`;
       const result = await commitProjectTree(project, msg);
-      store.pushAudit('git.commit', `Commit ${result.hash} (${result.files} arquivo(s)) em "${project.name}"`, 'notice');
+      store.pushAudit('git.commit', `Commit ${result.hash} (${result.files} arquivo(s)) em "${project.name}"`, 'notice', {
+        project_id: project.project_id,
+      });
       return result;
     },
     async generateMethodAnnex(
@@ -1731,7 +1790,8 @@ export function createRealBackend(): Backend {
           .filter((s) => s.project_id === projectId)
           .map((session) => ({ session, messages: store.getMessages(session.session_id) })),
         dataSources: store.listDataSources(projectId),
-        audit: store.listAuditEvents(),
+        // A trilha do caso, não a da máquina: o Anexo é peça pericial de UM projeto.
+        audit: store.listAuditEvents({ project_id: projectId }),
         git: await getGitState(project.project_id, project.root_path, project.git_policy).catch(() => null),
         generatedAt,
         detail: options?.detail,
@@ -1742,6 +1802,7 @@ export function createRealBackend(): Backend {
         'annex.generate',
         `Anexo de Método gerado em ${relative_path} ("${project.name}", nível ${options?.detail === 'transcript' ? 'com transcrição' : 'resumido'})`,
         'notice',
+        { project_id: project.project_id },
       );
       return { relative_path, markdown };
     },
@@ -1832,7 +1893,9 @@ export function createRealBackend(): Backend {
     },
     async deleteMessagesFrom(sessionId, messageId): Promise<ChatMessage[]> {
       const remaining = store.deleteMessagesFrom(sessionId, messageId);
-      store.pushAudit('session.truncate', 'Mensagens removidas a partir de um ponto da conversa', 'notice');
+      store.pushAudit('session.truncate', 'Mensagens removidas a partir de um ponto da conversa', 'notice', {
+        session_id: sessionId,
+      });
       return remaining;
     },
     async sendMessage(input: SendMessageInput): Promise<void> {
@@ -1858,6 +1921,7 @@ export function createRealBackend(): Backend {
           'image.send',
           `${images.length} imagem(ns) colada(s) enviada(s) no turno (rota ${session.inference_path})`,
           'info',
+          { session_id: session.session_id },
         );
       }
       void runInference(session, input);
@@ -1886,7 +1950,9 @@ export function createRealBackend(): Backend {
       writeFileSync(abs, bytes);
       pastedImageAbsPaths.set(image_id, abs);
       const relative_path = `${relDir.split('\\').join('/')}/${fileName}`;
-      store.pushAudit('image.paste', `Imagem colada gravada em ${relative_path} (${bytes.length} bytes)`, 'info');
+      store.pushAudit('image.paste', `Imagem colada gravada em ${relative_path} (${bytes.length} bytes)`, 'info', {
+        session_id: sessionId,
+      });
       return {
         image_id,
         relative_path,
@@ -1932,6 +1998,7 @@ export function createRealBackend(): Backend {
           'attachment.import',
           `Arquivo "${fileName}" copiado para a conversa avulsa (${stat.size} bytes)`,
           'info',
+          { session_id: sessionId },
         );
         out.push({
           file_id: uid('att'),
@@ -1968,7 +2035,9 @@ export function createRealBackend(): Backend {
       if (!abs) return;
       try {
         unlinkSync(abs);
-        store.pushAudit('image.discard', `Imagem colada descartada antes do envio (${imageId})`, 'info');
+        store.pushAudit('image.discard', `Imagem colada descartada antes do envio (${imageId})`, 'info', {
+          session_id: origin?.session_id ?? null,
+        });
       } catch {
         /* já removida/inacessível — descarte é best-effort */
       }
@@ -2279,7 +2348,12 @@ export function createRealBackend(): Backend {
           sourceId: uid('src'),
         });
         store.addDataSource(source);
-        store.pushAudit('data.auto_register', `Fonte "${source.view_name}" (${relativePath}) registrada automaticamente (aba Dados)`, 'info');
+        store.pushAudit(
+          'data.auto_register',
+          `Fonte "${source.view_name}" (${relativePath}) registrada automaticamente (aba Dados)`,
+          'info',
+          { project_id: projectId },
+        );
       }
       return describeFile(source, project.root_path);
     },
@@ -2333,6 +2407,7 @@ export function createRealBackend(): Backend {
         'knowledge.register',
         `Wiki "${bundle.name}" ${createdSkeleton ? 'criada e registrada' : 'registrada'} em ${label} no projeto "${project.name}" (${bundle.doc_count} página(s), sumário ${bundle.entry_file})`,
         'notice',
+        { project_id: project.project_id },
       );
       return bundle;
     },
@@ -2343,6 +2418,7 @@ export function createRealBackend(): Backend {
         'knowledge.remove',
         `Wiki ${bundle ? `"${bundle.name}" (${knowledgeRootLabel(bundle.root_relative_path)})` : bundleId} removida do registro (arquivos preservados)`,
         'notice',
+        { project_id: bundle?.project_id ?? null },
       );
     },
 
@@ -2368,13 +2444,16 @@ export function createRealBackend(): Backend {
         'routine.save',
         `Rotina "${routine.name}" ${isUpdate ? 'atualizada' : 'criada'} (rota: ${routine.inference_route})`,
         'notice',
+        { project_id: routine.project_id },
       );
       return routine;
     },
     async deleteRoutine(routineId: string): Promise<void> {
       const routine = store.getRoutine(routineId);
       store.deleteRoutine(routineId);
-      store.pushAudit('routine.delete', `Rotina ${routine ? `"${routine.name}"` : routineId} removida`, 'notice');
+      store.pushAudit('routine.delete', `Rotina ${routine ? `"${routine.name}"` : routineId} removida`, 'notice', {
+        project_id: routine?.project_id ?? null,
+      });
     },
     async previewBatchInput(projectId: string, input: BatchInput): Promise<string[]> {
       return resolveBatchFiles(projectId, input);
@@ -2436,6 +2515,7 @@ export function createRealBackend(): Backend {
           ? `Rotina "${routine.name}" disparada sobre ${files.length} arquivo(s) (rota: ${routine.inference_route})`
           : `Rotina "${routine.name}" agendada para ${schedule.kind === 'at' ? schedule.start_at : '?'} — ${files.length} arquivo(s) (rota: ${routine.inference_route})`,
         'notice',
+        { project_id: routine.project_id },
       );
       if (immediate) void executeBatchRun(runId);
       else armScheduleTimer(run);
@@ -2520,6 +2600,7 @@ export function createRealBackend(): Backend {
             `Applet ${pkg.name} NÃO aberto: conteúdo no disco difere do instalado ` +
               `(sha256 ${pkg.hash.slice(0, 12)} → ${current.slice(0, 12)})`,
             'warning',
+            { project_id: projectId },
           );
           throw new Error(
             'O conteúdo deste applet mudou no disco desde a instalação (hash divergente). ' +
@@ -2601,7 +2682,12 @@ export function createRealBackend(): Backend {
       if (run?.status === 'running') {
         store.updateBatchRun(runId, { status: 'waiting_approval' });
         const inputRef = current?.input_ref ?? 'item';
-        store.pushAudit('routine.gate', `Rotina aguardando aprovação: gate durante o processamento de ${inputRef}`, 'warning');
+        store.pushAudit(
+          'routine.gate',
+          `Rotina aguardando aprovação: gate durante o processamento de ${inputRef}`,
+          'warning',
+          { project_id: run.project_id, session_id: sid },
+        );
         // Um run agendado travado num gate fica parado até alguém abrir o app —
         // é justamente o caso em que avisar o usuário muda o desfecho.
         if (shouldNotifyRun(run)) {

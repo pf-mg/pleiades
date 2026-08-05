@@ -246,10 +246,18 @@ export function buildMethodAnnex(input: MethodAnnexInput): string {
   /* ── 7. Trilha de auditoria ── */
   out.push('## 8. Eventos de auditoria relacionados ao projeto');
   out.push('');
+  // Evento com escopo (F17 Fase 0) entra por `project_id` — critério exato. O casamento por
+  // nome no texto continua, mas só para os eventos sem escopo: são os gravados antes do campo
+  // existir, e para eles a heurística ainda é o melhor disponível. Um evento com escopo de
+  // OUTRO projeto nunca entra, mesmo que cite este pelo nome.
   const nome = project.name.toLowerCase();
-  const relevantes = audit.filter((e) => e.summary.toLowerCase().includes(nome));
+  const relevantes = audit.filter((e) =>
+    e.project_id === null || e.project_id === undefined
+      ? e.summary.toLowerCase().includes(nome)
+      : e.project_id === project.project_id,
+  );
   if (relevantes.length === 0) {
-    out.push('Nenhum evento da trilha global menciona este projeto.');
+    out.push('Nenhum evento da trilha de auditoria pertence a este projeto.');
   } else {
     out.push('| Quando | Tipo | Evento |');
     out.push('|---|---|---|');
@@ -303,7 +311,9 @@ export function buildMethodAnnex(input: MethodAnnexInput): string {
   out.push('');
   out.push('- Chamadas de ferramenta passaram a ser persistidas com as mensagens a partir desta versão; turnos anteriores à atualização aparecem sem a seção 4 preenchida.');
   out.push('- Os parâmetros na seção 4 são truncados para leitura; o registro completo permanece na mensagem persistida da sessão.');
-  out.push('- A trilha de auditoria é global; a seção 8 filtra por menção ao nome do projeto e pode omitir eventos redigidos sem esse nome.');
+  out.push(
+    '- A seção 8 usa o escopo de projeto gravado no evento. Eventos anteriores à versão que introduziu esse escopo não o têm, e para eles vale o critério antigo — menção ao nome do projeto no texto —, que pode omitir eventos redigidos sem esse nome.',
+  );
   out.push(
     detail === 'transcript'
       ? '- A transcrição (seção 9) reproduz o teor das conversas — avalie se o anexo pode expor estratégia de investigação antes de juntá-lo a autos acessíveis à parte contrária.'

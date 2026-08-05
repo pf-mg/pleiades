@@ -126,20 +126,25 @@ spec, não reimplementar.
   abertura de URL, representação Markdown e workspace do acervo; depois implementar Gmail
   incremental e a tradução/exportação. Fonte:
   [`feature-f15-applet-neuron-skills.md`](pleiades-harness/docs/feature-f15-applet-neuron-skills.md).
-- [ ] **F17 — Exportação/importação de projeto, Fases 0–3.** Spec nova (2026-08-05), com
-  contratos, layout de pacote, fases e critérios de aceite. Leva um caso inteiro entre
-  instalações — configurações, instruções, conversas, auditoria, metadados F3/F4/F6 e,
-  opcionalmente, os arquivos do workspace — reaproveitando o formato de manifesto, o zip e a
-  UI de conflito da F9, com um bundle F9 embutido para os recursos globais que as sessões
-  referenciam. Atende o caso da pasta avulsa (`~/Downloads`); **não** substitui o
-  `.pleiades/meta/` para pastas sincronizadas (§1 da spec). Está em P2, e não em P1, porque a
-  decisão do `meta/` (seção seguinte) define o tamanho da Fase 1 — mas a **Fase 0 é comum às
-  duas** e pode começar antes: `project_id`/`session_id` em `AuditEvent` (hoje o contrato não
-  tem escopo de projeto, e a trilha de um caso é inextraível), serializador do subgrafo do
-  projeto, escrita atômica no `persist()` e correção da cascata órfã de
-  `JsonStore.deleteProject` (`dataSources`, `routines`, `batchRuns` e `batchRunItems` ficam
-  apontando para projeto inexistente — `json-store.ts:279`). Fonte:
+- [ ] **F17 — Exportação/importação de projeto, Fases 1–3.** *(Fase 0 entregue em
+  2026-08-05.)* Leva um caso inteiro entre instalações — configurações, instruções, conversas,
+  auditoria, metadados F3/F4/F6 e, opcionalmente, os arquivos do workspace — reaproveitando o
+  formato de manifesto, o zip e a UI de conflito da F9, com um bundle F9 embutido para os
+  recursos globais que as sessões referenciam. Atende o caso da pasta avulsa (`~/Downloads`);
+  **não** substitui o `.pleiades/meta/` para pastas sincronizadas (§1 da spec). Segue em P2
+  porque a decisão do `meta/` (seção seguinte) define o tamanho da Fase 1. Restam: escrita e
+  leitura do pacote, bundle F9 embutido, reimportação com conflito por sessão, modo com
+  arquivos. **Pendência herdada da Fase 0:** três eventos ainda sem escopo por limitação de
+  assinatura — `permission.grant`/`deny` e `patch.apply` só recebem `requestId`/`proposalId`,
+  e os callbacks `setAppletAudit`/`setDeepLinkAudit` têm três parâmetros; a Fase 1 precisa
+  desses eventos no pacote (§14 da spec). Fonte:
   [`feature-f17-exportacao-importacao-de-projeto.md`](pleiades-harness/docs/feature-f17-exportacao-importacao-de-projeto.md).
+- [ ] **Consertar `npm run typecheck` do harness.** O script é `tsc -b`, que procura
+  `pleiades-harness/tsconfig.json` — arquivo que não existe e nunca esteve no Git (só
+  `tsconfig.base.json` e `apps/desktop/tsconfig.json`). Ou seja, o comando de typecheck do
+  projeto falha antes de verificar qualquer coisa. O que de fato cobre a árvore inteira,
+  incluindo `packages/*/src`, é `npx tsc -p apps/desktop/tsconfig.json --noEmit`. Corrigir o
+  script ou criar o solution file na raiz. Escopo pequeno; achado durante a F17 Fase 0.
 - [ ] **Integração Git — escrita remota.** A fundação de escrita está entregue
   (`gitInit`, `gitCommit`, `changedFiles`, `hasChanges`). Restam: remotes com credencial
   efêmera e push assistido. A política institucional de commit automático continua sem ser

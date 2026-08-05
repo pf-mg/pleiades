@@ -1063,8 +1063,24 @@ export const AuditEvent = z.object({
   summary: z.string(),
   timestamp: z.string(),
   severity: z.enum(['info', 'notice', 'warning']),
+  /**
+   * Escopo do evento (F17 Fase 0). `null` = evento de máquina — registro de nodo, inventário
+   * de modelos, atualização do runtime Pi, configurações — que não pertence a caso nenhum.
+   * Sem isto a trilha de um projeto é inextraível da lista global, e "a auditoria acompanha
+   * o caso" não é implementável. Eventos gravados antes desta versão ficam com `null` nos
+   * dois campos: ausência de escopo, não escopo de máquina — a distinção não é recuperável
+   * e está registrada assim de propósito.
+   */
+  project_id: z.string().nullable().default(null),
+  session_id: z.string().nullable().default(null),
 });
 export type AuditEvent = z.infer<typeof AuditEvent>;
+
+/** Escopo opcional de um evento de auditoria. Omitir = evento de máquina. */
+export interface AuditScope {
+  project_id?: string | null;
+  session_id?: string | null;
+}
 
 export const WorkspaceFile = z.object({
   file_id: z.string(),

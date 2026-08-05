@@ -255,8 +255,9 @@ describe('buildMethodAnnex', () => {
       sessions: [],
       dataSources: [],
       audit: [
-        { event_id: 'e1', kind: 'git.commit', summary: 'Commit abc123 em "Caso Alfa"', severity: 'notice', timestamp: '2026-07-01T11:00:00Z' },
-        { event_id: 'e2', kind: 'settings.update', summary: 'Timeout do Pi: 60s', severity: 'info', timestamp: '2026-07-01T12:00:00Z' },
+        // Sem escopo: exercita o critério legado (menção ao nome no texto).
+        { event_id: 'e1', kind: 'git.commit', summary: 'Commit abc123 em "Caso Alfa"', severity: 'notice', timestamp: '2026-07-01T11:00:00Z', project_id: null, session_id: null },
+        { event_id: 'e2', kind: 'settings.update', summary: 'Timeout do Pi: 60s', severity: 'info', timestamp: '2026-07-01T12:00:00Z', project_id: null, session_id: null },
       ],
       git: {
         project_id: 'proj_1',

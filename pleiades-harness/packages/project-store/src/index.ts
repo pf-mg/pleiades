@@ -7,6 +7,7 @@
  */
 import {
   type AuditEvent,
+  type AuditScope,
   type ChatMessage,
   type CreateProjectInput,
   type GitProjectState,
@@ -168,7 +169,9 @@ export class ProjectStore {
       ahead: null,
       behind: null,
     });
-    this.pushAudit('project.create', `Projeto "${project.name}" adicionado (${input.secrecy_profile})`, 'notice');
+    this.pushAudit('project.create', `Projeto "${project.name}" adicionado (${input.secrecy_profile})`, 'notice', {
+      project_id: project.project_id,
+    });
     return structuredClone(project);
   }
   updateProject(id: string, patch: Partial<Project>): Project {
@@ -184,12 +187,19 @@ export class ProjectStore {
     }
     return structuredClone(p);
   }
+  /** Mesma cascata do `JsonStore` (F17 Fase 0): nenhuma coleção com `project_id` fica órfã. */
   deleteProject(id: string): void {
     const orphanedSessions = this.sessions.filter((s) => s.project_id === id);
     for (const s of orphanedSessions) this.messages.delete(s.session_id);
     this.sessions = this.sessions.filter((s) => s.project_id !== id);
     this.projects = this.projects.filter((p) => p.project_id !== id);
     this.knowledgeBundles = this.knowledgeBundles.filter((b) => b.project_id !== id);
+    this.dataSources = this.dataSources.filter((s) => s.project_id !== id);
+    this.routines = this.routines.filter((r) => r.project_id !== id);
+    for (const run of this.batchRuns) {
+      if (run.project_id === id) this.batchRunItems.delete(run.run_id);
+    }
+    this.batchRuns = this.batchRuns.filter((r) => r.project_id !== id);
     this.files.delete(id);
     this.git.delete(id);
   }
@@ -282,7 +292,6 @@ export class ProjectStore {
         path = 'local_only';
       }
       persona.last_used_at = now;
-      this.pushAudit('persona.use', `Conversa iniciada com a persona "${persona.name}"`, 'info');
     }
 
     const session: Session = {
@@ -309,6 +318,12 @@ export class ProjectStore {
     };
     this.sessions.unshift(session);
     this.messages.set(session.session_id, []);
+    // Depois da sessão entrar no estado, para o evento nascer com `session_id` (F17 Fase 0).
+    if (persona) {
+      this.pushAudit('persona.use', `Conversa iniciada com a persona "${persona.name}"`, 'info', {
+        session_id: session.session_id,
+      });
+    }
     return structuredClone(session);
   }
   updateSession(id: string, patch: Partial<Session>): Session {
@@ -323,7 +338,9 @@ export class ProjectStore {
       if (patch.persona_id && !persona) throw new Error('Persona não encontrada.');
       if (persona) {
         persona.last_used_at = iso();
-        this.pushAudit('persona.use', `Conversa iniciada com a persona "${persona.name}"`, 'info');
+        this.pushAudit('persona.use', `Conversa iniciada com a persona "${persona.name}"`, 'info', {
+          session_id: id,
+        });
       }
       // Recalcula skills/tools da thread: defaults do projeto + os da persona escolhida.
       const project = s.project_id ? this.getProject(s.project_id) : undefined;
@@ -645,13 +662,37 @@ export class ProjectStore {
     return refs;
   }
 
-  listAuditEvents(): AuditEvent[] {
-    return structuredClone(this.audit).sort(
+  /** Paridade com o `JsonStore` (F17 Fase 0) — o `preview:web` filtra igual ao app real. */
+  listAuditEvents(scope?: { project_id?: string }): AuditEvent[] {
+    const all = structuredClone(this.audit).sort(
       (a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp),
     );
+    const projectId = scope?.project_id;
+    if (!projectId) return all;
+    const sessionIds = new Set(
+      this.sessions.filter((s) => s.project_id === projectId).map((s) => s.session_id),
+    );
+    return all.filter((e) => e.project_id === projectId || (e.session_id !== null && sessionIds.has(e.session_id)));
   }
-  pushAudit(kind: string, summary: string, severity: AuditEvent['severity'] = 'info'): void {
-    this.audit.unshift({ event_id: uid('aud'), kind, summary, severity, timestamp: iso() });
+  pushAudit(
+    kind: string,
+    summary: string,
+    severity: AuditEvent['severity'] = 'info',
+    scope: AuditScope = {},
+  ): void {
+    const sessionId = scope.session_id ?? null;
+    const projectId =
+      scope.project_id ??
+      (sessionId ? (this.sessions.find((s) => s.session_id === sessionId)?.project_id ?? null) : null);
+    this.audit.unshift({
+      event_id: uid('aud'),
+      kind,
+      summary,
+      severity,
+      timestamp: iso(),
+      project_id: projectId,
+      session_id: sessionId,
+    });
   }
 
   /* ── seed ─────────────────────────────────────────────────────────────────── */
@@ -1140,6 +1181,19 @@ export class ProjectStore {
 }
 
 export { buildMethodAnnex, methodAnnexFilename, type MethodAnnexInput } from './method-annex';
+export {
+  PROJECT_SCOPED_COLLECTIONS,
+  globalReferences,
+  projectSubgraph,
+  type PortableKnowledgeBundle,
+  type PortableProject,
+  type ProjectGlobalReferences,
+  type ProjectScopedCollection,
+  type ProjectSubgraph,
+  type ProjectSubgraphSource,
+  type SubgraphBatchRun,
+  type SubgraphSession,
+} from './project-subgraph';
 
 // `resource-bundle` e `zip` NÃO são reexportados aqui de propósito: dependem de
 // node:fs/os/zlib e este índice é importado também pelo renderer (via o mock de

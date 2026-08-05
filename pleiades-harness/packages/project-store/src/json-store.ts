@@ -14,6 +14,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   type AuditEvent,
+  type AuditScope,
   type ChatMessage,
   type CreateProjectInput,
   type InferencePath,
@@ -230,8 +231,29 @@ export class JsonStore {
     return { version: 1, projects: [], sessions: [], messages: {}, audit: [], skillOverrides: {} };
   }
 
+  /**
+   * Escrita atômica: grava num temporário irmão e renomeia por cima. `rename(2)` é atômico
+   * dentro do mesmo sistema de arquivos, então um leitor concorrente — outra instância do
+   * app, um cliente de sync, ou o próprio usuário inspecionando o arquivo — vê sempre o
+   * estado anterior ou o novo, nunca um JSON truncado no meio. Um `writeFileSync` direto
+   * trunca antes de escrever, e uma queda no meio custa o store inteiro.
+   *
+   * Mesmo padrão do staging de ferramentas (F7). Pré-condição da F17 e do `.pleiades/meta/`,
+   * onde o arquivo pode estar numa pasta sincronizada.
+   */
   private persist(): void {
-    fs.writeFileSync(this.file, JSON.stringify(this.state, null, 2), 'utf8');
+    const tmp = `${this.file}.tmp-${process.pid.toString(36)}${(seq++).toString(36)}`;
+    try {
+      fs.writeFileSync(tmp, JSON.stringify(this.state, null, 2), 'utf8');
+      fs.renameSync(tmp, this.file);
+    } catch (err) {
+      try {
+        fs.rmSync(tmp, { force: true });
+      } catch {
+        /* o temporário órfão não deve mascarar o erro real da escrita */
+      }
+      throw err;
+    }
   }
 
   /* ── projects ───────────────────────────────────────────────────────────── */
@@ -265,7 +287,9 @@ export class JsonStore {
       archived: false,
     };
     this.state.projects.push(project);
-    this.pushAudit('project.create', `Projeto "${project.name}" adicionado (${input.secrecy_profile})`, 'notice');
+    this.pushAudit('project.create', `Projeto "${project.name}" adicionado (${input.secrecy_profile})`, 'notice', {
+      project_id: project.project_id,
+    });
     this.persist();
     return structuredClone(project);
   }
@@ -276,6 +300,15 @@ export class JsonStore {
     this.persist();
     return structuredClone(p);
   }
+  /**
+   * Remove o projeto e **todo** o subgrafo que pertence a ele. A lista precisa cobrir cada
+   * entidade com `project_id`: sessões/mensagens, bundles de conhecimento (F3), fontes de
+   * dados (F4) e rotinas com seus runs e itens (F6). Até 2026-08 as quatro últimas ficavam
+   * para trás, apontando para um projeto inexistente.
+   *
+   * A auditoria **não** é cascateada de propósito: a trilha sobrevive ao que ela audita, e
+   * o próprio `project.delete` faz parte dela.
+   */
   deleteProject(id: string): void {
     const project = this.state.projects.find((x) => x.project_id === id);
     const orphanedSessions = this.state.sessions.filter((s) => s.project_id === id);
@@ -283,7 +316,13 @@ export class JsonStore {
     this.state.sessions = this.state.sessions.filter((s) => s.project_id !== id);
     this.state.projects = this.state.projects.filter((p) => p.project_id !== id);
     this.state.knowledgeBundles = (this.state.knowledgeBundles ?? []).filter((b) => b.project_id !== id);
-    if (project) this.pushAudit('project.delete', `Projeto "${project.name}" excluído.`, 'notice');
+    this.state.dataSources = (this.state.dataSources ?? []).filter((s) => s.project_id !== id);
+    this.state.routines = (this.state.routines ?? []).filter((r) => r.project_id !== id);
+    for (const run of this.state.batchRuns ?? []) {
+      if (run.project_id === id) delete this.state.batchRunItems?.[run.run_id];
+    }
+    this.state.batchRuns = (this.state.batchRuns ?? []).filter((r) => r.project_id !== id);
+    if (project) this.pushAudit('project.delete', `Projeto "${project.name}" excluído.`, 'notice', { project_id: id });
     this.persist();
   }
 
@@ -326,7 +365,6 @@ export class JsonStore {
         path = 'local_only';
       }
       persona.last_used_at = now;
-      this.pushAudit('persona.use', `Conversa iniciada com a persona "${persona.name}"`, 'info');
     }
 
     const session: Session = {
@@ -353,6 +391,13 @@ export class JsonStore {
     };
     this.state.sessions.unshift(session);
     this.state.messages[session.session_id] = [];
+    // Emitido depois da sessão entrar no estado, e não junto de `last_used_at`, para o evento
+    // já nascer com `session_id` — de onde `pushAudit` deriva o projeto.
+    if (persona) {
+      this.pushAudit('persona.use', `Conversa iniciada com a persona "${persona.name}"`, 'info', {
+        session_id: session.session_id,
+      });
+    }
     this.persist();
     return structuredClone(session);
   }
@@ -368,7 +413,9 @@ export class JsonStore {
       if (patch.persona_id && !persona) throw new Error('Persona não encontrada.');
       if (persona) {
         persona.last_used_at = iso();
-        this.pushAudit('persona.use', `Conversa iniciada com a persona "${persona.name}"`, 'info');
+        this.pushAudit('persona.use', `Conversa iniciada com a persona "${persona.name}"`, 'info', {
+          session_id: id,
+        });
       }
       // Recalcula skills/tools da thread: defaults do projeto + os da persona escolhida.
       const project = s.project_id ? this.getProject(s.project_id) : undefined;
@@ -1036,11 +1083,42 @@ export class JsonStore {
     return refs;
   }
 
-  listAuditEvents(): AuditEvent[] {
-    return structuredClone(this.state.audit).sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp));
+  /**
+   * `scope.project_id` filtra a trilha de um caso — inclusive os eventos que só carregam
+   * `session_id`, resolvidos pela sessão correspondente, porque quem audita um projeto quer
+   * o que aconteceu nas conversas dele. Sem filtro, devolve tudo (comportamento anterior).
+   */
+  listAuditEvents(scope?: { project_id?: string }): AuditEvent[] {
+    const all = structuredClone(this.state.audit).sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp));
+    const projectId = scope?.project_id;
+    if (!projectId) return all;
+    const sessionIds = new Set(
+      this.state.sessions.filter((s) => s.project_id === projectId).map((s) => s.session_id),
+    );
+    return all.filter((e) => e.project_id === projectId || (e.session_id !== null && sessionIds.has(e.session_id)));
   }
-  pushAudit(kind: string, summary: string, severity: AuditEvent['severity'] = 'info'): void {
-    this.state.audit.unshift({ event_id: uid('aud'), kind, summary, severity, timestamp: iso() });
+  pushAudit(
+    kind: string,
+    summary: string,
+    severity: AuditEvent['severity'] = 'info',
+    scope: AuditScope = {},
+  ): void {
+    // Um evento com session_id mas sem project_id é comum e legítimo (a sessão pode ser
+    // avulsa); quando a sessão tem projeto, herda-o, para o filtro não depender da ordem
+    // em que o chamador soube das duas coisas.
+    const sessionId = scope.session_id ?? null;
+    const projectId =
+      scope.project_id ??
+      (sessionId ? (this.state.sessions.find((s) => s.session_id === sessionId)?.project_id ?? null) : null);
+    this.state.audit.unshift({
+      event_id: uid('aud'),
+      kind,
+      summary,
+      severity,
+      timestamp: iso(),
+      project_id: projectId,
+      session_id: sessionId,
+    });
     if (this.state.audit.length > 500) this.state.audit.length = 500;
     this.persist();
   }
@@ -1082,6 +1160,15 @@ function normalizePersisted(state: Persisted): Persisted {
     for (const item of state.batchRunItems?.[run.run_id] ?? []) {
       if (item.status === 'running') item.status = 'pending';
     }
+  }
+
+  // F17 Fase 0 — eventos gravados antes do escopo de auditoria. Ficam com `null` nos dois
+  // campos: o escopo real não é recuperável a posteriori (o `summary` é texto livre), e
+  // inventá-lo por heurística contaminaria a trilha. Efeito prático: a auditoria anterior a
+  // esta versão não aparece no filtro por projeto — o que é honesto, e não uma perda.
+  for (const event of state.audit) {
+    event.project_id ??= null;
+    event.session_id ??= null;
   }
   return state;
 }
