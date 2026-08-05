@@ -13,6 +13,12 @@ Nome reservado pelo OKF para o histórico datado de mudanças do bundle. Registr
 apenas mudanças **estruturais** (páginas criadas, movidas, fundidas, removidas) e
 decisões de arquitetura de informação — não revisões de texto.
 
+## 2026-08-05 — percurso e referência de skills
+
+- Criados [Sua primeira skill](tutoriais/primeira-skill.md), [Criar e instalar uma skill](guias/autoria-de-recursos/criar-skill.md) e a referência [`SKILL.md` — pacote de skill](referencia/formatos-de-pacote/skill-md.md).
+- A explicação [Recursos: skills, ferramentas e applets](explicacao/recursos-skills-ferramentas-applets.md) deixou de ser ficha de escopo e passou a documentar ativação, carregamento progressivo, isolamento e limites por rota.
+- Adicionado o pacote demonstrativo `docs/examples/skills/resumo-decisao/` e ligados os novos conteúdos aos índices de Tutoriais, Guias e Referência.
+
 ## 2026-08-05 — provedores OpenAI-compat
 
 - Criada a ficha de escopo [Conectar um provedor compatível com a API OpenAI](guias/instalacao-e-conexao/conectar-provedor-openai-compat.md), ligada ao índice de instalação e conexão.

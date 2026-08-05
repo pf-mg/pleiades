@@ -1,0 +1,18 @@
+# Toolchain do site de documentação (docs/diataxis -> dist-docs).
+#
+# Versões fixadas de propósito. O MkDocs 2.0 é uma reescrita incompatível — remove o
+# sistema de plugins, troca YAML por TOML e, na data desta fixação, está sem licença
+# definida. O Material não funciona sobre ele e por isso já declara `mkdocs<2`.
+# Fixar aqui torna essa restrição explícita para quem lê, em vez de implícita numa
+# dependência transitiva.
+#
+# O caminho de atualização NÃO é o MkDocs 2.0. É um destes dois:
+#   1. permanecer nesta faixa (funciona indefinidamente — geração estática não apodrece);
+#   2. migrar para o Zensical, sucessor drop-in escrito pelo mesmo time do Material.
+# Reavaliar quando o Zensical tiver licença e maturidade verificáveis.
+#
+# Custo de sair de vez: este arquivo e o mkdocs.yml. A fonte em docs/diataxis não
+# contém nada específico do gerador — foi o critério de projeto.
+
+mkdocs-material==9.7.7
+mkdocs==1.6.1

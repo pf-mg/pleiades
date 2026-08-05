@@ -1,0 +1,189 @@
+# Site de documentação do PLEIADES Harness.
+#
+# A fonte é docs/diataxis/, que também é uma wiki OKF registrável pela F3 e validada
+# por validar_wiki_okf. Este arquivo vive FORA dela de propósito: o gerador é um
+# consumidor read-only da pasta, não o dono dela. Nada aqui exige alterar a fonte.
+#
+# O build é portátil — sem base path absoluto — para servir nos três alvos:
+# preview local, ajuda embutida no Electron e, no futuro, GitHub Pages.
+
+site_name: PLEIADES Harness
+site_description: >-
+  Documentação do PLEIADES Harness — o aplicativo desktop que dá interface governada a
+  modelos de linguagem. Organizada segundo o Diátaxis.
+site_author: Arnaldo Gomes
+copyright: PLEIADES Harness
+
+docs_dir: docs/diataxis
+site_dir: dist-docs
+
+# Gera caminho/pagina.html em vez de caminho/pagina/index.html.
+#
+# É o que torna um único build servível nos três alvos: não depende de o servidor
+# resolver índices de diretório, então funciona igual sob file://, sob um
+# protocol.handle do Electron e sob o GitHub Pages. O custo é a URL terminar em
+# .html. Para um build só-GitHub-Pages com URL limpa, sobrescreva na linha de
+# comando: mkdocs build -d dist-docs-pages --use-directory-urls
+use_directory_urls: false
+
+theme:
+  name: material
+  language: pt-BR
+  features:
+    # index.md de cada pasta vira a própria página da seção, em vez de um item
+    # "index" solto ao lado dos irmãos. Encaixa exatamente na convenção OKF daqui.
+    - navigation.indexes
+    - navigation.tabs
+    - navigation.tabs.sticky
+    - navigation.top
+    - navigation.footer
+    - toc.follow
+    - search.highlight
+    - search.suggest
+    - content.code.copy
+    # navigation.instant fica FORA de propósito: exige site_url e mesma origem,
+    # o que quebraria a ajuda embutida no Electron.
+  palette:
+    - media: "(prefers-color-scheme)"
+      toggle:
+        icon: material/brightness-auto
+        name: Seguir o tema do sistema
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/brightness-7
+        name: Mudar para o tema escuro
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/brightness-4
+        name: Mudar para o tema claro
+  icon:
+    repo: fontawesome/brands/github
+
+plugins:
+  - search:
+      # Stemming e stopwords em português — sem isso a busca num site pt-BR
+      # trata "ferramentas" e "ferramenta" como termos distintos.
+      lang: pt
+
+markdown_extensions:
+  - abbr
+  - admonition
+  - attr_list
+  - def_list
+  - footnotes
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+      permalink_title: Link permanente para esta seção
+  - pymdownx.details
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.snippets
+  - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
+
+# Os títulos vêm do frontmatter OKF (chave `title`) de cada página — por isso as
+# entradas abaixo são só caminhos. Renomear uma página no frontmatter renomeia no
+# menu, sem edição dupla. Só os nomes de seção são declarados aqui.
+#
+# A ordem segue a ordem curada das páginas-índice de cada seção, que é deliberada e
+# não alfabética (instalação antes de uso, uso antes de autoria).
+nav:
+  # Rótulo curto só aqui: o título longo do frontmatter continua valendo na página,
+  # mas não cabe na barra de abas.
+  - Início: index.md
+
+  - Tutoriais:
+      - tutoriais/index.md
+      - tutoriais/primeira-conversa-governada.md
+      - tutoriais/projeto-com-wiki.md
+      - tutoriais/primeira-skill.md
+      - tutoriais/primeira-ferramenta.md
+
+  - Guias:
+      - guias/index.md
+      - Instalação e conexão:
+          - guias/instalacao-e-conexao/index.md
+          - guias/instalacao-e-conexao/instalar-e-primeira-execucao.md
+          - guias/instalacao-e-conexao/conectar-ollama-modelos-locais.md
+          - guias/instalacao-e-conexao/conectar-provedor-openai-compat.md
+          - guias/instalacao-e-conexao/conectar-pleiades-server.md
+          - guias/instalacao-e-conexao/configurar-provedor-de-assinatura-pi.md
+      - Trabalho cotidiano:
+          - guias/trabalho-cotidiano/index.md
+          - guias/trabalho-cotidiano/criar-projeto-e-perfil-de-sigilo.md
+          - guias/trabalho-cotidiano/citar-arquivos-com-mencoes.md
+          - guias/trabalho-cotidiano/revisar-e-aprovar-diffs.md
+          - guias/trabalho-cotidiano/analisar-dados-de-uma-planilha.md
+          - guias/trabalho-cotidiano/gerar-resumo-de-transicao.md
+      - Conhecimento:
+          - guias/conhecimento/index.md
+          - guias/conhecimento/registrar-wiki-de-projeto.md
+          - guias/conhecimento/usar-vault-obsidian.md
+          - guias/conhecimento/salvar-aprendizado-na-wiki.md
+          - guias/conhecimento/validar-wiki-okf.md
+      - Autoria de recursos:
+          - guias/autoria-de-recursos/index.md
+          - guias/autoria-de-recursos/criar-persona.md
+          - guias/autoria-de-recursos/criar-prompt-de-biblioteca.md
+          - guias/autoria-de-recursos/criar-skill.md
+          - guias/autoria-de-recursos/empacotar-ferramenta-f7.md
+          - guias/autoria-de-recursos/importar-cli-como-ferramenta.md
+          - guias/autoria-de-recursos/publicar-applet.md
+          - guias/autoria-de-recursos/exportar-e-importar-recursos.md
+      - Administração:
+          - guias/administracao/index.md
+          - guias/administracao/definir-politica-de-modelos.md
+          - guias/administracao/auditar-atividade-local.md
+          - guias/administracao/distribuir-pacote-de-dominio.md
+      - Contribuição:
+          - guias/contribuicao/index.md
+          - guias/contribuicao/preparar-ambiente-de-desenvolvimento.md
+          - guias/contribuicao/adicionar-capacidade-ponta-a-ponta.md
+
+  - Referência:
+      - referencia/index.md
+      - Interface:
+          - referencia/interface/index.md
+          - referencia/interface/views-e-paineis.md
+          - referencia/interface/atalhos-e-acoes.md
+      - Formatos de pacote:
+          - referencia/formatos-de-pacote/index.md
+          - referencia/formatos-de-pacote/skill-md.md
+          - referencia/formatos-de-pacote/tool-json.md
+          - referencia/formatos-de-pacote/protocolo-de-execucao.md
+          - referencia/formatos-de-pacote/bridge-window-pleiades.md
+          - referencia/formatos-de-pacote/pacote-de-recursos.md
+      - Contratos:
+          - referencia/contratos/index.md
+          - referencia/contratos/modelos-e-caminhos-de-inferencia.md
+          - referencia/contratos/projetos-sessoes-mensagens.md
+          - referencia/contratos/conhecimento.md
+          - referencia/contratos/eventos-do-harness.md
+      - Operação:
+          - referencia/operacao/index.md
+          - referencia/operacao/variaveis-de-ambiente.md
+          - referencia/operacao/arquivos-e-diretorios.md
+          - referencia/operacao/comandos-npm.md
+
+  - Explicação:
+      - explicacao/index.md
+      - explicacao/caminhos-de-inferencia-e-sigilo.md
+      - explicacao/governanca-permission-gates-e-auditoria.md
+      - explicacao/conteudo-nao-confiavel-e-prompt-injection.md
+      - explicacao/pi-embutido-e-o-papel-do-harness.md
+      - explicacao/conhecimento-okf-vs-rag.md
+      - explicacao/recursos-skills-ferramentas-applets.md
+      - explicacao/pacotes-de-dominio-e-edicoes.md
+      - explicacao/arquitetura-desta-documentacao.md
+
+  - Histórico: log.md

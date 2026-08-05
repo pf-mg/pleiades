@@ -33,8 +33,8 @@ isso os guias estão agrupados por **situação e público**, e não numa lista 
 
 ## Estendendo e administrando
 
-* [Autoria de recursos](autoria-de-recursos/index.md) — personas, prompts, ferramentas
-  F7, CLIs importadas, applets e a troca de pacotes entre colegas.
+* [Autoria de recursos](autoria-de-recursos/index.md) — personas, prompts, skills,
+  ferramentas F7, CLIs importadas, applets e a troca de pacotes entre colegas.
 * [Administração](administracao/index.md) — política de modelos, auditoria local,
   distribuição de pacotes de domínio.
 * [Contribuição](contribuicao/index.md) — para quem mexe no código do próprio harness.

@@ -19,8 +19,8 @@ ferramentas consultam as mesmas páginas por motivos diferentes.
 
 * [Interface](interface/index.md) — as views, painéis e ações do aplicativo, com o nome
   que aparece na tela.
-* [Formatos de pacote](formatos-de-pacote/index.md) — `tool.json`, protocolo de execução,
-  bridge de applets e o formato de recurso exportável.
+* [Formatos de pacote](formatos-de-pacote/index.md) — `SKILL.md`, `tool.json`, protocolo
+  de execução, bridge de applets e o formato de recurso exportável.
 * [Contratos](contratos/index.md) — os tipos `zod` que atravessam o produto: modelos e
   caminhos de inferência, projetos e sessões, conhecimento, eventos do harness.
 * [Operação](operacao/index.md) — variáveis de ambiente, arquivos em disco e comandos do
