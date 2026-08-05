@@ -7,7 +7,20 @@
  * saudável, o usuário ainda via "o Pi não está disponível".
  */
 import { EventEmitter } from 'node:events';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+/**
+ * O probe loga via `writePiDebug`, que escreve em `homedir()/.pleiades`. Sem redirecionar o
+ * home, a suíte suja (e rotaciona) o log real do usuário — aconteceu uma vez.
+ */
+const home = vi.hoisted(() => ({ path: '' }));
+vi.mock('node:os', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:os')>();
+  return { ...actual, homedir: () => home.path };
+});
 
 /** Falha no formato que `execFile` produz ao matar o processo por timeout. */
 function timeoutError(cmd: string): Error {
@@ -52,6 +65,7 @@ vi.mock('electron', () => ({ app: { getAppPath: () => '/tmp/pleiades-test-app' }
 let PiHarness: any;
 
 beforeEach(async () => {
+  home.path = mkdtempSync(join(tmpdir(), 'pleiades-home-'));
   vi.useFakeTimers();
   execFileMock.mockReset();
   ({ PiHarness } = await import('./piHarness'));
@@ -59,6 +73,7 @@ beforeEach(async () => {
 
 afterEach(() => {
   vi.useRealTimers();
+  rmSync(home.path, { recursive: true, force: true });
 });
 
 describe('PiHarness.available — cache e retentativa do probe', () => {

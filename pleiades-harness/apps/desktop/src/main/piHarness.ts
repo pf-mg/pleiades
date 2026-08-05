@@ -10,7 +10,15 @@
  * stays conservative so we never ship a half-working agentic path — honest degradation (§5).
  */
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
-import { appendFileSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
@@ -72,6 +80,19 @@ const PI_PROBE_RETRY_TIMEOUT_MS = 10_000;
  * depois com o runtime perfeitamente saudável. Sucesso continua valendo indefinidamente.
  */
 const PI_UNAVAILABLE_TTL_MS = 30_000;
+/**
+ * Diagnóstico do stream do Pi. O dump linha-a-linha do stdout é ferramenta de bring-up do
+ * protocolo, não telemetria de regime: sozinho respondia por 96% de um `pi-harness.log` de
+ * 238MB observado em campo (~1.9MB por turno), enterrando as ~420 linhas que de fato
+ * diagnosticam (`run start`, `spawned`, `close`, `timeout`, `stderr`, `available()`).
+ * Fica atrás de flag — e mesmo ligado registra a FORMA do evento, não o conteúdo.
+ */
+const PI_DEBUG_STREAM_PAYLOAD = process.env.PLEIADES_PI_DEBUG_PAYLOAD === '1';
+const PI_DEBUG_STREAM = process.env.PLEIADES_PI_DEBUG === '1' || PI_DEBUG_STREAM_PAYLOAD;
+/** Acima disto o log rotaciona para `pi-harness.log.1` (uma geração) na próxima escrita. */
+const PI_LOG_MAX_BYTES = 5 * 1024 * 1024;
+/** Amostragem da checagem de tamanho: um `statSync` por linha custaria mais que o append. */
+const PI_LOG_SIZE_CHECK_EVERY = 512;
 /** `ollama list` é local: se demorar, o Ollama não está saudável — não vale esperar. */
 const OLLAMA_LIST_TIMEOUT_MS = 8000;
 const FALLBACK_PI_MODELS = ['openai-codex/gpt-5.5', 'openai-codex/gpt-5.4', 'openai-codex/gpt-5.4-mini'];
@@ -356,22 +377,23 @@ export class PiHarness {
     const logLines = [`cwd: ${cwd}`, `comando: ${command} ${redactArgs(args).join(' ')}`];
     writePiDebug(`run start sid=${session.session_id} cwd=${cwd} command=${command} args=${JSON.stringify(redactArgs(args))}`);
 
-    this.emit(session.session_id, 'message', {
-      message_id: messageId,
-      role: 'assistant',
-      streaming: true,
-      model: session.model,
-      inference_path: session.inference_path,
-    });
     // Modelo de assinatura vem como `<provedor>/<modelo>` (ex.: anthropic/claude-...);
     // o rótulo mostra só o provedor. Sem `/` (ou id vazio), cai para o id inteiro.
     const startupLabel =
       session.provider === 'pi_authenticated_provider'
         ? `Usando API ${(session.model.split('/')[0] || session.model).toUpperCase()}`
         : 'Iniciando harness Pi';
-    this.emit(session.session_id, 'token', {
+    this.emit(session.session_id, 'message', {
       message_id: messageId,
-      text: `${startupLabel} em \`${cwd}\`...\n\n`,
+      role: 'assistant',
+      streaming: true,
+      model: session.model,
+      inference_path: session.inference_path,
+      // Aviso de procedência do turno: é metadado da execução, não fala do assistente —
+      // por isso viaja em campo próprio e NÃO como token. Assim fica fora do conteúdo
+      // copiado (botão Copiar / exportação em Markdown) e do texto persistido, que já
+      // nunca o incluía — a bolha recarregada e a copiada passam a ser a mesma coisa.
+      startup_notice: { label: startupLabel, cwd },
     });
     this.emit(session.session_id, 'tool_call_start', {
       tool_call_id: toolCallId,
@@ -435,7 +457,7 @@ export class PiHarness {
           if (!line) continue;
           jsonLineCount += 1;
           lastActivityAt = Date.now();
-          writePiDebug(`stdout line ${jsonLineCount}: ${line.slice(0, 1200)}`);
+          writePiStreamDebug('stdout line', jsonLineCount, line);
           const handled = handlePiJsonLine(line, {
             sessionId: session.session_id,
             messageId,
@@ -483,7 +505,7 @@ export class PiHarness {
         const tail = stdoutBuffer.trim();
         if (tail) {
           jsonLineCount += 1;
-          writePiDebug(`stdout tail ${jsonLineCount}: ${tail.slice(0, 1200)}`);
+          writePiStreamDebug('stdout tail', jsonLineCount, tail);
           const handled = handlePiJsonLine(tail, {
             sessionId: session.session_id,
             messageId,
@@ -1264,10 +1286,73 @@ function writePiDebug(line: string): void {
   try {
     const dir = join(homedir(), '.pleiades');
     mkdirSync(dir, { recursive: true });
-    appendFileSync(join(dir, 'pi-harness.log'), `[${new Date().toISOString()}] ${line}\n`, 'utf8');
+    const path = join(dir, 'pi-harness.log');
+    rotatePiLogIfLarge(path);
+    appendFileSync(path, `[${new Date().toISOString()}] ${line}\n`, 'utf8');
   } catch {
     /* diagnostics must never break inference */
   }
+}
+
+/** Começa em `EVERY` para que a primeira escrita do processo já confira o tamanho — é o que
+ * rotaciona um log gigante herdado de versões sem rotação. */
+let piLogWritesSinceSizeCheck = PI_LOG_SIZE_CHECK_EVERY;
+
+/**
+ * Rotação por tamanho com uma geração (`pi-harness.log.1`, sobrescrita). Antes disto o
+ * arquivo crescia sem teto — 238MB em campo. A checagem é amostrada (ver
+ * `PI_LOG_SIZE_CHECK_EVERY`): alguns KB de folga acima do limite não importam, um `stat`
+ * por linha importaria.
+ */
+export function rotatePiLogIfLarge(path: string): void {
+  piLogWritesSinceSizeCheck += 1;
+  if (piLogWritesSinceSizeCheck < PI_LOG_SIZE_CHECK_EVERY) return;
+  piLogWritesSinceSizeCheck = 0;
+  try {
+    if (statSync(path).size < PI_LOG_MAX_BYTES) return;
+    renameSync(path, `${path}.1`);
+  } catch {
+    /* ausente na primeira escrita, ou rename negado — seguir sem rotacionar */
+  }
+}
+
+/**
+ * Loga uma linha do stream do Pi conforme os flags de debug. Sem flag, não escreve nada:
+ * o agregado do turno (`close ... jsonLines=`) já dá a dimensão do stream.
+ */
+export function writePiStreamDebug(label: string, index: number, line: string): void {
+  if (!PI_DEBUG_STREAM) return;
+  const body = PI_DEBUG_STREAM_PAYLOAD ? line.slice(0, 1200) : describeStreamLine(line);
+  writePiDebug(`${label} ${index}: ${body}`);
+}
+
+/**
+ * Forma de um evento do stream — tipo, subtipo, índice e tamanhos, sem conteúdo. Basta para
+ * reconstruir a sequência de eventos de um turno sem gravar o que foi dito: o payload cru
+ * carrega o texto integral do assistente e os blobs de reasoning, que não têm por que ficar
+ * em claro e sem expiração no disco (`PLEIADES_PI_DEBUG_PAYLOAD` é o opt-in deliberado).
+ */
+export function describeStreamLine(line: string): string {
+  let event: JsonRecord;
+  try {
+    event = JSON.parse(line) as JsonRecord;
+  } catch {
+    return `(linha não-JSON, ${line.length} chars)`;
+  }
+  const parts = [`type=${String(event.type ?? '?')}`];
+  const inner = asRecord(event.assistantMessageEvent);
+  if (inner) {
+    parts.push(`event=${String(inner.type ?? '?')}`);
+    if (typeof inner.contentIndex === 'number') parts.push(`contentIndex=${inner.contentIndex}`);
+    if (typeof inner.delta === 'string') parts.push(`deltaChars=${inner.delta.length}`);
+  }
+  // Nome/ids de ferramenta são estrutura, não conteúdo — e são o que torna o log útil
+  // para depurar a sequência de tool calls.
+  if (typeof event.toolName === 'string') parts.push(`toolName=${event.toolName}`);
+  if (typeof event.toolCallId === 'string') parts.push(`toolCallId=${event.toolCallId}`);
+  if (event.isError === true) parts.push('isError=true');
+  parts.push(`chars=${line.length}`);
+  return parts.join(' ');
 }
 
 function platformBasePaths(): string[] {

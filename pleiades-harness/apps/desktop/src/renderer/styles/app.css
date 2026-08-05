@@ -1217,6 +1217,14 @@ select {
   color: var(--muted);
   font-size: 13px;
 }
+/* Procedência do turno (API + diretório): metadado da execução, fora do conteúdo
+   copiável da mensagem — por isso o tom discreto, distinto do texto da resposta. */
+.startup-notice {
+  margin: 0 0 10px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
 
 /* ── Tool call card ──────────────────────────────────────────────────────── */
 .tool-card,

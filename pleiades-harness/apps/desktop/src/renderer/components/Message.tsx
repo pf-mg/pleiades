@@ -275,6 +275,14 @@ export function Message({
           </span>
         ) : (
           <>
+            {/* Procedência do turno (qual API, em que diretório). É metadado da execução,
+                não fala do assistente: fica fora de `content` para não entrar no que o
+                botão Copiar e a exportação em Markdown levam. */}
+            {m.startup_notice && (
+              <div className="startup-notice">
+                {m.startup_notice.label} em <code>{m.startup_notice.cwd}</code>
+              </div>
+            )}
             <Md fileContext={fileContext}>{m.content || ' '}</Md>
             {m.streaming && !governed && <span className="caret" />}
           </>
