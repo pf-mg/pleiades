@@ -874,6 +874,18 @@ export function createBackend(): Backend {
       throw new Error('Importar pacote de recursos exige o aplicativo desktop (o preview no navegador não acessa arquivos).');
     },
 
+    // F17 — mesma limitação da F9: no `preview:web` a seleção é navegável, mas gravar e
+    // ler o pacote é I/O de verdade e só existe no desktop.
+    async exportProjectBundle() {
+      throw new Error('Exportar projeto exige o aplicativo desktop (o preview no navegador não acessa arquivos).');
+    },
+    async previewProjectBundle() {
+      throw new Error('Importar projeto exige o aplicativo desktop (o preview no navegador não acessa arquivos).');
+    },
+    async importProjectBundle() {
+      throw new Error('Importar projeto exige o aplicativo desktop (o preview no navegador não acessa arquivos).');
+    },
+
     async listSkillPackages(): Promise<SkillPackage[]> {
       return store.listSkillPackages();
     },

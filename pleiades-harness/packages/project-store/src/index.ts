@@ -1200,3 +1200,9 @@ export {
 // `shared/backend.ts`), cujo bundle não pode arrastar módulos de Node. O processo main
 // os importa pelo subpath `@pleiades/project-store/resource-bundle`, como já faz com
 // `json-store`, `fs-workspace` e `git`.
+
+/**
+ * `project-bundle.ts` NÃO é reexportado aqui de propósito: é node-only (fs/os/zlib) e este
+ * índice é importado pelo renderer. Quem precisa dele usa o subpath
+ * `@pleiades/project-store/project-bundle`, como já acontece com `resource-bundle`.
+ */

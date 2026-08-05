@@ -48,6 +48,7 @@ const INVOKABLE = [
   'listPersonas', 'savePersona', 'deletePersona', 'importPersonas',
   'listPromptTemplates', 'savePromptTemplate', 'deletePromptTemplate', 'markTemplateUsed', 'importPromptTemplates',
   'exportResourceBundle', 'previewResourceBundle', 'importResourceBundle',
+  'exportProjectBundle', 'previewProjectBundle', 'importProjectBundle',
   'listSkillPackages', 'installSkillPackage',
   'setSkillPackageEnabled', 'removeSkillPackage', 'listImportableSkills', 'importSkill',
   'listToolPackages', 'installToolPackage', 'setToolPackageEnabled', 'removeToolPackage', 'checkToolRequirements',

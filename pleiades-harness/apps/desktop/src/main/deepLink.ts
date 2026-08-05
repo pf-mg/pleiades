@@ -15,7 +15,13 @@ import path from 'node:path';
 import { app, BrowserWindow, type IpcMain } from 'electron';
 import { DEEP_LINK_SCHEME, parseTemplateDeepLink, type TemplateDeepLink } from '@pleiades/contracts';
 
-type AuditFn = (kind: string, summary: string, severity?: 'info' | 'notice' | 'warning') => void;
+type AuditFn = (
+  kind: string,
+  summary: string,
+  severity?: 'info' | 'notice' | 'warning',
+  /** F17 Fase 1 — paridade com o applet host; deep link ainda não carrega escopo. */
+  scope?: { project_id?: string | null; session_id?: string | null },
+) => void;
 
 let pending: TemplateDeepLink | null = null;
 let audit: AuditFn | null = null;

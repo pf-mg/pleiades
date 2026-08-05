@@ -1909,6 +1909,121 @@ export const RESOURCE_BUNDLE_TYPE_LABEL: Record<ResourceBundleItemType, string> 
   tool_package: 'Ferramenta',
 };
 
+/* ────────────────────────────────────────────────────────────────────────────
+ * F17 — Pacote de projeto (o caso inteiro)
+ *
+ * Outro tipo de bundle no mesmo padrão da F9, não um formato novo: mesmo manifesto
+ * versionado, mesmo zip, mesmo vocabulário de conflito. O que muda é a unidade — lá é o
+ * recurso (persona, prompt, skill, ferramenta), aqui é o caso.
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+export const PROJECT_BUNDLE_FORMAT = 'pleiades-project-bundle';
+
+/** `metadata` = o caso (configurações, conversas, auditoria); `full` = + arquivos do workspace. */
+export const ProjectBundleMode = z.enum(['metadata', 'full']);
+export type ProjectBundleMode = z.infer<typeof ProjectBundleMode>;
+
+/** Contagens exibidas no preview sem abrir os arquivos de sessão. */
+export const ProjectBundleContents = z.object({
+  sessions: z.number().int().nonnegative().default(0),
+  messages: z.number().int().nonnegative().default(0),
+  audit_events: z.number().int().nonnegative().default(0),
+  data_sources: z.number().int().nonnegative().default(0),
+  knowledge_bundles: z.number().int().nonnegative().default(0),
+  routines: z.number().int().nonnegative().default(0),
+  pasted_images: z.number().int().nonnegative().default(0),
+  /** Apenas modo `full`. */
+  workspace_files: z.number().int().nonnegative().default(0),
+  total_bytes: z.number().int().nonnegative().default(0),
+});
+export type ProjectBundleContents = z.infer<typeof ProjectBundleContents>;
+
+export const ProjectBundleManifest = z.object({
+  format: z.literal(PROJECT_BUNDLE_FORMAT),
+  version: z.literal(1),
+  mode: ProjectBundleMode,
+  generated_at: z.string(),
+  generated_by: z.string().default(''),
+  /** Identidade estável do projeto — é o que permite reimportar sem duplicar. */
+  project_id: z.string(),
+  project_name: z.string(),
+  /** Espelha o perfil na origem; a UI de importação o exibe antes de qualquer escrita. */
+  secrecy_profile: SecrecyProfile,
+  contents: ProjectBundleContents,
+  /** Manifesto do bundle F9 embutido em `resources/`, quando houver. */
+  resources: ResourceBundleManifest.nullable().default(null),
+  /** Ids globais referenciados que a origem não conseguiu empacotar. */
+  unresolved_references: z.array(z.string()).default([]),
+});
+export type ProjectBundleManifest = z.infer<typeof ProjectBundleManifest>;
+
+/**
+ * `identical` — mesmo `sessionContentHash`; nada a fazer.
+ * `bundle_newer` / `local_newer` — divergem, e o desempate é por `updated_at`. O segundo é o
+ * caso que o default protege: importar pacote velho por cima de conversa continuada aqui.
+ */
+export const ProjectBundleSessionMatch = z.enum(['none', 'identical', 'bundle_newer', 'local_newer']);
+export type ProjectBundleSessionMatch = z.infer<typeof ProjectBundleSessionMatch>;
+
+export const ProjectBundleSessionConflict = z.object({
+  session_id: z.string(),
+  title: z.string(),
+  message_count: z.number().int().nonnegative(),
+  local_match: ProjectBundleSessionMatch,
+  bundle_updated_at: z.string(),
+  local_updated_at: z.string().nullable().default(null),
+});
+export type ProjectBundleSessionConflict = z.infer<typeof ProjectBundleSessionConflict>;
+
+/** Mesmo vocabulário da F9 — a decisão é a mesma, não se inventa um segundo. */
+export const ProjectBundleConflictResolution = ResourceBundleConflictResolution;
+export type ProjectBundleConflictResolution = ResourceBundleConflictResolution;
+
+export interface ProjectBundlePreview {
+  manifest: ProjectBundleManifest;
+  /** Já existe projeto com este `project_id` nesta máquina. */
+  project_exists: boolean;
+  session_conflicts: ProjectBundleSessionConflict[];
+  /** Conflitos do bundle F9 embutido, pela mecânica já existente da F9. */
+  resource_conflicts: ResourceBundleConflict[];
+  /** Avisos não bloqueantes: sigilo, memória do Pi, fontes ausentes, tamanho. */
+  warnings: string[];
+}
+
+export interface ProjectBundleExportResult {
+  path: string;
+  manifest: ProjectBundleManifest;
+}
+
+export interface ProjectBundleImportResult {
+  project: Project;
+  imported_sessions: string[];
+  skipped_sessions: string[];
+  imported_resources: ResourceBundleManifestItem[];
+  errors: { item: string; message: string }[];
+  /** Fontes de dados cujo arquivo não veio no pacote (modo `metadata`). */
+  missing_data_files: string[];
+  /** Ids globais referenciados que não existem nesta máquina depois do import. */
+  missing_references: string[];
+}
+
+/**
+ * Hash de conteúdo de uma sessão exportada: identidade + o teor das mensagens. Ignora
+ * metadados locais que divergem sem que nada tenha mudado de fato (`last_activity_at`,
+ * `updated_at`), pelo mesmo motivo do `personaContentHash` da F9 — senão toda sessão
+ * pareceria divergente do outro lado.
+ */
+export function sessionContentHash(session: Session, messages: ChatMessage[]): string {
+  return sha256Hex(
+    JSON.stringify([
+      session.session_id,
+      session.title,
+      session.persona_id,
+      messages.map((m) => [m.message_id, m.role, m.content, m.created_at]),
+    ]),
+  );
+}
+
 /**
  * Hash de conteúdo de uma persona, para detectar "mesmo nome, conteúdo diferente" no
  * import. Considera só o que define a persona — `created_at`, `updated_at`,
@@ -2791,6 +2906,40 @@ export interface PleiadesClient {
     path: string,
     resolutions: Record<string, ResourceBundleConflictResolution>,
   ): Promise<ResourceBundleImportResult>;
+
+  /* ── F17 — pacote de projeto (o caso inteiro) ─────────────────────────────── */
+
+  /**
+   * Empacota um projeto. `mode: 'metadata'` leva o caso (configurações, instruções,
+   * conversas, auditoria, metadados F3/F4/F6); `'full'` acrescenta os arquivos do workspace.
+   * `include_resources` embute um bundle F9 com os recursos globais que o caso referencia —
+   * sem eles, o projeto chega quebrado do outro lado.
+   */
+  exportProjectBundle(
+    projectId: string,
+    options: {
+      mode: ProjectBundleMode;
+      include_resources?: boolean;
+      include_git?: boolean;
+      label?: string;
+    },
+    destPath: string,
+  ): Promise<ProjectBundleExportResult>;
+  /** Lê o manifesto, calcula conflitos e avisos. Não escreve nada. */
+  previewProjectBundle(path: string): Promise<ProjectBundlePreview>;
+  /**
+   * Adota o pacote nesta máquina, preservando as identidades — reimportar atualiza em vez
+   * de duplicar. `root_path` é a pasta local do projeto e é o que reconstrói os caminhos.
+   */
+  importProjectBundle(
+    path: string,
+    input: {
+      root_path: string;
+      skip_session_ids?: string[];
+      resource_resolutions?: Record<string, ResourceBundleConflictResolution>;
+      restore_workspace_files?: boolean;
+    },
+  ): Promise<ProjectBundleImportResult>;
 
   listSkillPackages(): Promise<SkillPackage[]>;
   /** Install a global skill/workflow/tool package from a folder, Git repo or npm (RF-015). */
