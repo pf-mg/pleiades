@@ -57,6 +57,21 @@ const BASE_PATHS = [
  * sem stderr, e a UI caía no fallback com "Command failed: ...".
  */
 const PI_MODEL_LIST_TIMEOUT_MS = 60_000;
+/**
+ * Probe de disponibilidade (`--version`). O primeiro probe de cada boot paga o cold start
+ * do Electron-as-Node — spawnar um binário de ~200MB com page cache frio já estourou os
+ * 4s do timeout antigo em campo, enquanto os probes seguintes rodam em ~0.6s. Damos folga
+ * na primeira tentativa e uma retentativa mais curta antes de declarar indisponível.
+ */
+const PI_PROBE_TIMEOUT_MS = 15_000;
+const PI_PROBE_RETRY_TIMEOUT_MS = 10_000;
+/**
+ * Por quanto tempo um resultado NEGATIVO do probe vale. Indisponibilidade não é memoizada
+ * para sempre: antes, um timeout transitório no boot travava a rota agêntica pela sessão
+ * inteira do app (nada re-testava sem `force`), e o usuário via "Pi não disponível" horas
+ * depois com o runtime perfeitamente saudável. Sucesso continua valendo indefinidamente.
+ */
+const PI_UNAVAILABLE_TTL_MS = 30_000;
 /** `ollama list` é local: se demorar, o Ollama não está saudável — não vale esperar. */
 const OLLAMA_LIST_TIMEOUT_MS = 8000;
 const FALLBACK_PI_MODELS = ['openai-codex/gpt-5.5', 'openai-codex/gpt-5.4', 'openai-codex/gpt-5.4-mini'];
@@ -70,6 +85,10 @@ type JsonRecord = Record<string, unknown>;
 export class PiHarness {
   private emit: Emit;
   private cachedAvailable: boolean | null = null;
+  /** Instante (epoch ms) até o qual um `cachedAvailable === false` continua valendo. */
+  private unavailableUntil = 0;
+  /** Probe em andamento, compartilhado por chamadas concorrentes (ver `available`). */
+  private probeInFlight: Promise<boolean> | null = null;
   private runtime: PiRuntime = resolvePiRuntime();
   private cachedModels: ModelEndpoint[] | null = null;
   private pendingPermissions = new Map<string, (d: 'approved' | 'denied') => void>();
@@ -88,17 +107,44 @@ export class PiHarness {
    * Sanity-check do runtime do Pi. No modo embutido o `cli.js` está dentro do bundle,
    * então isto valida que o runtime Node do Electron consegue executá-lo (detecta um
    * bundle quebrado), em vez de checar instalação no PATH como na v0.
+   *
+   * Disponível é cacheado para sempre; indisponível só vale por `PI_UNAVAILABLE_TTL_MS`,
+   * para que uma falha transitória se recupere sozinha em vez de degradar a sessão inteira.
    */
   async available(force = false): Promise<boolean> {
-    if (!force && this.cachedAvailable !== null) return this.cachedAvailable;
-    try {
-      await this.runPi(['--version'], 4000);
-      this.cachedAvailable = true;
-    } catch (err) {
-      writePiDebug(`available() falhou (source=${this.runtime.source}): ${(err as Error).message}`);
-      this.cachedAvailable = false;
+    if (!force) {
+      if (this.cachedAvailable === true) return true;
+      if (this.cachedAvailable === false && Date.now() < this.unavailableUntil) return false;
     }
-    return this.cachedAvailable;
+    // O boot dispara vários chamadores quase ao mesmo tempo; sem isto cada um spawnava seu
+    // próprio Electron, e é justamente essa concorrência que piora o cold start que
+    // derrubava o probe. Todos compartilham o mesmo probe em andamento.
+    this.probeInFlight ??= this.probeRuntime().finally(() => {
+      this.probeInFlight = null;
+    });
+    return this.probeInFlight;
+  }
+
+  /** Executa o probe de fato: `--version`, com uma retentativa se a primeira for timeout. */
+  private async probeRuntime(): Promise<boolean> {
+    for (const timeout of [PI_PROBE_TIMEOUT_MS, PI_PROBE_RETRY_TIMEOUT_MS]) {
+      try {
+        await this.runPi(['--version'], timeout);
+        this.cachedAvailable = true;
+        this.unavailableUntil = 0;
+        return true;
+      } catch (err) {
+        writePiDebug(
+          `available() falhou (source=${this.runtime.source}): ${describeExecFailure(err, timeout)}`,
+        );
+        // Só timeout merece retentativa: bundle quebrado, ENOENT ou erro de carga do módulo
+        // falham rápido e de forma determinística — insistir só atrasaria a degradação honesta.
+        if (!isTimeoutFailure(err)) break;
+      }
+    }
+    this.cachedAvailable = false;
+    this.unavailableUntil = Date.now() + PI_UNAVAILABLE_TTL_MS;
+    return false;
   }
 
   commandLabel(): string {
@@ -115,6 +161,7 @@ export class PiHarness {
   refreshRuntime(): void {
     this.runtime = resolvePiRuntime();
     this.cachedAvailable = null;
+    this.unavailableUntil = 0;
     this.cachedModels = null;
   }
 
@@ -859,13 +906,37 @@ function readRequestBody(req: IncomingMessage): Promise<string> {
 }
 
 /**
+ * `execFile` mata o processo com SIGTERM ao estourar `timeout`, e nesse caso a mensagem de
+ * erro é `Command failed: <cmd>\n` — byte a byte igual à de um exit não-zero sem stderr.
+ * `killed`/`signal` são o que distingue os dois.
+ */
+function isTimeoutFailure(err: unknown): boolean {
+  const e = err as { killed?: boolean; signal?: string };
+  return !!e?.killed || e?.signal === 'SIGTERM';
+}
+
+/**
+ * Descreve uma falha de `execFile` para o log preservando o que a mensagem crua perde.
+ * Sem `killed`/`signal`/`code` explícitos, timeout e crash são indistinguíveis no log —
+ * ambiguidade que já custou um diagnóstico inteiro.
+ */
+function describeExecFailure(err: unknown, timeout: number): string {
+  const e = err as NodeJS.ErrnoException & { killed?: boolean; signal?: string; stderr?: string };
+  const parts = [`killed=${!!e?.killed}`, `signal=${e?.signal ?? 'none'}`, `code=${e?.code ?? 'none'}`];
+  if (isTimeoutFailure(err)) parts.push(`timeout=${timeout}ms`);
+  const stderr = typeof e?.stderr === 'string' ? e.stderr.trim() : '';
+  parts.push(stderr ? `stderr: ${stderr.split(/\r?\n/).slice(-3).join(' ')}` : (e?.message ?? 'erro desconhecido'));
+  return parts.join(' ');
+}
+
+/**
  * Mensagem curta e legível para uma falha de `execFile` do Pi. O `Error.message` do Node
  * embute a linha de comando inteira (caminho do Electron + do cli.js), que na UI vira um
  * parágrafo ilegível e esconde a causa real.
  */
 function describePiExecError(err: unknown): string {
   const e = err as NodeJS.ErrnoException & { killed?: boolean; signal?: string; stderr?: string };
-  if (e?.killed || e?.signal === 'SIGTERM') {
+  if (isTimeoutFailure(err)) {
     return `o comando excedeu o tempo limite de ${Math.round(PI_MODEL_LIST_TIMEOUT_MS / 1000)}s.`;
   }
   const stderr = typeof e?.stderr === 'string' ? e.stderr.trim() : '';
