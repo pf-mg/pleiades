@@ -3,7 +3,7 @@ type: "How-to Guide"
 title: "Instalar e executar pela primeira vez"
 description: "Como instalar as dependências do PLEIADES Harness e executá-lo em desenvolvimento ou empacotado."
 tags: ["how-to", "instalacao", "electron"]
-timestamp: "2026-08-03T00:00:00-03:00"
+timestamp: "2026-08-05T00:00:00-03:00"
 diataxis: "how-to"
 audiencia: "usuario, operador-de-nodo"
 ---
@@ -20,8 +20,9 @@ audiencia: "usuario, operador-de-nodo"
 * pré-requisitos por plataforma (macOS, Windows, Linux);
 * `npm install` a partir de `pleiades-harness/` e o que ele instala;
 * `npm run dev` (Electron com HMR) versus `npm run preview:web` (mock no navegador);
-* o que esperar da primeira execução: onboarding, criação de `~/.pleiades`;
-* diagnóstico dos três erros mais comuns de primeira execução.
+* o que esperar da primeira execução: onboarding, criação de `~/.pleiades` e cold start do Pi embutido;
+* como interpretar “Pi não disponível”: o probe inicial tem retentativa em caso de timeout e resultados negativos expiram após 30 segundos, sem exigir reinício do app;
+* diagnóstico dos três erros mais comuns de primeira execução e uso de `pi-harness.log` sem ativar payloads sensíveis por padrão.
 
 ## O que não pertence a esta página
 
@@ -34,6 +35,7 @@ audiencia: "usuario, operador-de-nodo"
 * `README.md` (seção *Run*)
 * `package.json` (scripts)
 * `docs/embedded-pi-spec.md` §3 (resolução do caminho do Pi)
+* `apps/desktop/src/main/piHarness.ts`
 
 ## Critérios de pronto
 
