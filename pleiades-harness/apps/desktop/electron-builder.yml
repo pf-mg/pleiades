@@ -52,6 +52,23 @@ extraResources:
       - "!CHANGELOG.md"
       - "!README.md"
 
+  # Ajuda embutida: o site gerado a partir de docs/diataxis/. Precisa estar FORA do
+  # asar porque docsHost.ts o serve com leituras de arquivo comuns, resolvendo
+  # `process.resourcesPath/docs`.
+  #
+  # Requer `npm run docs:build` ANTES de empacotar — o electron-builder não gera o
+  # site. Se a pasta não existir, o empacotamento segue e a Ajuda fica indisponível
+  # em runtime (docsAvailable() devolve false, com mensagem acionável).
+  - from: ../../dist-docs
+    to: docs
+    filter:
+      - "**/*"
+      # Sem source maps e sem sitemap: só servem para navegador externo e mecanismo
+      # de busca, não para a janela de ajuda.
+      - "!**/*.map"
+      - "!sitemap.xml"
+      - "!sitemap.xml.gz"
+
 mac:
   category: public.app-category.developer-tools
   target:

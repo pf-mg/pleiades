@@ -156,6 +156,28 @@ the content.
 the navigation — the same structural check `validar_wiki_okf` performs on the source, applied
 to the output.
 
+### Visual theme
+
+`docs-theme/` (a MkDocs `custom_dir`, so still nothing inside `docs/diataxis/`) restyles
+Material with the harness's own design tokens, so the in-app help does not read as a
+third-party site opened inside the product:
+
+- **Palette** — [`pleiades.css`](docs-theme/assets/pleiades/pleiades.css) mirrors the light and
+  dark tokens from `src/renderer/styles/theme.css`. Values there are **copied, not invented**;
+  if a token changes in the renderer, change it here too.
+- **Fonts** — Fraunces (headings), Hanken Grotesk (body), JetBrains Mono (code), self-hosted
+  in `docs-theme/assets/pleiades/fonts/` from the `@fontsource*` packages. Self-hosting is a
+  requirement, not a preference: the help window runs under a no-network CSP.
+- **Logo** — `apps/desktop/build/icon.svg`, copied (not symlinked, so clean checkouts and CI
+  work). One `theme.logo` value feeds both the header and the hamburger drawer.
+- **Code blocks** — they use the app's own recipe (`color-mix` of ink over panel, plus a
+  1px border). The border is load-bearing: without it, in dark mode the code surface and the
+  content panel sit ~2 luminance points apart and the block visually disappears. Syntax tokens
+  are mapped to the harness accent hues rather than Material's slate defaults.
+
+`watch: [docs-theme]` in `mkdocs.yml` is what makes `docs:serve` live-reload on theme edits —
+MkDocs does not watch the custom dir on its own.
+
 ### Deployment targets
 
 `use_directory_urls: false` makes one build portable across all three targets, since nothing
@@ -165,13 +187,30 @@ cost is that URLs end in `.html`.
 | Target | Status |
 |---|---|
 | Local preview | ✅ `npm run docs:serve` |
-| GitHub Pages | ✅ the build is ready; the Actions workflow is not written yet |
-| In-app help inside Electron | ⏳ not implemented |
+| In-app help inside Electron | ✅ Help → *Documentação do PLEIADES* (`F1`, `Cmd+?` on macOS) |
+| GitHub Pages | ⏳ the build is ready; the Actions workflow is not written yet, and whether these docs should be public is an open product decision — tracked in the repo-root `TODOS.md` (P2) |
 
-For the in-app help, serve `dist-docs/` through a custom scheme via the `protocol.handle`
-machinery already used for applets in `src/main/appletHost.ts` — **not** through `file://`.
-Everything renders under `file://`, but client-side search breaks there: its web worker
-cannot be created from that origin. A real origin fixes it.
+### In-app help
+
+[`src/main/docsHost.ts`](apps/desktop/src/main/docsHost.ts) serves `dist-docs/` over a
+`pleiades-docs://` scheme, reusing the boundary-checked path resolver already covered by
+`appletProtocol.test.ts`. The help window carries **no preload and no bridge** — the
+documentation is content, not an applet, so it gets no channel to the harness — and runs in
+its own session that cancels every request outside the scheme. External links (`diataxis.fr`,
+the Material footer) open in the OS browser rather than failing silently.
+
+It is served over a scheme rather than `file://` for a concrete reason: under `file://`
+everything renders, but search dies, because its web worker cannot be created from that
+origin. A real origin fixes it. Verified end-to-end against a running Electron instance —
+search returns results in ~200 ms over the custom scheme, with no CSP violations.
+
+Two consequences worth remembering:
+
+- `theme.font: false` in `mkdocs.yml` is **not cosmetic**. Material fetches Roboto from
+  Google Fonts by default, which an offline-first app under a no-network CSP cannot do.
+- `npm run docs:build` must run **before packaging**. `electron-builder` copies `dist-docs/`
+  to `Resources/docs` via `extraResources` but does not generate it. If it is missing, the
+  build still succeeds and Help reports an actionable message at runtime instead of failing.
 
 > **Toolchain note.** Versions are pinned in `requirements-docs.txt` on purpose. MkDocs 2.0
 > is an incompatible rewrite — it drops the plugin system, replaces YAML with TOML, and at the

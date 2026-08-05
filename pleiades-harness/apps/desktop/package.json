@@ -10,8 +10,9 @@
     "build": "electron-vite build",
     "preview:web": "vite --config vite.web.config.ts",
     "build:web": "vite build --config vite.web.config.ts",
-    "package": "electron-vite build && electron-builder --config electron-builder.yml",
-    "package:dir": "electron-vite build && electron-builder --config electron-builder.yml --dir --config.mac.identity=null",
+    "docs": "node ../../scripts/docs.mjs build",
+    "package": "npm run docs && electron-vite build && electron-builder --config electron-builder.yml",
+    "package:dir": "npm run docs && electron-vite build && electron-builder --config electron-builder.yml --dir --config.mac.identity=null",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {

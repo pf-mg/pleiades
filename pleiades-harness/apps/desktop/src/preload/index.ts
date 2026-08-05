@@ -56,6 +56,13 @@ const api = {
   openProjectFolder(rootPath: string): Promise<WorkspaceFileActionResult> {
     return ipcRenderer.invoke('pleiades:open-project-folder', rootPath) as Promise<WorkspaceFileActionResult>;
   },
+  /**
+   * Ajuda embutida numa janela própria (docsHost.ts). `page` é opcional e permite
+   * ajuda contextual — ex.: 'guias/trabalho-cotidiano/revisar-e-aprovar-diffs.html'.
+   */
+  openDocs(page?: string): Promise<WorkspaceFileActionResult> {
+    return ipcRenderer.invoke('pleiades:open-docs', page) as Promise<WorkspaceFileActionResult>;
+  },
   /** F13 Fase 0 — abre o applet de teste do spike (sala de vidro) numa janela própria. */
   openAppletSpike(): Promise<WorkspaceFileActionResult> {
     return ipcRenderer.invoke('pleiades:applet-spike-open') as Promise<WorkspaceFileActionResult>;

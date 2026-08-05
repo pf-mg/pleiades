@@ -128,6 +128,19 @@ spec, não reimplementar.
   efêmera e push assistido. A política institucional de commit automático continua sem ser
   fixada na especificação canônica. Fonte:
   [`feature-git-integration.md`](pleiades-harness/docs/feature-git-integration.md).
+- [ ] **Publicar a documentação no GitHub Pages.** O site já é gerado por MkDocs Material
+  a partir de `docs/diataxis/` (`npm run docs:build` → `dist-docs/`), e o build é portátil
+  — `use_directory_urls: false`, links relativos, nenhum caminho absoluto — então **serve
+  no GitHub Pages sem alteração**. Falta só o workflow do Actions: instalar
+  `requirements-docs.txt`, rodar `docs:build` e publicar `dist-docs/`. Escopo pequeno.
+  *Dependência real, e é a razão de estar em P2:* decidir se esta documentação deve ser
+  **pública**. Hoje o repositório não é (`github.com/agnoldo/pleiades-v0` devolve 404 sem
+  autenticação) e as páginas descrevem superfície de produto,
+  contratos internos e caminhos de inferência; publicar é decisão de produto, não de
+  infraestrutura. Alternativa se a resposta for não: Pages privado (requer plano pago) ou
+  hospedagem interna. Os alvos local e ajuda embutida no Electron já estão entregues.
+  Fonte: [`pleiades-harness/README.md`](pleiades-harness/README.md) §Documentation e
+  [`pleiades-harness/mkdocs.yml`](pleiades-harness/mkdocs.yml).
 
 ## Decisões necessárias — não iniciar integralmente
 
