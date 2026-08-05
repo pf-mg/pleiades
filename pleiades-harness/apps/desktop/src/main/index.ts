@@ -11,6 +11,7 @@ import { createRealBackend } from './realBackend';
 import { registerPiLoginTerminalIpc } from './piLoginTerminal';
 import { registerAppletSchemePrivileges, registerAppletSpike } from './appletHost';
 import { registerDeepLinks } from './deepLink';
+import { docsAvailable, openDocsWindow, registerDocsMenu, registerDocsSchemePrivileges } from './docsHost';
 
 const dir = fileURLToPath(new URL('.', import.meta.url));
 
@@ -31,6 +32,8 @@ if (process.platform === 'darwin' && existsSync(devDockIcon)) {
 
 // F13 Fase 0 — precisa rodar antes de app.whenReady (privilégios de esquema).
 registerAppletSchemePrivileges();
+// Ajuda embutida — mesma restrição: privilégios de esquema antes do whenReady.
+registerDocsSchemePrivileges();
 
 /**
  * Promise-returning surface of the backend exposed over IPC. Streaming is delivered
@@ -223,6 +226,17 @@ function registerIpc(backend: Backend): void {
     }
   });
 
+  // Ajuda embutida. Aceita uma página opcional para ajuda contextual (um botão "?"
+  // num painel pode abrir direto o guia daquele assunto). Devolve motivo em vez de
+  // lançar: em dev é normal o site ainda não ter sido gerado.
+  ipcMain.handle('pleiades:open-docs', async (_e, page: unknown) => {
+    if (!docsAvailable()) {
+      return { ok: false, error: 'documentação não gerada — rode `npm run docs:build`' };
+    }
+    const target = typeof page === 'string' && page.trim() && !page.includes('\0') ? page : undefined;
+    return { ok: openDocsWindow(target) !== null, error: null };
+  });
+
   registerPiLoginTerminalIpc(ipcMain);
 }
 
@@ -298,6 +312,7 @@ if (!app.requestSingleInstanceLock()) {
     registerIpc(backend);
     registerDeepLinks(ipcMain);
     registerAppletSpike(() => BrowserWindow.getAllWindows()[0]);
+    registerDocsMenu();
     createWindow(backend);
 
     app.on('activate', () => {

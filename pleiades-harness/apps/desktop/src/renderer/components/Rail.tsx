@@ -1,4 +1,4 @@
-import { Activity, BookOpen, Bot, Boxes, ListChecks, MessagesSquare, Moon, Puzzle, Server, Settings, Sun } from 'lucide-react';
+import { Activity, BookOpen, Bot, Boxes, CircleHelp, ListChecks, MessagesSquare, Moon, Puzzle, Server, Settings, Sun } from 'lucide-react';
 import { useApp, type View } from '../store';
 import { APP_EYEBROW } from '@shared/brand';
 
@@ -11,6 +11,10 @@ const NAV_TOP: { view: View; label: string; Icon: typeof MessagesSquare }[] = [
   { view: 'skills', label: 'Skills', Icon: Puzzle },
 ];
 
+// Rótulo do atalho da Ajuda, para bater com o accelerator registrado em docsHost.ts.
+// `navigator.platform` está deprecado; o userAgent do Chromium é estável para isto.
+const HELP_SHORTCUT = navigator.userAgent.includes('Macintosh') ? '⌘?' : 'F1';
+
 // Itens utilitários no rodapé, entre o tema e Configurações.
 const NAV_BOTTOM: { view: View; label: string; Icon: typeof MessagesSquare }[] = [
   { view: 'nodo', label: 'Nodo', Icon: Server },
@@ -19,7 +23,24 @@ const NAV_BOTTOM: { view: View; label: string; Icon: typeof MessagesSquare }[] =
 ];
 
 export function Rail(): JSX.Element {
-  const { view, setView, theme, setTheme, pendingApprovals } = useApp();
+  const { view, setView, theme, setTheme, pendingApprovals, showToast } = useApp();
+
+  // Ajuda: abre a documentação numa janela própria. Não é uma View — por isso fica
+  // fora de NAV_BOTTOM e não participa do estado `data-active`.
+  //
+  // O botão é renderizado mesmo sem bridge para que o preview:web (revisão de design
+  // no navegador) mostre o rail completo; lá o clique explica por que não abre.
+  const openDocs = async (): Promise<void> => {
+    const bridge = window.pleiades;
+    if (!bridge?.openDocs) {
+      showToast('A documentação abre no aplicativo.');
+      return;
+    }
+    const res = await bridge.openDocs();
+    // Em dev é comum a documentação ainda não ter sido gerada. Toast em vez de alert:
+    // é aviso, não erro do usuário, e o rail é discreto por natureza.
+    if (!res.ok) showToast(res.error ?? 'Não foi possível abrir a documentação.');
+  };
 
   const navButton = ({ view: v, label, Icon }: { view: View; label: string; Icon: typeof MessagesSquare }): JSX.Element => (
     <button
@@ -51,6 +72,15 @@ export function Rail(): JSX.Element {
         {theme === 'light' ? <Moon size={18} strokeWidth={1.9} /> : <Sun size={18} strokeWidth={1.9} />}
       </button>
       {NAV_BOTTOM.map(navButton)}
+      <button
+        className="rail-btn no-drag"
+        onClick={() => void openDocs()}
+        // O atalho no tooltip é a única pista visível de que ele existe.
+        title={`Documentação (${HELP_SHORTCUT})`}
+        aria-label="Abrir a documentação"
+      >
+        <CircleHelp size={19} strokeWidth={1.9} />
+      </button>
       <button
         className="rail-btn no-drag"
         data-active={view === 'config'}

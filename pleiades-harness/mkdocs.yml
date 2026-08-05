@@ -29,6 +29,18 @@ use_directory_urls: false
 theme:
   name: material
   language: pt-BR
+  # Tema visual do PLEIADES (paleta e fontes do harness). Fica fora de docs/diataxis
+  # como todo o resto da configuração — a wiki OKF continua intocada.
+  custom_dir: docs-theme
+  # O próprio ícone do app (apps/desktop/build/icon.svg). Um só valor alimenta o
+  # cabeçalho e o menu hamburguer. Cópia, não symlink: o build tem que funcionar em
+  # checkout limpo e em CI.
+  logo: assets/pleiades/logo.svg
+  favicon: assets/pleiades/logo.svg
+  # Desliga o Google Fonts. Por padrão o Material busca Roboto em fonts.googleapis.com
+  # e fonts.gstatic.com — inaceitável para a ajuda embutida, que roda sob CSP sem rede
+  # e precisa funcionar offline, como o resto do produto. Cai na pilha de fontes do SO.
+  font: false
   features:
     # index.md de cada pasta vira a própria página da seção, em vez de um item
     # "index" solto ao lado dos irmãos. Encaixa exatamente na convenção OKF daqui.
@@ -64,6 +76,14 @@ theme:
         name: Mudar para o tema claro
   icon:
     repo: fontawesome/brands/github
+
+extra_css:
+  - assets/pleiades/pleiades.css
+
+# `mkdocs serve` recarrega ao salvar em docs_dir, mas não enxerga o custom_dir
+# sozinho — sem isto, editar o CSS do tema não reflete no preview.
+watch:
+  - docs-theme
 
 plugins:
   - search:
