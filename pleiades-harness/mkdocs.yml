@@ -80,6 +80,9 @@ theme:
 extra_css:
   - assets/pleiades/pleiades.css
 
+extra_javascript:
+  - assets/pleiades/pleiades.js
+
 # `mkdocs serve` recarrega ao salvar em docs_dir, mas não enxerga o custom_dir
 # sozinho — sem isto, editar o CSS do tema não reflete no preview.
 watch:
