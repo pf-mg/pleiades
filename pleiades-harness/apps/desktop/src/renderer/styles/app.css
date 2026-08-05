@@ -3024,6 +3024,61 @@ pre.data-sql {
   font-variant-numeric: tabular-nums;
 }
 
+/* ── Configurações: seções + navegação lateral ────────────────────────────
+   A tela de Configurações passava de 4.200px num scroll único. Ela agora é
+   dividida em seções, e esta coluna fixa é o índice — sempre visível, para que
+   a pessoa saiba onde está e o que mais existe sem precisar rolar tudo. */
+.set-layout {
+  display: grid;
+  grid-template-columns: 190px minmax(0, 1fr);
+  gap: var(--space-4);
+  align-items: start;
+}
+.set-nav {
+  position: sticky;
+  top: 8px;
+  display: grid;
+  gap: 2px;
+}
+.set-nav-btn {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 9px 11px;
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--muted);
+  font-size: 13.5px;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+.set-nav-btn:hover {
+  background: var(--raise);
+  color: var(--ink);
+}
+.set-nav-btn[data-active='true'] {
+  background: var(--panel);
+  border-color: var(--line);
+  color: var(--ink);
+  font-weight: 600;
+}
+/* Janela estreita: o índice vira uma faixa horizontal acima do conteúdo. */
+@media (max-width: 1080px) {
+  .set-layout {
+    grid-template-columns: 1fr;
+  }
+  .set-nav {
+    position: static;
+    grid-auto-flow: column;
+    grid-auto-columns: max-content;
+    overflow-x: auto;
+    padding-bottom: 4px;
+  }
+}
+
 /* settings rows */
 .set-row {
   display: grid;
@@ -3045,6 +3100,21 @@ pre.data-sql {
   color: var(--muted);
   font-size: 12.5px;
   max-width: 60ch;
+}
+/* Ícone de ajuda: guarda o detalhe longo da descrição sem alongar a linha. */
+.sr-help {
+  display: inline-flex;
+  vertical-align: -2px;
+  margin-left: 5px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--faint);
+  cursor: help;
+}
+.sr-help:hover,
+.sr-help:focus-visible {
+  color: var(--ink);
 }
 
 /* banner */
@@ -3474,6 +3544,20 @@ pre.data-sql {
   left: auto;
   right: 0;
   transform: none;
+}
+/* variação alinhada à esquerda (ícones no meio do texto, não na borda) */
+[data-tip][data-tip-align='left']::after {
+  left: 0;
+  transform: none;
+}
+/* variação com texto longo: quebra em várias linhas em vez de uma tira única */
+[data-tip][data-tip-wrap]::after {
+  white-space: normal;
+  width: 280px;
+  text-align: left;
+  font-weight: 400;
+  line-height: 1.45;
+  padding: 7px 10px;
 }
 /* variação para balão acima do botão (útil junto ao rodapé) */
 [data-tip][data-tip-side='top']::after {
