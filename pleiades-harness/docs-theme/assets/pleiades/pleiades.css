@@ -350,6 +350,47 @@
   padding: 2px 16px;
 }
 
+/* Ícone ao lado do título também nas larguras estreitas.
+   Abaixo do breakpoint do drawer o Material esconde o logo, e o cabeçalho fica só
+   com hambúrguer e texto — é a situação da janela de ajuda embutida. Aqui o logo
+   volta, reordenado para depois do hambúrguer (o .md-header__inner é flex e, no
+   DOM, o logo vem antes dele). Reexibir o elemento do próprio Material, em vez de
+   injetar outro <img>, mantém href e aria-label que ele já traz. */
+@media screen and (max-width: 76.1875em) {
+  .md-header a.md-logo {
+    display: flex;
+  }
+  .md-header label[for='__drawer'] {
+    order: -1;
+  }
+}
+
+/* Espaço entre ícone e título: 8px (padding 4 + margin 4 do próprio logo), igual em
+   todas as larguras. O Material reserva 1rem à esquerda do título para separá-lo do
+   hambúrguer quando não há logo; como aqui o ícone sempre precede o título, essa
+   folga só abriria um buraco.
+   O [dir] existe para empatar a especificidade de `[dir="ltr"] .md-header__title`
+   do Material — sem ele a regra não pega. */
+[dir] .md-header__title {
+  margin-left: 0;
+}
+.md-header a.md-logo {
+  padding-right: 0.2rem;
+}
+
+/* Título do cabeçalho como link para a home (ver pleiades.js). Herda tudo do
+   cabeçalho: deve parecer o título de sempre, e só revelar-se clicável no hover. */
+.pl-header-home {
+  color: inherit;
+  text-decoration: none;
+}
+.pl-header-home:hover,
+.pl-header-home:focus-visible {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .md-search__form {
   border-radius: var(--pl-r-md);
 }
