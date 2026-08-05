@@ -68,7 +68,16 @@ export interface ToolCallView {
   log_lines: string[];
 }
 export type PermView = PermissionRequest & { resolved?: 'approved' | 'denied' };
-export type UiMessage = ChatMessage & { permission_request_ids: string[]; artifact_ids: string[] };
+/**
+ * `startup_notice` é metadado só de exibição do turno em andamento (qual API e em que
+ * diretório o harness rodou). Vive fora de `content` de propósito: não é copiado com a
+ * mensagem nem persistido — some ao recarregar, como já acontecia antes.
+ */
+export type UiMessage = ChatMessage & {
+  permission_request_ids: string[];
+  artifact_ids: string[];
+  startup_notice?: { label: string; cwd: string };
+};
 
 interface AppState {
   ready: boolean;
@@ -392,6 +401,7 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
             model?: string;
             inference_path?: ChatMessage['inference_path'];
             bundle_sources?: string[];
+            startup_notice?: { label: string; cwd: string };
           };
           setMessages((all) => {
             const list = all[sid] ? [...all[sid]!] : [];
@@ -412,10 +422,12 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
                 diff_proposal_id: null,
                 permission_request_ids: [],
                 artifact_ids: [],
+                startup_notice: p.startup_notice,
               });
             } else {
               const next = { ...list[idx]! };
               if (typeof p.content === 'string') next.content = p.content;
+              if (p.startup_notice) next.startup_notice = p.startup_notice;
               // F3 — bloco 📚 Fontes: chega num evento próprio ao final do turno agêntico.
               if (Array.isArray(p.bundle_sources)) next.bundle_sources = p.bundle_sources;
               list[idx] = next;
