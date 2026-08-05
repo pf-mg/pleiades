@@ -7,3 +7,7 @@ dist-web/
 .DS_Store
 *.tsbuildinfo
 release/
+
+# docs site (MkDocs)
+.venv-docs/
+dist-docs/

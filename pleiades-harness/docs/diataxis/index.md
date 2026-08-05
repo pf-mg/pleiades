@@ -3,7 +3,7 @@ type: "Index"
 title: "Documentação do PLEIADES Harness"
 description: "Página inicial da documentação do PLEIADES Harness, organizada segundo o Diátaxis: tutoriais, guias, referência e explicação."
 tags: ["pleiades-harness", "diataxis", "documentacao", "okf"]
-timestamp: "2026-08-03T00:00:00-03:00"
+timestamp: "2026-08-05T00:00:00-03:00"
 okf_version: "0.1"
 diataxis: "index"
 ---
@@ -12,8 +12,8 @@ diataxis: "index"
 
 O PLEIADES Harness é o aplicativo desktop (Electron + React + TypeScript) que dá uma
 interface governada a modelos de linguagem: conversa unificada, projetos como pastas,
-caminhos de inferência explícitos, aprovação de edições, ferramentas locais e base de
-conhecimento em Markdown — funcionando offline quando o modelo é local.
+caminhos de inferência explícitos, aprovação de edições, skills e ferramentas locais e
+base de conhecimento em Markdown — funcionando offline quando o modelo é local.
 
 Esta pasta é uma **proposta de documentação de produto** construída segundo o
 [Diátaxis](https://diataxis.fr/). Ela não substitui as especificações de engenharia que
@@ -32,8 +32,8 @@ relação entre as duas está explicada em
 ### [Tutoriais](tutoriais/index.md)
 
 Para aprender fazendo, na primeira vez. Percursos guiados, do zero a um resultado
-visível: a primeira conversa governada, o primeiro projeto com wiki, a primeira
-ferramenta empacotada. São aulas — não servem para consulta.
+visível: a primeira conversa governada, o primeiro projeto com wiki, a primeira skill e a
+primeira ferramenta empacotada. São aulas — não servem para consulta.
 
 ### [Guias](guias/index.md)
 

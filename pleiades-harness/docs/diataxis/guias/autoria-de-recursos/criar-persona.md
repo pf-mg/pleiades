@@ -2,8 +2,8 @@
 type: "How-to Guide"
 title: "Criar uma persona (assistente restrito)"
 description: "Como definir uma persona no PLEIADES Harness com instruções, teto de sigilo e recursos associados."
-tags: ["how-to", "personas", "f1"]
-timestamp: "2026-08-03T00:00:00-03:00"
+tags: ["how-to", "personas", "skills", "f1"]
+timestamp: "2026-08-05T00:00:00-03:00"
 diataxis: "how-to"
 audiencia: "autor-de-recursos, usuario"
 ---
@@ -19,8 +19,8 @@ audiencia: "autor-de-recursos, usuario"
 
 * criar a persona e escrever instruções que se somam às do projeto;
 * definir o teto de sigilo e por que ele só restringe, nunca amplia;
-* associar skills, ferramentas e wikis à persona;
-* selecionar a persona numa conversa e ver o que está ativo no turno;
+* associar skills, ferramentas e wikis à persona, distinguindo instalação global de ativação contextual;
+* selecionar a persona numa conversa e ver o que está ativo no turno; explicar que as skills da persona continuam sujeitas ao estado global e só funcionam em rotas executadas pelo Pi;
 * exportar a persona para um colega.
 
 ## O que não pertence a esta página
@@ -34,6 +34,7 @@ audiencia: "autor-de-recursos, usuario"
 * `docs/feature-f1-personas.md` §3, §4, §7
 * `apps/desktop/src/renderer/components/AssistantsPanel.tsx`
 * `docs/examples/assistentes.pleiades-personas.json`
+* `docs/estudo-skills-tools-conversas-avulsas.md` §3
 
 ## Critérios de pronto
 

@@ -11,6 +11,18 @@
       ],
       "port": 5181,
       "autoPort": true
+    },
+    {
+      "name": "docs",
+      "runtimeExecutable": "pleiades-harness/.venv-docs/bin/mkdocs",
+      "runtimeArgs": [
+        "serve",
+        "-f",
+        "pleiades-harness/mkdocs.yml",
+        "--dev-addr",
+        "127.0.0.1:8123"
+      ],
+      "port": 8123
     }
   ]
 }

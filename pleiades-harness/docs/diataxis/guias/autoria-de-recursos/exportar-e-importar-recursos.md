@@ -3,7 +3,7 @@ type: "How-to Guide"
 title: "Exportar e importar recursos"
 description: "Como levar personas, prompts, skills e ferramentas do PLEIADES Harness de uma máquina para outra."
 tags: ["how-to", "export", "import", "f9"]
-timestamp: "2026-08-03T00:00:00-03:00"
+timestamp: "2026-08-05T00:00:00-03:00"
 diataxis: "how-to"
 audiencia: "autor-de-recursos, usuario"
 ---
@@ -17,9 +17,9 @@ audiencia: "autor-de-recursos, usuario"
 
 ## O que esta página deve conter
 
-* selecionar e exportar recursos como pacote;
+* selecionar e exportar personas, prompts, skills e ferramentas como um pacote `.zip`;
 * o que viaja e o que nunca viaja (segredos, caminhos absolutos);
-* importar revisando antes de habilitar;
+* importar revisando antes de habilitar; skills e ferramentas passam novamente pela checagem de manifesto;
 * conflitos de nome e versão;
 * quando usar o registro do time em vez de arquivo solto.
 
@@ -34,6 +34,7 @@ audiencia: "autor-de-recursos, usuario"
 * `docs/feature-f9-exportacao-importacao-de-recursos.md` §3, §6, §7, §11
 * `docs/feature-f10-registro-de-recursos.md`
 * `apps/desktop/src/renderer/components/ResourceBundle.tsx`
+* `packages/project-store/src/resource-bundle.ts`
 
 ## Critérios de pronto
 

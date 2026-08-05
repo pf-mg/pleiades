@@ -16,7 +16,9 @@
     "typecheck": "tsc -b",
     "verify:server": "tsx scripts/verify-server.mts",
     "test": "vitest run",
-    "lint": "echo \"(lint not configured in MVP scaffold)\""
+    "lint": "echo \"(lint not configured in MVP scaffold)\"",
+    "docs:serve": "node scripts/docs.mjs serve",
+    "docs:build": "node scripts/docs.mjs build"
   },
   "engines": {
     "node": ">=20"

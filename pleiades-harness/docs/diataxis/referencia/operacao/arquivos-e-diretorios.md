@@ -20,7 +20,7 @@ audiencia: "operador-de-nodo, administrador"
 * `~/.pleiades/pi-home/agent/provider-secrets.json`: tokens OpenAI-compat cifrados via `safeStorage` quando disponível, com permissão 600 e degradação explícita para texto claro quando o chaveiro do SO não está disponível;
 * rotação do diagnóstico do Pi ao atingir 5 MiB, mantendo uma geração anterior;
 * permissões de arquivo esperadas (600 para segredos);
-* diretório de estado isolado do Pi;
+* diretório de estado isolado do Pi, incluindo `pi-home/agent/skills/` para skills explicitamente instaladas e `pi-home/agent/tools/` para ferramentas F7;
 * o que fica na pasta do projeto e o que fica fora dela;
 * backup e migração de uma instalação.
 
@@ -38,6 +38,7 @@ audiencia: "operador-de-nodo, administrador"
 * `docs/feature-f16-provedores-openai-compat.md` §5–§6
 * `apps/desktop/src/main/providerSecrets.ts`
 * `apps/desktop/src/main/piHarness.ts`
+* `packages/project-store/src/json-store.ts`
 
 ## Critérios de pronto
 
