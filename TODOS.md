@@ -12,6 +12,14 @@ spec, não reimplementar.
 *Adição posterior à auditoria: **F17 — Exportação/importação de projeto** — spec escrita e
 fases 0–3 implementadas em 2026-08-05.*
 
+> **Retomada de trabalho (pausa em 2026-08-05, para continuar de outra máquina).**
+> O próximo item é a **decisão do `.pleiades/meta/`**, na seção
+> [Decisões necessárias](#decisões-necessárias--não-iniciar-integralmente) — está marcada
+> com ⬅️ e traz o resumo de onde a conversa parou e o que ler antes.
+> Pendência prática da F17, que só a máquina real fecha: **exportar um projeto no app
+> empacotado, levar o `.zip` para o outro Mac e importar lá**. Os diálogos nativos de
+> arquivo são a única parte do fluxo que nunca foi exercitada — o `preview:web` não os tem.
+
 ## Como usar
 
 - **P0**: fechar antes de considerar a Community Preview pronta.
@@ -163,11 +171,30 @@ fases 0–3 implementadas em 2026-08-05.*
 
 ## Decisões necessárias — não iniciar integralmente
 
-- [ ] **Metadados dentro do projeto (`.pleiades/meta/`).** Decidir nome, sessões avulsas,
-  retenção da auditoria e restrição por política institucional antes das fases 0–3.
-  **Acoplado à F17** (P2): as duas resolvem faces distintas da portabilidade — sync contínuo
-  aqui, snapshot manual lá — compartilham a Fase 0 e usariam o mesmo layout de arquivos (uma
-  sessão por arquivo + `audit.jsonl`). A ordem entre elas é a questão §13.5 da spec da F17.
+- [ ] **Metadados dentro do projeto (`.pleiades/meta/`).** ⬅️ **PRÓXIMO ITEM — retomado aqui.**
+  *(Trabalho pausado em 2026-08-05 antes de começar; nada foi iniciado, nenhum arquivo tocado.)*
+
+  **Onde a discussão parou.** Este é o mecanismo irmão da F17, e o que de fato resolve o caso
+  original: pastas de projeto já sincronizadas entre duas máquinas, em que o usuário quer
+  "sentar na outra máquina e continuar". A F17 (entregue) cobre a outra face — a pasta avulsa
+  transportada uma vez. **A Fase 0 comum às duas já está feita** (escrita atômica, cascata de
+  `deleteProject`, escopo de projeto/sessão na auditoria, `projectSubgraph()`), que era a
+  parte cara; e o layout de arquivos do pacote da F17 (`sessions/<id>.json` + `audit.jsonl`,
+  uma sessão por arquivo) foi desenhado de propósito para ser o mesmo do `meta/`. Os
+  `adopt*` do `JsonStore` são exatamente o que a adoção de pasta precisa.
+
+  **Quatro decisões pendentes, do §8 da análise** — nenhuma delas é técnica, todas são de
+  produto:
+  1. Nome: `.pleiades/meta/` (recomendado, reaproveita o diretório da F11) ou artefato próprio.
+  2. Sessões avulsas continuam globais, ou passa a existir "mover conversa para projeto"?
+  3. Retenção do `audit.jsonl` por projeto: sem teto (favorece o caso pericial) ou rotação?
+  4. O toggle pode ser vetado por política central (RF-017) em `institutional_internal`?
+
+  **Ler antes de retomar:** [`analise-metadados-no-projeto.md`](pleiades-harness/docs/analise-metadados-no-projeto.md)
+  (§5.3 é o risco inegociável — `meta/` fora da fronteira que o Pi lê e escreve, senão o
+  agente edita a própria governança) e o §15 da spec da F17, que registra o que já existe e
+  pode ser reaproveitado.
+
   Fonte:
   [`analise-metadados-no-projeto.md`](pleiades-harness/docs/analise-metadados-no-projeto.md).
 - [ ] **Pacotes de domínio e edições.** Detalhar extensibilidade de UI, dependências,
