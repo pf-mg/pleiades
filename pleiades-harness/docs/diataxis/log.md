@@ -3,7 +3,7 @@ type: "Changelog"
 title: "Histórico da documentação"
 description: "Registro datado de mudanças estruturais na documentação Diátaxis do PLEIADES Harness."
 tags: ["log", "okf", "diataxis"]
-timestamp: "2026-08-03T00:00:00-03:00"
+timestamp: "2026-08-05T00:00:00-03:00"
 diataxis: "index"
 ---
 
@@ -12,6 +12,11 @@ diataxis: "index"
 Nome reservado pelo OKF para o histórico datado de mudanças do bundle. Registrar aqui
 apenas mudanças **estruturais** (páginas criadas, movidas, fundidas, removidas) e
 decisões de arquitetura de informação — não revisões de texto.
+
+## 2026-08-05 — provedores OpenAI-compat
+
+- Criada a ficha de escopo [Conectar um provedor compatível com a API OpenAI](guias/instalacao-e-conexao/conectar-provedor-openai-compat.md), ligada ao índice de instalação e conexão.
+- Mantida a arquitetura existente: a nova capacidade entrou como guia da situação “instalação e conexão”; contratos, UI, persistência, diagnóstico do Pi e modelo de sigilo foram incorporados às fichas de Referência e Explicação já existentes, sem criar uma seção temática paralela.
 
 ## 2026-08-03 — proposta inicial
 

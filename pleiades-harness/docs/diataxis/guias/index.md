@@ -3,7 +3,7 @@ type: "Index"
 title: "Guias"
 description: "Guias práticos do PLEIADES Harness, agrupados por situação: instalação e conexão, trabalho cotidiano, conhecimento, autoria de recursos, administração e contribuição."
 tags: ["how-to", "guias", "receitas"]
-timestamp: "2026-08-03T00:00:00-03:00"
+timestamp: "2026-08-05T00:00:00-03:00"
 diataxis: "how-to"
 ---
 
@@ -21,8 +21,8 @@ isso os guias estão agrupados por **situação e público**, e não numa lista 
 ## Começando
 
 * [Instalação e conexão](instalacao-e-conexao/index.md) — colocar o app para funcionar e
-  ligá-lo aos modelos: Ollama local, PLEIADES Server governado, provedores de assinatura
-  via Pi.
+  ligá-lo aos modelos: Ollama local, servidores compatíveis com a API OpenAI, PLEIADES
+  Server governado e provedores de assinatura via Pi.
 
 ## Usando no dia a dia
 
