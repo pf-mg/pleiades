@@ -1,0 +1,1488 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PLEIADES — I Workshop de IA da PF/MG</title>
+  <meta name="description" content="Apresentação do projeto PLEIADES para avaliação de impacto e viabilidade.">
+  <link rel="stylesheet" href="vendor/reveal/reveal.css">
+  <style>
+    @font-face {
+      font-family: "Hanken Grotesk";
+      src: url("assets/hanken-grotesk-latin-wght-normal.woff2") format("woff2");
+      font-style: normal;
+      font-weight: 100 900;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: "Hanken Grotesk";
+      src: url("assets/hanken-grotesk-latin-wght-italic.woff2") format("woff2");
+      font-style: italic;
+      font-weight: 100 900;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: "Fraunces";
+      src: url("assets/fraunces-latin-wght-normal.woff2") format("woff2");
+      font-style: normal;
+      font-weight: 100 900;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: "JetBrains Mono";
+      src: url("assets/jetbrains-mono-latin-400-normal.woff2") format("woff2");
+      font-style: normal;
+      font-weight: 400;
+      font-display: swap;
+    }
+
+    :root {
+      --paper: #f4f0e6;
+      --paper-2: #fbf8f1;
+      --ink: #17251e;
+      --muted: #5d685f;
+      --green: #2c7457;
+      --green-soft: #dbe7dd;
+      --navy: #234d70;
+      --navy-soft: #dce6ed;
+      --rust: #aa4b32;
+      --amber: #b7791f;
+      --line: #cfc8b8;
+      --line-strong: #9b9d91;
+    }
+
+    html, body {
+      background: var(--paper);
+    }
+
+    body {
+      font-family: "Hanken Grotesk", system-ui, sans-serif;
+      color: var(--ink);
+    }
+
+    .reveal {
+      font-family: "Hanken Grotesk", system-ui, sans-serif;
+      color: var(--ink);
+      background:
+        linear-gradient(rgba(48, 89, 69, 0.045) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(48, 89, 69, 0.045) 1px, transparent 1px),
+        radial-gradient(circle at 84% 14%, rgba(49, 115, 87, 0.08), transparent 28%),
+        var(--paper);
+      background-size: 72px 72px, 72px 72px, auto, auto;
+    }
+
+    .reveal .slides {
+      text-align: left;
+    }
+
+    .reveal .slides section {
+      box-sizing: border-box;
+      height: 900px;
+      padding: 62px 78px 58px;
+      overflow: hidden;
+    }
+
+    .reveal h1,
+    .reveal h2,
+    .reveal h3,
+    .reveal p,
+    .reveal ul,
+    .reveal ol,
+    .reveal figure,
+    .reveal blockquote {
+      margin-top: 0;
+    }
+
+    .reveal h1,
+    .reveal h2,
+    .reveal h3 {
+      font-family: "Fraunces", Georgia, serif;
+      color: var(--ink);
+      text-transform: none;
+      letter-spacing: -0.025em;
+    }
+
+    .reveal h1 {
+      font-size: 82px;
+      line-height: 0.98;
+      max-width: 1280px;
+      margin-bottom: 26px;
+      font-weight: 530;
+    }
+
+    .reveal h2 {
+      font-size: 54px;
+      line-height: 1.05;
+      max-width: 1360px;
+      margin-bottom: 34px;
+      font-weight: 520;
+    }
+
+    .reveal h3 {
+      font-size: 31px;
+      line-height: 1.1;
+      margin-bottom: 12px;
+      font-weight: 560;
+    }
+
+    .reveal p,
+    .reveal li {
+      font-size: 26px;
+      line-height: 1.34;
+    }
+
+    .reveal ul,
+    .reveal ol {
+      margin-left: 1.05em;
+    }
+
+    .reveal li + li {
+      margin-top: 12px;
+    }
+
+    .reveal strong {
+      font-weight: 720;
+    }
+
+    .reveal code,
+    .mono {
+      font-family: "JetBrains Mono", monospace;
+      font-size: 0.84em;
+    }
+
+    .reveal .progress {
+      color: var(--green);
+      height: 5px;
+    }
+
+    .reveal .controls {
+      color: var(--green);
+    }
+
+    .reveal .slide-number {
+      right: 28px;
+      bottom: 22px;
+      padding: 0;
+      background: transparent;
+      color: var(--muted);
+      font-family: "JetBrains Mono", monospace;
+      font-size: 15px;
+    }
+
+    .eyebrow {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      margin-bottom: 24px;
+      color: var(--green);
+      font-family: "JetBrains Mono", monospace;
+      font-size: 16px;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+    }
+
+    .eyebrow::before {
+      content: "";
+      width: 40px;
+      height: 2px;
+      background: currentColor;
+    }
+
+    .lead {
+      max-width: 1080px;
+      font-size: 34px !important;
+      line-height: 1.22 !important;
+      color: var(--muted);
+    }
+
+    .kicker {
+      color: var(--green);
+      font-family: "JetBrains Mono", monospace;
+      font-size: 18px !important;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+    }
+
+    .footer-line {
+      position: absolute;
+      left: 78px;
+      right: 78px;
+      bottom: 27px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-top: 1px solid var(--line);
+      padding-top: 10px;
+      color: var(--muted);
+      font-family: "JetBrains Mono", monospace;
+      font-size: 13px;
+      letter-spacing: 0.04em;
+    }
+
+    .brand-lockup {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+    }
+
+    .brand-lockup img {
+      width: 58px;
+      height: 58px;
+    }
+
+    .brand-lockup span {
+      font-family: "JetBrains Mono", monospace;
+      font-size: 15px;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+    }
+
+    .title-slide {
+      display: flex !important;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+
+    .title-slide .title-wrap {
+      margin-top: 72px;
+    }
+
+    .title-slide h1 {
+      font-size: 118px;
+      letter-spacing: -0.045em;
+      margin-bottom: 16px;
+    }
+
+    .title-slide .subtitle {
+      max-width: 1120px;
+      color: var(--muted);
+      font-size: 38px;
+      line-height: 1.2;
+    }
+
+    .title-slide .claim {
+      margin-top: 42px;
+      max-width: 1160px;
+      padding-left: 28px;
+      border-left: 5px solid var(--green);
+      font-size: 27px;
+      line-height: 1.35;
+    }
+
+    .bottom-meta {
+      display: flex;
+      justify-content: space-between;
+      align-items: end;
+      padding-top: 18px;
+      border-top: 1px solid var(--line);
+      color: var(--muted);
+      font-size: 18px;
+    }
+
+    .bottom-meta strong {
+      color: var(--ink);
+    }
+
+    .split {
+      display: grid;
+      grid-template-columns: 0.94fr 1.06fr;
+      gap: 58px;
+      align-items: center;
+    }
+
+    .split.wide-media {
+      grid-template-columns: 0.68fr 1.32fr;
+      gap: 42px;
+    }
+
+    .split.media-left {
+      grid-template-columns: 1.18fr 0.82fr;
+    }
+
+    .screenshot {
+      width: 100%;
+      border: 1px solid rgba(23, 37, 30, 0.18);
+      border-radius: 18px;
+      box-shadow: 0 24px 55px rgba(37, 49, 42, 0.14);
+      background: var(--paper-2);
+    }
+
+    .screenshot-note {
+      margin-top: 12px;
+      color: var(--muted);
+      font-family: "JetBrains Mono", monospace;
+      font-size: 13px !important;
+      line-height: 1.35 !important;
+    }
+
+    .tension {
+      margin-top: 62px;
+      border-top: 1px solid var(--line-strong);
+      border-bottom: 1px solid var(--line-strong);
+      padding: 35px 0;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 40px;
+    }
+
+    .tension-item {
+      min-height: 165px;
+      padding-right: 28px;
+      border-right: 1px solid var(--line);
+    }
+
+    .tension-item:last-child {
+      border-right: 0;
+    }
+
+    .tension-item .num {
+      color: var(--rust);
+      font-family: "JetBrains Mono", monospace;
+      font-size: 17px;
+    }
+
+    .tension-item p {
+      margin-top: 18px;
+      font-size: 27px;
+      line-height: 1.25;
+    }
+
+    .thesis-flow {
+      display: grid;
+      grid-template-columns: 1fr 58px 1.35fr 58px 1fr 58px 1.2fr;
+      align-items: stretch;
+      margin-top: 54px;
+    }
+
+    .flow-stage {
+      background: rgba(251, 248, 241, 0.78);
+      border-top: 5px solid var(--green);
+      padding: 28px 24px 24px;
+      min-height: 245px;
+    }
+
+    .flow-stage.policy {
+      border-top-color: var(--navy);
+      background: rgba(220, 230, 237, 0.64);
+    }
+
+    .flow-stage.output {
+      border-top-color: var(--amber);
+    }
+
+    .flow-stage .stage-id {
+      color: var(--muted);
+      font-family: "JetBrains Mono", monospace;
+      font-size: 15px;
+    }
+
+    .flow-stage h3 {
+      margin-top: 20px;
+      font-family: "Hanken Grotesk", sans-serif;
+      font-size: 30px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .flow-stage p {
+      color: var(--muted);
+      font-size: 21px;
+      line-height: 1.32;
+    }
+
+    .flow-arrow {
+      display: grid;
+      place-items: center;
+      color: var(--green);
+      font-size: 46px;
+    }
+
+    .route-strip {
+      margin-top: 30px;
+      display: flex;
+      align-items: center;
+      gap: 0;
+      border-top: 1px solid var(--line);
+      border-bottom: 1px solid var(--line);
+      padding: 14px 0;
+      font-family: "JetBrains Mono", monospace;
+      font-size: 16px;
+    }
+
+    .route-strip span {
+      flex: 1;
+      text-align: center;
+      border-right: 1px solid var(--line);
+    }
+
+    .route-strip span:last-child {
+      border-right: 0;
+    }
+
+    .impact-lines {
+      display: grid;
+      gap: 24px;
+    }
+
+    .impact-line {
+      display: grid;
+      grid-template-columns: 66px 1fr;
+      gap: 18px;
+      align-items: start;
+      padding-bottom: 24px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .impact-line:last-child {
+      border-bottom: 0;
+    }
+
+    .impact-line .index {
+      color: var(--green);
+      font-family: "Fraunces", serif;
+      font-size: 48px;
+      line-height: 0.9;
+    }
+
+    .impact-line h3 {
+      font-family: "Hanken Grotesk", sans-serif;
+      font-size: 29px;
+      font-weight: 750;
+      margin-bottom: 5px;
+    }
+
+    .impact-line p {
+      color: var(--muted);
+      font-size: 21px;
+      line-height: 1.3;
+      margin-bottom: 0;
+    }
+
+    .architecture {
+      display: grid;
+      grid-template-columns: 1fr 1.1fr 1fr;
+      gap: 30px;
+      align-items: stretch;
+      margin-top: 34px;
+    }
+
+    .arch-column {
+      padding: 28px 28px 22px;
+      border: 1px solid var(--line);
+      background: rgba(251, 248, 241, 0.74);
+      min-height: 430px;
+      position: relative;
+    }
+
+    .arch-column.central {
+      border-color: rgba(35, 77, 112, 0.45);
+      background: rgba(220, 230, 237, 0.55);
+    }
+
+    .arch-column h3 {
+      font-family: "Hanken Grotesk", sans-serif;
+      font-size: 28px;
+      font-weight: 760;
+      margin-bottom: 22px;
+    }
+
+    .arch-column .arch-label {
+      color: var(--green);
+      font-family: "JetBrains Mono", monospace;
+      font-size: 15px;
+      text-transform: uppercase;
+      letter-spacing: 0.11em;
+    }
+
+    .arch-column ul {
+      margin: 0;
+      padding-left: 1em;
+    }
+
+    .arch-column li {
+      font-size: 21px;
+      line-height: 1.28;
+    }
+
+    .arch-column .boundary {
+      position: absolute;
+      left: 24px;
+      right: 24px;
+      bottom: 22px;
+      border-top: 1px solid var(--line);
+      padding-top: 12px;
+      color: var(--muted);
+      font-family: "JetBrains Mono", monospace;
+      font-size: 14px;
+    }
+
+    .principle {
+      margin-top: 22px;
+      text-align: center;
+      color: var(--navy);
+      font-family: "Fraunces", serif;
+      font-size: 31px;
+    }
+
+    .data-points {
+      margin-top: 18px;
+      display: grid;
+      gap: 26px;
+    }
+
+    .data-point {
+      padding-left: 20px;
+      border-left: 4px solid var(--green);
+    }
+
+    .data-point h3 {
+      font-family: "Hanken Grotesk", sans-serif;
+      font-size: 28px;
+      font-weight: 760;
+      margin-bottom: 5px;
+    }
+
+    .data-point p {
+      color: var(--muted);
+      font-size: 21px;
+      margin-bottom: 0;
+    }
+
+    .governance-chain {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 0;
+      margin-top: 28px;
+      border-top: 1px solid var(--line-strong);
+      border-bottom: 1px solid var(--line-strong);
+    }
+
+    .gate {
+      padding: 24px 22px;
+      border-right: 1px solid var(--line);
+      min-height: 174px;
+    }
+
+    .gate:last-child {
+      border-right: 0;
+    }
+
+    .gate .gate-id {
+      color: var(--green);
+      font-family: "JetBrains Mono", monospace;
+      font-size: 14px;
+    }
+
+    .gate h3 {
+      margin-top: 12px;
+      font-family: "Hanken Grotesk", sans-serif;
+      font-size: 25px;
+      font-weight: 760;
+    }
+
+    .gate p {
+      color: var(--muted);
+      font-size: 18px;
+      margin-bottom: 0;
+    }
+
+    .evidence-row {
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr;
+      gap: 42px;
+      align-items: center;
+      margin-top: 30px;
+    }
+
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 0;
+      border-top: 1px solid var(--line-strong);
+      border-left: 1px solid var(--line-strong);
+    }
+
+    .metric {
+      min-height: 205px;
+      padding: 28px;
+      border-right: 1px solid var(--line-strong);
+      border-bottom: 1px solid var(--line-strong);
+      background: rgba(251, 248, 241, 0.58);
+    }
+
+    .metric .value {
+      color: var(--green);
+      font-family: "Fraunces", serif;
+      font-size: 68px;
+      line-height: 0.9;
+      margin-bottom: 16px;
+    }
+
+    .metric p {
+      color: var(--muted);
+      font-size: 20px;
+      line-height: 1.3;
+      margin-bottom: 0;
+    }
+
+    .proof-list {
+      display: grid;
+      gap: 19px;
+    }
+
+    .proof {
+      display: grid;
+      grid-template-columns: 12px 1fr;
+      gap: 16px;
+      align-items: start;
+    }
+
+    .proof::before {
+      content: "";
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      margin-top: 10px;
+      background: var(--green);
+    }
+
+    .proof h3 {
+      font-family: "Hanken Grotesk", sans-serif;
+      font-size: 24px;
+      font-weight: 760;
+      margin-bottom: 3px;
+    }
+
+    .proof p {
+      color: var(--muted);
+      font-size: 19px;
+      margin-bottom: 0;
+    }
+
+    .readiness-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 20px;
+      table-layout: fixed;
+    }
+
+    .readiness-table th {
+      text-align: left;
+      padding: 14px 20px;
+      border-bottom: 2px solid var(--ink);
+      color: var(--muted);
+      font-family: "JetBrains Mono", monospace;
+      font-size: 14px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+    }
+
+    .readiness-table td {
+      vertical-align: top;
+      padding: 22px 20px;
+      border-bottom: 1px solid var(--line);
+      font-size: 20px;
+      line-height: 1.3;
+    }
+
+    .readiness-table td:first-child {
+      width: 30%;
+      font-weight: 720;
+      color: var(--ink);
+    }
+
+    .status {
+      display: inline-block;
+      margin-bottom: 8px;
+      font-family: "JetBrains Mono", monospace;
+      font-size: 13px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+    }
+
+    .status.ready { color: var(--green); }
+    .status.validate { color: var(--amber); }
+    .status.later { color: var(--navy); }
+
+    .matrix-wrap {
+      display: grid;
+      grid-template-columns: 1fr 0.7fr;
+      gap: 58px;
+      align-items: center;
+      margin-top: 20px;
+    }
+
+    .matrix {
+      position: relative;
+      width: 660px;
+      height: 500px;
+      margin-left: 40px;
+      border-left: 4px solid var(--ink);
+      border-bottom: 4px solid var(--ink);
+      background:
+        linear-gradient(to right, transparent 49.7%, rgba(23, 37, 30, 0.28) 50%, transparent 50.3%),
+        linear-gradient(to bottom, transparent 49.7%, rgba(23, 37, 30, 0.28) 50%, transparent 50.3%),
+        linear-gradient(90deg, rgba(44, 116, 87, 0.08) 0 50%, rgba(183, 121, 31, 0.06) 50% 100%);
+    }
+
+    .quadrant-label {
+      position: absolute;
+      color: rgba(23, 37, 30, 0.58);
+      font-family: "JetBrains Mono", monospace;
+      font-size: 15px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+
+    .q1 { left: 35px; top: 28px; }
+    .q2 { right: 28px; top: 28px; }
+    .q3 { left: 35px; bottom: 25px; }
+    .q4 { right: 28px; bottom: 25px; }
+
+    .axis-x,
+    .axis-y {
+      position: absolute;
+      color: var(--ink);
+      font-family: "JetBrains Mono", monospace;
+      font-size: 16px;
+    }
+
+    .axis-x { left: 210px; bottom: -46px; }
+    .axis-y { left: -148px; top: 236px; transform: rotate(-90deg); }
+
+    .dot {
+      position: absolute;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      border: 5px solid var(--paper-2);
+      box-shadow: 0 0 0 2px currentColor;
+    }
+
+    .dot.pilot {
+      left: 180px;
+      top: 68px;
+      color: var(--green);
+      background: var(--green);
+    }
+
+    .dot.scale {
+      left: 510px;
+      top: 38px;
+      color: var(--navy);
+      background: var(--navy);
+    }
+
+    .dot-label {
+      position: absolute;
+      width: 205px;
+      font-size: 19px;
+      line-height: 1.15;
+      font-weight: 720;
+    }
+
+    .dot-label.pilot { left: 211px; top: 68px; color: var(--green); }
+    .dot-label.scale { left: 405px; top: 82px; color: var(--navy); text-align: right; }
+
+    .matrix-notes {
+      display: grid;
+      gap: 26px;
+    }
+
+    .matrix-note {
+      padding-bottom: 22px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .matrix-note:last-child { border-bottom: 0; }
+
+    .matrix-note h3 {
+      font-family: "Hanken Grotesk", sans-serif;
+      font-size: 29px;
+      font-weight: 760;
+    }
+
+    .matrix-note p {
+      color: var(--muted);
+      font-size: 21px;
+      margin-bottom: 0;
+    }
+
+    .pilot-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 34px;
+      margin-top: 40px;
+    }
+
+    .pilot-step {
+      position: relative;
+      padding-top: 24px;
+      border-top: 5px solid var(--green);
+    }
+
+    .pilot-step:nth-child(2) { border-top-color: var(--navy); }
+    .pilot-step:nth-child(3) { border-top-color: var(--amber); }
+
+    .pilot-step .step-no {
+      color: var(--muted);
+      font-family: "JetBrains Mono", monospace;
+      font-size: 15px;
+    }
+
+    .pilot-step h3 {
+      margin-top: 14px;
+      font-family: "Hanken Grotesk", sans-serif;
+      font-size: 30px;
+      font-weight: 760;
+    }
+
+    .pilot-step p,
+    .pilot-step li {
+      color: var(--muted);
+      font-size: 20px;
+      line-height: 1.3;
+    }
+
+    .success-strip {
+      margin-top: 40px;
+      padding: 22px 28px;
+      border: 1px solid var(--line-strong);
+      background: rgba(251, 248, 241, 0.68);
+      display: grid;
+      grid-template-columns: 190px 1fr;
+      gap: 24px;
+      align-items: center;
+    }
+
+    .success-strip strong {
+      color: var(--green);
+      font-family: "JetBrains Mono", monospace;
+      font-size: 16px;
+      text-transform: uppercase;
+      letter-spacing: 0.09em;
+    }
+
+    .success-strip p {
+      font-size: 21px;
+      margin-bottom: 0;
+    }
+
+    .scorecard {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 0;
+      margin-top: 58px;
+      border-top: 1px solid var(--line-strong);
+      border-bottom: 1px solid var(--line-strong);
+    }
+
+    .score-item {
+      min-height: 245px;
+      padding: 26px 24px;
+      border-right: 1px solid var(--line);
+    }
+
+    .score-item:last-child { border-right: 0; }
+
+    .score-item .weight {
+      color: var(--green);
+      font-family: "Fraunces", serif;
+      font-size: 57px;
+      line-height: 1;
+    }
+
+    .score-item h3 {
+      margin-top: 18px;
+      font-family: "Hanken Grotesk", sans-serif;
+      font-size: 27px;
+      font-weight: 760;
+    }
+
+    .score-item p {
+      color: var(--muted);
+      font-size: 18px;
+      line-height: 1.3;
+    }
+
+    .decision-slide {
+      display: flex !important;
+      flex-direction: column;
+      justify-content: center;
+    }
+
+    .decision-slide h2 {
+      max-width: 1260px;
+      font-size: 72px;
+      line-height: 1.04;
+    }
+
+    .decision-box {
+      margin-top: 36px;
+      display: grid;
+      grid-template-columns: 0.8fr 1.2fr;
+      gap: 60px;
+      align-items: start;
+      padding-top: 34px;
+      border-top: 2px solid var(--ink);
+    }
+
+    .decision-box .ask {
+      color: var(--green);
+      font-family: "Fraunces", serif;
+      font-size: 42px;
+      line-height: 1.1;
+    }
+
+    .decision-box ul {
+      margin-top: 0;
+    }
+
+    .decision-box li {
+      font-size: 23px;
+    }
+
+    .appendix .eyebrow {
+      color: var(--navy);
+    }
+
+    .feature-map {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 34px;
+      margin-top: 22px;
+    }
+
+    .feature-column {
+      border-top: 5px solid var(--green);
+      padding-top: 18px;
+    }
+
+    .feature-column.partial { border-color: var(--amber); }
+    .feature-column.future { border-color: var(--navy); }
+
+    .feature-column h3 {
+      font-family: "Hanken Grotesk", sans-serif;
+      font-size: 27px;
+      font-weight: 760;
+    }
+
+    .feature-column li {
+      font-size: 18px;
+      line-height: 1.24;
+      margin-top: 7px;
+    }
+
+    .source-list {
+      columns: 2;
+      column-gap: 60px;
+      margin-top: 25px;
+    }
+
+    .source-list p {
+      break-inside: avoid;
+      padding-bottom: 13px;
+      margin-bottom: 13px;
+      border-bottom: 1px solid var(--line);
+      font-size: 18px;
+      line-height: 1.25;
+    }
+
+    .source-list code {
+      color: var(--navy);
+    }
+
+    @media print {
+      .reveal .slide-number { display: block !important; }
+    }
+  </style>
+</head>
+<body>
+  <div class="reveal">
+    <div class="slides">
+
+      <section class="title-slide">
+        <div class="brand-lockup">
+          <img src="assets/pleiades-icon.svg" alt="Marca PLEIADES">
+          <span>LeIA Hub · Projeto PLEIADES</span>
+        </div>
+        <div class="title-wrap">
+          <div class="eyebrow">I Workshop de Inteligência Artificial · PF/MG</div>
+          <h1>PLEIADES</h1>
+          <p class="subtitle">Infraestrutura governada para IA institucional</p>
+          <p class="claim">Do modelo na workstation ao agente que trabalha — com sigilo, rastreabilidade e escolha explícita da rota de inferência.</p>
+        </div>
+        <div class="bottom-meta">
+          <span><strong>PCF Arnaldo Gomes dos Santos Junior</strong><br>Autor e responsável pelo projeto</span>
+          <span>Projeto 05 · Propostas 2026</span>
+        </div>
+        <aside class="notes">
+          <p><strong>Mensagem:</strong> o PLEIADES não é só um chatbot nem apenas um cluster de modelos. É a camada que torna a IA utilizável em trabalho institucional com fronteiras explícitas.</p>
+          <p><strong>Fontes:</strong> Projeto_Pleiades.pdf, p. 1; README.md; docs/desktop-harness-requirements-v3b.md, §§1–2.</p>
+        </aside>
+      </section>
+
+      <section>
+        <div class="eyebrow">A lacuna institucional</div>
+        <h2>Hoje a IA pode estar em toda parte — e a governança, em lugar nenhum.</h2>
+        <p class="lead">Workstations executam modelos de forma isolada, com controles diferentes e sem uma trilha única que responda às perguntas essenciais.</p>
+        <div class="tension">
+          <div class="tension-item">
+            <span class="num">01 · DESTINO</span>
+            <p>Onde o dado foi processado — nesta máquina, na rede institucional ou fora dela?</p>
+          </div>
+          <div class="tension-item">
+            <span class="num">02 · AUTORIZAÇÃO</span>
+            <p>Quem aprovou o modelo, a ferramenta, o acesso ao arquivo e a escrita resultante?</p>
+          </div>
+          <div class="tension-item">
+            <span class="num">03 · EVIDÊNCIA</span>
+            <p>É possível reconstruir o que aconteceu sem reter conteúdo sensível por padrão?</p>
+          </div>
+        </div>
+        <div class="footer-line"><span>Problema atual: capacidade fragmentada + risco invisível</span></div>
+        <aside class="notes">
+          <p><strong>Mensagem:</strong> a dor não é “falta de LLM”. É falta de padronização, transparência e auditabilidade no caminho entre o dado e o resultado.</p>
+          <p><strong>Fontes:</strong> Projeto_Pleiades.pdf, p. 1, respostas 4–6; README.md, seções “Sigilo por padrão” e “Governança de modelos”.</p>
+        </aside>
+      </section>
+
+      <section>
+        <div class="eyebrow">A tese do produto</div>
+        <h2>O PLEIADES governa a viagem do dado — não apenas o acesso ao modelo.</h2>
+        <div class="thesis-flow">
+          <div class="flow-stage">
+            <span class="stage-id">ENTRADA</span>
+            <h3>Trabalho real</h3>
+            <p>Conversa, projeto-pasta, arquivo citado, wiki, planilha ou rotina.</p>
+          </div>
+          <div class="flow-arrow">→</div>
+          <div class="flow-stage policy">
+            <span class="stage-id">POLÍTICA</span>
+            <h3>Fronteira verificável</h3>
+            <p>Sigilo do projeto, modelo autorizado, escopo de arquivos, permission gates e zona de confiança.</p>
+          </div>
+          <div class="flow-arrow">→</div>
+          <div class="flow-stage">
+            <span class="stage-id">EXECUÇÃO</span>
+            <h3>Rota adequada</h3>
+            <p>Local, distribuída, institucional ou externa — conforme a política.</p>
+          </div>
+          <div class="flow-arrow">→</div>
+          <div class="flow-stage output">
+            <span class="stage-id">SAÍDA</span>
+            <h3>Artefato auditável</h3>
+            <p>Resposta, tabela, gráfico, arquivo ou alteração revisável e rastreável.</p>
+          </div>
+        </div>
+        <div class="route-strip">
+          <span>local_only</span>
+          <span>PLEIADES Server</span>
+          <span>OpenShift AI</span>
+          <span>provedor Pi</span>
+          <span>OpenAI-compat</span>
+        </div>
+        <aside class="notes">
+          <p><strong>Mensagem:</strong> a política acompanha cada projeto e mensagem. O mecanismo de inferência e a custódia do dado são eixos explícitos.</p>
+          <p><strong>Fontes:</strong> docs/desktop-harness-requirements-v3b.md, princípios de produto e RF-006/RF-017; pleiades-harness/docs/feature-f16-provedores-openai-compat.md, §4.</p>
+        </aside>
+      </section>
+
+      <section>
+        <div class="eyebrow">Transparência desde o primeiro uso</div>
+        <h2>Antes da primeira mensagem, o usuário já sabe onde a inferência pode acontecer.</h2>
+        <div class="split wide-media">
+          <div>
+            <div class="impact-lines">
+              <div class="impact-line">
+                <span class="index">1</span>
+                <div><h3>Sem terminal</h3><p>O caminho de inferência é uma decisão de produto, não uma variável escondida.</p></div>
+              </div>
+              <div class="impact-line">
+                <span class="index">2</span>
+                <div><h3>Sem ambiguidade</h3><p>Local direto, servidor governado, OpenShift e provedores externos recebem tratamentos distintos.</p></div>
+              </div>
+              <div class="impact-line">
+                <span class="index">3</span>
+                <div><h3>Com recuperação</h3><p>Estado, disponibilidade e restrições aparecem antes do envio.</p></div>
+              </div>
+            </div>
+          </div>
+          <figure>
+            <img class="screenshot" src="assets/pleiades-onboarding.png" alt="Tela inicial do PLEIADES com caminhos de inferência">
+            <figcaption class="screenshot-note">CAPTURA DO APP EM EXECUÇÃO · 2026-08-05</figcaption>
+          </figure>
+        </div>
+        <aside class="notes">
+          <p><strong>Demonstração:</strong> destacar que o sistema mostra origem verificada do Ollama, estado do Pi/Node e sincronização da whitelist do servidor.</p>
+          <p><strong>Fontes:</strong> captura local em localhost:5173; pleiades-harness/README.md, “What the UI demonstrates”; docs/desktop-harness-requirements-v3b.md, §12A.</p>
+        </aside>
+      </section>
+
+      <section>
+        <div class="eyebrow">Impacto no trabalho</div>
+        <h2>Uma superfície única transforma capacidade técnica em fluxo de trabalho utilizável.</h2>
+        <div class="split wide-media">
+          <div class="impact-lines">
+            <div class="impact-line">
+              <span class="index">01</span>
+              <div><h3>Conhecimento no perímetro</h3><p>Arquivos, wiki e instruções do projeto chegam ao agente sem dar acesso indiscriminado à máquina.</p></div>
+            </div>
+            <div class="impact-line">
+              <span class="index">02</span>
+              <div><h3>Agente com freios</h3><p>Ferramentas e edições acontecem sob política e aprovação, na mesma conversa.</p></div>
+            </div>
+            <div class="impact-line">
+              <span class="index">03</span>
+              <div><h3>Resultado reutilizável</h3><p>Dados, recursos, projetos e histórico podem ser versionados, exportados e auditados.</p></div>
+            </div>
+          </div>
+          <figure>
+            <img class="screenshot" src="assets/pleiades-workspace.png" alt="Workspace do PLEIADES com conversa, projeto e arquivos">
+            <figcaption class="screenshot-note">CONTEÚDO DEMONSTRATIVO · INTERFACE DO PRODUTO EM EXECUÇÃO</figcaption>
+          </figure>
+        </div>
+        <aside class="notes">
+          <p><strong>Impacto esperado:</strong> atende trabalho de análise, triagem, extração estruturada, consulta normativa e elaboração de documentos; público potencial: servidores e contratados em atividades de conhecimento.</p>
+          <p><strong>Fontes:</strong> Projeto_Pleiades.pdf, pp. 1–2, respostas 6 e 13; pleiades-harness/docs/analise-usos-reais.md; captura local do app.</p>
+        </aside>
+      </section>
+
+      <section>
+        <div class="eyebrow">Arquitetura</div>
+        <h2>O desenho separa experiência local, governança central e capacidade distribuída.</h2>
+        <div class="architecture">
+          <div class="arch-column">
+            <span class="arch-label">Plano do usuário</span>
+            <h3>Desktop Harness</h3>
+            <ul>
+              <li>Electron + React + TypeScript</li>
+              <li>Pi embutido por RPC JSONL</li>
+              <li>Projetos, arquivos, Git e auditoria</li>
+              <li>Ollama e ferramentas locais</li>
+            </ul>
+            <div class="boundary">Perímetro: máquina + pasta do projeto</div>
+          </div>
+          <div class="arch-column central">
+            <span class="arch-label">Plano de controle</span>
+            <h3>PLEIADES Server</h3>
+            <ul>
+              <li>Registry, Scheduler e Dispatcher</li>
+              <li>Credenciais separadas por finalidade</li>
+              <li>Dual whitelist de modelos</li>
+              <li>Aplicações e trilha de jobs</li>
+            </ul>
+            <div class="boundary">Política central + REDACTED por padrão</div>
+          </div>
+          <div class="arch-column">
+            <span class="arch-label">Plano de execução</span>
+            <h3>Nodes e endpoints</h3>
+            <ul>
+              <li>Workstations com modelos locais</li>
+              <li>OpenShift AI institucional</li>
+              <li>APIs OpenAI-compat</li>
+              <li>Provedores externos autorizados</li>
+            </ul>
+            <div class="boundary">Capacidade onde ela já existe</div>
+          </div>
+        </div>
+        <p class="principle">Um contrato de política; múltiplos caminhos de inferência.</p>
+        <aside class="notes">
+          <p><strong>Mensagem:</strong> a arquitetura aproveita GPUs e modelos já instalados, mas não confunde execução local com governança institucional.</p>
+          <p><strong>Fontes:</strong> README.md; docs/desktop-harness-requirements-v3b.md, §§8–9 e §13; pleiades-harness/README.md, “Layout”.</p>
+        </aside>
+      </section>
+
+      <section>
+        <div class="eyebrow">Dados: disponibilidade e qualidade · 25%</div>
+        <h2>A matéria-prima já existe — são os arquivos e o conhecimento do trabalho.</h2>
+        <div class="split media-left">
+          <figure>
+            <img class="screenshot" src="assets/pleiades-fontes-okf.png" alt="Resposta do PLEIADES com fontes de uma wiki local">
+            <figcaption class="screenshot-note">CONTEÚDO DEMONSTRATIVO · RESPOSTA COM FONTES LOCAIS EXPLÍCITAS</figcaption>
+          </figure>
+          <div class="data-points">
+            <div class="data-point"><h3>Sem migração em massa</h3><p>O projeto é uma pasta. Arquivos são citados por <span class="mono">@</span> e continuam sob custódia local.</p></div>
+            <div class="data-point"><h3>Qualidade por estrutura</h3><p>Wikis OKF preservam hierarquia, referências e navegação; Git registra evolução.</p></div>
+            <div class="data-point"><h3>Dados tabulares sob demanda</h3><p>DuckDB consulta CSV, XLSX e Parquet, gerando tabelas e gráficos como artefatos.</p></div>
+            <div class="data-point"><h3>Proveniência verificável</h3><p>Fontes, hashes e eventos permitem conferir de onde veio cada resultado.</p></div>
+          </div>
+        </div>
+        <aside class="notes">
+          <p><strong>Relação com a ficha:</strong> a inscrição marcou que os dados existem, estão digitalizados e têm qualidade adequada “em princípio”. O risco de dados não é coleta; é escopo, classificação e qualidade de cada acervo piloto.</p>
+          <p><strong>Fontes:</strong> Projeto_Pleiades.pdf, p. 2, respostas 8–10; docs/desktop-harness-requirements-v3b.md, RF-010/RF-011; pleiades-harness/docs/feature-f3-conhecimento-local-okf.md; pleiades-harness/docs/feature-f4-analise-de-dados.md.</p>
+        </aside>
+      </section>
+
+      <section>
+        <div class="eyebrow">Governança como parte da execução</div>
+        <h2>Cada fronteira relevante deixa de ser implícita.</h2>
+        <div class="governance-chain">
+          <div class="gate"><span class="gate-id">GATE 01</span><h3>Escopo</h3><p>O agente só vê a pasta do projeto e os arquivos autorizados.</p></div>
+          <div class="gate"><span class="gate-id">GATE 02</span><h3>Destino</h3><p>O perfil de sigilo limita rotas e zonas de confiança elegíveis.</p></div>
+          <div class="gate"><span class="gate-id">GATE 03</span><h3>Ação</h3><p>Ferramentas, rede e escritas exigem política ou aprovação humana.</p></div>
+          <div class="gate"><span class="gate-id">GATE 04</span><h3>Evidência</h3><p>Modelo, ferramenta, permissão, Git e resultado produzem eventos locais.</p></div>
+        </div>
+        <div class="evidence-row">
+          <div>
+            <p class="lead">Auditoria não é um relatório montado depois. É um subproduto do próprio fluxo governado.</p>
+            <p style="font-size:21px;color:var(--muted)">A proteção contra prompt injection está ativa por padrão para anexos e chat; a cobertura de novas superfícies continua no roadmap.</p>
+          </div>
+          <figure>
+            <img class="screenshot" src="assets/pleiades-auditoria.png" alt="Tela de atividade e auditoria local do PLEIADES">
+            <figcaption class="screenshot-note">CONTEÚDO DEMONSTRATIVO · EVENTOS DE AUDITORIA DO PRODUTO</figcaption>
+          </figure>
+        </div>
+        <aside class="notes">
+          <p><strong>Ponto de honestidade:</strong> no MVP, conteúdo técnico local pode ficar em claro; a política de redação evita capturar payloads sensíveis. Cofre de SO e sandbox forte ainda são trabalho de endurecimento.</p>
+          <p><strong>Fontes:</strong> SECURITY.md; docs/desktop-harness-requirements-v3b.md, RF-013/RF-014/RNF-001–003; pleiades-harness/docs/feature-f8-prompt-injection.md; captura local do app.</p>
+        </aside>
+      </section>
+
+      <section>
+        <div class="eyebrow">Evidência de maturidade</div>
+        <h2>O projeto já possui produto executável, contratos e disciplina de engenharia.</h2>
+        <div class="evidence-row">
+          <div class="metrics">
+            <div class="metric"><div class="value">397</div><p>testes do harness aprovados nesta revisão</p></div>
+            <div class="metric"><div class="value">31</div><p>arquivos de teste cobrindo contratos, core, backend e interface</p></div>
+            <div class="metric"><div class="value">242</div><p>documentos Markdown no repositório, entre requisitos, guias, decisões e exemplos</p></div>
+            <div class="metric"><div class="value">17</div><p>frentes de produto catalogadas em um mapa vivo de features</p></div>
+          </div>
+          <div class="proof-list">
+            <div class="proof"><div><h3>Backbone funcional</h3><p>Server, node headless, autenticação separada, dual whitelist e REDACTED por padrão.</p></div></div>
+            <div class="proof"><div><h3>Harness real</h3><p>Chat local com streaming, projetos, arquivos, Git, Pi RPC, servidor governado e provedores OpenAI-compat.</p></div></div>
+            <div class="proof"><div><h3>Documentação canônica</h3><p>Requisitos v3b, decisões técnicas, Diátaxis/OKF e inventário de pendências auditado contra o código.</p></div></div>
+            <div class="proof"><div><h3>Dívida explícita</h3><p>O código prevalece sobre a spec; pendências de validação e produto são registradas sem inflar o estado.</p></div></div>
+          </div>
+        </div>
+        <aside class="notes">
+          <p><strong>Verificação desta apresentação:</strong> <code>npm test -- --reporter=dot</code> — 31/31 arquivos e 397/397 testes aprovados em 2026-08-05.</p>
+          <p><strong>Fontes:</strong> execução local da suíte; pleiades-harness/README.md; pleiades-harness/docs/features-overview.md; TODOS.md.</p>
+        </aside>
+      </section>
+
+      <section>
+        <div class="eyebrow">Facilidade de implementação · 20%</div>
+        <h2>O piloto começa sobre uma base pronta; a escala institucional exige endurecimento.</h2>
+        <table class="readiness-table">
+          <thead><tr><th>Horizonte</th><th>O que já existe</th><th>O que precisa ser comprovado</th></tr></thead>
+          <tbody>
+            <tr>
+              <td><span class="status ready">Pronto para demonstrar</span><br>Uso local e governado</td>
+              <td>Chat, projetos, arquivos, Git, Ollama, Pi, Server, modelos e auditoria local.</td>
+              <td>Casos reais selecionados, qualidade dos modelos e métricas de produtividade.</td>
+            </tr>
+            <tr>
+              <td><span class="status validate">Fechar no piloto</span><br>Operação controlada</td>
+              <td>Empacotadores declarados, políticas, proteção F8 e contratos de integração.</td>
+              <td>Instaladores nas plataformas-piloto, sandbox do SO, cofre de segredos e E2E empacotado.</td>
+            </tr>
+            <tr>
+              <td><span class="status later">Fase institucional</span><br>Escala e sustentação</td>
+              <td>Backbone distribuído e pontos de extensão já definidos.</td>
+              <td>Contrato OpenShift AI, IAM/RBAC, mTLS, retenção, observabilidade e operação continuada.</td>
+            </tr>
+          </tbody>
+        </table>
+        <aside class="notes">
+          <p><strong>Mensagem:</strong> não vender “produção corporativa pronta”. Vender “piloto técnico controlado pronto para começar” com critérios de saída objetivos.</p>
+          <p><strong>Fontes:</strong> pleiades-harness/README.md, tabela de status; TODOS.md, P0; README.md, “Limitações v0”; SECURITY.md.</p>
+        </aside>
+      </section>
+
+      <section>
+        <div class="eyebrow">Matriz impacto × complexidade</div>
+        <h2>A decisão muda quando separamos o piloto da escala corporativa.</h2>
+        <div class="matrix-wrap">
+          <div class="matrix" role="img" aria-label="Matriz com piloto em alto impacto e baixa a média complexidade, e escala institucional em alto impacto e alta complexidade">
+            <span class="quadrant-label q1">Execução imediata</span>
+            <span class="quadrant-label q2">Projetos estratégicos</span>
+            <span class="quadrant-label q3">Quick win</span>
+            <span class="quadrant-label q4">Arquivar / repensar</span>
+            <span class="axis-x">Complexidade →</span>
+            <span class="axis-y">Impacto →</span>
+            <span class="dot pilot"></span><span class="dot-label pilot">Piloto controlado</span>
+            <span class="dot scale"></span><span class="dot-label scale">Escala institucional</span>
+          </div>
+          <div class="matrix-notes">
+            <div class="matrix-note"><h3>Piloto: alto impacto, complexidade contida</h3><p>Base funcional, dados existentes, grupo restrito, rotas conhecidas e validação orientada por métricas.</p></div>
+            <div class="matrix-note"><h3>Escala: projeto estratégico</h3><p>Exige identidade corporativa, hardening, integração de infraestrutura e sustentação formal.</p></div>
+            <div class="matrix-note"><h3>Recomendação</h3><p>Aprovar o primeiro quadrante para produzir a evidência que decide o segundo.</p></div>
+          </div>
+        </div>
+        <aside class="notes">
+          <p><strong>Observação:</strong> os pontos são uma hipótese argumentada, não notas autoatribuídas. A ficha pede que cada avaliador marque suas próprias coordenadas.</p>
+          <p><strong>Fontes:</strong> Ficha de Avaliação de Projeto, seções 3–4; estado técnico documentado no README e TODOS.md.</p>
+        </aside>
+      </section>
+
+      <section>
+        <div class="eyebrow">Proposta de execução</div>
+        <h2>Um piloto em três ondas reduz risco antes de ampliar dependências.</h2>
+        <div class="pilot-grid">
+          <div class="pilot-step">
+            <span class="step-no">ONDA 01 · BASELINE</span>
+            <h3>Fechar o perímetro</h3>
+            <ul><li>plataformas-piloto e instaladores</li><li>perfis de sigilo e rotas permitidas</li><li>casos de uso e métricas de referência</li></ul>
+          </div>
+          <div class="pilot-step">
+            <span class="step-no">ONDA 02 · USO CONTROLADO</span>
+            <h3>Medir valor real</h3>
+            <ul><li>grupo pequeno de usuários</li><li>tarefas representativas e dados aprovados</li><li>revisão humana obrigatória e auditoria</li></ul>
+          </div>
+          <div class="pilot-step">
+            <span class="step-no">ONDA 03 · DECISÃO</span>
+            <h3>Escolher a escala</h3>
+            <ul><li>comparar qualidade, tempo e incidentes</li><li>priorizar hardening e integrações</li><li>go/no-go para operação institucional</li></ul>
+          </div>
+        </div>
+        <div class="success-strip">
+          <strong>Saída do piloto</strong>
+          <p>evidência sobre adoção, percentual de execuções por rota governada, tempo para provisionar um node, tarefas concluídas com revisão e ocorrências de segurança.</p>
+        </div>
+        <aside class="notes">
+          <p><strong>Métricas derivadas da inscrição:</strong> nodes integrados, tempo de provisionamento, uso exclusivo de modelos autorizados, latência e volume de inferência. Acrescentar qualidade da tarefa e satisfação do usuário para capturar impacto.</p>
+          <p><strong>Fontes:</strong> Projeto_Pleiades.pdf, p. 1, resposta 7; TODOS.md, P0; ROADMAP.md.</p>
+        </aside>
+      </section>
+
+      <section>
+        <div class="eyebrow">A régua de avaliação</div>
+        <h2>O PLEIADES foi concebido para entregar valor sem esconder o custo da governança.</h2>
+        <div class="scorecard">
+          <div class="score-item"><div class="weight">40%</div><h3>Impacto</h3><p>Amplia o acesso seguro à IA e transforma capacidade dispersa em trabalho auditável.</p></div>
+          <div class="score-item"><div class="weight">25%</div><h3>Dados</h3><p>Opera sobre acervos já digitalizados, sem exigir um dataset central ou treinamento próprio.</p></div>
+          <div class="score-item"><div class="weight">20%</div><h3>Implementação</h3><p>O piloto reaproveita código, modelos, workstations e protocolos existentes.</p></div>
+          <div class="score-item"><div class="weight">15%</div><h3>Processo</h3><p>Requisitos, testes, documentação, gates e auditoria já fazem parte do desenho.</p></div>
+        </div>
+        <p class="lead" style="margin-top:42px">A pergunta não é se toda a visão está pronta. É se existe uma base suficientemente madura para aprender com segurança em um piloto.</p>
+        <aside class="notes">
+          <p><strong>Mensagem:</strong> conectar explicitamente a evidência apresentada aos quatro critérios ponderados da ficha.</p>
+          <p><strong>Fontes:</strong> Ficha de Avaliação de Projeto, seção 3; documentação e validações citadas nos slides anteriores.</p>
+        </aside>
+      </section>
+
+      <section class="decision-slide">
+        <div class="eyebrow">Decisão recomendada</div>
+        <h2>Aprovar um piloto técnico controlado — para transformar promessa em evidência institucional.</h2>
+        <div class="decision-box">
+          <p class="ask">Começar pequeno.<br>Medir com rigor.<br>Escalar com governança.</p>
+          <ul>
+            <li><strong>Escopo:</strong> grupo restrito, tarefas representativas e dados previamente autorizados.</li>
+            <li><strong>Proteções:</strong> perfis de sigilo, rotas explícitas, revisão humana e auditoria.</li>
+            <li><strong>Critério de saída:</strong> valor demonstrado sem incidentes críticos e com plano de hardening priorizado.</li>
+          </ul>
+        </div>
+        <div class="footer-line"><span>PLEIADES · IA institucional com fronteiras explícitas</span></div>
+        <aside class="notes">
+          <p><strong>Fechamento:</strong> pedir aprovação para o piloto, não homologação do produto final. O piloto é o mecanismo para medir impacto, complexidade e aderência real às regras.</p>
+          <p><strong>Fontes:</strong> síntese da inscrição, ficha de avaliação, README.md, TODOS.md e roadmap do projeto.</p>
+        </aside>
+      </section>
+
+      <section class="appendix">
+        <div class="eyebrow">Apêndice · mapa de capacidades</div>
+        <h2>O estado das features é registrado por fase, não por slogan.</h2>
+        <div class="feature-map">
+          <div class="feature-column">
+            <h3>Entregues</h3>
+            <ul>
+              <li>F1 · Personas restritas</li>
+              <li>F5 · Resumo de transição</li>
+              <li>F9 · Export/import de recursos</li>
+              <li>F11 · Imagem via clipboard</li>
+              <li>F16 · Provedores OpenAI-compat</li>
+              <li>F17 · Export/import de projeto</li>
+            </ul>
+          </div>
+          <div class="feature-column partial">
+            <h3>Parciais / em validação</h3>
+            <ul>
+              <li>F2 · Biblioteca de prompts</li>
+              <li>F3 · Conhecimento OKF</li>
+              <li>F4 · Análise de dados</li>
+              <li>F6 · Rotinas</li>
+              <li>F7 · Ferramentas</li>
+              <li>F8 · Prompt injection</li>
+              <li>F12 · Importação de CLIs</li>
+              <li>F13/F15 · Applets</li>
+            </ul>
+          </div>
+          <div class="feature-column future">
+            <h3>Próximas decisões</h3>
+            <ul>
+              <li>F10 · Registro do time</li>
+              <li>F14 · Visualizador de arquivos</li>
+              <li>Sandbox forte de SO</li>
+              <li>Cofre corporativo de segredos</li>
+              <li>Contrato OpenShift AI</li>
+              <li>IAM/RBAC e mTLS</li>
+              <li>Distribuição e sustentação</li>
+            </ul>
+          </div>
+        </div>
+        <aside class="notes"><p><strong>Fonte:</strong> pleiades-harness/docs/features-overview.md, reconciliado em 2026-08-05; TODOS.md.</p></aside>
+      </section>
+
+      <section class="appendix">
+        <div class="eyebrow">Apêndice · riscos e mitigação</div>
+        <h2>Os principais riscos já têm tratamento técnico ou decisão de fase.</h2>
+        <table class="readiness-table">
+          <thead><tr><th>Risco</th><th>Tratamento atual</th><th>Próximo controle</th></tr></thead>
+          <tbody>
+            <tr><td>Vazamento de arquivos</td><td>Projeto-pasta, menções estruturadas e confirmação antes de rota não local.</td><td>Validação do sandbox forte por plataforma.</td></tr>
+            <tr><td>Modelo ou endpoint indevido</td><td>Dual whitelist, zona de confiança, origem de rede e suspensão por certificado.</td><td>Integração IAM/mTLS e política institucional.</td></tr>
+            <tr><td>Prompt injection</td><td>Scanner local e política F8 ativa por padrão no escopo entregue.</td><td>Calibragem e cobertura de novas superfícies.</td></tr>
+            <tr><td>Autonomia excessiva</td><td>Permission gates, escopo de aprovação e revisão de diff.</td><td>Perfis institucionais e auditoria imutável.</td></tr>
+            <tr><td>Qualidade do modelo</td><td>Aviso por modelo, troca explícita e fontes verificáveis.</td><td>Benchmark por tarefa do piloto e critérios de uso.</td></tr>
+          </tbody>
+        </table>
+        <aside class="notes"><p><strong>Fontes:</strong> SECURITY.md; docs/desktop-harness-requirements-v3b.md, §18; pleiades-harness/docs/feature-f8-prompt-injection.md; pleiades-harness/docs/feature-f16-provedores-openai-compat.md.</p></aside>
+      </section>
+
+      <section class="appendix">
+        <div class="eyebrow">Apêndice · fontes examinadas</div>
+        <h2>A apresentação foi construída sobre inscrição, avaliação, código e documentação.</h2>
+        <div class="source-list">
+          <p><strong>Inscrição:</strong><br><code>Projeto_Pleiades.pdf</code> · 3 páginas</p>
+          <p><strong>Critérios:</strong><br><code>Ficha de Avaliação de Projeto - I Workshop de IA PF-MG - v8.pdf</code></p>
+          <p><strong>Backbone:</strong><br><code>README.md</code>, <code>README_DEMO.md</code>, <code>SECURITY.md</code>, <code>ROADMAP.md</code></p>
+          <p><strong>Requisitos canônicos:</strong><br><code>docs/desktop-harness-requirements-v3b.md</code></p>
+          <p><strong>Estado auditado:</strong><br><code>TODOS.md</code> e <code>pleiades-harness/docs/features-overview.md</code></p>
+          <p><strong>Produto:</strong><br><code>pleiades-harness/README.md</code> e contratos nos workspaces</p>
+          <p><strong>Features críticas:</strong><br>F3 conhecimento, F4 dados, F7 ferramentas, F8 prompt injection, F16 provedores, F17 portabilidade</p>
+          <p><strong>Documentação de uso:</strong><br><code>pleiades-harness/docs/diataxis/</code> e exemplos OKF</p>
+          <p><strong>Verificação:</strong><br>397 testes do harness aprovados em 2026-08-05</p>
+          <p><strong>Capturas:</strong><br>app local em <code>localhost:5173</code>; conteúdo demonstrativo</p>
+        </div>
+        <aside class="notes"><p>Este slide serve como índice de proveniência para perguntas técnicas dos avaliadores.</p></aside>
+      </section>
+
+    </div>
+  </div>
+  <script src="vendor/reveal/reveal.js"></script>
+  <script src="vendor/reveal/notes.js"></script>
+  <script>
+    Reveal.initialize({
+      width: 1600,
+      height: 900,
+      margin: 0,
+      minScale: 0.2,
+      maxScale: 2,
+      controls: false,
+      controlsTutorial: false,
+      progress: true,
+      hash: true,
+      history: true,
+      center: false,
+      transition: "fade",
+      backgroundTransition: "fade",
+      slideNumber: "c/t",
+      showSlideNumber: "all",
+      pdfSeparateFragments: false,
+      plugins: typeof RevealNotes !== "undefined" ? [RevealNotes] : []
+    });
+  </script>
+</body>
+</html>
