@@ -1,6 +1,6 @@
 # Apresentação PLEIADES — I Workshop de IA da PF/MG
 
-Arquivo principal: `pleiades-workshop-ia-pfmg.html`.
+Arquivo principal: `2026-08-12-pleiades-workshop-ia-pfmg.html`.
 
 ## Apresentar
 
@@ -19,7 +19,7 @@ Abra o arquivo por um servidor HTTP local e acrescente `?print-pdf` à URL. Exem
 python3 -m http.server 8765 --directory docs/presentations
 ```
 
-Depois, abra `http://localhost:8765/pleiades-workshop-ia-pfmg.html?print-pdf` e use a opção de imprimir/salvar como PDF do navegador, com margens desativadas e gráficos de fundo ativados.
+Depois, abra `http://localhost:8765/2026-08-12-pleiades-workshop-ia-pfmg.html?print-pdf` e use a opção de imprimir/salvar como PDF do navegador, com margens desativadas e gráficos de fundo ativados.
 
 ## Proveniência
 

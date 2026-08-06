@@ -34,12 +34,19 @@ select {
   background: color-mix(in srgb, var(--panel-3) 60%, var(--paper));
   border-right: 1px solid var(--line);
 }
+/* O glifo é o gatilho do menu do aplicativo (documentação, tema) — o que o rodapé do rail
+   recolheu para não crescer indefinidamente. */
+.rail-menu {
+  position: relative;
+  margin-bottom: 10px;
+}
 .rail .glyph {
   width: 34px;
   height: 34px;
   display: grid;
   place-items: center;
-  margin-bottom: 10px;
+  padding: 0;
+  border: 0;
   border-radius: var(--r-sm);
   background: var(--green);
   color: var(--on-accent);
@@ -47,6 +54,26 @@ select {
   font-weight: 600;
   font-size: 19px;
   box-shadow: var(--shadow-soft);
+  cursor: pointer;
+  transition: filter var(--dur) var(--ease);
+}
+.rail .glyph:hover,
+.rail .glyph[aria-expanded='true'] {
+  filter: brightness(1.08);
+}
+.rail-menu-popover {
+  top: 0;
+  left: calc(100% + 10px);
+  width: 218px;
+  margin-top: 0;
+  transform-origin: left top;
+}
+.rail-menu-popover .model-opt {
+  padding: 8px 12px;
+  font-size: 13px;
+}
+.rail-menu-popover .model-opt:first-child {
+  border-top: 0;
 }
 .rail-btn {
   position: relative;

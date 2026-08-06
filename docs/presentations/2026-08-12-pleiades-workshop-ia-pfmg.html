@@ -761,7 +761,7 @@
 
     .dot.pilot {
       left: 180px;
-      top: 68px;
+      top: 108px;
       color: var(--green);
       background: var(--green);
     }
@@ -781,7 +781,7 @@
       font-weight: 720;
     }
 
-    .dot-label.pilot { left: 115px; top: 112px; color: var(--green); }
+    .dot-label.pilot { left: 115px; top: 152px; color: var(--green); }
     .dot-label.scale { left: 405px; top: 92px; color: var(--navy); text-align: right; }
 
     .matrix-notes {
@@ -885,11 +885,13 @@
 
     .score-item:last-child { border-right: 0; }
 
-    .score-item .weight {
+    .score-item .score-kicker {
       color: var(--green);
-      font-family: "Fraunces", serif;
-      font-size: 57px;
-      line-height: 1;
+      font-family: "JetBrains Mono", monospace;
+      font-size: 15px;
+      line-height: 1.25;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
     }
 
     .score-item h3 {
@@ -903,6 +905,81 @@
       color: var(--muted);
       font-size: 18px;
       line-height: 1.3;
+    }
+
+    .usecase-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 42px;
+      margin-top: 32px;
+    }
+
+    .usecase {
+      min-height: 420px;
+      padding: 28px 30px 26px;
+      border: 1px solid var(--line);
+      border-top: 6px solid var(--green);
+      background: rgba(251, 248, 241, 0.68);
+    }
+
+    .usecase:nth-child(2) {
+      border-top-color: var(--navy);
+    }
+
+    .usecase-tag {
+      color: var(--green);
+      font-family: "JetBrains Mono", monospace;
+      font-size: 14px;
+      letter-spacing: 0.11em;
+      text-transform: uppercase;
+    }
+
+    .usecase:nth-child(2) .usecase-tag {
+      color: var(--navy);
+    }
+
+    .usecase h3 {
+      margin-top: 14px;
+      font-family: "Hanken Grotesk", sans-serif;
+      font-size: 33px;
+      font-weight: 760;
+    }
+
+    .usecase-flow {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin: 28px 0;
+      padding: 18px 0;
+      border-top: 1px solid var(--line);
+      border-bottom: 1px solid var(--line);
+      color: var(--ink);
+      font-family: "JetBrains Mono", monospace;
+      font-size: 16px;
+    }
+
+    .usecase-flow span:not(.arrow) {
+      flex: 1;
+      text-align: center;
+    }
+
+    .usecase-flow .arrow {
+      flex: 0;
+      color: var(--green);
+      font-size: 24px;
+    }
+
+    .usecase p {
+      color: var(--muted);
+      font-size: 21px;
+      line-height: 1.32;
+    }
+
+    .usecase .usecase-outcome {
+      margin-top: 22px;
+      padding-left: 17px;
+      border-left: 4px solid var(--amber);
+      color: var(--ink);
     }
 
     .decision-slide {
@@ -1010,7 +1087,7 @@
           <div class="eyebrow">I Workshop de Inteligência Artificial · SR/PF/MG</div>
           <h1>PLEIADES</h1>
           <p class="subtitle">Infraestrutura governada para IA institucional</p>
-          <p class="claim">Do modelo na workstation ao agente que trabalha — com sigilo, rastreabilidade e escolha explícita da rota de inferência.</p>
+          <p class="claim">Do modelo na workstation ao agente que trabalha.<br>Com sigilo, rastreabilidade e escolha explícita da rota de inferência.</p>
         </div>
         <div class="bottom-meta">
           <span><strong>PCF Arnaldo Gomes dos Santos Junior</strong><br>Autor e responsável pelo projeto</span>
@@ -1076,7 +1153,7 @@
           </div>
         </div>
         <div class="route-strip">
-          <span>100% edge</span>
+          <span>Execução na borda</span>
           <span>Servidor PLEIADES</span>
           <span>OpenAI-compat</span>
           <span>API pública</span>
@@ -1084,7 +1161,7 @@
         </div>
         <aside class="notes">
           <p><strong>Mensagem:</strong> a política acompanha cada projeto e mensagem. O mecanismo de inferência e a custódia do dado são eixos explícitos.</p>
-          <p><strong>Fontes:</strong> docs/desktop-harness-requirements-v3b.md, princípios de produto e RF-006/RF-017; pleiades-harness/docs/feature-f16-provedores-openai-compat.md, §4.</p>
+          <p><strong>Fontes:</strong> requisitos canônicos do Desktop Harness, princípios de produto, política de inferência e especificação de provedores OpenAI-compat.</p>
         </aside>
       </section>
 
@@ -1149,6 +1226,51 @@
       </section>
 
       <section>
+        <div class="eyebrow">O produto em três componentes</div>
+        <h2>Uma experiência para trabalhar, uma camada para governar e uma rede para executar.</h2>
+        <div class="architecture">
+          <div class="arch-column">
+            <span class="arch-label">Usar</span>
+            <h3>Desktop Harness</h3>
+            <ul>
+              <li>Conversa, projetos e arquivos em uma única bancada</li>
+              <li>Skills e ferramentas reutilizáveis para tarefas e domínios</li>
+              <li>Dados, documentos, Git e histórico no fluxo</li>
+              <li>Aprovação humana antes de ações sensíveis</li>
+            </ul>
+            <div class="boundary">O trabalho acontece perto do usuário</div>
+          </div>
+          <div class="arch-column central">
+            <span class="arch-label">Governar</span>
+            <h3>PLEIADES Server</h3>
+            <ul>
+              <li>Publica modelos, aplicações e políticas autorizadas</li>
+              <li>Autentica clientes e capacidade disponível</li>
+              <li>Escolhe rotas compatíveis com cada perfil de sigilo</li>
+              <li>Coordena uso e rastreabilidade institucional</li>
+            </ul>
+            <div class="boundary">Uma política comum para toda a rede</div>
+          </div>
+          <div class="arch-column">
+            <span class="arch-label">Executar</span>
+            <h3>Nodes e endpoints</h3>
+            <ul>
+              <li>Disponibilizam modelos onde já há capacidade</li>
+              <li>Aproveitam workstations e serviços existentes</li>
+              <li>Atendem cargas locais, distribuídas ou especializadas</li>
+              <li>Preservam a rota e o perímetro definidos</li>
+            </ul>
+            <div class="boundary">Capacidade compartilhada, sem perder controle</div>
+          </div>
+        </div>
+        <p class="principle">O usuário pede. A política decide. A capacidade executa.</p>
+        <aside class="notes">
+          <p><strong>Mensagem:</strong> esta é a visão funcional anterior ao desenho técnico. O Harness organiza o trabalho; o Server coordena as regras; nodes e endpoints entregam capacidade.</p>
+          <p><strong>Skills:</strong> pacotes de instruções e conhecimento podem ser instalados em diretório isolado, habilitados por projeto ou sessão e combinados com ferramentas sob os mesmos gates.</p>
+        </aside>
+      </section>
+
+      <section>
         <div class="eyebrow">Arquitetura</div>
         <h2>O desenho separa experiência local, governança central e capacidade distribuída.</h2>
         <div class="architecture">
@@ -1193,7 +1315,7 @@
       </section>
 
       <section>
-        <div class="eyebrow">Dados: disponibilidade e qualidade · 25%</div>
+        <div class="eyebrow">Dados disponíveis no próprio trabalho</div>
         <h2>A matéria-prima já existe:<br>são os arquivos e o conhecimento do trabalho.</h2>
         <div class="split media-left">
           <figure>
@@ -1209,7 +1331,7 @@
         </div>
         <aside class="notes">
           <p><strong>Relação com a ficha:</strong> a inscrição marcou que os dados existem, estão digitalizados e têm qualidade adequada “em princípio”. O risco de dados não é coleta; é escopo, classificação e qualidade de cada acervo piloto.</p>
-          <p><strong>Fontes:</strong> Projeto_Pleiades.pdf, p. 2, respostas 8–10; docs/desktop-harness-requirements-v3b.md, RF-010/RF-011; pleiades-harness/docs/feature-f3-conhecimento-local-okf.md; pleiades-harness/docs/feature-f4-analise-de-dados.md.</p>
+          <p><strong>Fontes:</strong> Projeto_Pleiades.pdf, p. 2, respostas 8–10; requisitos canônicos; especificações de conhecimento local e análise de dados.</p>
         </aside>
       </section>
 
@@ -1234,7 +1356,7 @@
         </div>
         <aside class="notes">
           <p><strong>Ponto de honestidade:</strong> no MVP, conteúdo técnico local pode ficar em claro; a política de redação evita capturar payloads sensíveis. Cofre de SO e sandbox forte ainda são trabalho de endurecimento.</p>
-          <p><strong>Fontes:</strong> SECURITY.md; docs/desktop-harness-requirements-v3b.md, RF-013/RF-014/RNF-001–003; pleiades-harness/docs/feature-f8-prompt-injection.md; captura local do app.</p>
+          <p><strong>Fontes:</strong> SECURITY.md; requisitos canônicos de permissões, auditoria e segurança; especificação de proteção contra prompt injection; captura local do app.</p>
         </aside>
       </section>
 
@@ -1243,50 +1365,52 @@
         <h2>O projeto já possui produto executável, contratos e disciplina de engenharia.</h2>
         <div class="evidence-row">
           <div class="metrics">
-            <div class="metric"><div class="value">397</div><p>testes do harness aprovados nesta revisão</p></div>
-            <div class="metric"><div class="value">31</div><p>arquivos de teste cobrindo contratos, core, backend e interface</p></div>
-            <div class="metric"><div class="value">242</div><p>documentos Markdown no repositório, entre requisitos, guias, decisões e exemplos</p></div>
-            <div class="metric"><div class="value">17</div><p>frentes de produto catalogadas em um mapa vivo de features</p></div>
+            <div class="metric"><div class="value">463</div><p>testes do Harness aprovados nesta revisão</p></div>
+            <div class="metric"><div class="value">36</div><p>arquivos de teste cobrindo contratos, core, backend e interface</p></div>
+            <div class="metric"><div class="value">38 mil</div><p>linhas de código-fonte TypeScript, TSX e Python, sem contar testes</p></div>
+            <div class="metric"><div class="value">244</div><p>documentos Markdown entre requisitos, guias, decisões e exemplos</p></div>
           </div>
           <div class="proof-list">
             <div class="proof"><div><h3>Backbone funcional</h3><p>Server, node headless, autenticação separada, dual whitelist e REDACTED por padrão.</p></div></div>
-            <div class="proof"><div><h3>Harness real</h3><p>Chat local com streaming, projetos, arquivos, Git, Pi RPC, servidor governado e provedores OpenAI-compat.</p></div></div>
+            <div class="proof"><div><h3>Harness real</h3><p>Chat, projetos, arquivos, Git, skills, ferramentas, servidor governado e provedores OpenAI-compat.</p></div></div>
             <div class="proof"><div><h3>Documentação canônica</h3><p>Requisitos v3b, decisões técnicas, Diátaxis/OKF e inventário de pendências auditado contra o código.</p></div></div>
             <div class="proof"><div><h3>Dívida explícita</h3><p>O código prevalece sobre a spec; pendências de validação e produto são registradas sem inflar o estado.</p></div></div>
           </div>
         </div>
         <aside class="notes">
-          <p><strong>Verificação desta apresentação:</strong> <code>npm test -- --reporter=dot</code> — 31/31 arquivos e 397/397 testes aprovados em 2026-08-05.</p>
+          <p><strong>Verificação desta apresentação:</strong> <code>npm test -- --reporter=dot</code> — 36/36 arquivos e 463/463 testes aprovados em 2026-08-06.</p>
+          <p><strong>Contagem de código:</strong> 38.275 linhas em 88 arquivos de implementação TypeScript, TSX e Python, excluídos arquivos de teste, dependências e builds.</p>
           <p><strong>Fontes:</strong> execução local da suíte; pleiades-harness/README.md; pleiades-harness/docs/features-overview.md; TODOS.md.</p>
         </aside>
       </section>
 
       <section>
-        <div class="eyebrow">Facilidade de implementação · 20%</div>
-        <h2>O piloto começa sobre uma base pronta.<br>A escala institucional exige endurecimento.</h2>
-        <table class="readiness-table">
-          <thead><tr><th>Horizonte</th><th>O que já existe</th><th>O que precisa ser comprovado</th></tr></thead>
-          <tbody>
-            <tr>
-              <td><span class="status ready">Pronto para demonstrar</span><br>Uso local e governado</td>
-              <td>Chat, projetos, arquivos, Git, Ollama, Pi, Server, modelos e auditoria local.</td>
-              <td>Casos reais selecionados, qualidade dos modelos e métricas de produtividade.</td>
-            </tr>
-            <tr>
-              <td><span class="status validate">Fechar no piloto</span><br>Operação controlada</td>
-              <td>Empacotadores declarados, políticas, proteção F8 e contratos de integração.</td>
-              <td>Instaladores nas plataformas-piloto, sandbox do SO, cofre de segredos e E2E empacotado.</td>
-            </tr>
-            <tr>
-              <td><span class="status later">Fase institucional</span><br>Escala e sustentação</td>
-              <td>Backbone distribuído e pontos de extensão já definidos.</td>
-              <td>Contrato OpenShift AI, IAM/RBAC, mTLS, retenção, observabilidade e operação continuada.</td>
-            </tr>
-          </tbody>
-        </table>
+        <div class="eyebrow">Implantação simples, valor imediato</div>
+        <h2>O piloto pode começar com o que já existe.</h2>
+        <div class="pilot-grid">
+          <div class="pilot-step">
+            <span class="step-no">01 · INSTALAR</span>
+            <h3>Uma aplicação desktop</h3>
+            <p>O Harness reúne conversa, arquivos, modelos e ferramentas sem exigir terminal do usuário.</p>
+          </div>
+          <div class="pilot-step">
+            <span class="step-no">02 · APONTAR</span>
+            <h3>Uma pasta de trabalho</h3>
+            <p>O projeto usa arquivos já existentes. Não depende de migração em massa nem de um novo banco de dados.</p>
+          </div>
+          <div class="pilot-step">
+            <span class="step-no">03 · ESCOLHER</span>
+            <h3>Uma rota de inferência</h3>
+            <p>É possível começar com modelo local e conectar servidor ou endpoints autorizados quando fizer sentido.</p>
+          </div>
+        </div>
+        <div class="success-strip">
+          <strong>Alto valor</strong>
+          <p>O primeiro piloto já pode medir tempo economizado, qualidade do resultado e confiança do usuário, com revisão humana e trilha de auditoria.</p>
+        </div>
         <aside class="notes">
-          <p><strong>Mensagem:</strong> não vender “produção corporativa pronta”. Vender “piloto técnico controlado pronto para começar” com critérios de saída objetivos.</p>
-          <p><strong>Fontes:</strong> pleiades-harness/README.md, tabela de status; TODOS.md, P0; README.md, “Limitações v0”; SECURITY.md.</p>
+          <p><strong>Mensagem:</strong> destacar apenas a entrada simples e o valor observável. A escala corporativa continua sendo uma fase posterior, orientada pelas evidências do piloto.</p>
+          <p><strong>Fontes:</strong> pleiades-harness/README.md; README.md; documentação de instalação, projetos e rotas de inferência.</p>
         </aside>
       </section>
 
@@ -1347,18 +1471,105 @@
       </section>
 
       <section>
-        <div class="eyebrow">A régua de avaliação</div>
-        <h2>O PLEIADES foi concebido para entregar valor sem esconder o custo da governança.</h2>
+        <div class="eyebrow">Uma decisão equilibrada</div>
+        <h2>Valor, dados, implantação e processo apontam na mesma direção.</h2>
         <div class="scorecard">
-          <div class="score-item"><div class="weight">40%</div><h3>Impacto</h3><p>Amplia o acesso seguro à IA e transforma capacidade dispersa em trabalho auditável.</p></div>
-          <div class="score-item"><div class="weight">25%</div><h3>Dados</h3><p>Opera sobre acervos já digitalizados, sem exigir um dataset central ou treinamento próprio.</p></div>
-          <div class="score-item"><div class="weight">20%</div><h3>Implementação</h3><p>O piloto reaproveita código, modelos, workstations e protocolos existentes.</p></div>
-          <div class="score-item"><div class="weight">15%</div><h3>Processo</h3><p>Requisitos, testes, documentação, gates e auditoria já fazem parte do desenho.</p></div>
+          <div class="score-item"><div class="score-kicker">Impacto</div><h3>Capacidade vira trabalho</h3><p>Amplia o acesso seguro à IA e transforma recursos dispersos em resultados auditáveis.</p></div>
+          <div class="score-item"><div class="score-kicker">Dados</div><h3>O acervo já existe</h3><p>Opera sobre arquivos digitalizados, sem exigir um dataset central ou treinamento próprio.</p></div>
+          <div class="score-item"><div class="score-kicker">Implementação</div><h3>O piloto começa pequeno</h3><p>Reaproveita código, modelos, workstations e protocolos existentes.</p></div>
+          <div class="score-item"><div class="score-kicker">Processo</div><h3>Controle desde a origem</h3><p>Requisitos, testes, documentação, gates e auditoria já fazem parte do desenho.</p></div>
         </div>
         <p class="lead" style="margin-top:42px">Nem toda a visão está pronta. Mas acredito haver base suficientemente madura para aprender com segurança em um piloto.</p>
         <aside class="notes">
-          <p><strong>Mensagem:</strong> conectar explicitamente a evidência apresentada aos quatro critérios ponderados da ficha.</p>
-          <p><strong>Fontes:</strong> Ficha de Avaliação de Projeto, seção 3; documentação e validações citadas nos slides anteriores.</p>
+          <p><strong>Mensagem:</strong> sintetizar os quatro eixos sem expor pesos ou transformar a apresentação numa reprodução da ficha.</p>
+          <p><strong>Fontes:</strong> ficha de avaliação e evidências citadas nos slides anteriores.</p>
+        </aside>
+      </section>
+
+      <section>
+        <div class="eyebrow">Casos de uso do Harness · dados e conhecimento</div>
+        <h2>Do arquivo disperso à resposta verificável.</h2>
+        <div class="usecase-grid">
+          <article class="usecase">
+            <span class="usecase-tag">Análise de dados</span>
+            <h3>Perguntar, calcular e visualizar</h3>
+            <div class="usecase-flow">
+              <span>CSV · XLSX · Parquet</span><span class="arrow">→</span><span>consulta assistida</span><span class="arrow">→</span><span>tabela + gráfico</span>
+            </div>
+            <p>O agente inspeciona o esquema, consulta os dados com DuckDB e entrega resultados que o usuário pode conferir e reutilizar.</p>
+            <p class="usecase-outcome"><strong>Exemplo:</strong> consolidar arrecadação por UF e produzir uma série temporal com a consulta registrada.</p>
+          </article>
+          <article class="usecase">
+            <span class="usecase-tag">Gestão do conhecimento</span>
+            <h3>Consultar e manter memória institucional</h3>
+            <div class="usecase-flow">
+              <span>pasta · Obsidian · wiki</span><span class="arrow">→</span><span>fontes locais</span><span class="arrow">→</span><span>síntese + decisão</span>
+            </div>
+            <p>O Harness navega por conteúdo estruturado, responde com referências e pode registrar o aprendizado de volta na wiki do projeto.</p>
+            <p class="usecase-outcome"><strong>Skills</strong> acrescentam procedimentos e padrões reutilizáveis, habilitados por projeto ou conversa.</p>
+          </article>
+        </div>
+        <aside class="notes">
+          <p><strong>Dados:</strong> há suporte a CSV, XLSX e Parquet, consultas DuckDB, tabelas e gráficos Vega-Lite.</p>
+          <p><strong>Conhecimento:</strong> wikis OKF, vaults Obsidian, menções a arquivos, fontes locais e skills isoladas compõem o contexto sem abrir toda a máquina.</p>
+        </aside>
+      </section>
+
+      <section>
+        <div class="eyebrow">Casos de uso do Harness · documentos e escala</div>
+        <h2>O agente transforma arquivos; o Harness preserva o perímetro.</h2>
+        <div class="usecase-grid">
+          <article class="usecase">
+            <span class="usecase-tag">Edição e geração de PDF</span>
+            <h3>Da matéria-prima à peça pronta</h3>
+            <div class="usecase-flow">
+              <span>texto · página · PDFs</span><span class="arrow">→</span><span>skill + ferramentas</span><span class="arrow">→</span><span>PDF revisável</span>
+            </div>
+            <p>Gerar documentos diagramados; juntar, dividir, reordenar, compactar, converter, aplicar marca d’água e ajustar metadados.</p>
+            <p class="usecase-outcome"><strong>Resultado:</strong> novo arquivo no workspace, sem sobrescrever a origem e com operação registrada.</p>
+          </article>
+          <article class="usecase">
+            <span class="usecase-tag">Processamento em lote</span>
+            <h3>Uma rotina, muitos arquivos</h3>
+            <div class="usecase-flow">
+              <span>N entradas</span><span class="arrow">→</span><span>rotina governada</span><span class="arrow">→</span><span>N saídas + resumo</span>
+            </div>
+            <p>Classificar documentos, extrair campos ou converter formatos com confirmação prévia, progresso por item e retomada segura.</p>
+            <p class="usecase-outcome"><strong>Exemplo:</strong> extrair dados de uma pasta de textos para JSON ou XML e consolidar as ocorrências.</p>
+          </article>
+        </div>
+        <aside class="notes">
+          <p><strong>PDF:</strong> a ferramenta de exemplo cobre estrutura, conversão, segurança, overlays e compactação. A diagramação combina skill, template e ferramentas do workspace.</p>
+          <p><strong>Lote:</strong> rotinas registram entrada, modelo, rota, progresso, aprovações, saídas determinísticas e resumo agregado.</p>
+        </aside>
+      </section>
+
+      <section>
+        <div class="eyebrow">Casos de uso do Harness · pesquisa e multimídia</div>
+        <h2>Da busca externa ao artefato final, sob a mesma política.</h2>
+        <div class="usecase-grid">
+          <article class="usecase">
+            <span class="usecase-tag">Pesquisa web avançada</span>
+            <h3>Buscar, confrontar e relatar</h3>
+            <div class="usecase-flow">
+              <span>pergunta</span><span class="arrow">→</span><span>fontes web</span><span class="arrow">→</span><span>relatório citado</span>
+            </div>
+            <p>Uma skill orienta estratégia de busca, comparação de fontes, registro de datas e síntese estruturada com links verificáveis.</p>
+            <p class="usecase-outcome"><strong>Controle:</strong> o acesso à rede e o envio de contexto seguem a política e as permissões da conversa.</p>
+          </article>
+          <article class="usecase">
+            <span class="usecase-tag">Tarefas multimídia</span>
+            <h3>Operar ferramentas sem virar terminal</h3>
+            <div class="usecase-flow">
+              <span>URL · vídeo · áudio · imagem</span><span class="arrow">→</span><span>ferramentas</span><span class="arrow">→</span><span>mídia pronta</span>
+            </div>
+            <p>Baixar vídeo do YouTube, reprocessar vídeo, extrair ou transcrever áudio e gerar ou converter imagens dentro do workspace.</p>
+            <p class="usecase-outcome"><strong>Base existente:</strong> exemplos funcionais integram yt-dlp, FFmpeg, transcrição e geração de imagem.</p>
+          </article>
+        </div>
+        <aside class="notes">
+          <p><strong>Pesquisa:</strong> é um caso de composição entre skill, ferramentas de rede autorizadas e geração de relatório; deve ser validado no piloto com fontes e perfis de sigilo definidos.</p>
+          <p><strong>Multimídia:</strong> o repositório contém ferramentas de exemplo para download de YouTube, reprocessamento de vídeo, transcrição de áudio e geração de imagem.</p>
         </aside>
       </section>
 
@@ -1432,12 +1643,12 @@
           <tbody>
             <tr><td>Vazamento de arquivos</td><td>Projeto-pasta, menções estruturadas e confirmação antes de rota não local.</td><td>Validação do sandbox forte por plataforma.</td></tr>
             <tr><td>Modelo ou endpoint indevido</td><td>Dual whitelist, zona de confiança, origem de rede e suspensão por certificado.</td><td>Integração IAM/mTLS e política institucional.</td></tr>
-            <tr><td>Prompt injection</td><td>Scanner local e política F8 ativa por padrão no escopo entregue.</td><td>Calibragem e cobertura de novas superfícies.</td></tr>
+            <tr><td>Prompt injection</td><td>Scanner local e proteção ativa por padrão no escopo entregue.</td><td>Calibragem e cobertura de novas superfícies.</td></tr>
             <tr><td>Autonomia excessiva</td><td>Permission gates, escopo de aprovação e revisão de diff.</td><td>Perfis institucionais e auditoria imutável.</td></tr>
             <tr><td>Qualidade do modelo</td><td>Aviso por modelo, troca explícita e fontes verificáveis.</td><td>Benchmark por tarefa do piloto e critérios de uso.</td></tr>
           </tbody>
         </table>
-        <aside class="notes"><p><strong>Fontes:</strong> SECURITY.md; docs/desktop-harness-requirements-v3b.md, §18; pleiades-harness/docs/feature-f8-prompt-injection.md; pleiades-harness/docs/feature-f16-provedores-openai-compat.md.</p></aside>
+        <aside class="notes"><p><strong>Fontes:</strong> SECURITY.md; requisitos canônicos de segurança; especificações de proteção contra prompt injection e provedores OpenAI-compat.</p></aside>
       </section>
 
       <section class="appendix">
@@ -1450,9 +1661,9 @@
           <p><strong>Requisitos canônicos:</strong><br><code>docs/desktop-harness-requirements-v3b.md</code></p>
           <p><strong>Estado auditado:</strong><br><code>TODOS.md</code> e <code>pleiades-harness/docs/features-overview.md</code></p>
           <p><strong>Produto:</strong><br><code>pleiades-harness/README.md</code> e contratos nos workspaces</p>
-          <p><strong>Features críticas:</strong><br>F3 conhecimento, F4 dados, F7 ferramentas, F8 prompt injection, F16 provedores, F17 portabilidade</p>
+          <p><strong>Capacidades críticas:</strong><br>conhecimento, dados, ferramentas, proteção contra prompt injection, provedores e portabilidade</p>
           <p><strong>Documentação de uso:</strong><br><code>pleiades-harness/docs/diataxis/</code> e exemplos OKF</p>
-          <p><strong>Verificação:</strong><br>397 testes do harness aprovados em 2026-08-05</p>
+          <p><strong>Verificação:</strong><br>463 testes do Harness aprovados em 2026-08-06</p>
           <p><strong>Capturas:</strong><br>app local em <code>localhost:5173</code>; conteúdo demonstrativo</p>
         </div>
         <aside class="notes"><p>Este slide serve como índice de proveniência para perguntas técnicas dos avaliadores.</p></aside>
