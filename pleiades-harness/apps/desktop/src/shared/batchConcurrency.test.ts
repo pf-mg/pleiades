@@ -143,6 +143,29 @@ describe('paralelismo de rotinas (runner do preview)', () => {
     expect(items.filter((i) => i.status === 'pending').length).toBeGreaterThan(0);
   });
 
+  it('override do disparo vence o padrão da rotina — e não reescreve a rotina', async () => {
+    // É o que a tela de disparo passa a mandar: acelerar UM lote sem reconfigurar a rotina.
+    const backend = createBackend();
+    const routineId = await makeRoutine(backend, 1);
+    const run = await backend.startBatchRun(routineId, inputOf(8), {
+      skip_processed: false,
+      max_concurrency: 4,
+    });
+
+    expect(run.max_concurrency).toBe(4);
+    const { peakRunning } = await drain(backend, run.run_id);
+    expect(peakRunning).toBe(4);
+    // O padrão gravado na rotina segue intocado: o override valeu só para este run.
+    expect((await backend.listRoutines()).find((r) => r.routine_id === routineId)?.max_concurrency).toBe(1);
+  });
+
+  it('sem override, o disparo usa o padrão da rotina', async () => {
+    const backend = createBackend();
+    const routineId = await makeRoutine(backend, 2);
+    const run = await backend.startBatchRun(routineId, inputOf(4), { skip_processed: false });
+    expect(run.max_concurrency).toBe(2);
+  });
+
   it('teto vale para valor fora da faixa que não passou pela UI', async () => {
     const backend = createBackend();
     const routineId = await makeRoutine(backend, 4);

@@ -442,6 +442,56 @@ export class OpenAiCompatClient {
     });
   }
 
+  /**
+   * Encaminhamento cru de `/v1/chat/completions`: manda o corpo como veio e devolve status,
+   * content-type e corpo como vieram. Existe para a ponte local que o Pi consome (F16 + F6):
+   * o Pi fala com 127.0.0.1 usando uma chave fictícia e QUEM chama o servidor de verdade é
+   * este cliente — com o certificado fixado e a chave do cofre. Fosse o Pi a chamar direto,
+   * as duas garantias da F16 (§6.3 pinning, §9.4 custódia do segredo) morreriam no caminho.
+   *
+   * Cru de propósito: `chatStream` só entende texto e descartaria `tools`/`tool_calls` do
+   * corpo. Aqui o que o Pi mandou chega inteiro ao servidor, e a resposta volta inteira.
+   */
+  chatCompletionRaw(payload: string, timeoutMs = 300_000): Promise<{ status: number; contentType: string; body: string }> {
+    return new Promise((resolve, reject) => {
+      let cancel = (): void => {};
+      const req = this.request(
+        '/v1/chat/completions',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Content-Length': Buffer.byteLength(payload),
+            ...this.authHeaders(),
+          },
+        },
+        (res) => {
+          cancel();
+          let data = '';
+          res.setEncoding('utf8');
+          res.on('data', (c) => (data += c));
+          res.on('end', () =>
+            resolve({
+              status: res.statusCode ?? 502,
+              contentType: res.headers['content-type'] ?? 'application/json',
+              body: data,
+            }),
+          );
+          res.on('error', reject);
+        },
+      );
+      cancel = armDeadline(req, timeoutMs, () =>
+        reject(new Error(`${this.config.label}: sem resposta em ${timeoutMs}ms`)),
+      );
+      req.on('error', (err) => {
+        cancel();
+        reject(err);
+      });
+      req.write(payload);
+      req.end();
+    });
+  }
+
   private describeStatus(status: number, path: string): string {
     if (status === 401 || status === 403) {
       return `${this.config.label} ${path} ${status} — token de API exigido ou inválido`;
