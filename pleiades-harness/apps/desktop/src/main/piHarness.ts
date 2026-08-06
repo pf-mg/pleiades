@@ -99,6 +99,8 @@ const FALLBACK_PI_MODELS = ['openai-codex/gpt-5.5', 'openai-codex/gpt-5.4', 'ope
 const PLEIADES_SERVER_PI_PROVIDER = 'pleiades-server';
 let pleiadesBridgeServer: Server | null = null;
 let pleiadesBridgeUrl: string | null = null;
+/** Partida em voo — deduplica chamadas concorrentes a `ensurePleiadesServerBridge`. */
+let pleiadesBridgeStarting: Promise<string> | null = null;
 
 type Emit = (session_id: string, type: HarnessEventType, payload: unknown) => void;
 type JsonRecord = Record<string, unknown>;
@@ -786,27 +788,40 @@ async function ensurePleiadesServerProvider(session: Session): Promise<void> {
   writeFileSync(path, `${next}\n`, 'utf8');
 }
 
+/**
+ * Ponte local (uma por processo). O `await` do `listen` é uma janela: sem memoizar a
+ * promessa, dois turnos que começam juntos — dois itens de uma rotina paralela, ou dois
+ * runs simultâneos, que já acontecem hoje — entram os dois no caminho de criação, sobem
+ * DOIS servidores e o primeiro vaza ouvindo sem referência. Mesmo padrão do `probeInFlight`.
+ */
 async function ensurePleiadesServerBridge(): Promise<string> {
   if (pleiadesBridgeServer && pleiadesBridgeUrl) return pleiadesBridgeUrl;
-  pleiadesBridgeServer = createServer((req, res) => {
-    void handlePleiadesBridgeRequest(req, res);
-  });
-  await new Promise<void>((resolve, reject) => {
-    const server = pleiadesBridgeServer!;
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      server.off('error', reject);
-      const addr = server.address();
-      if (!addr || typeof addr === 'string') {
-        reject(new Error('não foi possível iniciar a ponte local do PLEIADES Server'));
-        return;
-      }
-      pleiadesBridgeUrl = `http://127.0.0.1:${addr.port}`;
-      resolve();
+  pleiadesBridgeStarting ??= (async () => {
+    const server = createServer((req, res) => {
+      void handlePleiadesBridgeRequest(req, res);
     });
+    const url = await new Promise<string>((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(0, '127.0.0.1', () => {
+        server.off('error', reject);
+        const addr = server.address();
+        if (!addr || typeof addr === 'string') {
+          reject(new Error('não foi possível iniciar a ponte local do PLEIADES Server'));
+          return;
+        }
+        resolve(`http://127.0.0.1:${addr.port}`);
+      });
+    });
+    pleiadesBridgeServer = server;
+    pleiadesBridgeUrl = url;
+    writePiDebug(`pleiades bridge listening at ${url}`);
+    return url;
+  })().catch((err: unknown) => {
+    // Falha não pode ficar memoizada: a próxima tentativa recomeça do zero.
+    pleiadesBridgeStarting = null;
+    throw err;
   });
-  writePiDebug(`pleiades bridge listening at ${pleiadesBridgeUrl}`);
-  return pleiadesBridgeUrl!;
+  return pleiadesBridgeStarting;
 }
 
 async function handlePleiadesBridgeRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
