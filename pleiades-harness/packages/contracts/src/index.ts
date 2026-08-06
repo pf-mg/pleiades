@@ -1445,6 +1445,61 @@ export function effectiveAllowedPaths(
 }
 
 /**
+ * Rota concreta implicada por um modo de inferência — o mapeamento que o runner usa para
+ * criar a sessão de cada item de rotina. Nunca produz `openai_compat`: a custódia daquela
+ * rota é declarada por provedor e não é reconstruível a partir do modo, então quem precisa
+ * dela tem de guardar o `InferencePath` do endpoint, não só o modo.
+ */
+export function pathForMode(mode: InferenceMode): InferencePath {
+  switch (mode) {
+    case 'pleiades_server_allowed':
+    // `institutional_allowed` não nomeia uma ROTA: a custódia institucional pode ser servida
+    // pelo PLEIADES Server ou por um provedor OpenAI-compat declarado institucional. Sem o
+    // endpoint em mãos, cai na rota institucional fixa.
+    case 'institutional_allowed':
+      return 'pleiades_server';
+    case 'pi_authenticated_providers_allowed':
+      return 'pi_provider';
+    case 'local_only':
+      return 'local_only';
+  }
+}
+
+/**
+ * A rota cabe no sigilo permitido? Gate de governança para os pontos que guardam um MODO
+ * (rotinas, políticas de projeto) em vez de um endpoint concreto — para modelo concreto,
+ * `isEndpointAllowed` continua sendo a checagem certa, porque só o endpoint conhece a
+ * custódia de um provedor OpenAI-compat.
+ *
+ * Existe porque a rota de uma rotina passou a acompanhar o modelo escolhido no editor: sem
+ * isto, o "nunca amplia permissão" da F6 §5.1 dependeria de a UI ter filtrado direito.
+ */
+export function isModeAllowed(mode: InferenceMode, profiles: (SecrecyProfile | null | undefined)[]): boolean {
+  return effectiveAllowedPaths(profiles).includes(pathForMode(mode));
+}
+
+/**
+ * Modelos que uma rotina pode usar, dados os perfis de sigilo em jogo (projeto ∩ teto da
+ * persona, quando a ação é tarefa de persona).
+ *
+ * O eixo é a CUSTÓDIA, não a igualdade com a rota padrão do projeto: um projeto que permite
+ * assinatura externa também permite rodar local, que é estritamente mais restritivo. Filtrar
+ * por igualdade de rota — como a tela fazia até 2026-08-06 — escondia as opções mais seguras.
+ *
+ * `openai_compat` fica de fora enquanto a `Routine` guardar só o `InferenceMode`: a rota
+ * concreta desses endpoints não é reconstruível a partir do modo (ver `pathForMode`), e uma
+ * rotina apontando para o servidor errado é pior que uma opção a menos.
+ */
+export function routineEligibleModels(
+  models: ModelEndpoint[],
+  profiles: (SecrecyProfile | null | undefined)[],
+): ModelEndpoint[] {
+  return models.filter(
+    (m) => m.available && m.inference_path !== 'openai_compat' && isEndpointAllowed(m, profiles),
+  );
+}
+
+/**
  * SHA-256 síncrono e sem dependências, para o hash de auditoria do system prompt
  * (Message.persona_prompt_hash, F1 §7). Implementação pura para produzir o MESMO hash
  * no Electron main (Node) e no preview de navegador (mock) — e, no futuro, em qualquer

@@ -33,11 +33,12 @@ import {
   type BatchSchedule,
   type Routine,
   type RoutineAction,
+  routineEligibleModels,
   type SaveRoutineInput,
 } from '@pleiades/contracts';
 import { getClient } from '../client';
 import { useApp } from '../store';
-import { relativeTime } from '../util';
+import { modeForEndpoint, PATH_LABEL, relativeTime } from '../util';
 import { APP_EYEBROW } from '@shared/brand';
 import { useEscapeToClose } from './common';
 
@@ -60,14 +61,6 @@ const ROUTE_LABEL: Record<Routine['inference_route'], string> = {
   pleiades_server_allowed: 'PLEIADES Server',
   institutional_allowed: 'institucional (interno)',
   pi_authenticated_providers_allowed: 'provedores Pi (externo)',
-};
-
-/** Caminho de inferência correspondente a cada rota — filtra os modelos elegíveis. */
-const ROUTE_PATH: Record<Routine['inference_route'], string> = {
-  local_only: 'local_only',
-  pleiades_server_allowed: 'pleiades_server',
-  institutional_allowed: 'pleiades_server',
-  pi_authenticated_providers_allowed: 'pi_provider',
 };
 
 /** Próxima ocorrência de HH:MM (hoje se ainda não passou; senão amanhã), em ISO local. */
@@ -306,13 +299,39 @@ function RoutineEditor({
   // rotina — é o gatilho do aviso de rota redefinida (o backend refaz a conta de todo modo).
   const originProjectId = useRef(draft.project_id).current;
   const movingProject = !!form.routine_id && form.project_id !== originProjectId;
-  // A rota da rotina é travada na criação a partir da política do projeto; o seletor de
-  // modelo só oferece modelos dessa rota (nunca amplia o que o projeto permite).
-  const route = form.inference_route ?? project?.default_inference_policy ?? 'local_only';
-  const eligibleModels = models.filter((m) => m.inference_path === ROUTE_PATH[route] && m.available);
   const action = form.action;
+  const actionPersona =
+    action.kind === 'persona_task' ? personas.find((p) => p.persona_id === action.persona_id) : undefined;
+  /**
+   * O que limita a escolha é a CUSTÓDIA permitida (F16 §4.1) — perfil de sigilo do projeto
+   * ∩ teto da persona, quando a ação é tarefa de persona —, não a igualdade com a rota
+   * padrão do projeto. Um projeto que permite assinatura externa também permite rodar
+   * local, que é estritamente mais restritivo; filtrar por igualdade de rota escondia
+   * justamente as opções mais seguras. Mesma regra do seletor de modelo da conversa
+   * (`ModelSelector`) e do editor de personas (`AssistantsPanel`).
+   */
+  const secrecyProfiles = [project?.secrecy_profile, actionPersona?.secrecy_ceiling];
+  const eligibleModels = routineEligibleModels(models, secrecyProfiles);
+  const route = form.inference_route ?? project?.default_inference_policy ?? 'local_only';
+  /** Modelo gravado que deixou de ser elegível (perfil do projeto ou da persona mudou depois). */
+  const savedModelBlocked = !!form.model && !eligibleModels.some((m) => m.model_id === form.model);
   const template =
     action.kind === 'prompt_template' ? templates.find((t) => t.template_id === action.template_id) ?? null : null;
+
+  /**
+   * Modelo e rota andam juntos: o runner cria a sessão do item com o PROVEDOR derivado da
+   * rota da rotina e o MODELO gravado nela. Gravados em desacordo, o lote rodaria mandando
+   * o modelo de uma rota para o provedor de outra — daí a rota acompanhar a escolha do
+   * modelo aqui, em vez de ficar presa ao padrão do projeto.
+   */
+  const pickModel = (modelId: string): void => {
+    const chosen = modelId ? models.find((m) => m.model_id === modelId) : undefined;
+    setForm((f) => ({
+      ...f,
+      model: modelId || null,
+      inference_route: chosen ? modeForEndpoint(chosen) : project?.default_inference_policy ?? 'local_only',
+    }));
+  };
 
   const setAction = (a: RoutineAction): void => setForm((f) => ({ ...f, action: a }));
 
@@ -610,25 +629,35 @@ function RoutineEditor({
 
           <label className="form-field">
             Modelo (rota: {ROUTE_LABEL[route]})
-            <select
-              value={form.model ?? ''}
-              onChange={(e) => setForm({ ...form, model: e.target.value || null })}
-            >
+            <select value={form.model ?? ''} onChange={(e) => pickModel(e.target.value)}>
               <option value="">
                 Padrão do projeto{project?.default_model ? ` (${project.default_model})` : ''}
               </option>
+              {savedModelBlocked && (
+                <option value={form.model ?? ''} disabled>
+                  {form.model} — fora do sigilo permitido hoje
+                </option>
+              )}
               {eligibleModels.map((m) => (
                 <option key={m.model_id} value={m.model_id}>
-                  {m.display_name}
+                  {m.display_name} · {PATH_LABEL[m.inference_path]}
                 </option>
               ))}
             </select>
           </label>
+          {savedModelBlocked && (
+            <p style={{ fontSize: 12, color: 'var(--amber)', margin: '-4px 0 0' }}>
+              O modelo gravado nesta rotina não é mais permitido pelo sigilo do projeto
+              {actionPersona ? ' ou da persona' : ''}. Escolha outro antes de salvar.
+            </p>
+          )}
 
           <p style={{ fontSize: 12, opacity: 0.7, margin: 0 }}>
-            A rotina roda com a política do projeto — a rota de inferência fica travada na criação (só muda ao
-            mover a rotina para outro projeto, ato registrado na auditoria) e cada arquivo do lote gera uma
-            conversa auditável.
+            A lista traz os modelos que o sigilo do projeto
+            {actionPersona ? ` e o teto da persona "${actionPersona.name}"` : ''} permite — inclusive os
+            mais restritivos que o padrão do projeto. A rota acompanha o modelo escolhido e fica gravada
+            na rotina; mudá-la exige editar aqui ou mover a rotina para outro projeto, atos registrados
+            na auditoria. Cada arquivo do lote gera uma conversa auditável.
           </p>
           {error && <p style={{ color: 'var(--red)', margin: 0 }}>{error}</p>}
         </div>

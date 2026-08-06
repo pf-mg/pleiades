@@ -204,6 +204,14 @@ export const BatchRunItem = z.object({
      lista de arquivos que o usuário autorizou, então retomá-lo com a rotina já
      movida o deixaria com um pé em cada projeto. Runs encerrados não são
      reescritos — o histórico continua atribuído ao projeto em que rodou.
+   - *Revisado em 2026-08-06 — escolha do modelo:* no editor, a rota **acompanha o modelo escolhido**
+     (gravar rota e modelo em desacordo criaria sessões com o provedor de uma rota e
+     o modelo de outra). Os modelos oferecidos são os que a **custódia** permite —
+     perfil de sigilo do projeto ∩ teto da persona (`routineEligibleModels`) —, e não
+     só os da rota padrão do projeto: um projeto que permite assinatura externa
+     também permite rodar local, que é mais restritivo. O filtro por igualdade de
+     rota escondia justamente as opções mais seguras. `saveRoutine` recusa rota fora
+     desse teto (`isModeAllowed`), com auditoria — o gate não mora na UI.
 3. **Toda execução de item é auditável.** No modo padrão, cada item é uma sessão
    inspecionável na íntegra (mensagens, tool calls, diffs propostos). No modo
    "saída em arquivo" (§3.8), a auditoria do sucesso migra para o par
