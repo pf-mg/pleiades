@@ -3,7 +3,7 @@
    Identity: warm "paper" ground, forest-green primary, editorial serif display.
    Evolved from pleiades-chatbot-v2.html so the desktop app keeps brand continuity.
    Four inference paths each carry a distinct hue (local=green, server=blue,
-   openshift=violet, pi=terracotta); red is reserved for blocked/danger.
+   openai-compat=blue, pi=terracotta); red is reserved for blocked/danger.
    ============================================================================ */
 
 :root {

@@ -12,7 +12,6 @@ import { TemplateFormModal, effectiveFields } from './TemplateForm';
 const PATH_SHORT_LABEL: Record<string, string> = {
   local_only: 'Local',
   pleiades_server: 'Governado',
-  openshift_ai: 'Institucional',
   pi_provider: 'Externo',
 };
 
@@ -216,7 +215,7 @@ export function Composer(): JSX.Element {
   const imageBlockReason =
     images.length === 0
       ? null
-      : path === 'pleiades_server' || path === 'openshift_ai'
+      : path === 'pleiades_server'
         ? 'Esta rota ainda não suporta imagens. Troque para um modelo local ou provedor externo, ou remova a imagem colada.'
         : !endpoint?.capabilities.includes('vision')
           ? `O modelo ${session?.model ?? 'atual'} não declara suporte a imagens (visão). Troque para um modelo com visão ou remova a imagem colada.`
@@ -652,9 +651,5 @@ export function Composer(): JSX.Element {
 }
 
 function labelFor(path: string): string {
-  return path === 'pleiades_server'
-    ? 'PLEIADES Server'
-    : path === 'openshift_ai'
-      ? 'Red Hat OpenShift AI'
-      : 'Provedor Pi (externo)';
+  return path === 'pleiades_server' ? 'PLEIADES Server' : 'Provedor Pi (externo)';
 }

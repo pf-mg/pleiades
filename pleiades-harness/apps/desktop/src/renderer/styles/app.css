@@ -612,10 +612,6 @@ select {
   --path: var(--blue);
   --path-ink: var(--blue-ink);
 }
-.path-openshift_ai {
-  --path: var(--violet);
-  --path-ink: var(--violet-ink);
-}
 .path-pi_provider {
   --path: var(--terracotta);
   --path-ink: var(--terracotta-ink);

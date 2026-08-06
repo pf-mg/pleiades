@@ -7,7 +7,7 @@ import { useEscapeToClose } from './common';
 
 export const SECRECY: { id: SecrecyProfile; title: string; desc: string }[] = [
   { id: 'local_strict', title: 'Local estrito', desc: 'Apenas local_only; conteúdo de arquivos nunca sai da máquina.' },
-  { id: 'institutional_internal', title: 'Institucional interno', desc: 'Permite PLEIADES Server e/ou OpenShift AI conforme a organização.' },
+  { id: 'institutional_internal', title: 'Institucional interno', desc: 'Permite o PLEIADES Server e/ou servidores OpenAI-compat de custódia institucional.' },
   { id: 'pi_subscriptions_allowed', title: 'Pi / assinaturas', desc: 'Permite provedores autenticados no Pi (tratados como externos).' },
   { id: 'mixed_controlled', title: 'Misto controlado', desc: 'Combina destinos com confirmação antes de enviar conteúdo não local.' },
 ];

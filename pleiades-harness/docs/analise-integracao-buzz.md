@@ -76,7 +76,7 @@ O `pleiades-harness` acumulou, ao longo de v3b + F1–F13, uma pilha de governan
 equivalente no Buzz:
 
 - **`SecrecyProfile` × `InferencePath`** (`packages/contracts/src/index.ts:17-41`) — quatro
-  destinos de inferência (`local_only`, `pleiades_server`, `openshift_ai`, `pi_provider`)
+  destinos de inferência (`local_only`, `pleiades_server`, `pi_provider`, `openai_compat`)
   cruzados com quatro perfis de sigilo por projeto, com `SECRECY_ALLOWED_PATHS` decidindo
   o que é sequer selecionável. `local_strict` significa, literalmente, *conteúdo de arquivo
   nunca sai da máquina*.

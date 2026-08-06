@@ -68,7 +68,6 @@ export function fileSize(bytes: number | null | undefined): string {
 export const PATH_LABEL: Record<InferencePath, string> = {
   local_only: 'Local direto',
   pleiades_server: 'PLEIADES Server',
-  openshift_ai: 'OpenShift AI',
   pi_provider: 'Provedor Pi',
   openai_compat: 'Servidor OpenAI-compat',
 };
@@ -81,7 +80,6 @@ export const PATH_LABEL: Record<InferencePath, string> = {
 export const PATH_IMPLICATION: Record<InferencePath, string> = {
   local_only: 'Offline · transmite tokens · fora da governança central',
   pleiades_server: 'Interno governado · sem streaming no MVP · requer servidor',
-  openshift_ai: 'Interno institucional · sem streaming no MVP · requer endpoint',
   pi_provider: 'Externo (assinatura) · transmite tokens · fora da governança',
   openai_compat: 'Servidor configurado por você · custódia conforme a zona declarada',
 };
@@ -119,7 +117,6 @@ export function pathClass(path: InferencePath): string {
 export const MODE_BY_PROVIDER: Record<ModelProvider, InferenceMode> = {
   local: 'local_only',
   pleiades_server: 'pleiades_server_allowed',
-  openshift_ai: 'openshift_ai_allowed',
   pi_authenticated_provider: 'pi_authenticated_providers_allowed',
   openai_compatible: 'local_only',
   future_provider: 'pi_authenticated_providers_allowed',

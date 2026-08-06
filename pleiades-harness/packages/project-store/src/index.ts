@@ -68,9 +68,8 @@ function inferenceForSecrecy(profile: SecrecyProfile): {
 function pathForMode(mode: InferenceMode): InferencePath {
   switch (mode) {
     case 'pleiades_server_allowed':
+    case 'institutional_allowed':
       return 'pleiades_server';
-    case 'openshift_ai_allowed':
-      return 'openshift_ai';
     case 'pi_authenticated_providers_allowed':
       return 'pi_provider';
     default:
@@ -82,8 +81,6 @@ function modeForProvider(provider: ModelProvider): InferenceMode {
   switch (provider) {
     case 'pleiades_server':
       return 'pleiades_server_allowed';
-    case 'openshift_ai':
-      return 'openshift_ai_allowed';
     case 'pi_authenticated_provider':
     case 'future_provider':
       return 'pi_authenticated_providers_allowed';

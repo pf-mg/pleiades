@@ -220,7 +220,7 @@ export function Message({
   const sessionMessages = session ? messages[session.session_id] ?? [] : [];
   const messageIndex = sessionMessages.findIndex((msg) => msg.message_id === m.message_id);
   const deleteCount = messageIndex >= 0 ? sessionMessages.length - messageIndex : 0;
-  const governed = m.inference_path === 'pleiades_server' || m.inference_path === 'openshift_ai';
+  const governed = m.inference_path === 'pleiades_server';
   const waitingGoverned = m.streaming && governed && m.content.length === 0;
   const sourceLabels = useMemo(() => bundleSourceLabels(m.bundle_sources ?? []), [m.bundle_sources]);
 

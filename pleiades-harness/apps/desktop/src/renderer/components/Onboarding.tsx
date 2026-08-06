@@ -35,7 +35,7 @@ export function Onboarding(): JSX.Element {
   const entries: { path: Parameters<typeof pathClass>[0]; Icon: typeof Cpu; title: string; desc: string }[] = [
     { path: 'local_only', Icon: HardDriveDownload, title: 'Usar só localmente', desc: 'Vai direto à conversa em local_only (Pi → Ollama). Offline, fora da governança central.' },
     { path: 'pleiades_server', Icon: Server, title: 'Conectar a um PLEIADES Server', desc: 'Informe URL + Node Token pela UI; registra o nodo e obtém a Application API Key automaticamente.' },
-    { path: 'openshift_ai', Icon: Building2, title: 'Conectar OpenShift AI', desc: 'Quando a organização disponibilizar endpoint e credencial institucional.' },
+    { path: 'openai_compat', Icon: Building2, title: 'Conectar um servidor OpenAI-compat', desc: 'Informe URL, chave e a custódia do servidor (institucional ou externo) em Configurações.' },
     { path: 'pi_provider', Icon: Globe, title: 'Usar provedores do Pi', desc: 'Provedores autenticados via /login, conforme política — tratados como destino externo.' },
   ];
 
@@ -49,8 +49,8 @@ export function Onboarding(): JSX.Element {
         <h1>Conversa, projetos e harness — com transparência de sigilo.</h1>
         <p className="lede">
           Você escolhe, a cada projeto e mensagem, onde a inferência acontece: localmente, no PLEIADES
-          Server, no OpenShift AI ou em provedores autenticados do Pi. Sem terminal, sem editar
-          configuração à mão.
+          Server, num servidor OpenAI-compat que você configura ou em provedores autenticados do Pi.
+          Sem terminal, sem editar configuração à mão.
         </p>
 
         <div className="detect">

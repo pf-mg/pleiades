@@ -60,7 +60,7 @@ function compactJson(value: unknown, max: number): string {
 const ROTA_LABEL: Record<string, string> = {
   local_only: 'local (nó do usuário)',
   pleiades_server: 'servidor institucional (PLEIADES Server)',
-  openshift_ai: 'OpenShift AI institucional',
+  openai_compat: 'servidor OpenAI-compat configurado',
   pi_provider: 'provedor autenticado via Pi',
 };
 

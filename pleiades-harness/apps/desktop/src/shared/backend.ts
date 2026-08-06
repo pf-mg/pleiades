@@ -21,6 +21,9 @@ import {
   type FileMention,
   continuationTitle,
   effectiveConcurrency,
+  BATCH_RUN_STATUS_LABEL,
+  isLiveBatchRun,
+  rebaseRoutineToProject,
   resolveBatchInputFiles,
   type Routine,
   type SaveRoutineInput,
@@ -1063,11 +1066,30 @@ export function createBackend(): Backend {
     async saveRoutine(input: SaveRoutineInput): Promise<Routine> {
       const project = store.getProject(input.project_id);
       if (!project) throw new Error('Projeto não encontrado.');
-      const isUpdate = !!input.routine_id;
-      const routine = store.saveRoutine(input, project.default_inference_policy);
+      const existing = input.routine_id ? store.getRoutine(input.routine_id) : undefined;
+      const isUpdate = !!existing;
+      // Mesma regra do backend real: mover a rotina re-deriva a rota da política do destino
+      // (§5.1) e só é permitido quando nenhuma execução da rotina está viva.
+      const moved = !!existing && existing.project_id !== input.project_id;
+      const fromName = moved ? store.getProject(existing!.project_id)?.name ?? existing!.project_id : '';
+      let patch = input;
+      if (existing && moved) {
+        const live = store.listBatchRuns().filter((r) => r.routine_id === existing.routine_id && isLiveBatchRun(r.status));
+        if (live.length > 0) {
+          throw new Error(
+            `Esta rotina tem execução não concluída (${live
+              .map((r) => BATCH_RUN_STATUS_LABEL[r.status].toLowerCase())
+              .join(', ')}). Conclua ou pare a execução antes de mover a rotina para outro projeto.`,
+          );
+        }
+        patch = rebaseRoutineToProject(input, project.default_inference_policy);
+      }
+      const routine = store.saveRoutine(patch, project.default_inference_policy);
       store.pushAudit(
         'routine.save',
-        `Rotina "${routine.name}" ${isUpdate ? 'atualizada' : 'criada'} (rota: ${routine.inference_route})`,
+        moved
+          ? `Rotina "${routine.name}" movida do projeto "${fromName}" para "${project.name}" (rota redefinida: ${routine.inference_route})`
+          : `Rotina "${routine.name}" ${isUpdate ? 'atualizada' : 'criada'} (rota: ${routine.inference_route})`,
         'notice',
       );
       return routine;
