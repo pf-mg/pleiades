@@ -2168,6 +2168,17 @@ export function batchOutputPath(inputRef: string, output: RoutineOutput): string
   return `${dir ? `${dir}/` : ''}${name}${output.suffix}`;
 }
 
+/**
+ * Teto de itens simultâneos por run. Não é gosto: cada item é um subprocesso do Pi
+ * (binário de ~200MB — ver o comentário do probe em piHarness.ts), e paralelismo alto
+ * multiplica também o consumo de rate limit do provedor. Oito é o limite em que a
+ * máquina do usuário ainda respira; quem precisa de mais quer o PLEIADES SERVER.
+ */
+export const MAX_ROUTINE_CONCURRENCY = 8;
+
+/** Valores oferecidos no editor de rotina (o runner aceita qualquer inteiro na faixa). */
+export const ROUTINE_CONCURRENCY_CHOICES = [1, 2, 4, 8] as const;
+
 export const Routine = z.object({
   routine_id: z.string(),
   name: z.string(),
@@ -2185,11 +2196,34 @@ export const Routine = z.object({
    * um commit único ao final da execução, um commit por arquivo processado, ou nenhum.
    */
   git_granularity: z.enum(['end_of_run', 'per_file', 'off']).default('end_of_run'),
+  /**
+   * Quantos itens do lote correm ao mesmo tempo. 1 = execução serial (padrão e
+   * comportamento histórico: rotinas gravadas antes deste campo caem aqui pelo default).
+   * O teto vale no runner, não só na UI — rotina vinda de projeto importado (F17) não
+   * passa por `<select>` nenhum.
+   *
+   * O `.catch(1)` é para esse mesmo caminho: valor fora da faixa num pacote importado
+   * degrada a rotina para serial em vez de invalidar o objeto inteiro (o import faz
+   * `safeParse` e DESCARTA o que não valida — perder a rotina seria pior que perder o
+   * paralelismo). Falha sempre para o lado mais lento e mais barato.
+   */
+  max_concurrency: z.number().int().min(1).max(MAX_ROUTINE_CONCURRENCY).default(1).catch(1),
   created_at: z.string(),
   updated_at: z.string(),
   last_run_at: z.string().nullable().default(null),
 });
 export type Routine = z.infer<typeof Routine>;
+
+/**
+ * Normaliza o paralelismo efetivo: aceita ausente (rotina/run gravados antes do campo —
+ * as leituras do store não passam por `parse`, então o default do schema não os alcança),
+ * fora da faixa ou não-numérico, e devolve sempre um inteiro em [1, MAX_ROUTINE_CONCURRENCY].
+ * É a única porta pela qual o runner lê o número — o teto vale mesmo sem passar pela UI.
+ */
+export function effectiveConcurrency(value: number | null | undefined): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return 1;
+  return Math.min(Math.max(1, Math.floor(value)), MAX_ROUTINE_CONCURRENCY);
+}
 
 /** Patch de criação/edição: nome, projeto e ação são obrigatórios; o resto tem default. */
 export type SaveRoutineInput = Partial<Routine> & {
@@ -2243,6 +2277,12 @@ export const BatchRun = z.object({
   schedule: BatchSchedule,
   /** Snapshot resolvido na confirmação: total de itens do lote. */
   items_total: z.number().int(),
+  /**
+   * Paralelismo efetivo deste run, congelado na confirmação — é o número que o usuário
+   * autorizou ao clicar Iniciar. Editar a rotina depois não muda o ritmo de um run em
+   * andamento (mesmo espírito da rota travada, §5.2 da spec).
+   */
+  max_concurrency: z.number().int().min(1).max(MAX_ROUTINE_CONCURRENCY).default(1).catch(1),
   status: BatchRunStatus,
   created_at: z.string(),
   started_at: z.string().nullable().default(null),
@@ -3055,7 +3095,7 @@ export interface PleiadesClient {
   startBatchRun(
     routineId: string,
     input: BatchInput,
-    options?: { skip_processed?: boolean; schedule?: BatchSchedule },
+    options?: { skip_processed?: boolean; schedule?: BatchSchedule; max_concurrency?: number },
   ): Promise<BatchRun>;
   listBatchRuns(): Promise<BatchRun[]>;
   getBatchRun(runId: string): Promise<BatchRun | null>;

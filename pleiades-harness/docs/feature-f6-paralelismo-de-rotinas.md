@@ -1,34 +1,45 @@
-# F6 — Paralelismo na execução de rotinas (análise de viabilidade)
+# F6 — Paralelismo na execução de rotinas (Fase 4)
 
-**Status:** Análise de viabilidade — nenhuma implementação feita
-**Data:** 2026-08-06
+**Status:** Implementado em 2026-08-06
+**Data:** 2026-08-06 (nasceu como análise de viabilidade no mesmo dia; §8 registra o
+que mudou entre o desenho e o que foi construído)
 **Requisitos relacionados:** RF-018 (automações), RF-013 (gates), RF-019 (observabilidade)
 **Documentos relacionados:** `feature-f6-automacoes.md` (spec da feature), `feature-f7-ferramentas.md`, `feature-git-integration.md`
 
 ---
 
-## 0. Pergunta e veredito
+## 0. Pergunta e resultado
 
 **Pergunta:** é possível executar os itens de um lote (um arquivo por item) em
 paralelo, com um parâmetro que define quantas requisições simultâneas o run usa
 (padrão 1)?
 
-**Veredito: sim, é viável, e o custo é menor do que parece.** O caro numa mudança
-dessas seria isolar a execução de um item — e isso *já está feito*: cada item roda
-numa `Session` própria, e todo o estado do turno (subprocesso do Pi, diretório de
-sessão do Pi, registro de ferramentas, diretório de gates, mapas de artefatos e de
-stop) é indexado por `session_id`, nunca global. O laço serial em
-`executeBatchRun` (`apps/desktop/src/main/realBackend.ts:1284`) é a única coisa
-que impõe serialidade, e ele é um `for` comum.
+**Resultado: sim, e o custo foi menor do que parecia** — porque a parte cara já
+estava pronta. O que tornaria isso difícil seria isolar a execução de um item, e
+cada item já rodava numa `Session` própria, com todo o estado do turno indexado por
+`session_id` (§2). O laço serial em `executeBatchRun` era a única coisa impondo
+serialidade, e era um `for` comum.
 
-O trabalho real está em **cinco pontos de acoplamento** que hoje assumem "existe
-no máximo um item correndo por run" (§3) e em **três recursos compartilhados**
-que precisam de serialização explícita (§4). Nada disso é reescrita: é um pool de
-workers no lugar do `for`, um mapa `session_id → item` no lugar de
-`batchActiveSession`, e um mutex em volta do Git.
+O que foi entregue:
 
-Estimativa: **runner + contratos + UI + testes ≈ 1 a 1,5 dia de trabalho**,
-concentrado num único arquivo (`realBackend.ts`), sem tocar no `PiHarness`.
+| O quê | Onde |
+| --- | --- |
+| `max_concurrency` na `Routine` e no `BatchRun` (padrão 1, teto 8) | `contracts/src/index.ts:2177,2210,2285` |
+| `effectiveConcurrency` — normaliza ausente/fora da faixa | `contracts/src/index.ts:2223` |
+| Pool de workers + predicado de bloqueio, isolados e testáveis | `main/batchPool.ts` |
+| `runBatchItem` (corpo do laço, recortado) e o pool no lugar do `for` | `main/realBackend.ts:1361,1478` |
+| Gate resolvido **pela sessão**, não pelo status do item | `main/realBackend.ts:3049` |
+| `refreshRunGateStatus` — `running` ⇄ `waiting_approval` pelo estado real | `main/realBackend.ts:1236` |
+| `withProjectLock` — seção crítica de Git e de fontes por projeto | `main/realBackend.ts:666` |
+| Ponte local do PLEIADES Server com dedupe de partida | `main/piHarness.ts:797` |
+| Parada de **todos** os itens em execução do run | `main/realBackend.ts` (`stopBatchRun`) |
+| Pool espelhado no runner mock (preview web) | `shared/backend.ts` |
+| Editor de rotina, confirmação do disparo e detalhe do run | `renderer/components/RoutinesPanel.tsx` |
+| 23 testes novos (pool, predicado, contratos, ponta a ponta no mock) | `main/batchPool.test.ts`, `shared/batchConcurrency.test.ts`, `contracts/src/batch.test.ts` |
+
+Duas correções de bugs **já alcançáveis antes desta feature** entraram junto (§4.1 e
+§3.2) — o runner sempre foi reentrante entre runs, então essas corridas não eram
+teóricas.
 
 ---
 
@@ -36,317 +47,314 @@ concentrado num único arquivo (`realBackend.ts`), sem tocar no `PiHarness`.
 
 O caso de uso central de F6 é batch sobre arquivos — 30 PDFs, 200 XMLs. Com
 execução serial, um lote de 200 itens a ~40 s por item leva **~2h15**. Com 4
-requisições simultâneas, ~35 min. A latência de um item de rotina é quase toda
-espera de rede/inferência, não CPU local: é exatamente o perfil de carga em que
-paralelismo modesto paga bem.
+requisições simultâneas, ~35 min. A latência de um item é quase toda espera de
+rede/inferência, não CPU local: é o perfil de carga em que paralelismo modesto
+paga bem.
 
 Contra-argumento honesto (e o motivo do padrão 1): paralelismo multiplica o
 consumo por unidade de tempo — de tokens, de rate limit do provedor, de RAM e de
 processos. Por isso o parâmetro é **do usuário**, com teto, e o padrão preserva
-exatamente o comportamento atual.
+exatamente o comportamento anterior.
 
 ---
 
-## 2. O que já está pronto (o isolamento por item existe)
+## 2. O que já estava pronto (o isolamento por item)
 
 Levantamento no código, não por suposição:
 
 | Recurso | Chave | Onde |
 | --- | --- | --- |
-| Subprocesso do Pi do turno | `session_id` | `piHarness.ts:119` (`runningProcesses`) |
-| Diretório de sessão do Pi (`--session-dir`) | `session_id` + rota | `piHarness.ts:670` |
-| Registro de ferramentas F7 (env `PLEIADES_TOOLS_REGISTRY`) | `session_id` | `piToolsShim.ts:53` |
-| Diretório de gates de ferramenta (F7 fase 3) | `session_id` | `toolApprovals.ts:21` |
+| Subprocesso do Pi do turno | `session_id` | `piHarness.ts` (`runningProcesses`) |
+| Diretório de sessão do Pi (`--session-dir`) | `session_id` + rota | `piHarness.ts` (`piSessionDir`) |
+| Registro de ferramentas F7 (env `PLEIADES_TOOLS_REGISTRY`) | `session_id` | `piToolsShim.ts` |
+| Diretório de gates de ferramenta (F7 fase 3) | `session_id` | `toolApprovals.ts` |
 | Interrupção de turno (`activeStops`), artefatos, tool calls, fontes de bundle | `session_id` | `realBackend.ts` (`runInference`) |
 | Supressão de auto-commit por turno | `session_id` | `realBackend.ts` (`suppressAutoCommit`) |
-| Persistência do store | `writeFileSync` síncrono (tmp + rename) | `json-store.ts:244` |
+| Persistência do store | `writeFileSync` síncrono (tmp + rename) | `json-store.ts` |
 
 Duas consequências:
 
 1. **Dois itens do mesmo run em paralelo não colidem em nenhum desses recursos.**
-   Cada um spawna seu Pi, com seu cwd (a raiz do projeto, compartilhada — ver §4),
-   seu diretório de sessão e seu diretório de aprovações.
-2. **O store é seguro sob concorrência de I/O** porque o Node é single-threaded e
-   `persist()` é síncrono: não existe janela em que dois `updateBatchRunItem`
+   Cada um spawna seu Pi, com seu cwd (a raiz do projeto, compartilhada — §4), seu
+   diretório de sessão e seu diretório de aprovações.
+2. **O store é seguro sob concorrência de I/O**: o Node é single-thread e
+   `persist()` é síncrono, então não existe janela em que dois `updateBatchRunItem`
    intercalem uma escrita parcial. O cuidado necessário é outro — read-modify-write
-   *atravessando `await`* (§4.3).
+   *atravessando `await`* (§4.2 e §4.3).
 
-**Achado colateral:** a spec (§5.5 de `feature-f6-automacoes.md`) declara a
-invariante "1 run em execução por projeto (demais em fila FIFO)", mas **isso não
-está implementado**. `startBatchRun` chama `void executeBatchRun(runId)` direto
-(`realBackend.ts:2738`), e `resumeBatchRun` também. Ou seja: o runner **já é
-reentrante hoje** — dois runs disparados em sequência correm concorrentemente,
-sem fila. Isso é ao mesmo tempo uma boa notícia (a concorrência entre sessões já
-acontece em produção e não quebra o Pi) e um bug de conformidade com a spec que
-esta mudança é a hora certa de resolver: ou a fila FIFO é implementada, ou a
-invariante é reescrita em termos do novo parâmetro.
+**Achado colateral, que virou decisão:** a spec declarava a invariante "1 run em
+execução por projeto (demais em fila FIFO)", mas isso **nunca foi implementado** —
+`startBatchRun` e `resumeBatchRun` sempre chamaram `executeBatchRun` direto, sem
+fila. O runner já era reentrante: dois runs disparados em sequência corriam
+concorrentemente. Boa notícia (a concorrência entre sessões já rodava em produção
+sem quebrar o Pi) e não-conformidade com a spec ao mesmo tempo. Resolução: a spec
+foi corrigida para descrever a realidade e o novo parâmetro; a fila FIFO **não** foi
+implementada (§7).
 
 ---
 
-## 3. O que quebra com concorrência (os cinco pontos)
+## 3. Os cinco pontos de acoplamento (e como cada um foi resolvido)
 
-### 3.1 `batchActiveSession` é 1:1 com o run
+### 3.1 `batchActiveSession` era 1:1 com o run
 
-```ts
-const batchActiveSession = new Map<string, string>(); // run_id → sessão do item corrente
-```
-`realBackend.ts:1168`
+Era `run_id → session_id`. Com N itens correndo, um run tem N sessões vivas.
+**Feito:** a chave passou a ser a sessão — `session_id → { runId, itemId }`
+(`realBackend.ts:1213`). Quem chega pelo caminho de eventos tem em mãos o
+`session_id`, que agora basta para achar o item exato.
 
-Com N itens correndo, um run tem N sessões ativas. **Correção:** inverter a chave
-para `session_id → { runId, itemId }`. Isso resolve simultaneamente o próximo ponto.
-
-### 3.2 O listener de gates adivinha o item pelo status
+### 3.2 O listener de gates adivinhava o item pelo status
 
 ```ts
 const current = store.listBatchRunItems(runId).find((i) => i.status === 'running');
 ```
-`realBackend.ts:2924`
 
-Com paralelismo, `find` devolve um item arbitrário entre os N em execução — o gate
-de `laudo-07.pdf` marcaria `laudo-03.pdf` como `waiting_approval`. Auditoria errada,
-que é o pior tipo de erro num sistema pericial. **Correção:** o mapa invertido de
-§3.1 dá o item exato a partir de `e.session_id`.
+Com paralelismo, `find` devolveria um item arbitrário entre os N em execução: o gate
+de `laudo-07.pdf` marcaria `laudo-03.pdf` como `waiting_approval`. Auditoria errada
+— o pior tipo de defeito num sistema pericial, e **já alcançável antes** desta
+feature, com dois runs simultâneos.
+
+**Feito:** o listener resolve o item pelo mapa de §3.1 (`realBackend.ts:3049`), e
+audita cada gate individualmente.
 
 ### 3.3 Semântica de `waiting_approval` no run
 
-Hoje: gate → item **e run** em `waiting_approval`; como a execução é serial, o lote
-inteiro espera. Com paralelismo isso vira uma decisão de produto explícita:
+Antes: gate → item **e run** em `waiting_approval`; sendo serial, o lote inteiro
+esperava. **Feito (opção "item bloqueia, lote continua"):** o item vai a
+`waiting_approval` e segura seu worker até a decisão; os outros seguem. O run só
+muda de status quando **todo item vivo está travado num gate** — o texto que o
+`BatchRunStatus` já descrevia ("≥1 item pendente de gate e nenhum item executável
+restante") e que a simplificação serial da Fase 1 tinha aproximado. Ou seja: o
+paralelismo devolveu à feature o comportamento que a spec original pedia.
 
-- **Item bloqueia, lote continua** (recomendado): o item fica em `waiting_approval`
-  e ocupa um slot do pool até a decisão; os outros workers seguem. O run só entra
-  em `waiting_approval` quando **não há mais item executável** — exatamente o texto
-  da spec original (§4, `BatchRunStatus`), que a implementação serial simplificou.
-  Ou seja: **paralelismo devolve à feature o comportamento que a spec já descrevia.**
-- **Alternativa conservadora:** o primeiro gate drena o pool e para o lote. Mais
-  previsível, muito mais lento; só faz sentido se gates forem frequentes.
+O critério mora em `isBatchRunBlocked` (`batchPool.ts:56`) e **não olha a fila de
+pendentes**, de propósito: um worker nunca fica ocioso com fila cheia — ou está
+processando, ou já saiu porque a fila acabou. Logo "todo item vivo gatado" já
+significa que ninguém pegará trabalho novo, mesmo havendo pendentes. Esse detalhe
+preserva exatamente o caso serial (1 worker gatado = lote parado).
 
-Consequência operacional: com o pool cheio de itens travados em gate, o run
-estaciona sem terminar. Precisa de um contador de slots ocupados por gate e da
-mesma notificação já existente (`notifyRoutine(..., 'waiting_approval')`).
+A notificação do SO (só runs agendados, `shouldNotifyRun`) dispara na transição para
+`waiting_approval` — isto é, quando o lote de fato não anda mais sozinho, e não a
+cada gate: com paralelismo, um gate isolado não impede o resto de progredir.
 
 ### 3.4 Auto-commit por arquivo (`git_granularity: 'per_file'`)
 
-`realBackend.ts:1363` chama `autoCommitBatch` ao fim de cada item.
-`autoCommitBatch` (`realBackend.ts:704`) faz `git status` → `changedFiles` →
-`commitProjectTree`, tudo `async` sobre a **mesma árvore de trabalho**. Dois itens
-terminando juntos produzem: `index.lock` ocupado (erro do Git), ou pior, um commit
-capturando o arquivo de saída do outro item — mensagem de commit mentindo sobre o
-que mudou. Numa trilha pericial, isso é grave.
+`autoCommitBatch` faz `getGitState` → `changedFiles` → montar mensagem →
+`commitProjectTree`, tudo `async` sobre a **mesma árvore**. Já existia uma fila
+serializando *o commit* (`gitCommitQueue`), mas não a leitura que monta a mensagem:
+dois itens terminando juntos enxergariam ambos os arquivos, o primeiro commit
+levaria tudo e a mensagem do segundo descreveria arquivos que já foram — commit
+mentindo sobre o próprio conteúdo, pior que o erro de `index.lock` que a fila
+evitava.
 
-**Correção:** mutex por projeto em volta de qualquer operação de commit
-(fila de promessas de um slot só). O commit continua correto; o custo é que
-`per_file` serializa os finais de item — o que é aceitável, porque o commit dura
-milissegundos e a inferência dura dezenas de segundos.
+**Feito:** `withProjectLock` (`realBackend.ts:666`) serializa a **seção crítica
+inteira**, aplicado a `autoCommitBatch` e a `autoCommitTurn`. Custo: `per_file`
+serializa os finais de item — irrelevante, porque o commit dura milissegundos e a
+inferência dezenas de segundos.
 
 ### 3.5 Parada e retomada
 
-`stopBatchRun` interrompe **uma** sessão (`activeStops.get(sid)`). Com N ativas,
-precisa interromper todas as sessões do run. A garantia de "< 1 s" da spec se
-mantém: os kills são paralelos. A volta do item a `pending` (para reexecução limpa
-na retomada) já está certa e continua valendo por item.
+`stopBatchRun` interrompia **uma** sessão. **Feito:** interrompe todas as sessões do
+run; os kills disparam juntos, então a garantia de "< 1 s" da spec não depende de
+quantos itens estavam correndo. Cada item interrompido volta a `pending` para
+reexecução limpa (comportamento que já existia, agora por item).
 
 ---
 
-## 4. Recursos compartilhados que precisam de cuidado
+## 4. Recursos compartilhados
 
 ### 4.1 Ponte local do PLEIADES Server (bug real, independente de F6)
 
-```ts
-async function ensurePleiadesServerBridge(): Promise<string> {
-  if (pleiadesBridgeServer && pleiadesBridgeUrl) return pleiadesBridgeUrl;
-  pleiadesBridgeServer = createServer(...);
-  await new Promise(...listen...);
-```
-`piHarness.ts:789`
+`ensurePleiadesServerBridge` não deduplicava chamada em voo: duas sessões iniciando
+juntas na rota `pleiades_server` entravam ambas no caminho de criação, subiam **dois**
+servidores e o primeiro vazava ouvindo sem referência.
 
-Não há deduplicação de chamada em voo. Duas sessões iniciando ao mesmo tempo na
-rota `pleiades_server` entram as duas no `if`, criam **dois** servidores, e o
-primeiro vaza (fica ouvindo, sem referência). Hoje isso já é alcançável (§2,
-runs concorrentes); com paralelismo vira o caso comum. **Correção:** memoizar a
-promessa (o mesmo padrão de `probeInFlight` que o `PiHarness` já usa em
-`piHarness.ts:112` — a solução está no próprio arquivo).
+**Feito:** promessa de partida memoizada (`piHarness.ts:797`), o mesmo padrão do
+`probeInFlight` que o próprio arquivo já usava — com limpeza em caso de falha, para
+que um erro transitório não fique memoizado.
 
 ### 4.2 `models.json` do Pi
 
-`ensurePleiadesServerProvider` (`piHarness.ts:741`) lê, muta e reescreve
-`~/.pi/models.json` atravessando `await`. Todos os itens de um run usam o mesmo
-modelo e a mesma rota, então o conteúdo escrito é idêntico e o guard
-`if (current === next) return` absorve a maior parte da corrida. Risco baixo,
-mas a serialização junto com §4.1 (mesma promessa memoizada) fecha o buraco.
+`ensurePleiadesServerProvider` lê, muta e reescreve `~/.pi/models.json` atravessando
+`await`. Todos os itens de um run usam a mesma rota e o mesmo modelo, então o
+conteúdo escrito é idêntico e o guard `if (current === next) return` absorve a
+corrida. Com a partida da ponte agora serializada (§4.1), a janela restante é
+inofensiva. **Não foi alterado** — registrado aqui para quem revisitar.
 
 ### 4.3 Registro automático de fontes tabulares (F4)
 
-`autoRegisterWorkspaceData` (`realBackend.ts:556`) faz read-modify-write da lista
-de fontes do projeto atravessando `await`, e `registerView` grava no **arquivo
-DuckDB do projeto** — que é single-writer. Dois itens mencionando planilhas ao
-mesmo tempo podem duplicar registro ou colidir no catálogo.
+`autoRegisterWorkspaceData` faz read-modify-write da lista de fontes do projeto
+atravessando `await`, e `registerView` grava no arquivo DuckDB do projeto, que é
+single-writer. Em batch cada item cita um arquivo distinto e a maioria das rotinas
+opera sobre PDF/XML/TXT, então a exposição é pequena — mas a correção é barata.
 
-Em batch, cada item menciona um arquivo distinto, e a maioria das rotinas opera
-sobre PDF/XML/TXT (não tabular), então a exposição é pequena. Ainda assim, a
-correção é barata: mutex por projeto em volta de `autoRegisterWorkspaceData` (o
-mesmo mecanismo de §3.4).
+**Feito:** a função roda sob `withProjectLock`.
 
 ### 4.4 Custo de processo e memória
 
-Cada item = um subprocesso do Pi. O próprio código anota que o binário tem ~200 MB
-(`piHarness.ts:70`). Quatro itens simultâneos são quatro desses, mais o Electron.
-É o argumento mais forte para um **teto baixo e visível** no parâmetro (sugestão:
-1–8, padrão 1) em vez de um campo numérico livre.
+Cada item é um subprocesso do Pi (binário de ~200 MB). Quatro simultâneos são quatro
+desses, mais o Electron. É a razão do **teto 8** e de a UI oferecer apenas 1/2/4/8 em
+vez de campo numérico livre.
 
 ### 4.5 Rate limit e ordem de escrita
 
-- Provedores autenticados devolvem 429 sob paralelismo; a falha hoje vira item
-  `failed` com a mensagem do erro. Aceitável no MVP (o usuário baixa o paralelismo),
-  mas é a razão de o padrão ser 1 e de a tela de confirmação declarar o valor.
-- No modo "saída em arquivo", cada item escreve um caminho distinto derivado do
-  nome de entrada (`batchOutputPath`) — **sem colisão por construção**.
+- 429 de provedor vira item `failed` com a mensagem do erro; o lote continua. Sem
+  backoff automático no escopo desta fase (§7) — o usuário reduz o paralelismo.
+- No modo "saída em arquivo", cada item escreve um caminho derivado do nome de
+  entrada (`batchOutputPath`): **sem colisão por construção**.
 
 ---
 
-## 5. Desenho proposto
+## 5. Como ficou
 
-### 5.1 Onde mora o parâmetro
+### 5.1 O parâmetro
 
-Recomendação: **na `Routine`**, não no disparo.
-
-Justificativa: a rota de inferência, o modelo e a granularidade de commit já são
-propriedades da rotina — é a rotina que sabe se sua carga tolera paralelismo (rota
-local com um modelo pequeno tolera menos que um provedor de API). Além disso,
-manter no disparo obrigaria o usuário a redecidir a cada execução, contra o
-espírito de "a rotina diz o quê".
+Mora na **`Routine`** — como a rota, o modelo e a granularidade de commit. É a rotina
+que sabe se sua carga tolera paralelismo, e mantê-lo no disparo obrigaria a
+redecidir a cada execução, contra o espírito de "a rotina diz o quê".
 
 ```ts
-export const Routine = z.object({
-  // …
-  /**
-   * Quantos itens do lote correm simultaneamente. 1 = execução serial (padrão,
-   * comportamento histórico). Teto de MAX_ROUTINE_CONCURRENCY, aplicado no runner —
-   * não só na UI (§5.4).
-   */
-  max_concurrency: z.number().int().min(1).max(8).default(1),
-});
+export const MAX_ROUTINE_CONCURRENCY = 8;
+export const ROUTINE_CONCURRENCY_CHOICES = [1, 2, 4, 8] as const;
+
+max_concurrency: z.number().int().min(1).max(MAX_ROUTINE_CONCURRENCY).default(1).catch(1),
 ```
 
-Campo opcional com `.default(1)` ⇒ **rotinas já gravadas continuam válidas e
-seriais**, sem migração de dados (mesmo padrão adotado quando `git_granularity`
-entrou — ver o `?? 'end_of_run'` defensivo em `realBackend.ts:1363`).
+- `.default(1)`: rotina gravada antes do campo continua **serial**, sem migração.
+- `.catch(1)`: valor fora da faixa num pacote importado (F17) degrada a rotina para
+  serial em vez de invalidá-la — o import faz `safeParse` e **descarta** o que não
+  valida, e perder a rotina seria pior que perder o paralelismo. Falha sempre para o
+  lado mais lento e mais barato.
+- `effectiveConcurrency(value)` é a **única porta** pela qual runner e UI leem o
+  número: trata ausente (as leituras do store não passam por `parse`), fora da faixa
+  e não-numérico. É o que faz o teto valer sem depender do `<select>`.
+- `startBatchRun` aceita `max_concurrency` como override do disparo (usado hoje pelos
+  testes; a UI não expõe — §7).
 
-Complemento útil: permitir **override no disparo** (`options.max_concurrency`)
-para o usuário testar um valor sem editar a rotina. Barato, e a tela de
-confirmação já é o lugar natural para declarar o número efetivo.
+O run **congela** o valor na confirmação (`BatchRun.max_concurrency`): editar a
+rotina depois não muda o ritmo de um run em andamento, mesmo espírito da rota travada.
 
-### 5.2 Runner: pool de workers no lugar do `for`
+### 5.2 Runner
 
-Substituir o laço de `realBackend.ts:1284` por um pool clássico com fila
-compartilhada:
+O corpo do antigo `for` virou `runBatchItem` **sem mudança de lógica** (recorte, não
+reescrita), e o laço virou `runWithConcurrency` (`batchPool.ts`) sobre uma fila
+compartilhada com cursor. `cursor++` não tem `await` entre leitura e incremento e o
+Node é single-thread, então dois workers nunca pegam o mesmo item.
 
-```ts
-const limit = Math.min(Math.max(1, routine.max_concurrency ?? 1), MAX_ROUTINE_CONCURRENCY);
-const queue = store.listBatchRunItems(runId).filter((i) => i.status === 'pending');
-let next = 0;
-const worker = async (): Promise<void> => {
-  while (!batchStopRequests.has(runId)) {
-    const item = queue[next++];
-    if (!item) return;
-    await runBatchItem(runId, item, routine, project, template); // corpo do for atual, extraído
-  }
-};
-await Promise.all(Array.from({ length: limit }, () => worker()));
-```
+**Com `limit === 1` o comportamento é o de sempre, na mesma ordem** — é o que torna o
+padrão seguro e a mudança revisável, e é o primeiro teste do arquivo.
 
-Notas de implementação:
+O pool vive fora do `realBackend` por um motivo prático: lá dentro, testá-lo exigiria
+instanciar Electron, DuckDB e Pi. Fora, a semântica que importa roda em milissegundos.
 
-- `next++` é seguro: single-thread, sem `await` entre a leitura e o incremento.
-- O corpo do `for` atual vira `runBatchItem` **sem mudança de lógica** — é
-  recorte, não reescrita. Só a chamada de `autoCommitBatch` em modo `per_file`
-  passa pelo mutex do projeto.
-- Com `limit === 1` o comportamento é **byte a byte o de hoje**, incluindo a ordem
-  dos itens. Isso é o que torna o padrão seguro e a mudança revisável.
-- A agregação final (contagens, commit `end_of_run`, sessão-resumo, auditoria,
-  notificação) não muda: roda depois do `Promise.all`.
+### 5.3 Serialização por projeto
 
-### 5.3 Mutex por projeto
+`withProjectLock(projectId, fn)`: fila de promessas de um slot, que **nunca rejeita**
+(um erro dentro da seção crítica não pode travar o projeto para quem vem depois).
+Aplicada a `autoCommitTurn`, `autoCommitBatch` e `autoRegisterWorkspaceData`.
 
-Um utilitário de ~10 linhas (fila de promessas), aplicado a: `autoCommitBatch`,
-`autoCommitTurn` e `autoRegisterWorkspaceData`. Chave: `project_id`.
+### 5.4 Invariantes de segurança
 
-### 5.4 Invariantes de segurança (nenhuma se perde)
+Confronto item a item com §5 da spec:
 
-Confronto item a item com §5 da spec de F6:
-
-1. **Nunca amplia permissão** — intacto: cada item continua criando sessão com
-   `inference_route`/`model` da rotina e passando pelos mesmos gates. Paralelismo
-   não toca em política; muda só *quantos* itens esperam ao mesmo tempo.
+1. **Nunca amplia permissão** — intacto: cada item cria sessão com a rota e o modelo
+   da rotina e passa pelos mesmos gates. Paralelismo não toca em política; muda só
+   quantos itens esperam ao mesmo tempo.
 2. **Rota travada na criação** — intacto.
-3. **Toda execução é auditável** — intacto, e §3.2 *melhora* a auditoria (hoje um
-   gate concorrente já marcaria o item errado se dois runs corressem juntos).
-4. **Confirmação com estimativa obrigatória** — precisa ganhar uma linha: a tela
-   de confirmação passa a declarar "N arquivos · até K simultâneos". O usuário
-   autoriza o alcance *e o ritmo*.
-5. **Concorrência 1 item por run** — é justamente a invariante que muda, e ela
-   deve ser **reescrita**, não removida: "até `max_concurrency` itens por run,
-   declarado na confirmação e limitado a `MAX_ROUTINE_CONCURRENCY`". O teto tem de
-   ser aplicado no runner, não só no `<select>` — um valor vindo de projeto
-   importado (F17) não passa pela UI.
+3. **Toda execução é auditável** — intacto, e §3.2 *melhorou* a auditoria: o gate
+   agora marca o item que de fato o gerou. A trilha do disparo passou a registrar
+   também o ritmo autorizado ("até N simultâneos").
+4. **Confirmação com estimativa obrigatória** — a tela declara o paralelismo junto
+   com o alcance: o clique autoriza N arquivos **e** o ritmo.
+5. **Concorrência** — invariante reescrita na spec (§5.5): "1 item por run" virou
+   "até `max_concurrency`, declarado e limitado".
 6. **Entradas restritas ao workspace** — intacto.
 
 ### 5.5 UI
 
-- **Editor de rotina:** um `<select>` ao lado de "Commit automático (Git)"
-  (`RoutinesPanel.tsx:553`) — "Execução: 1 arquivo por vez (padrão) / 2 / 4 / 8
-  simultâneos", com nota curta sobre consumo e rate limit.
-- **Confirmação do disparo:** acrescentar `· até K simultâneos` à linha de
-  estimativa (`RoutinesPanel.tsx:735`).
-- **Detalhe do run:** a lista de itens já mostra status por item; com paralelismo
-  aparecem vários `running` ao mesmo tempo — nada a mudar além de conferir que o
-  contador de progresso conta concluídos, não "o item atual".
+- **Editor de rotina:** seletor "Execução" (1 / 2 / 4 / 8), com nota sobre consumo e
+  rate limit que só aparece quando o valor é > 1.
+- **Confirmação do disparo:** `· até N simultâneos` na linha de estimativa.
+- **Lista de rotinas e detalhe do run:** exibem o paralelismo quando > 1; o texto de
+  `waiting_approval` foi reescrito para a semântica nova; o toast de parada fala no
+  plural quando há vários itens em voo.
+- **Runner mock (preview web):** ganhou o mesmo pool — senão a opção apareceria na UI
+  do preview sem fazer nada.
 
 ---
 
-## 6. Plano de implementação sugerido
+## 6. Testes
 
-1. **Pré-requisitos (valem sozinhos, mesmo sem paralelismo):**
-   memoizar `ensurePleiadesServerBridge` (§4.1); inverter `batchActiveSession` para
-   `session_id → {runId, itemId}` e corrigir o listener de gates (§3.1–3.2); mutex
-   por projeto no Git (§3.4).
-2. **Contrato:** `max_concurrency` na `Routine` + `MAX_ROUTINE_CONCURRENCY` nos
-   contratos; teste de retrocompatibilidade (rotina sem o campo ⇒ 1).
-3. **Runner:** extrair `runBatchItem`, trocar o `for` pelo pool, ajustar
-   `stopBatchRun` para interromper todas as sessões do run (§3.5).
-4. **`waiting_approval`:** run só entra no estado quando nenhum item é executável
-   (§3.3).
-5. **UI:** editor + confirmação (§5.5).
-6. **Fila FIFO por projeto** (§2), ou correção da spec — decisão de produto.
+23 testes novos, suíte total em 420 (de 397).
 
-### Testes
+- `main/batchPool.test.ts` (12): **limite 1 = ordem original, um por vez** (o teste
+  que mais importa); teto de itens em voo respeitado com 8 itens e limite 4; nenhum
+  item pego duas vezes com 50 itens e 8 workers; `shouldStop` interrompe a pegada;
+  limite inválido degrada para serial; predicado de bloqueio nos quatro casos
+  (incluindo "caso serial preservado").
+- `shared/batchConcurrency.test.ts` (6, ponta a ponta no runner do preview): rotina
+  sem o campo roda serial e na ordem; 8 itens com limite 4 concluem sem passar do
+  teto e geram 8 conversas distintas; lote paralelo termina antes do serial; o
+  paralelismo do run é congelado no disparo; parar devolve os itens à fila e deixa o
+  run retomável; teto aplicado a valor que não passou pela UI.
+- `contracts/src/batch.test.ts` (5): `effectiveConcurrency` com ausente/fora da
+  faixa/quebrado; rotina sem o campo nasce serial; valor absurdo em pacote importado
+  degrada em vez de invalidar a rotina.
 
-O repositório tem Vitest configurado e testes que exercitam o backend com o Pi
-mockado (`piHarness.*.test.ts`, `routineNotifications.test.ts`,
-`contracts/src/batch.test.ts`). Cobertura mínima nova:
+Os testes de concorrência foram verificados por mutação (forçar `limit = 1` no runner
+mock derruba 3 deles) — não passam à toa.
 
-- `max_concurrency: 1` ⇒ ordem de execução idêntica à atual (teste de regressão do
-  padrão, o mais importante de todos).
-- `max_concurrency: 4` sobre 8 itens ⇒ no máximo 4 sessões ativas simultâneas
-  (contador incrementado/decrementado no mock) e os 8 itens concluídos.
-- Gate em um item com 4 correndo ⇒ **aquele** item vai a `waiting_approval`, os
-  demais concluem (o teste que fixa §3.2).
-- `stopBatchRun` com 4 ativos ⇒ todos os 4 voltam a `pending`, run em `paused`.
-- `git_granularity: 'per_file'` com 4 ativos ⇒ commits serializados, um por item.
+**Lacuna conhecida:** a correção do gate (§3.2) não tem teste automatizado, porque
+`realBackend` não é instanciável sob vitest hoje (Electron, DuckDB, Pi no import).
+Cobri-la exigiria fabricar esses módulos — trabalho que vale por si, e que renderia
+teste também para o auto-commit sob concorrência (§3.4).
 
 ---
 
-## 7. Recomendação
+## 7. O que deliberadamente ficou de fora
 
-Implementar, com estas escolhas:
+- **Fila FIFO de runs por projeto.** Continua não existindo (§2). Implementá-la
+  agora mudaria comportamento que ninguém pediu e que já roda assim há tempo. Efeito
+  colateral a saber: o paralelismo total de um projeto é a **soma** dos runs ativos,
+  não `max_concurrency`.
+- **Backoff automático em 429.** O item falha com a mensagem do provedor e o lote
+  segue; a resposta é reduzir o paralelismo. Backoff/retry pede telemetria real de
+  erro para não virar mascaramento.
+- **Override de paralelismo na UI do disparo.** O backend aceita
+  (`options.max_concurrency`); a tela não expõe, para não multiplicar decisões no
+  fluxo de 3 passos. É uma linha de UI quando alguém quiser.
+- **Paralelismo em conversa avulsa ou por turno.** Fora de escopo: isto é sobre
+  lotes.
 
-- **Padrão 1**, teto 8, valores oferecidos na UI: 1, 2, 4, 8.
-- Parâmetro **na rotina**, com override opcional no disparo.
-- **Fazer os pré-requisitos (§6.1) primeiro e em separado** — são correções de
-  bugs que existem hoje (a ponte duplicada e o gate marcando o item errado já são
-  alcançáveis com dois runs simultâneos, §2), e revisá-las junto com o pool
-  misturaria correção com feature.
-- Não mexer no `PiHarness`: o isolamento por sessão dele já é suficiente.
+---
 
-O risco residual, depois disso, é **operacional, não estrutural**: rate limit do
-provedor e memória da máquina. Ambos ficam sob controle do usuário — que escolhe o
-número, vê o número na confirmação e pode parar o lote a qualquer momento.
+## 8. Desenho → implementação: o que mudou
+
+- **`queueExhausted` saiu do critério de bloqueio.** O desenho original condicionava
+  `waiting_approval` a "fila vazia + todos gatados". Ao revisar o caso serial ficou
+  claro que isso *regrediria* a Fase 1: com 1 worker gatado e itens ainda na fila, o
+  lote está parado, mas o critério diria "rodando". Como um worker nunca fica ocioso
+  com fila cheia, "todos os vivos gatados" já é condição suficiente — e o predicado
+  ficou mais simples do que o desenhado.
+- **A reavaliação de status acontece ao fim de *todo* item**, não só dos que estavam
+  gatados: o último worker livre a terminar é justamente quem deixa o lote sem saída.
+- **O mutex acabou maior que "em volta do commit".** A fila que já existia protegia
+  só o commit; o problema real era a leitura que monta a mensagem (§3.4), então a
+  seção crítica inteira entrou no lock.
+- **O pool virou módulo próprio** (`batchPool.ts`) em vez de ficar embutido no
+  `realBackend`, para ser testável sem Electron.
+- **O runner mock também foi paralelizado** — não estava no plano, mas sem isso a
+  opção apareceria na UI do preview web sem efeito.
+
+---
+
+## Apêndice — como conferir na mão
+
+1. Criar uma rotina com saída em arquivo sobre uma pasta com ~8 arquivos.
+2. Rodar com "1 arquivo por vez" e cronometrar; a lista mostra um item `executando…`
+   de cada vez.
+3. Editar a rotina para "4 arquivos simultaneamente" e rodar de novo (com
+   `on_existing: overwrite`, ou apagando as saídas): a confirmação passa a declarar
+   "até 4 simultâneos", quatro itens ficam `executando…` juntos e o lote termina em
+   cerca de um quarto do tempo.
+4. Com o lote correndo, **Parar**: todos os itens em voo voltam para a fila e o run
+   fica `paused`, retomável.

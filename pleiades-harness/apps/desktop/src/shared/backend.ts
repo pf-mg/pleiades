@@ -20,6 +20,7 @@ import {
   type ChatMessage,
   type FileMention,
   continuationTitle,
+  effectiveConcurrency,
   resolveBatchInputFiles,
   type Routine,
   type SaveRoutineInput,
@@ -214,6 +215,7 @@ export function createBackend(): Backend {
 
   /* ── F6 — runner mock de rotinas em batch (serial; 1 sessão por item) ─────── */
   const batchStopRequests = new Set<string>();
+  /** Sessão de item em execução → run (chave é a sessão: um run paralelo tem várias). */
   const batchActiveSession = new Map<string, string>();
   const scheduleTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
@@ -245,9 +247,12 @@ export function createBackend(): Backend {
         ? store.listPromptTemplates().find((t) => t.template_id === (routine.action as { template_id: string }).template_id) ?? null
         : null;
 
-    for (const item of store.listBatchRunItems(runId)) {
-      if (item.status !== 'pending') continue;
-      if (batchStopRequests.has(runId)) break;
+    // Espelha o pool do backend real (realBackend.ts): o preview precisa mostrar o mesmo
+    // comportamento que o parâmetro promete, senão a opção aparece na UI e não faz nada.
+    const limit = effectiveConcurrency(run.max_concurrency);
+    const queue = store.listBatchRunItems(runId).filter((i) => i.status === 'pending');
+    let cursor = 0;
+    const runOne = async (item: BatchRunItem): Promise<void> => {
       const fileName = item.input_ref.split(/[/\\]/).pop() ?? item.input_ref;
       const session = store.createSession({
         title: `Rotina "${routine.name}" · ${fileName}`,
@@ -268,7 +273,7 @@ export function createBackend(): Backend {
         tool_call_ids: [],
         diff_proposal_id: null,
       });
-      batchActiveSession.set(runId, session.session_id);
+      batchActiveSession.set(session.session_id, runId);
       try {
         // Resposta determinística (mesmo espírito do resumo de transição mockado, F5):
         // o caminho agêntico simulado do adapter pausa em gates de aprovação, o que não
@@ -276,7 +281,7 @@ export function createBackend(): Backend {
         await new Promise((r) => setTimeout(r, 1200 + Math.random() * 800));
         if (batchStopRequests.has(runId)) {
           store.updateBatchRunItem(runId, item.item_id, { status: 'pending', session_id: null, summary: '' });
-          break;
+          return;
         }
         const reply =
           `**Categoria:** ofício\n\n**Justificativa:** o documento \`${item.input_ref}\` tem estrutura de ` +
@@ -314,9 +319,18 @@ export function createBackend(): Backend {
       } catch (err) {
         store.updateBatchRunItem(runId, item.item_id, { status: 'failed', error: (err as Error).message });
       } finally {
-        batchActiveSession.delete(runId);
+        batchActiveSession.delete(session.session_id);
       }
-    }
+    };
+    const worker = async (): Promise<void> => {
+      for (;;) {
+        if (batchStopRequests.has(runId)) return;
+        const item = queue[cursor++];
+        if (!item) return;
+        await runOne(item);
+      }
+    };
+    await Promise.all(Array.from({ length: limit }, () => worker()));
 
     if (batchStopRequests.has(runId)) {
       batchStopRequests.delete(runId);
@@ -1093,6 +1107,7 @@ export function createBackend(): Backend {
           input,
           schedule,
           items_total: files.length,
+          max_concurrency: effectiveConcurrency(options?.max_concurrency ?? routine.max_concurrency),
           status: immediate ? 'running' : 'scheduled',
           created_at: now,
           started_at: immediate ? now : null,
@@ -1137,8 +1152,9 @@ export function createBackend(): Backend {
         return;
       }
       batchStopRequests.add(runId);
-      const sid = batchActiveSession.get(runId);
-      if (sid) adapter.stop(sid);
+      for (const [sid, activeRunId] of batchActiveSession) {
+        if (activeRunId === runId) adapter.stop(sid);
+      }
     },
     async resumeBatchRun(runId: string): Promise<BatchRun> {
       const run = store.getBatchRun(runId);

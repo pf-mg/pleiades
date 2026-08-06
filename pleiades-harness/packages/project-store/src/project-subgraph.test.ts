@@ -112,6 +112,7 @@ function seedProject(store: JsonStore, name: string) {
     input: { kind: 'files', relative_paths: ['a.pdf'] },
     schedule: { kind: 'now' },
     items_total: 1,
+    max_concurrency: 1,
     status: 'succeeded',
     created_at: new Date().toISOString(),
     started_at: null,

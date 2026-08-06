@@ -202,13 +202,18 @@ export const BatchRunItem = z.object({
 4. **Confirmação com estimativa é obrigatória** antes de criar qualquer run
    (imediato ou agendado): N itens, ação, rota, modelo, projeto. É o momento em
    que o usuário autoriza o alcance do batch — não há disparo "silencioso".
-5. **Concorrência 1 item por run; 1 run em execução por projeto** (demais em
-   fila FIFO). Botão **Parar** interrompe em < 1 s preservando estado
-   (`paused`, retomável do próximo item).
-   - *Nota (2026-08-06):* a fila FIFO por projeto não está implementada — o runner
-     já é reentrante entre runs. Análise de viabilidade de um parâmetro de itens
-     simultâneos por run (padrão 1), com os pontos de acoplamento a corrigir:
-     `feature-f6-paralelismo-de-rotinas.md`.
+5. **Concorrência declarada e limitada** *(revisado em 2026-08-06 — Fase 4)*: cada
+   rotina tem `max_concurrency` (padrão **1**, teto `MAX_ROUTINE_CONCURRENCY` = 8),
+   congelado no run ao confirmar o disparo e aplicado no runner (não só na UI). A
+   tela de confirmação declara o ritmo junto com o alcance: é isso que o clique em
+   Iniciar autoriza. Botão **Parar** interrompe em < 1 s preservando estado
+   (`paused`, retomável), agora interrompendo todos os itens em execução.
+   - *Texto anterior:* "1 item por run; 1 run em execução por projeto (demais em
+     fila FIFO)". A metade "1 item por run" virou o padrão configurável acima. A
+     metade "1 run por projeto" **nunca chegou a ser implementada** — `startBatchRun`
+     sempre disparou `executeBatchRun` direto, sem fila — e segue não implementada:
+     runs simultâneos do mesmo projeto continuam possíveis. Ver
+     `feature-f6-paralelismo-de-rotinas.md` §2 e §7.
 6. Entradas restritas ao workspace do projeto no MVP (pastas externas: Apêndice A).
 
 ## 6. Runner
@@ -248,11 +253,19 @@ export const BatchRunItem = z.object({
    cancela com auditoria, 'ask' fica na lista com "Executar agora"/"Cancelar");
    fila de pendências mínima (§5.1 — gate marca item+run `waiting_approval`;
    decisão na conversa do item retoma o lote).
+   *(Revisado na Fase 4: gate marca o ITEM; o run só vai a `waiting_approval` quando
+   nenhum item vivo pode andar — o texto original do `BatchRunStatus`.)*
 3. **Fase 2 (condicional a demanda real) — Agenda recorrente:** presets
    legíveis (diária/semanal + horário). Só entra se o uso das fases 0–1 mostrar
    necessidade; herda toda a infraestrutura da Fase 1.
 4. **Fase 3 — Qualidade de vida:** notificações do SO ao concluir run agendado,
    relatório de execuções da semana.
+5. **Fase 4 — Paralelismo por rotina** *(implementada em 2026-08-06)*:
+   `max_concurrency` na rotina (padrão 1, teto 8), pool de workers no lugar do laço
+   serial, gate por item em vez de por run, serialização das seções críticas por
+   projeto (Git e registro de fontes) e parada de todos os itens em execução.
+   Desenho, pontos de acoplamento e correções que vieram junto:
+   `feature-f6-paralelismo-de-rotinas.md`.
 
 ## 9. Critérios de aceite
 
@@ -266,8 +279,9 @@ export const BatchRunItem = z.object({
 - Item que exige gate durante run agendado → `waiting_approval`; demais itens
   concluem; ao abrir o app, aprovar retoma e conclui o item; negar cancela com
   auditoria.
-- Batch de 50 arquivos: execução serial, app responsivo, Parar interrompe em
-  < 1 s e o run fica retomável.
+- Batch de 50 arquivos: app responsivo, Parar interrompe em < 1 s e o run fica
+  retomável. Com `max_concurrency: 1` (padrão) a execução é serial e na ordem da
+  fila; com 4, no máximo 4 itens correm ao mesmo tempo e os 50 concluem.
 - Re-disparo sobre a mesma pasta pula os itens já processados com sucesso
   (ou pergunta, conforme configuração).
 
