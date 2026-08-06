@@ -20,11 +20,13 @@ import {
   type ChatMessage,
   type FileMention,
   continuationTitle,
+  effectiveAllowedZones,
   effectiveConcurrency,
   BATCH_RUN_STATUS_LABEL,
   isLiveBatchRun,
   isModeAllowed,
   rebaseRoutineToProject,
+  zoneOf,
   resolveBatchInputFiles,
   type Routine,
   type SaveRoutineInput,
@@ -1085,12 +1087,27 @@ export function createBackend(): Backend {
         }
         patch = rebaseRoutineToProject(input, project.default_inference_policy);
       }
-      // Mesmo gate do backend real: a rota da rotina nunca amplia o sigilo do projeto (nem o
-      // teto da persona) — validado sobre o `patch` já reprojetado. Ver realBackend.saveRoutine.
+      // Mesmo gate do backend real: a rota da rotina nunca amplia o sigilo do PROJETO —
+      // validado sobre o `patch` já reprojetado. Ver realBackend.saveRoutine (inclusive o
+      // porquê de o teto da persona não entrar aqui).
       const requested = patch.inference_route ?? existing?.inference_route ?? project.default_inference_policy;
-      if (!isModeAllowed(requested, [project.secrecy_profile])) {
+      const requestedPath = patch.inference_path ?? (input.routine_id ? existing?.inference_path : null) ?? null;
+      // `openai_compat` exige checagem por ENDPOINT (a custódia é declarada por provedor);
+      // no preview o inventário mock carrega a zona no próprio endpoint.
+      const zones = effectiveAllowedZones([project.secrecy_profile]);
+      const zone =
+        requestedPath === 'openai_compat'
+          ? zoneOf(inventory.list().find((m) => m.model_id === patch.model) ?? { inference_path: 'openai_compat' })
+          : null;
+      const allowed =
+        requestedPath === 'openai_compat'
+          ? zone !== null && zones.includes(zone)
+          : isModeAllowed(requested, [project.secrecy_profile]);
+      if (!allowed) {
         throw new Error(
-          `A rota "${requested}" não é permitida pelo sigilo do projeto. Escolha um modelo compatível.`,
+          requestedPath === 'openai_compat' && zone === null
+            ? 'O servidor OpenAI-compat deste modelo não está utilizável (removido, desabilitado ou suspenso). Escolha outro modelo.'
+            : `A rota "${requested}" não é permitida pelo sigilo do projeto. Escolha um modelo compatível.`,
         );
       }
       const routine = store.saveRoutine(patch, project.default_inference_policy);

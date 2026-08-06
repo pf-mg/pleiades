@@ -30,10 +30,12 @@ import {
   buildBatchItemPrompt,
   buildBatchSummaryTexts,
   buildHandoffPrompt,
+  effectiveAllowedZones,
   effectiveConcurrency,
   globToRegExp,
   isModeAllowed,
   pathForMode,
+  providerForPath,
   type InferenceMode,
   type InferencePath,
   BATCH_RUN_STATUS_LABEL,
@@ -171,7 +173,7 @@ import {
   summarizeFindings,
   wrapUntrustedContent,
 } from './promptInjectionGuard';
-import { PiHarness, augmentedPath, standaloneLegacyRoot, standaloneSessionDir } from './piHarness';
+import { PiHarness, augmentedPath, setOpenAiCompatForwarder, standaloneLegacyRoot, standaloneSessionDir } from './piHarness';
 import { ensureToolsExtension, pruneToolRegistries } from './piToolsShim';
 import { pruneToolApprovals } from './toolApprovals';
 import { dataToolsDir, describeFile, refreshView, registerView } from './analysisEngine';
@@ -1037,7 +1039,11 @@ export function createRealBackend(): Backend {
     const piEligible =
       path === 'pi_provider' ||
       (path === 'local_only' && !providerModel) ||
-      (path === 'pleiades_server' && server.canServe());
+      (path === 'pleiades_server' && server.canServe()) ||
+      // F16 + F6: servidor OpenAI-compat configurado passou a ter provedor no Pi (a ponte
+      // local), então a conversa avulsa também ganha ferramentas e skills nessa rota —
+      // desde que o provedor esteja utilizável agora.
+      (path === 'openai_compat' && providerModel);
     if (piEligible && (await pi.canRunAgentic())) {
       try {
         artifactsBySession.set(sid, []);
@@ -1367,14 +1373,19 @@ export function createRealBackend(): Backend {
     const fileName = item.input_ref.split(/[/\\]/).pop() ?? item.input_ref;
     let session: Session;
     try {
+      // O caminho gravado manda; sem ele (rotina anterior ao campo), deriva do modo. Provedor
+      // sai do caminho, nunca do modo: `openai_compat` e `local_only` compartilham o modo
+      // `local_only` quando o servidor é loopback, e confundir os dois mandaria o modelo de um
+      // servidor configurado para o cliente do Ollama.
+      const itemPath = routine.inference_path ?? pathForRoute(routine.inference_route);
       session = await backend.createSession({
         title: `Rotina "${routine.name}" · ${fileName}`,
         project_id: project.project_id,
         persona_id: routine.action.kind === 'persona_task' ? routine.action.persona_id : null,
         model: routine.model ?? undefined,
-        provider: providerForRoute(routine.inference_route),
+        provider: providerForPath(itemPath),
         inference_policy: routine.inference_route,
-        inference_path: pathForRoute(routine.inference_route),
+        inference_path: itemPath,
       });
     } catch (err) {
       store.updateBatchRunItem(runId, item.item_id, { status: 'failed', error: (err as Error).message });
@@ -1464,6 +1475,40 @@ export function createRealBackend(): Backend {
         ? store.listPromptTemplates().find((t) => t.template_id === (routine.action as { template_id: string }).template_id) ?? null
         : null;
 
+    /**
+     * Invariante §5.2 ("jamais envia dado para fora por mudança ambiental") aplicada ao caso
+     * em que o ambiente PODE mudar: a custódia de um servidor OpenAI-compat é declarada pelo
+     * usuário e pode ser reeditada, e o provedor pode ter sido desabilitado, removido ou
+     * suspenso por troca de certificado entre a criação da rotina e este run — que talvez
+     * seja um run agendado das 02:00. Barrar aqui custa uma checagem; não barrar custa o
+     * lote inteiro saindo por um caminho que ninguém autorizou.
+     */
+    if ((routine.inference_path ?? null) === 'openai_compat') {
+      const zone = providers.zoneForModel(routine.model ?? '');
+      const zones = effectiveAllowedZones([project.secrecy_profile]);
+      if (zone === null || !zones.includes(zone)) {
+        const reason =
+          zone === null
+            ? 'o servidor OpenAI-compat da rotina não está utilizável (removido, desabilitado ou suspenso por troca de certificado)'
+            : `a custódia declarada do servidor ("${zone}") não é mais permitida pelo sigilo do projeto`;
+        store.updateBatchRun(runId, {
+          status: 'cancelled',
+          finished_at: new Date().toISOString(),
+          summary: `Execução não iniciada: ${reason}.`,
+        });
+        store.pushAudit(
+          'routine.run',
+          `Rotina "${routine.name}" NÃO executada: ${reason}`,
+          'warning',
+          { project_id: routine.project_id },
+        );
+        if (shouldNotifyRun(run)) {
+          notifyRoutine(routine.name, { kind: 'finished', failed: 1, summary: `não executada — ${reason}` });
+        }
+        return;
+      }
+    }
+
     // Paralelismo congelado na confirmação do disparo (o usuário autorizou ESTE ritmo);
     // runs criados antes do campo existir caem em 1 pelo `effectiveConcurrency`.
     const limit = effectiveConcurrency(run.max_concurrency);
@@ -1514,13 +1559,14 @@ export function createRealBackend(): Backend {
             ? `template "${template?.title ?? routine.action.template_id}"`
             : 'tarefa de persona';
         const texts = buildBatchSummaryTexts(routine.name, actionLabel, run.input, items, routine.output);
+        const summaryPath = routine.inference_path ?? pathForRoute(routine.inference_route);
         const summarySession = store.createSession({
           title: `Rotina "${routine.name}" — resumo da execução`,
           project_id: project.project_id,
           model: routine.model ?? undefined,
-          provider: providerForRoute(routine.inference_route),
+          provider: providerForPath(summaryPath),
           inference_policy: routine.inference_route,
-          inference_path: pathForRoute(routine.inference_route),
+          inference_path: summaryPath,
         });
         const now = (): string => new Date().toISOString();
         store.appendMessage({
@@ -2802,7 +2848,17 @@ export function createRealBackend(): Backend {
       // tornaria insalvável uma rotina que rodaria em segurança — o editor já oferece só os
       // modelos da interseção, que é onde essa restrição pertence.
       const requested = patch.inference_route ?? existing?.inference_route ?? project.default_inference_policy;
-      if (!isModeAllowed(requested, [project.secrecy_profile])) {
+      const requestedPath = patch.inference_path ?? (input.routine_id ? existing?.inference_path : null) ?? null;
+      // `openai_compat` é o caso em que o MODO não basta: a custódia é declarada por
+      // provedor, então a checagem tem de ser feita no endpoint concreto. Zona indeterminável
+      // (provedor removido, desabilitado ou suspenso por troca de certificado) reprova —
+      // fail-closed, igual ao `isEndpointAllowed`.
+      const zone = requestedPath === 'openai_compat' ? providers.zoneForModel(patch.model ?? '') : null;
+      const allowed =
+        requestedPath === 'openai_compat'
+          ? zone !== null && effectiveAllowedZones([project.secrecy_profile]).includes(zone)
+          : isModeAllowed(requested, [project.secrecy_profile]);
+      if (!allowed) {
         store.pushAudit(
           'routine.save',
           `Rotina "${input.name}" recusada: rota ${requested} excede o sigilo do projeto "${project.name}"`,
@@ -2810,7 +2866,9 @@ export function createRealBackend(): Backend {
           { project_id: project.project_id },
         );
         throw new Error(
-          `A rota "${requested}" não é permitida pelo sigilo do projeto. Escolha um modelo compatível.`,
+          requestedPath === 'openai_compat' && zone === null
+            ? 'O servidor OpenAI-compat deste modelo não está utilizável (removido, desabilitado ou suspenso por troca de certificado). Escolha outro modelo.'
+            : `A rota "${requested}" não é permitida pelo sigilo do projeto. Escolha um modelo compatível.`,
         );
       }
       // Rota travada na criação (§5.2): nasce da política do projeto; trocar exige editar.
@@ -3106,6 +3164,12 @@ export function createRealBackend(): Backend {
     batchRunState.get(runId)?.gatedSessions.add(e.session_id);
     refreshRunGateStatus(runId);
   });
+
+  // Outro lado da ponte local dos provedores OpenAI-compat: o Pi fala com 127.0.0.1 e QUEM
+  // chama o servidor do usuário é o cliente do app — com o certificado fixado (F16 §6.3) e a
+  // chave do cofre. Registrar aqui, e não no `piHarness`, mantém o registro de provedores
+  // como dono único das credenciais e da política.
+  setOpenAiCompatForwarder((providerId, payload) => providers.forwardChatCompletion(providerId, payload));
 
   // Runs agendados que sobreviveram a um fechamento do app.
   armScheduledRunsOnStartup();

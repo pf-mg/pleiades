@@ -1466,6 +1466,24 @@ export function pathForMode(mode: InferenceMode): InferencePath {
 }
 
 /**
+ * Provedor que atende cada rota concreta. Bijeção com `InferencePath` — é o que permite
+ * guardar SÓ o caminho num registro (uma rotina, por exemplo) e reconstruir o provedor da
+ * sessão sem ambiguidade.
+ */
+export function providerForPath(path: InferencePath): ModelProvider {
+  switch (path) {
+    case 'pleiades_server':
+      return 'pleiades_server';
+    case 'pi_provider':
+      return 'pi_authenticated_provider';
+    case 'openai_compat':
+      return 'openai_compatible';
+    case 'local_only':
+      return 'local';
+  }
+}
+
+/**
  * A rota cabe no sigilo permitido? Gate de governança para os pontos que guardam um MODO
  * (rotinas, políticas de projeto) em vez de um endpoint concreto — para modelo concreto,
  * `isEndpointAllowed` continua sendo a checagem certa, porque só o endpoint conhece a
@@ -1486,17 +1504,15 @@ export function isModeAllowed(mode: InferenceMode, profiles: (SecrecyProfile | n
  * assinatura externa também permite rodar local, que é estritamente mais restritivo. Filtrar
  * por igualdade de rota — como a tela fazia até 2026-08-06 — escondia as opções mais seguras.
  *
- * `openai_compat` fica de fora enquanto a `Routine` guardar só o `InferenceMode`: a rota
- * concreta desses endpoints não é reconstruível a partir do modo (ver `pathForMode`), e uma
- * rotina apontando para o servidor errado é pior que uma opção a menos.
+ * Inclui `openai_compat` desde que a rotina guarde o `inference_path` do endpoint (e não
+ * só o `InferenceMode`, que é lossy para essa rota, porque a custódia dela é declarada por
+ * provedor). `isEndpointAllowed` é fail-closed: endpoint sem zona determinável fica de fora.
  */
 export function routineEligibleModels(
   models: ModelEndpoint[],
   profiles: (SecrecyProfile | null | undefined)[],
 ): ModelEndpoint[] {
-  return models.filter(
-    (m) => m.available && m.inference_path !== 'openai_compat' && isEndpointAllowed(m, profiles),
-  );
+  return models.filter((m) => m.available && isEndpointAllowed(m, profiles));
 }
 
 /**
@@ -2278,6 +2294,16 @@ export const Routine = z.object({
   /** Rota de inferência travada na criação (invariante §5.2 da spec). */
   inference_route: InferenceMode,
   /**
+   * Caminho concreto do modelo escolhido. `null` = derivar de `inference_route`
+   * (`pathForMode`), que é o que vale para rotinas gravadas antes deste campo.
+   *
+   * Existe porque `InferenceMode` é lossy para `openai_compat`: a custódia daquela rota é
+   * declarada por provedor, então o modo não diz de QUAL servidor o modelo veio. Sem o
+   * caminho, uma rotina apontando para o vLLM do laboratório rodaria no lugar errado — ou,
+   * como acontecia antes desta correção, sem `--model` nenhum no Pi, no modelo padrão dele.
+   */
+  inference_path: InferencePath.nullable().default(null),
+  /**
    * Granularidade do commit automático quando o projeto tem git_policy auto_on_approval:
    * um commit único ao final da execução, um commit por arquivo processado, ou nenhum.
    */
@@ -2323,7 +2349,10 @@ export function effectiveConcurrency(value: number | null | undefined): number {
  * projeto antigo. Os dois voltam a "padrão do projeto", nunca a um valor mais permissivo.
  */
 export function rebaseRoutineToProject<T extends Partial<Routine>>(patch: T, targetPolicy: InferenceMode): T {
-  return { ...patch, inference_route: targetPolicy, model: null, git_granularity: 'end_of_run' };
+  // `inference_path` cai junto com o modelo: ele aponta para um endpoint CONCRETO (um
+  // servidor OpenAI-compat, por exemplo) que o projeto de destino pode não permitir. Deixá-lo
+  // para trás faria a rotina movida continuar apontando para o servidor do projeto antigo.
+  return { ...patch, inference_route: targetPolicy, inference_path: null, model: null, git_granularity: 'end_of_run' };
 }
 
 /** Patch de criação/edição: nome, projeto e ação são obrigatórios; o resto tem default. */

@@ -119,6 +119,37 @@ export class ProviderRegistry {
     return config ? this.clientFor(config) : null;
   }
 
+  /**
+   * Custódia declarada de um provedor utilizável — `null` quando ele não existe, está
+   * desabilitado ou suspenso. Fail-closed de propósito: quem pergunta (o gate de gravação de
+   * rotina, a checagem antes de um lote) trata `null` como "não pode usar".
+   */
+  zoneForModel(modelId: string): TrustZone | null {
+    const { providerId } = parseModelId(modelId);
+    if (!providerId) return null;
+    return this.serviceable().find((c) => c.id === providerId)?.trustZone ?? null;
+  }
+
+  /**
+   * Encaminha uma chamada de chat para o provedor dono do modelo — é o outro lado da ponte
+   * local que o Pi consome. `null` = provedor não utilizável agora.
+   */
+  async forwardChatCompletion(
+    providerId: string,
+    payload: string,
+  ): Promise<{ status: number; contentType: string; body: string } | null> {
+    const config = this.serviceable().find((c) => c.id === providerId);
+    if (!config) return null;
+    const client = this.clientFor(config);
+    if (!client) return null;
+    try {
+      return await client.chatCompletionRaw(payload);
+    } catch (err) {
+      this.handleFailure(config, err as Error);
+      throw err;
+    }
+  }
+
   /** O id como o servidor remoto o conhece (sem o namespace do provedor). */
   remoteModelId(modelId: string): string {
     return parseModelId(modelId).remoteId;
