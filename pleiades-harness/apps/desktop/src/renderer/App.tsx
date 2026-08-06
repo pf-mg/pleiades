@@ -2,7 +2,7 @@ import { Rail } from './components/Rail';
 import { Sidebar } from './components/Sidebar';
 import { Conversation } from './components/Conversation';
 import { Onboarding } from './components/Onboarding';
-import { ActivityPanel, ModelsPanel, NodePanel, SkillsPanel } from './components/Panels';
+import { NodePanel, SkillsPanel } from './components/Panels';
 import { SettingsPanel } from './components/SettingsPanel';
 import { PromptsPanel } from './components/PromptsPanel';
 import { RoutinesPanel } from './components/RoutinesPanel';
@@ -37,10 +37,8 @@ export function App(): JSX.Element {
       {view === 'assistentes' && <AssistantsPanel />}
       {view === 'prompts' && <PromptsPanel />}
       {view === 'rotinas' && <RoutinesPanel />}
-      {view === 'modelos' && <ModelsPanel />}
       {view === 'nodo' && <NodePanel />}
       {view === 'skills' && <SkillsPanel />}
-      {view === 'atividade' && <ActivityPanel />}
       {view === 'config' && <SettingsPanel />}
       {/* F3 — leitor de wiki: sobrepõe qualquer view, porque é aberto tanto pelo bloco
           📚 Fontes da conversa quanto pela árvore de arquivos e pelas configurações. */}

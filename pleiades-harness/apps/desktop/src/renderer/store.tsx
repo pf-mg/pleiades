@@ -39,7 +39,8 @@ import type {
 } from '@pleiades/contracts';
 import { getClient } from './client';
 
-export type View = 'conversa' | 'assistentes' | 'prompts' | 'rotinas' | 'modelos' | 'nodo' | 'skills' | 'atividade' | 'config';
+// 'nodo' agrega serviços, inventário de modelos e trilha de atividade em abas de uma tela só.
+export type View = 'conversa' | 'assistentes' | 'prompts' | 'rotinas' | 'nodo' | 'skills' | 'config';
 
 /** Texto (+ menções) que um template pediu para inserir na composer da conversa ativa. */
 export interface ComposerInsert {

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
+  Activity,
   Boxes,
   ChevronDown,
   ChevronRight,
@@ -58,8 +59,66 @@ export function PanelHead({ title, desc }: { title: string; desc: string }): JSX
   );
 }
 
+/* ── Nodo (Serviços · Modelos · Atividade) ───────────────────────────────── */
+/**
+ * Os três painéis desta tela são a mesma coisa vista em tempos diferentes — o presente
+ * (o que está no ar), o possível (o que dá para usar) e o passado (o que aconteceu) desta
+ * máquina. Todos são só leitura: o que se configura vive em Configurações. Por isso são
+ * abas de uma tela só, e não três ícones no rail.
+ *
+ * O `desc` troca a cada aba e alimenta o subtítulo do cabeçalho; mantenha cada um em uma
+ * linha (~65 caracteres), senão o conteúdo dança na tela a cada troca de aba.
+ */
+type NodeTab = 'servicos' | 'modelos' | 'atividade';
+
+const NODE_TABS: { id: NodeTab; label: string; desc: string; Icon: typeof Server }[] = [
+  {
+    id: 'servicos',
+    label: 'Serviços',
+    desc: 'Diagnóstico sem terminal — servidor, runtime local e harness Pi.',
+    Icon: Server,
+  },
+  {
+    id: 'modelos',
+    label: 'Modelos',
+    desc: 'Inventário do que está disponível e sob que governança.',
+    Icon: Boxes,
+  },
+  {
+    id: 'atividade',
+    label: 'Atividade',
+    desc: 'Trilha local de eventos de segurança e permissões.',
+    Icon: Activity,
+  },
+];
+
+export function NodePanel(): JSX.Element {
+  const [tab, setTab] = useState<NodeTab>('servicos');
+  const active = NODE_TABS.find((t) => t.id === tab)!;
+
+  return (
+    <div className="panel-view">
+      <div className="pv-inner">
+        <PanelHead title="Nodo" desc={active.desc} />
+
+        <div className="seg" style={{ marginBottom: 12, width: 'fit-content' }}>
+          {NODE_TABS.map(({ id, label, Icon }) => (
+            <button key={id} data-on={tab === id} onClick={() => setTab(id)}>
+              <Icon size={13} /> {label}
+            </button>
+          ))}
+        </div>
+
+        {tab === 'servicos' && <ServicesTab />}
+        {tab === 'modelos' && <ModelsTab />}
+        {tab === 'atividade' && <ActivityTab />}
+      </div>
+    </div>
+  );
+}
+
 /* ── Modelos ─────────────────────────────────────────────────────────────── */
-export function ModelsPanel(): JSX.Element {
+function ModelsTab(): JSX.Element {
   const { models, refreshModels } = useApp();
   const [busy, setBusy] = useState(false);
   const refresh = async (): Promise<void> => {
@@ -102,25 +161,23 @@ export function ModelsPanel(): JSX.Element {
   const others = models.filter((m) => !grouped.has(m.model_id));
   if (others.length > 0) groups.push({ title: 'Outros', items: others });
   return (
-    <div className="panel-view">
-      <div className="pv-inner">
-        <div className="row-between">
-          <PanelHead
-            title="Modelos e governança"
-            desc="Dual whitelist: um modelo só é usado/compartilhado quando permitido localmente e aprovado centralmente. Inventário Ollama é dinâmico."
-          />
-          <button className="btn ghost" onClick={() => void refresh()} disabled={busy}>
-            <RefreshCw size={15} className={busy ? 'spin' : ''} /> Atualizar inventário
-          </button>
-        </div>
-
-        <div className="stack">
-          {groups.map((g, i) => (
-            <ModelGroup key={g.title} title={g.title} items={g.items} first={i === 0} />
-          ))}
-        </div>
+    <>
+      <div className="row-between" style={{ gap: 8, flexWrap: 'wrap', marginBottom: 4 }}>
+        <span style={{ color: 'var(--faint)', fontSize: 12, maxWidth: '64ch' }}>
+          Dual whitelist: um modelo só é usado/compartilhado quando permitido localmente e aprovado
+          centralmente. O inventário do Ollama é dinâmico.
+        </span>
+        <button className="btn ghost" onClick={() => void refresh()} disabled={busy}>
+          <RefreshCw size={15} className={busy ? 'spin' : ''} /> Atualizar inventário
+        </button>
       </div>
-    </div>
+
+      <div className="stack">
+        {groups.map((g, i) => (
+          <ModelGroup key={g.title} title={g.title} items={g.items} first={i === 0} />
+        ))}
+      </div>
+    </>
   );
 }
 
@@ -213,7 +270,7 @@ function GovItem({ m }: { m: ModelEndpoint }): JSX.Element {
   );
 }
 
-/* ── Nodo ────────────────────────────────────────────────────────────────── */
+/* ── Serviços ────────────────────────────────────────────────────────────── */
 const STATE_TEXT: Record<ServiceStatus, string> = {
   active: 'Ativo',
   degraded: 'Degradado',
@@ -224,13 +281,15 @@ const STATE_TEXT: Record<ServiceStatus, string> = {
   blocked: 'Bloqueado',
 };
 
-export function NodePanel(): JSX.Element {
+function ServicesTab(): JSX.Element {
   const { status, refreshStatus } = useApp();
   const [reconnecting, setReconnecting] = useState(false);
   useEffect(() => {
     void refreshStatus();
   }, [refreshStatus]);
-  if (!status) return <div className="panel-view" />;
+  if (!status) {
+    return <p style={{ color: 'var(--faint)', fontSize: 12.5 }}>Consultando o estado dos serviços…</p>;
+  }
   const reconnectServer = async (): Promise<void> => {
     if (reconnecting) return;
     setReconnecting(true);
@@ -265,38 +324,33 @@ export function NodePanel(): JSX.Element {
     { key: 'pi', label: 'Harness Pi (RPC JSONL)', Icon: Cpu, detail: status.pi.detail, state: status.pi.state },
   ];
   return (
-    <div className="panel-view">
-      <div className="pv-inner">
-        <PanelHead title="Estado do nodo" desc="Diagnóstico operacional sem terminal — servidor, runtime local, harness Pi e governança." />
-        <div className="stack">
-          {items.map((it) => (
-            <div className="card raise row-between" key={String(it.key)}>
-              <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
-                <it.Icon size={20} color="var(--muted)" />
-                <div>
-                  <b style={{ fontSize: 14 }}>{it.label}</b>
-                  <div style={{ color: 'var(--muted)', fontSize: 12.5, marginTop: 2 }}>{it.detail}</div>
-                </div>
-              </div>
-              <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
-                {it.recovery && it.onRecover && it.state !== 'active' && (
-                  <button className="btn ghost sm" onClick={it.onRecover} disabled={reconnecting}>
-                    {it.recovery}
-                  </button>
-                )}
-                <span style={{ display: 'inline-flex', gap: 7, alignItems: 'center', fontSize: 12.5 }}>
-                  <StatusDot state={it.state} /> {STATE_TEXT[it.state]}
-                </span>
-              </div>
-            </div>
-          ))}
-          <div className="card" style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-            <KeyRound size={18} color="var(--green)" />
-            <div style={{ fontSize: 12.5, color: 'var(--ink-soft)' }}>
-              <b>node_id</b> <span className="mono">{status.node.node_id}</span> — inferência usa Application
-              API Key (<span className="mono">node_console</span>); Node Token nunca autoriza chat.
+    <div className="stack">
+      {items.map((it) => (
+        <div className="card raise row-between" key={String(it.key)}>
+          <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
+            <it.Icon size={20} color="var(--muted)" />
+            <div>
+              <b style={{ fontSize: 14 }}>{it.label}</b>
+              <div style={{ color: 'var(--muted)', fontSize: 12.5, marginTop: 2 }}>{it.detail}</div>
             </div>
           </div>
+          <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
+            {it.recovery && it.onRecover && it.state !== 'active' && (
+              <button className="btn ghost sm" onClick={it.onRecover} disabled={reconnecting}>
+                {it.recovery}
+              </button>
+            )}
+            <span style={{ display: 'inline-flex', gap: 7, alignItems: 'center', fontSize: 12.5 }}>
+              <StatusDot state={it.state} /> {STATE_TEXT[it.state]}
+            </span>
+          </div>
+        </div>
+      ))}
+      <div className="card" style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+        <KeyRound size={18} color="var(--green)" />
+        <div style={{ fontSize: 12.5, color: 'var(--ink-soft)' }}>
+          <b>node_id</b> <span className="mono">{status.node.node_id}</span> — inferência usa Application
+          API Key (<span className="mono">node_console</span>); Node Token nunca autoriza chat.
         </div>
       </div>
     </div>
@@ -1203,7 +1257,7 @@ function InstallPackageForm({ onClose }: { onClose: () => void }): JSX.Element {
 }
 
 /* ── Atividade ───────────────────────────────────────────────────────────── */
-export function ActivityPanel(): JSX.Element {
+function ActivityTab(): JSX.Element {
   const { audit } = useApp();
   // F13 Fase 3 — trilha filtrável: applets geram eventos com kind "applet_*".
   const [scope, setScope] = useState<'todos' | 'applets'>('todos');
@@ -1215,47 +1269,48 @@ export function ActivityPanel(): JSX.Element {
     return true;
   });
   return (
-    <div className="panel-view">
-      <div className="pv-inner">
-        <PanelHead title="Atividade e auditoria local" desc="Eventos de segurança e permissões. No MVP o conteúdo técnico pode ficar em claro; com redação ativa, payloads sensíveis não são capturados." />
-        <div style={{ display: 'flex', gap: 8, marginBottom: 10, alignItems: 'center' }}>
-          <button className="btn ghost sm" data-on={scope === 'todos'} onClick={() => setScope('todos')}>
-            Tudo
-          </button>
-          <button
-            className="btn ghost sm"
-            data-on={scope === 'applets'}
-            title="Só eventos gerados por applets (abertura, escrita, inferência, negativas)"
-            onClick={() => setScope('applets')}
-          >
-            Applets
-          </button>
-          <input
-            type="text"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Filtrar por texto (ex.: nome do applet, arquivo…)"
-            style={{ flex: 1, maxWidth: 360 }}
-          />
-        </div>
-        <div className="card">
-          <div className="timeline">
-            {filtered.length === 0 && (
-              <p style={{ color: 'var(--faint)', fontSize: 12.5 }}>Nenhum evento para este filtro.</p>
-            )}
-            {filtered.map((e) => (
-              <div className="tl-item" key={e.event_id} data-sev={e.severity}>
-                <span className="tl-dot" />
-                <div className="tl-body">
-                  <b>{e.summary}</b>
-                  <div className="tl-kind">{e.kind}</div>
-                </div>
-                <span className="tl-time">{relativeTime(e.timestamp)}</span>
+    <>
+      <p style={{ color: 'var(--faint)', fontSize: 12, marginBottom: 10, maxWidth: '64ch' }}>
+        No MVP o conteúdo técnico pode ficar em claro; com redação ativa, payloads sensíveis não são
+        capturados.
+      </p>
+      <div style={{ display: 'flex', gap: 8, marginBottom: 10, alignItems: 'center' }}>
+        <button className="btn ghost sm" data-on={scope === 'todos'} onClick={() => setScope('todos')}>
+          Tudo
+        </button>
+        <button
+          className="btn ghost sm"
+          data-on={scope === 'applets'}
+          title="Só eventos gerados por applets (abertura, escrita, inferência, negativas)"
+          onClick={() => setScope('applets')}
+        >
+          Applets
+        </button>
+        <input
+          type="text"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Filtrar por texto (ex.: nome do applet, arquivo…)"
+          style={{ flex: 1, maxWidth: 360 }}
+        />
+      </div>
+      <div className="card">
+        <div className="timeline">
+          {filtered.length === 0 && (
+            <p style={{ color: 'var(--faint)', fontSize: 12.5 }}>Nenhum evento para este filtro.</p>
+          )}
+          {filtered.map((e) => (
+            <div className="tl-item" key={e.event_id} data-sev={e.severity}>
+              <span className="tl-dot" />
+              <div className="tl-body">
+                <b>{e.summary}</b>
+                <div className="tl-kind">{e.kind}</div>
               </div>
-            ))}
-          </div>
+              <span className="tl-time">{relativeTime(e.timestamp)}</span>
+            </div>
+          ))}
         </div>
       </div>
-    </div>
+    </>
   );
 }
