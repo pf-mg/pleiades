@@ -371,9 +371,10 @@ Pi → http://127.0.0.1:<porta>/oc/<providerId>/v1/chat/completions → OpenAiCo
 - Provedor não utilizável (removido, desabilitado, suspenso por certificado trocado) faz a
   ponte responder 503: o turno falha em vez de escorregar por um caminho não autorizado.
 
-Limitação herdada da ponte do PLEIADES Server: quando o Pi pede streaming, a resposta é
-reconstruída como SSE a partir de uma completion não-streaming, e só o texto é repassado —
-`tool_calls` se perdem nesse modo. Vale igualmente para as duas rotas de ponte.
+Quando o Pi pede streaming, a resposta é reconstruída como SSE a partir de uma completion
+não-streaming. A reconstrução preserva texto, `reasoning_content`, `tool_calls` e
+`finish_reason`; assim, o loop agêntico continua e executa a ferramenta indicada pelo modelo.
+Vale igualmente para as duas rotas de ponte.
 
 ## 7. Disponibilidade: "só aparece se estiver ativo"
 
