@@ -212,6 +212,13 @@ export const BatchRunItem = z.object({
      também permite rodar local, que é mais restritivo. O filtro por igualdade de
      rota escondia justamente as opções mais seguras. `saveRoutine` recusa rota fora
      desse teto (`isModeAllowed`), com auditoria — o gate não mora na UI.
+   - *Ampliado em 2026-08-06:* a rotina guarda também o `inference_path` do endpoint
+     (null = derivar do modo, para as rotinas anteriores). Sem ele, `InferenceMode` é
+     lossy para `openai_compat` — não diz de QUAL servidor o modelo veio —, e o runner
+     escolhia o provedor pelo modo. Com o caminho gravado, servidores OpenAI-compat
+     (F16) passam a valer em rotinas; o gate de gravação e a checagem no início do run
+     usam a **zona declarada do provedor**, não o modo, e reprovam quando ela não é
+     determinável (provedor removido, desabilitado ou suspenso por certificado trocado).
 3. **Toda execução de item é auditável.** No modo padrão, cada item é uma sessão
    inspecionável na íntegra (mensagens, tool calls, diffs propostos). No modo
    "saída em arquivo" (§3.8), a auditoria do sucesso migra para o par

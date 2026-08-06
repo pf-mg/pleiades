@@ -345,6 +345,36 @@ Sem mudança de regra. A checagem de conteúdo não confiável independe do dest
 inferência. Vale notar que um servidor OpenAI-compat sob controle de terceiros é uma
 superfície de resposta não confiável como qualquer outra — o que já está coberto.
 
+### 6.8 Execução com projeto: a ponte local (2026-08-06)
+
+Sessão de projeto sempre roda pelo Pi (o projeto é a fronteira do harness), e o Pi não
+conhece os provedores desta feature. Até esta data, `modelForPi` devolvia `null` para
+`provider === 'openai_compatible'` e `piArgs` omitia `--model`: **o turno saía no modelo
+padrão do Pi, sem aviso**. Em conversa avulsa havia degradação honesta (chat direto, sem
+ferramentas); com projeto, não havia — e uma rotina F6, que é sempre de projeto, processaria
+a pasta inteira no modelo errado.
+
+A correção não podia ser registrar o provedor direto no `models.json` do Pi: a chave de API
+sairia do cofre para um arquivo em texto puro e o Pi não valida o certificado fixado (§6.3),
+matando as duas garantias desta feature. Em vez disso, generalizamos a **ponte local** que já
+existia para o PLEIADES Server:
+
+```
+Pi → http://127.0.0.1:<porta>/oc/<providerId>/v1/chat/completions → OpenAiCompatClient → servidor
+```
+
+- O Pi recebe um provedor `pleiades-oc-<id>` apontando para loopback, com chave **fictícia**;
+  a chave real nunca entra no `models.json`.
+- Quem chama o servidor é `OpenAiCompatClient.chatCompletionRaw` — com o pino de certificado
+  e o segredo do cofre. Encaminhamento **cru**: `tools`/`tool_calls` atravessam intactos
+  (o `chatStream` os descartaria).
+- Provedor não utilizável (removido, desabilitado, suspenso por certificado trocado) faz a
+  ponte responder 503: o turno falha em vez de escorregar por um caminho não autorizado.
+
+Limitação herdada da ponte do PLEIADES Server: quando o Pi pede streaming, a resposta é
+reconstruída como SSE a partir de uma completion não-streaming, e só o texto é repassado —
+`tool_calls` se perdem nesse modo. Vale igualmente para as duas rotas de ponte.
+
 ## 7. Disponibilidade: "só aparece se estiver ativo"
 
 O comportamento pedido **já é o padrão do código**: `realBackend.ts:350` faz

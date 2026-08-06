@@ -10,7 +10,13 @@
  * escolhido, gravar não pode ser caminho para ampliar permissão.
  */
 import { describe, expect, it } from 'vitest';
-import { isModeAllowed, type ModelEndpoint, pathForMode, routineEligibleModels } from '@pleiades/contracts';
+import {
+  isModeAllowed,
+  type ModelEndpoint,
+  pathForMode,
+  providerForPath,
+  routineEligibleModels,
+} from '@pleiades/contracts';
 import { createBackend } from './backend';
 
 const endpoint = (over: Partial<ModelEndpoint>): ModelEndpoint =>
@@ -43,36 +49,57 @@ const COMPAT_LOOPBACK = endpoint({
   provider: 'openai_compatible',
   trust_zone: 'machine',
 });
+const COMPAT_EXTERNO = endpoint({
+  model_id: 'vps::y',
+  inference_path: 'openai_compat',
+  provider: 'openai_compatible',
+  trust_zone: 'external',
+});
+/** Zona indeterminável: fail-closed manda ficar de fora. */
+const COMPAT_SEM_ZONA = endpoint({
+  model_id: 'orfao::z',
+  inference_path: 'openai_compat',
+  provider: 'openai_compatible',
+});
 const INDISPONIVEL = endpoint({ model_id: 'off', inference_path: 'local_only', available: false });
 
 describe('routineEligibleModels', () => {
-  const todos = [LOCAL, SERVER, EXTERNO, COMPAT_LOOPBACK, INDISPONIVEL];
+  const todos = [LOCAL, SERVER, EXTERNO, COMPAT_LOOPBACK, COMPAT_EXTERNO, COMPAT_SEM_ZONA, INDISPONIVEL];
   const ids = (list: ModelEndpoint[]): string[] => list.map((m) => m.model_id);
 
   it('projeto que permite assinatura externa também oferece os modelos mais restritivos', () => {
     // O bug relatado: só os externos apareciam.
-    expect(ids(routineEligibleModels(todos, ['pi_subscriptions_allowed']))).toEqual(['qwen', 'srv', 'gpt']);
+    expect(ids(routineEligibleModels(todos, ['pi_subscriptions_allowed']))).toEqual([
+      'qwen',
+      'srv',
+      'gpt',
+      'lm::x',
+      'vps::y',
+    ]);
   });
 
   it('projeto institucional não oferece externo, mas oferece local', () => {
-    expect(ids(routineEligibleModels(todos, ['institutional_internal']))).toEqual(['qwen', 'srv']);
+    // Inclui o servidor OpenAI-compat em loopback (custódia `machine`) e exclui o externo:
+    // a decisão é pela ZONA declarada do provedor, não pela rota.
+    expect(ids(routineEligibleModels(todos, ['institutional_internal']))).toEqual(['qwen', 'srv', 'lm::x']);
   });
 
-  it('local_strict oferece só a máquina', () => {
-    expect(ids(routineEligibleModels(todos, ['local_strict']))).toEqual(['qwen']);
+  it('local_strict oferece a máquina — inclusive um servidor OpenAI-compat em loopback', () => {
+    expect(ids(routineEligibleModels(todos, ['local_strict']))).toEqual(['qwen', 'lm::x']);
   });
 
   it('teto da persona aperta o que o projeto permitiria', () => {
     expect(ids(routineEligibleModels(todos, ['pi_subscriptions_allowed', 'institutional_internal']))).toEqual([
       'qwen',
       'srv',
+      'lm::x',
     ]);
   });
 
-  it('deixa de fora indisponíveis e openai_compat (rota não reconstruível a partir do modo)', () => {
+  it('deixa de fora indisponíveis e endpoint sem custódia determinável (fail-closed)', () => {
     const list = routineEligibleModels(todos, ['pi_subscriptions_allowed']);
     expect(ids(list)).not.toContain('off');
-    expect(ids(list)).not.toContain('lm::x');
+    expect(ids(list)).not.toContain('orfao::z');
   });
 });
 
@@ -184,5 +211,81 @@ describe('saveRoutine — a rota nunca amplia o sigilo permitido', () => {
     // E a rotina gravada segue com a rota original.
     const stored = (await backend.listRoutines()).find((r) => r.routine_id === routine.routine_id);
     expect(stored?.inference_route).toBe('local_only');
+  });
+});
+
+describe('providerForPath', () => {
+  it('é bijeção com a rota — é o que permite guardar só o caminho na rotina', () => {
+    expect(providerForPath('local_only')).toBe('local');
+    expect(providerForPath('pleiades_server')).toBe('pleiades_server');
+        expect(providerForPath('pi_provider')).toBe('pi_authenticated_provider');
+    expect(providerForPath('openai_compat')).toBe('openai_compatible');
+  });
+
+  it('distingue servidor configurado de Ollama, que o MODO confunde', () => {
+    // Um servidor OpenAI-compat em loopback tem modo `local_only`, igual ao Ollama. Derivar
+    // o provedor do modo mandaria o modelo do servidor configurado para o cliente do Ollama.
+    expect(pathForMode('local_only')).toBe('local_only');
+    expect(providerForPath('local_only')).not.toBe(providerForPath('openai_compat'));
+  });
+});
+
+describe('rotina com modelo de servidor OpenAI-compat', () => {
+  /** Semeado no inventário mock: vLLM do laboratório, custódia institucional declarada. */
+  const OC_INSTITUCIONAL = 'lab-inferencia::llama-3.3-70b';
+
+  it('grava o caminho concreto, não só o modo', async () => {
+    const backend = createBackend();
+    const routine = await backend.saveRoutine({
+      name: 'Triagem no vLLM',
+      project_id: PROJ_INSTITUCIONAL,
+      action: { ...action, template_id: await templateId(backend) },
+      model: OC_INSTITUCIONAL,
+      inference_route: 'institutional_allowed', // modo implicado pela zona institucional
+      inference_path: 'openai_compat',
+    });
+    // Sem o caminho, o runner não teria como saber de QUAL servidor o modelo veio.
+    expect(routine.inference_path).toBe('openai_compat');
+    expect(routine.model).toBe(OC_INSTITUCIONAL);
+    expect(providerForPath(routine.inference_path!)).toBe('openai_compatible');
+  });
+
+  it('recusa quando a custódia declarada do servidor excede o sigilo do projeto', async () => {
+    const backend = createBackend();
+    await expect(
+      backend.saveRoutine({
+        name: 'Triagem no vLLM',
+        project_id: PROJ_LOCAL_STRICT, // só permite `machine`
+        action: { ...action, template_id: await templateId(backend) },
+        model: OC_INSTITUCIONAL, // zona institucional
+        inference_route: 'institutional_allowed',
+        inference_path: 'openai_compat',
+      }),
+    ).rejects.toThrow(/não é permitida pelo sigilo|não está utilizável/i);
+  });
+
+  it('recusa modelo de servidor desconhecido — zona indeterminável reprova (fail-closed)', async () => {
+    const backend = createBackend();
+    await expect(
+      backend.saveRoutine({
+        name: 'Servidor fantasma',
+        project_id: PROJ_INSTITUCIONAL,
+        action: { ...action, template_id: await templateId(backend) },
+        model: 'provedor-que-nao-existe::modelo',
+        inference_route: 'local_only',
+        inference_path: 'openai_compat',
+      }),
+    ).rejects.toThrow(/não está utilizável|não é permitida/i);
+  });
+
+  it('rotina antiga (sem o campo) continua válida e cai no modo', async () => {
+    const backend = createBackend();
+    const routine = await backend.saveRoutine({
+      name: 'Rotina anterior ao campo',
+      project_id: PROJ_INSTITUCIONAL,
+      action: { ...action, template_id: await templateId(backend) },
+    });
+    expect(routine.inference_path).toBeNull();
+    expect(pathForMode(routine.inference_route)).toBe('pleiades_server');
   });
 });

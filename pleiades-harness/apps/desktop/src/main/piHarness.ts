@@ -33,6 +33,7 @@ import {
   type ToolRegistryEntry,
 } from '@pleiades/contracts';
 import { OllamaClient } from '@pleiades/core/ollama';
+import { parseModelId } from '@pleiades/core/openai-compat';
 import { resolveRoot } from '@pleiades/project-store/fs-workspace';
 import {
   DEFAULT_ANALYSIS_ROW_LIMIT,
@@ -97,6 +98,28 @@ const PI_LOG_SIZE_CHECK_EVERY = 512;
 const OLLAMA_LIST_TIMEOUT_MS = 8000;
 const FALLBACK_PI_MODELS = ['openai-codex/gpt-5.5', 'openai-codex/gpt-5.4', 'openai-codex/gpt-5.4-mini'];
 const PLEIADES_SERVER_PI_PROVIDER = 'pleiades-server';
+/** Prefixo dos provedores OpenAI-compat registrados no Pi, todos apontando para a ponte. */
+const OPENAI_COMPAT_PI_PREFIX = 'pleiades-oc-';
+/** Rota da ponte que serve um provedor configurado: /oc/<providerId>/v1/chat/completions. */
+const BRIDGE_OC_PREFIX = '/oc/';
+
+/**
+ * Encaminhador dos provedores OpenAI-compat, injetado pelo `realBackend` (que é quem tem o
+ * `ProviderRegistry` em mãos). Fica atrás de um setter — mesmo padrão de `setAppletInfer` —
+ * porque o `piHarness` não pode depender do registro sem inverter a direção do import.
+ *
+ * Devolver `null` significa "provedor não utilizável agora" (desconhecido, desabilitado ou
+ * suspenso por troca de certificado): a ponte responde 503 e o turno falha em vez de sair
+ * por um caminho que o usuário não autorizou.
+ */
+export type OpenAiCompatForwarder = (
+  providerId: string,
+  payload: string,
+) => Promise<{ status: number; contentType: string; body: string } | null>;
+let openAiCompatForwarder: OpenAiCompatForwarder | null = null;
+export function setOpenAiCompatForwarder(fn: OpenAiCompatForwarder | null): void {
+  openAiCompatForwarder = fn;
+}
 let pleiadesBridgeServer: Server | null = null;
 let pleiadesBridgeUrl: string | null = null;
 /** Partida em voo — deduplica chamadas concorrentes a `ensurePleiadesServerBridge`. */
@@ -262,6 +285,7 @@ export class PiHarness {
   async generateQuiet(session: Session, prompt: string): Promise<string> {
     if (!(await this.available())) throw new Error('Runtime do Pi indisponível');
     await ensurePleiadesServerProvider(session);
+    await ensureOpenAiCompatProvider(session);
     const args = ['--print', '--no-tools', '--no-context-files'];
     const model = modelForPi(session);
     if (model) args.push('--model', model);
@@ -284,6 +308,7 @@ export class PiHarness {
   ): Promise<void> {
     if (!(await this.available())) throw new Error('Runtime do Pi indisponível');
     await ensurePleiadesServerProvider(session);
+    await ensureOpenAiCompatProvider(session);
 
     const command = this.commandLabel();
     const args = piArgs(session, input, !!project, persona, project ? [] : (tools ?? []).map((t) => t.name));
@@ -645,10 +670,20 @@ function piArgs(
   return args;
 }
 
-function modelForPi(session: Session): string | null {
+/**
+ * Nome do modelo como o Pi o conhece. Exportado para teste: é o ponto em que um modelo de
+ * servidor OpenAI-compat deixava de ter `--model` (e o turno saía no padrão do Pi, calado).
+ */
+export function modelForPi(session: Session): string | null {
   if (session.provider === 'local') return `ollama/${session.model}`;
   if (session.provider === 'pleiades_server') return `${PLEIADES_SERVER_PI_PROVIDER}/${session.model}`;
   if (session.provider === 'pi_authenticated_provider') return session.model;
+  if (session.provider === 'openai_compatible') {
+    // F16 + F6: o modelo vive num servidor configurado pelo usuário. O id é namespaced
+    // (`<provider>::<modelo>`); no Pi ele vira `<provedor-da-ponte>/<modelo remoto>`.
+    const { providerId, remoteId } = parseModelId(session.model);
+    return providerId ? `${OPENAI_COMPAT_PI_PREFIX}${providerId}/${remoteId}` : null;
+  }
   return null;
 }
 
@@ -730,6 +765,60 @@ async function ensureOllamaProvider(): Promise<void> {
     /* file may not exist yet */
   }
   if (current === next) return; /* nothing changed — avoid needless writes */
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(path, `${next}\n`, 'utf8');
+}
+
+/**
+ * Mesma ideia da ponte do PLEIADES Server, para um servidor OpenAI-compat configurado pelo
+ * usuário (F16): o Pi ganha um provedor apontando para 127.0.0.1 com chave fictícia, e o
+ * app faz a chamada real com o certificado fixado e a chave do cofre.
+ *
+ * Sem isto, `modelForPi` devolvia `null` para esses modelos e `piArgs` rodava SEM `--model`
+ * — o turno de projeto saía no modelo padrão do Pi, calado. Num lote de rotina isso
+ * significaria processar a pasta inteira no modelo errado sem nenhum sinal.
+ */
+async function ensureOpenAiCompatProvider(session: Session): Promise<void> {
+  if (session.provider !== 'openai_compatible') return;
+  const { providerId, remoteId } = parseModelId(session.model);
+  if (!providerId) {
+    throw new Error(`Modelo "${session.model}" não identifica o servidor OpenAI-compat de origem.`);
+  }
+  const bridgeUrl = await ensurePleiadesServerBridge();
+  const piProvider = `${OPENAI_COMPAT_PI_PREFIX}${providerId}`;
+
+  const dir = piConfigDir();
+  const path = join(dir, 'models.json');
+  const config = readModelsJson(path);
+  const providers = (config.providers ??= {} as Record<string, JsonRecord>) as Record<string, JsonRecord>;
+  const existing = (providers[piProvider] ?? {}) as JsonRecord;
+  const existingModels = Array.isArray(existing.models) ? existing.models : [];
+  const ids = new Set(
+    existingModels
+      .map((model) => (model && typeof model === 'object' ? (model as JsonRecord).id : null))
+      .filter((id): id is string => typeof id === 'string' && id.length > 0),
+  );
+  ids.add(remoteId);
+
+  providers[piProvider] = {
+    ...existing,
+    // A chave real NUNCA entra aqui: quem autentica no servidor do usuário é o cliente do
+    // app, do outro lado da ponte. Este arquivo fica em disco em texto puro.
+    baseUrl: `${bridgeUrl}${BRIDGE_OC_PREFIX}${encodeURIComponent(providerId)}/v1`,
+    api: existing.api ?? 'openai-completions',
+    apiKey: 'pleiades-local-bridge',
+    authHeader: true,
+    models: Array.from(ids).map((id) => ({ id })),
+  };
+
+  const next = JSON.stringify(config, null, 2);
+  let current: string | null = null;
+  try {
+    current = readFileSync(path, 'utf8');
+  } catch {
+    /* file may not exist yet */
+  }
+  if (current === next) return;
   mkdirSync(dir, { recursive: true });
   writeFileSync(path, `${next}\n`, 'utf8');
 }
@@ -823,8 +912,21 @@ async function ensurePleiadesServerBridge(): Promise<string> {
   return pleiadesBridgeStarting;
 }
 
+/** Sobe a ponte e devolve a URL — só para teste (a produção passa por `ensure*Provider`). */
+export function __startBridgeForTests(): Promise<string> {
+  return ensurePleiadesServerBridge();
+}
+/** URL da ponte já iniciada — só para teste. */
+export function __bridgeUrlForTests(): string | null {
+  return pleiadesBridgeUrl;
+}
+
 async function handlePleiadesBridgeRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
   try {
+    if (req.method === 'POST' && req.url?.startsWith(BRIDGE_OC_PREFIX)) {
+      await handleOpenAiCompatBridgeRequest(req, res);
+      return;
+    }
     if (req.method !== 'POST' || req.url !== '/v1/chat/completions') {
       res.writeHead(404, { 'content-type': 'application/json' });
       res.end(JSON.stringify({ error: 'not_found' }));
@@ -887,6 +989,72 @@ async function handlePleiadesBridgeRequest(req: IncomingMessage, res: ServerResp
     if (!res.headersSent) res.writeHead(500, { 'content-type': 'application/json' });
     res.end(JSON.stringify({ error: 'pleiades_bridge_error', message: (err as Error).message }));
   }
+}
+
+/**
+ * `/oc/<providerId>/v1/chat/completions` — o Pi manda aqui, e quem fala com o servidor do
+ * usuário é o cliente do app, com certificado fixado e chave do cofre (§C da decisão de
+ * 2026-08-06). O corpo vai e volta cru, então `tools`/`tool_calls` atravessam intactos
+ * quando o Pi não pede streaming.
+ */
+async function handleOpenAiCompatBridgeRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  const rest = (req.url ?? '').slice(BRIDGE_OC_PREFIX.length);
+  const providerId = decodeURIComponent(rest.split('/')[0] ?? '');
+  if (!providerId || !rest.endsWith('/v1/chat/completions')) {
+    res.writeHead(404, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ error: 'not_found' }));
+    return;
+  }
+  if (!openAiCompatForwarder) {
+    res.writeHead(503, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ error: 'openai_compat_bridge_unavailable' }));
+    return;
+  }
+  const raw = await readRequestBody(req);
+  const input = JSON.parse(raw) as JsonRecord;
+  const wantsStream = input.stream === true;
+  // Upstream sempre sem streaming (como na rota do PLEIADES Server): a ponte reconstrói o
+  // SSE para o Pi quando ele pede. Um servidor que não suporta `stream: false` seria a
+  // exceção, não a regra, entre os runtimes OpenAI-compat.
+  const payload = JSON.stringify({ ...input, stream: false });
+  writePiDebug(`oc bridge request provider=${providerId} model=${String(input.model ?? '')} stream=${wantsStream}`);
+
+  const upstream = await openAiCompatForwarder(providerId, payload);
+  if (!upstream) {
+    // Provedor desconhecido, desabilitado ou suspenso (certificado trocado, §6.3): falhar é
+    // o comportamento certo — seguir por outro caminho seria mandar dado para onde o
+    // usuário não autorizou.
+    const detail = `provedor "${providerId}" indisponível (desabilitado, removido ou suspenso por troca de certificado)`;
+    writePiDebug(`oc bridge unavailable provider=${providerId}`);
+    if (wantsStream) {
+      writeOpenAiSse(res, String(input.model ?? ''), `⚠️ ${detail}`);
+      return;
+    }
+    res.writeHead(503, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ error: 'provider_unavailable', message: detail }));
+    return;
+  }
+
+  if (upstream.status >= 400) {
+    writePiDebug(`oc bridge upstream ${upstream.status}: ${upstream.body.slice(0, 1200) || '(empty body)'}`);
+    if (wantsStream) {
+      writeOpenAiSse(res, String(input.model ?? ''), `⚠️ O servidor recusou a chamada: ${describePleiadesUpstreamError(upstream.status, upstream.body)}`);
+      return;
+    }
+    res.writeHead(upstream.status, { 'content-type': upstream.contentType });
+    res.end(upstream.body);
+    return;
+  }
+  if (!wantsStream) {
+    res.writeHead(200, { 'content-type': upstream.contentType });
+    res.end(upstream.body);
+    return;
+  }
+  const completion = JSON.parse(upstream.body) as JsonRecord;
+  const choice = asRecord(Array.isArray(completion.choices) ? completion.choices[0] : null);
+  const message = asRecord(choice?.message);
+  const content = typeof message?.content === 'string' ? message.content : '';
+  writeOpenAiSse(res, String(completion.model ?? input.model ?? ''), content, String(completion.id ?? ''), Number(completion.created));
 }
 
 function writeOpenAiSse(

@@ -32,6 +32,7 @@ import {
   type BatchRunItem,
   type BatchSchedule,
   type Routine,
+  pathForMode,
   type RoutineAction,
   routineEligibleModels,
   type SaveRoutineInput,
@@ -54,13 +55,6 @@ const ITEM_STATUS_LABEL: Record<BatchRunItem['status'], string> = {
   waiting_approval: 'aguardando aprovação',
   skipped: 'pulado',
   cancelled: 'cancelado',
-};
-
-const ROUTE_LABEL: Record<Routine['inference_route'], string> = {
-  local_only: 'somente local',
-  pleiades_server_allowed: 'PLEIADES Server',
-  institutional_allowed: 'institucional (interno)',
-  pi_authenticated_providers_allowed: 'provedores Pi (externo)',
 };
 
 /** Próxima ocorrência de HH:MM (hoje se ainda não passou; senão amanhã), em ISO local. */
@@ -166,7 +160,8 @@ export function RoutinesPanel(): JSX.Element {
                 <strong>{r.name}</strong>
                 {r.description && <p style={{ margin: '2px 0' }}>{r.description}</p>}
                 <p style={{ margin: '2px 0', opacity: 0.75, fontSize: 12 }}>
-                  {projectName(r.project_id)} · {actionSummary(r.action)} · rota: {ROUTE_LABEL[r.inference_route]}
+                  {projectName(r.project_id)} · {actionSummary(r.action)} · rota:{' '}
+                  {PATH_LABEL[r.inference_path ?? pathForMode(r.inference_route)]}
                   {r.output ? ` · saída: *${r.output.suffix}` : ''}
                   {effectiveConcurrency(r.max_concurrency) > 1 ? ` · ${effectiveConcurrency(r.max_concurrency)} simultâneos` : ''}
                   {r.model ? ` · modelo: ${r.model}` : ''}
@@ -271,6 +266,7 @@ function emptyRoutineDraft(projectId: string): SaveRoutineInput {
     action: { kind: 'prompt_template', template_id: '', input_mapping: {} },
     output: null,
     model: null,
+    inference_path: null,
     git_granularity: 'end_of_run',
     max_concurrency: 1,
   };
@@ -313,6 +309,12 @@ function RoutineEditor({
   const secrecyProfiles = [project?.secrecy_profile, actionPersona?.secrecy_ceiling];
   const eligibleModels = routineEligibleModels(models, secrecyProfiles);
   const route = form.inference_route ?? project?.default_inference_policy ?? 'local_only';
+  /**
+   * O rótulo mostra o CAMINHO, não o modo: um servidor OpenAI-compat institucional tem modo
+   * `openshift_ai_allowed` (o modo institucional que existe), e escrever "OpenShift AI" ao
+   * lado de um vLLM do laboratório seria dizer ao usuário algo que não é verdade.
+   */
+  const routePath = form.inference_path ?? pathForMode(route);
   /** Modelo gravado que deixou de ser elegível (perfil do projeto ou da persona mudou depois). */
   const savedModelBlocked = !!form.model && !eligibleModels.some((m) => m.model_id === form.model);
   const template =
@@ -330,6 +332,10 @@ function RoutineEditor({
       ...f,
       model: modelId || null,
       inference_route: chosen ? modeForEndpoint(chosen) : project?.default_inference_policy ?? 'local_only',
+      // O caminho concreto é o que o runner usa para escolher o provedor da sessão. Guardar
+      // só o modo perderia DE QUAL servidor OpenAI-compat o modelo veio (a custódia daquela
+      // rota é declarada por provedor), e o lote sairia no lugar errado.
+      inference_path: chosen ? chosen.inference_path : null,
     }));
   };
 
@@ -388,7 +394,13 @@ function RoutineEditor({
                 setForm((f) => {
                   const next = { ...f, project_id: e.target.value };
                   if (e.target.value === originProjectId) {
-                    return { ...next, inference_route: draft.inference_route, model: draft.model ?? null, git_granularity: draft.git_granularity };
+                    return {
+                      ...next,
+                      inference_route: draft.inference_route,
+                      inference_path: draft.inference_path ?? null,
+                      model: draft.model ?? null,
+                      git_granularity: draft.git_granularity,
+                    };
                   }
                   return target ? rebaseRoutineToProject(next, target.default_inference_policy) : next;
                 });
@@ -405,7 +417,7 @@ function RoutineEditor({
           {movingProject && (
             <p style={{ fontSize: 12, color: 'var(--amber)', margin: '-4px 0 0' }}>
               Mover para outro projeto redefine a rota de inferência para a política do projeto de destino
-              {project ? ` (${ROUTE_LABEL[project.default_inference_policy]})` : ''} e volta o modelo e o commit
+              {project ? ` (${PATH_LABEL[pathForMode(project.default_inference_policy)]})` : ''} e volta o modelo e o commit
               automático ao padrão desse projeto — a rotina nunca leva permissão do projeto antigo. O histórico de
               execuções continua registrado no projeto em que rodou.
             </p>
@@ -628,7 +640,7 @@ function RoutineEditor({
           )}
 
           <label className="form-field">
-            Modelo (rota: {ROUTE_LABEL[route]})
+            Modelo (rota: {PATH_LABEL[routePath]})
             <select value={form.model ?? ''} onChange={(e) => pickModel(e.target.value)}>
               <option value="">
                 Padrão do projeto{project?.default_model ? ` (${project.default_model})` : ''}
@@ -832,7 +844,7 @@ function RunWizard({
             {files !== null && (
               <p style={{ margin: '6px 0 0' }}>
                 <strong>{files.length} arquivo(s)</strong> × {actionLabel} · projeto {project?.name ?? '?'} · rota{' '}
-                <strong>{ROUTE_LABEL[routine.inference_route]}</strong>
+                <strong>{PATH_LABEL[routine.inference_path ?? pathForMode(routine.inference_route)]}</strong>
                 {' · modelo '}
                 <strong>{routine.model ?? project?.default_model ?? '?'}</strong>
                 {routine.model ? '' : ' (padrão do projeto)'}
