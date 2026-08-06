@@ -216,7 +216,8 @@ export const BatchRunItem = z.object({
    que o usuário autoriza o alcance do batch — não há disparo "silencioso".
 5. **Concorrência declarada e limitada** *(revisado em 2026-08-06 — Fase 4)*: cada
    rotina tem `max_concurrency` (padrão **1**, teto `MAX_ROUTINE_CONCURRENCY` = 8),
-   congelado no run ao confirmar o disparo e aplicado no runner (não só na UI). A
+   ajustável só para aquele disparo na tela "Rodar…", congelado no run ao confirmar
+   e aplicado no runner (não só na UI). A
    tela de confirmação declara o ritmo junto com o alcance: é isso que o clique em
    Iniciar autoriza. Botão **Parar** interrompe em < 1 s preservando estado
    (`paused`, retomável), agora interrompendo todos os itens em execução.
