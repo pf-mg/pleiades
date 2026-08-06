@@ -106,6 +106,67 @@ describe('ponte /oc/<provedor>/v1/chat/completions', () => {
     expect(text.trimEnd().endsWith('data: [DONE]')).toBe(true);
   });
 
+  it('preserva tool_calls e finish_reason ao reconstruir streaming para o Pi', async () => {
+    let seenPayload = '';
+    setOpenAiCompatForwarder(async (_providerId, payload) => {
+      seenPayload = payload;
+      return {
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          id: 'chatcmpl-tool',
+          model: 'qwen',
+          choices: [{
+            finish_reason: 'tool_calls',
+            message: {
+              role: 'assistant',
+              content: 'Vou ler o arquivo.',
+              reasoning_content: 'Preciso usar a ferramenta.',
+              tool_calls: [{
+                id: 'call-1',
+                type: 'function',
+                function: { name: 'read', arguments: '{"path":"SKILL.md"}' },
+              }],
+            },
+          }],
+        }),
+      };
+    });
+
+    const res = await fetch(`${bridgeUrl}/oc/lab/v1/chat/completions`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        model: 'qwen',
+        messages: [{ role: 'user', content: 'Leia a skill.' }],
+        tools: [{ type: 'function', function: { name: 'read' } }],
+        stream: true,
+      }),
+    });
+    const text = await res.text();
+    const chunks = text
+      .split('\n')
+      .filter((line) => line.startsWith('data: {'))
+      .map((line) => JSON.parse(line.slice('data: '.length)) as {
+        choices: Array<{ delta: Record<string, unknown>; finish_reason: string | null }>;
+      });
+
+    expect(JSON.parse(seenPayload)).toMatchObject({ stream: false });
+    expect(chunks[0]?.choices[0]?.delta).toMatchObject({
+      role: 'assistant',
+      content: 'Vou ler o arquivo.',
+      reasoning_content: 'Preciso usar a ferramenta.',
+      tool_calls: [{
+        index: 0,
+        id: 'call-1',
+        type: 'function',
+        function: { name: 'read', arguments: '{"path":"SKILL.md"}' },
+      }],
+    });
+    expect(chunks[1]?.choices[0]?.finish_reason).toBe('tool_calls');
+    expect(text.trimEnd().endsWith('data: [DONE]')).toBe(true);
+  });
+
   it('caminho malformado é 404 (o prefixo não vira coringa)', async () => {
     setOpenAiCompatForwarder(async () => ({ status: 200, contentType: 'application/json', body: '{}' }));
     expect((await post('/oc//v1/chat/completions', {})).status).toBe(404);

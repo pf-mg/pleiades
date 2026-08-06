@@ -975,15 +975,7 @@ async function handlePleiadesBridgeRequest(req: IncomingMessage, res: ServerResp
       return;
     }
 
-    res.writeHead(200, {
-      'content-type': 'text/event-stream; charset=utf-8',
-      'cache-control': 'no-cache',
-      connection: 'keep-alive',
-    });
-    const choice = asRecord(Array.isArray(completion.choices) ? completion.choices[0] : null);
-    const message = asRecord(choice?.message);
-    const content = typeof message?.content === 'string' ? message.content : '';
-    writeOpenAiSse(res, String(completion.model ?? input.model ?? ''), content, String(completion.id ?? ''), Number(completion.created));
+    writeOpenAiCompletionSse(res, completion, String(input.model ?? ''));
   } catch (err) {
     writePiDebug(`pleiades bridge error: ${(err as Error).message}`);
     if (!res.headersSent) res.writeHead(500, { 'content-type': 'application/json' });
@@ -994,8 +986,8 @@ async function handlePleiadesBridgeRequest(req: IncomingMessage, res: ServerResp
 /**
  * `/oc/<providerId>/v1/chat/completions` — o Pi manda aqui, e quem fala com o servidor do
  * usuário é o cliente do app, com certificado fixado e chave do cofre (§C da decisão de
- * 2026-08-06). O corpo vai e volta cru, então `tools`/`tool_calls` atravessam intactos
- * quando o Pi não pede streaming.
+ * 2026-08-06). A requisição atravessa com `tools`; se o Pi pedir streaming, a completion
+ * não-streaming do servidor é convertida em SSE sem perder `tool_calls`.
  */
 async function handleOpenAiCompatBridgeRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const rest = (req.url ?? '').slice(BRIDGE_OC_PREFIX.length);
@@ -1051,16 +1043,61 @@ async function handleOpenAiCompatBridgeRequest(req: IncomingMessage, res: Server
     return;
   }
   const completion = JSON.parse(upstream.body) as JsonRecord;
+  writeOpenAiCompletionSse(res, completion, String(input.model ?? ''));
+}
+
+/**
+ * Converte uma Chat Completion não-streaming em SSE compatível com OpenAI. Além do texto,
+ * preserva as chamadas de ferramenta e o motivo de término. Sem isto, uma resposta válida
+ * com `finish_reason: "tool_calls"` virava texto curto + `stop`, e o Pi encerrava o agente
+ * sem executar a ferramenta solicitada pelo modelo.
+ */
+function writeOpenAiCompletionSse(
+  res: ServerResponse,
+  completion: JsonRecord,
+  fallbackModel: string,
+): void {
   const choice = asRecord(Array.isArray(completion.choices) ? completion.choices[0] : null);
   const message = asRecord(choice?.message);
-  const content = typeof message?.content === 'string' ? message.content : '';
-  writeOpenAiSse(res, String(completion.model ?? input.model ?? ''), content, String(completion.id ?? ''), Number(completion.created));
+  const rawToolCalls = Array.isArray(message?.tool_calls) ? message.tool_calls : [];
+  const toolCalls = rawToolCalls.flatMap((value, index) => {
+    const call = asRecord(value);
+    return call ? [{ ...call, index }] : [];
+  });
+  const delta: JsonRecord = { role: 'assistant' };
+  if (typeof message?.content === 'string') delta.content = message.content;
+  if (typeof message?.reasoning_content === 'string') {
+    delta.reasoning_content = message.reasoning_content;
+  }
+  if (toolCalls.length > 0) delta.tool_calls = toolCalls;
+
+  const upstreamFinishReason = typeof choice?.finish_reason === 'string' ? choice.finish_reason : '';
+  const finishReason = upstreamFinishReason || (toolCalls.length > 0 ? 'tool_calls' : 'stop');
+  writeOpenAiSseChunks(
+    res,
+    String(completion.model ?? fallbackModel),
+    delta,
+    finishReason,
+    String(completion.id ?? ''),
+    Number(completion.created),
+  );
 }
 
 function writeOpenAiSse(
   res: ServerResponse,
   model: string,
   content: string,
+  id = '',
+  created = Math.floor(Date.now() / 1000),
+): void {
+  writeOpenAiSseChunks(res, model, { role: 'assistant', content }, 'stop', id, created);
+}
+
+function writeOpenAiSseChunks(
+  res: ServerResponse,
+  model: string,
+  delta: JsonRecord,
+  finishReason: string,
   id = '',
   created = Math.floor(Date.now() / 1000),
 ): void {
@@ -1077,8 +1114,8 @@ function writeOpenAiSse(
     created: Number.isFinite(created) ? created : Math.floor(Date.now() / 1000),
     model,
   };
-  res.write(`data: ${JSON.stringify({ ...base, choices: [{ index: 0, delta: { role: 'assistant', content }, finish_reason: null }] })}\n\n`);
-  res.write(`data: ${JSON.stringify({ ...base, choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] })}\n\n`);
+  res.write(`data: ${JSON.stringify({ ...base, choices: [{ index: 0, delta, finish_reason: null }] })}\n\n`);
+  res.write(`data: ${JSON.stringify({ ...base, choices: [{ index: 0, delta: {}, finish_reason: finishReason }] })}\n\n`);
   res.end('data: [DONE]\n\n');
 }
 
