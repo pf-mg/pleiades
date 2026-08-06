@@ -21,10 +21,13 @@ agentic harness. Implements the product surface defined in
 > | `pleiades_server` (governed) | ✅ implemented | register + Application API Key + heartbeat + `/chat`; set creds to connect (see below) |
 > | Pi subscriptions (`pi_provider`) | ✅ implemented | discovers `pi --list-models`, runs `pi --print` with authenticated providers |
 > | Agentic tools/diff via **Pi RPC** | ✅ implemented | Pi runs under `--print --mode json --session-dir`; structured events translated in `packages/harness-adapter` (§14.8) |
-> | `openshift_ai` | ⏳ Phase 4b | honest placeholder until institutional contract is final |
+> | `openai_compat` (configured servers) | ✅ implemented | user-configured remote OpenAI-compatible servers with a declared `trust_zone` |
 >
-> Remaining: validate packaging/installers on the pilot platforms; OpenShift AI contract;
-> OS sandbox.
+> Remaining: validate packaging/installers on the pilot platforms; OS sandbox.
+>
+> A fixed `openshift_ai` route existed until F16. It was removed once configured
+> OpenAI-compatible servers covered the institutional case: an OpenShift AI endpoint is
+> reached as an `openai_compat` provider declared `institutional`.
 
 ## Layout (monorepo, npm workspaces)
 
@@ -224,7 +227,7 @@ Two consequences worth remembering:
 - **Unified conversation** (no chat-vs-agent mode): attaching a project + citing files turns the
   same thread agentic (RF-004, RF-007).
 - **Inference paths** with distinct hues and microcopy — `local_only`, `pleiades_server`,
-  `openshift_ai`, `pi_provider` — shown on every session, message and in the model selector
+  `pi_provider`, `openai_compat` — shown on every session, message and in the model selector
   (§10A, RF-006). Local/Pi paths stream tokens; governed paths show progress (no streaming in MVP).
 - **`@`-mentions** with file autocomplete and a pre-send confirmation when content leaves the
   machine (RF-011, §12A.2A).

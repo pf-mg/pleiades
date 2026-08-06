@@ -23,11 +23,28 @@ export const CONTRACTS_VERSION = '0.1.0';
 export const InferencePath = z.enum([
   'local_only', // Pi → Ollama/OpenAI-compat em loopback. Streams. Offline. Não governado centralmente.
   'pleiades_server', // App → PLEIADES Server → node. No streaming in MVP. Governed.
-  'openshift_ai', // App → Red Hat OpenShift AI. Treated as remote institutional.
   'pi_provider', // Pi → external provider via /login. Streams. External.
   'openai_compat', // F16 — App → servidor OpenAI-compat REMOTO configurado pelo usuário. Streams.
 ]);
 export type InferencePath = z.infer<typeof InferencePath>;
+
+/** Rota legada, removida quando o suporte a OpenAI-compat tornou a rota fixa desnecessária. */
+const LEGACY_INFERENCE_PATH = 'openshift_ai';
+
+/**
+ * Converte uma rota lida de dado persistido para o enum atual. Fail-closed: valor
+ * irreconhecível vira `local_only`, a rota mais restritiva — nunca uma mais permissiva.
+ *
+ * A rota legada `openshift_ai` era institucional remota e vira `pleiades_server`, que é a
+ * rota institucional remota que restou. É uma reescrita de MECANISMO, não de custódia: a
+ * zona (`institutional`) é a mesma nas duas, então nenhuma sessão antiga fica classificada
+ * como menos sigilosa do que estava.
+ */
+export function normalizeInferencePath(value: unknown): InferencePath {
+  if (value === LEGACY_INFERENCE_PATH) return 'pleiades_server';
+  const parsed = InferencePath.safeParse(value);
+  return parsed.success ? parsed.data : 'local_only';
+}
 
 /**
  * Eixo 2 — CUSTÓDIA: até onde o conteúdo viaja, em termos de controle (F16 §4).
@@ -48,15 +65,34 @@ export type TrustZone = z.infer<typeof TrustZone>;
 export const InferenceMode = z.enum([
   'local_only',
   'pleiades_server_allowed',
-  'openshift_ai_allowed',
+  /**
+   * Institucional remoto que não é o PLEIADES Server — hoje, um provedor OpenAI-compat com
+   * custódia declarada `institutional`. Chamava-se `openshift_ai_allowed` enquanto a rota
+   * `openshift_ai` existia; `normalizeInferenceMode` continua aceitando o nome antigo, que
+   * pode estar gravado em projetos, sessões e rotinas anteriores a esta versão.
+   */
+  'institutional_allowed',
   'pi_authenticated_providers_allowed',
 ]);
 export type InferenceMode = z.infer<typeof InferenceMode>;
 
+/** Nome legado de `institutional_allowed`, gravado enquanto existia a rota `openshift_ai`. */
+const LEGACY_INFERENCE_MODE = 'openshift_ai_allowed';
+
+/**
+ * Converte um modo lido de dado persistido para o enum atual. Fail-closed: valor
+ * irreconhecível vira `local_only`, o modo mais restritivo — nunca um mais permissivo.
+ */
+export function normalizeInferenceMode(value: unknown): InferenceMode {
+  if (value === LEGACY_INFERENCE_MODE) return 'institutional_allowed';
+  const parsed = InferenceMode.safeParse(value);
+  return parsed.success ? parsed.data : 'local_only';
+}
+
 /** Project secrecy/inference profile (§15.6). */
 export const SecrecyProfile = z.enum([
   'local_strict', // only local_only; file content never leaves the machine.
-  'institutional_internal', // PLEIADES Server and/or OpenShift AI.
+  'institutional_internal', // PLEIADES Server e/ou servidores OpenAI-compat de custódia institucional.
   'pi_subscriptions_allowed', // Pi authenticated providers (external).
   'mixed_controlled', // combines destinations with confirmation before non-local content.
 ]);
@@ -91,7 +127,6 @@ export type InferencePolicy = z.infer<typeof InferencePolicy>;
 export const ModelProvider = z.enum([
   'local',
   'pleiades_server',
-  'openshift_ai',
   'pi_authenticated_provider',
   /** F16 — servidor OpenAI-compat REMOTO configurado pelo usuário. Em loopback usa-se `local`. */
   'openai_compatible',
@@ -102,7 +137,6 @@ export type ModelProvider = z.infer<typeof ModelProvider>;
 export const ModelRuntime = z.enum([
   'ollama',
   'pleiades',
-  'openshift_ai',
   'lm_studio',
   'llama_cpp',
   'vllm',
@@ -1048,7 +1082,6 @@ export const SystemStatus = z.object({
     node_token_configured: z.boolean(),
     admin_token_configured: z.boolean(),
   }),
-  openshift_ai: z.object({ state: ServiceStatus, detail: z.string() }),
   ollama: z.object({ state: ServiceStatus, secure: z.boolean(), detail: z.string() }),
   /** F16 §7 — um item por provedor OpenAI-compat configurado. */
   providers: z.array(ProviderStatus).default([]),
@@ -1326,8 +1359,6 @@ export function zoneOfPath(path: InferencePath): TrustZone | null {
       return 'machine';
     case 'pleiades_server':
       return 'institutional';
-    case 'openshift_ai':
-      return 'institutional';
     case 'pi_provider':
       return 'external';
     case 'openai_compat':
@@ -1379,16 +1410,16 @@ export function isEndpointAllowed(
  * institucional ou externo, então o modo tem de sair da ZONA.
  *
  * `InferenceMode` é hoje um quase-duplicado do eixo de custódia (questão em aberto §11.1 do
- * spec) — daí o mapeamento institucional → `openshift_ai_allowed` ser aproximado: é o modo
- * "institucional remoto" que existe. Consolidar os dois enums é migração de dado persistido
- * em sessões e projetos, deliberadamente fora do escopo da F16.
+ * spec): o modo institucional é `institutional_allowed`, distinto de `pleiades_server_allowed`
+ * porque este último nomeia uma ROTA específica. Consolidar os dois enums é migração de dado
+ * persistido em sessões e projetos, deliberadamente fora do escopo da F16.
  */
 export function modeForZone(zone: TrustZone): InferenceMode {
   switch (zone) {
     case 'machine':
       return 'local_only';
     case 'institutional':
-      return 'openshift_ai_allowed';
+      return 'institutional_allowed';
     case 'external':
       return 'pi_authenticated_providers_allowed';
   }
@@ -2225,6 +2256,21 @@ export function effectiveConcurrency(value: number | null | undefined): number {
   return Math.min(Math.max(1, Math.floor(value)), MAX_ROUTINE_CONCURRENCY);
 }
 
+/**
+ * Reprojeta um patch de rotina no projeto de destino. Mover a rotina NÃO carrega a rota
+ * antiga: ela é re-derivada da política do destino, senão uma rotina nascida em projeto
+ * com nuvem liberada passaria a enviar dado para fora dentro de um projeto `local_only`
+ * (invariantes §5.1 "nunca amplia permissão" e §5.2 "rota travada" da spec da F6 — a rota
+ * é travada contra mudança ambiental, não contra um ato explícito e auditado do usuário).
+ *
+ * A config que só fazia sentido no projeto antigo volta ao padrão: o modelo escolhido era
+ * elegível para a rota antiga, e a granularidade de commit dependia da política de Git do
+ * projeto antigo. Os dois voltam a "padrão do projeto", nunca a um valor mais permissivo.
+ */
+export function rebaseRoutineToProject<T extends Partial<Routine>>(patch: T, targetPolicy: InferenceMode): T {
+  return { ...patch, inference_route: targetPolicy, model: null, git_granularity: 'end_of_run' };
+}
+
 /** Patch de criação/edição: nome, projeto e ação são obrigatórios; o resto tem default. */
 export type SaveRoutineInput = Partial<Routine> & {
   name: string;
@@ -2268,6 +2314,28 @@ export const BatchRunStatus = z.enum([
   'cancelled',
 ]);
 export type BatchRunStatus = z.infer<typeof BatchRunStatus>;
+
+/** Rótulo de exibição do status — a lista de execuções e as mensagens de erro do backend
+ *  falam do mesmo run, então falam com as mesmas palavras. */
+export const BATCH_RUN_STATUS_LABEL: Record<BatchRunStatus, string> = {
+  scheduled: 'Agendada',
+  running: 'Em execução',
+  paused: 'Pausada',
+  waiting_approval: 'Aguardando aprovação',
+  succeeded: 'Concluída',
+  completed_with_errors: 'Concluída com erros',
+  cancelled: 'Cancelada',
+};
+
+/**
+ * Run que ainda pode voltar a executar itens — não é um desfecho. Um run assim guarda o
+ * `project_id` do projeto em que foi autorizado e a lista de arquivos já resolvida; retomá-lo
+ * depois de mover a rotina misturaria o projeto antigo (dele) com a config nova (dela). É por
+ * isso que a troca de projeto é barrada enquanto existir run vivo da rotina.
+ */
+export function isLiveBatchRun(status: BatchRunStatus): boolean {
+  return status === 'scheduled' || status === 'running' || status === 'paused' || status === 'waiting_approval';
+}
 
 export const BatchRun = z.object({
   run_id: z.string(),

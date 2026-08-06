@@ -648,7 +648,6 @@ function piArgs(
 function modelForPi(session: Session): string | null {
   if (session.provider === 'local') return `ollama/${session.model}`;
   if (session.provider === 'pleiades_server') return `${PLEIADES_SERVER_PI_PROVIDER}/${session.model}`;
-  if (session.provider === 'openshift_ai') return session.model;
   if (session.provider === 'pi_authenticated_provider') return session.model;
   return null;
 }

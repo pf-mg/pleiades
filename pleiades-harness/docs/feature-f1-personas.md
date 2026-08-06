@@ -122,7 +122,7 @@ precisão qual versão produziu cada resposta.
 - UI: ambas as fontes visíveis ao usuário ("quais instruções influenciaram esta
   resposta"), conforme RF-016.
 
-### 4.4 Rotas governadas (`pleiades_server` / `openshift_ai`)
+### 4.4 Rota governada (`pleiades_server`)
 - Enviar o system prompt como parte do payload de `/chat` se a API suportar mensagens de
   sistema; caso contrário, prefixar de forma explícita e documentada. Detalhar quando a
   feature chegar a essas rotas.

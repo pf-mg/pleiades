@@ -34,7 +34,7 @@ const COLOR_LABEL: Record<(typeof PERSONA_COLORS)[number], string> = {
 
 const SECRECY_HELP: Record<SecrecyProfile, string> = {
   local_strict: 'Só modelos locais. O conteúdo nunca sai da máquina.',
-  institutional_internal: 'Modelos locais e rotas institucionais (PLEIADES Server / OpenShift AI).',
+  institutional_internal: 'Modelos locais e rotas de custódia institucional (PLEIADES Server ou servidor OpenAI-compat interno).',
   pi_subscriptions_allowed: 'Inclui provedores externos autenticados do Pi.',
   mixed_controlled: 'Todas as rotas, com confirmação antes de conteúdo sair da máquina.',
 };

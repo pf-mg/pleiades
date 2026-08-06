@@ -15,7 +15,7 @@ audiencia: "contribuidor"
 
 ## O que esta página deve conter
 
-* os cinco caminhos (`local_only`, `pleiades_server`, `openshift_ai`, `pi_provider`, `openai_compat`) e seu estado de implementação;
+* os quatro caminhos (`local_only`, `pleiades_server`, `pi_provider`, `openai_compat`) e seu estado de implementação;
 * a separação contratual entre mecanismo (`InferencePath`) e custódia (`TrustZone`: `machine`, `institutional`, `external`);
 * o registro de modelo: campos, origem, capacidades declaradas, `trust_zone`, `provider_id` e namespace `<provider_id>::<model_id_remoto>`;
 * contratos de configuração e estado dos provedores OpenAI-compat (`OpenAiProviderInput`, `OpenAiProviderView`, `ProviderStatus`) e a ausência deliberada de segredos nesses payloads;

@@ -13,6 +13,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
+  InferenceMode,
   InferencePath,
   SecrecyProfile,
   SECRECY_ALLOWED_ZONES,
@@ -22,12 +23,24 @@ import {
   effectiveAllowedPaths,
   effectiveAllowedZones,
   isEndpointAllowed,
+  normalizeInferenceMode,
+  normalizeInferencePath,
   zoneOf,
   zoneOfPath,
 } from './index.js';
 
+/**
+ * A rota `openshift_ai` foi REMOVIDA do produto depois da F16 — o suporte a servidores
+ * OpenAI-compat com custódia declarada cobre o caso institucional sem uma rota fixa dedicada.
+ * A tabela histórica abaixo continua reproduzida verbatim (é o registro do comportamento que
+ * se quis preservar), mas o UNIVERSO comparado só contém as rotas que ainda existem: uma rota
+ * inexistente não tem comportamento a preservar. As linhas da tabela não mudaram, então a
+ * equivalência que os testes travam segue sendo a mesma propriedade.
+ */
+type PreF16Path = InferencePath | 'openshift_ai';
+
 /** A tabela EXATA de antes da F16 (git: packages/contracts/src/index.ts:1129). Não editar. */
-const SECRECY_ALLOWED_PATHS_PRE_F16: Record<SecrecyProfile, readonly InferencePath[]> = {
+const SECRECY_ALLOWED_PATHS_PRE_F16: Record<SecrecyProfile, readonly PreF16Path[]> = {
   local_strict: ['local_only'],
   institutional_internal: ['local_only', 'pleiades_server', 'openshift_ai'],
   pi_subscriptions_allowed: ['local_only', 'pleiades_server', 'openshift_ai', 'pi_provider'],
@@ -42,13 +55,14 @@ function effectiveAllowedPathsPreF16(
   let allowed: readonly InferencePath[] = universe;
   for (const profile of profiles) {
     if (!profile) continue;
-    const set = new Set(SECRECY_ALLOWED_PATHS_PRE_F16[profile]);
+    const set = new Set<PreF16Path>(SECRECY_ALLOWED_PATHS_PRE_F16[profile]);
     allowed = allowed.filter((p) => set.has(p));
   }
   return [...allowed];
 }
 
-const PRE_F16_PATHS = ['local_only', 'pleiades_server', 'openshift_ai', 'pi_provider'] as const;
+/** Rotas pré-F16 que sobreviveram à remoção do OpenShift AI. */
+const PRE_F16_PATHS = ['local_only', 'pleiades_server', 'pi_provider'] as const;
 const PROFILES = SecrecyProfile.options;
 
 describe('F16 — equivalência com a governança pré-F16', () => {
@@ -109,7 +123,6 @@ describe('F16 — mapa de custódia', () => {
   it('dá zona constante às rotas de mecanismo fixo', () => {
     expect(zoneOfPath('local_only')).toBe('machine');
     expect(zoneOfPath('pleiades_server')).toBe('institutional');
-    expect(zoneOfPath('openshift_ai')).toBe('institutional');
     expect(zoneOfPath('pi_provider')).toBe('external');
   });
 
@@ -188,6 +201,36 @@ describe('F16 — invariantes de governança (§6.2)', () => {
           expect(SECRECY_ALLOWED_ZONES[b], `${zone} veio de ${b}`).toContain(zone);
         }
       }
+    }
+  });
+});
+
+describe('remoção do OpenShift AI — leitura de dado persistido', () => {
+  it('mapeia a rota legada para a rota institucional que restou', () => {
+    expect(normalizeInferencePath('openshift_ai')).toBe('pleiades_server');
+  });
+
+  it('mapeia o modo legado para institutional_allowed', () => {
+    expect(normalizeInferenceMode('openshift_ai_allowed')).toBe('institutional_allowed');
+  });
+
+  it('preserva a CUSTÓDIA na reescrita da rota legada — institutional continua institutional', () => {
+    expect(zoneOfPath(normalizeInferencePath('openshift_ai'))).toBe('institutional');
+  });
+
+  it('não mexe nos valores atuais', () => {
+    for (const path of InferencePath.options) {
+      expect(normalizeInferencePath(path), path).toBe(path);
+    }
+    for (const mode of InferenceMode.options) {
+      expect(normalizeInferenceMode(mode), mode).toBe(mode);
+    }
+  });
+
+  it('é fail-closed com lixo: cai no valor mais restritivo, nunca no mais permissivo', () => {
+    for (const junk of [undefined, null, '', 'rota_inventada', 42, {}]) {
+      expect(normalizeInferencePath(junk), String(junk)).toBe('local_only');
+      expect(normalizeInferenceMode(junk), String(junk)).toBe('local_only');
     }
   });
 });

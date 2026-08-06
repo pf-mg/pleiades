@@ -1,5 +1,16 @@
 # F16 — Provedores OpenAI-compat configuráveis, com zona de confiança declarada
 
+> **Nota posterior (2026-08-06) — a rota `openshift_ai` não existe mais.** Este documento é o
+> registro de projeto da F16 e descreve as CINCO rotas que existiam quando ela foi escrita.
+> Depois de implementada, a rota fixa `openshift_ai` foi removida: um endpoint do Red Hat
+> OpenShift AI é alcançado como um provedor `openai_compat` com custódia declarada
+> `institutional`, que é exatamente o caso de uso que motivou a F16. Onde o texto abaixo cita
+> `openshift_ai`, leia "a segunda rota institucional fixa, hoje removida". O modo
+> `openshift_ai_allowed` foi renomeado para `institutional_allowed`; `normalizeInferenceMode` e
+> `normalizeInferencePath` (em `packages/contracts`) leem os nomes antigos de dado persistido.
+> As tabelas de custódia (§4.2) não mudaram — a rota removida era `institutional`, e a zona
+> `institutional` continua existindo.
+
 **Status:** Fases 1–5 implementadas (2026-08-04) — feature completa em código e coberta por
 350 testes. **Falta a verificação contra um servidor real de intranet (§13.4, §16.6)**, que
 depende de um endpoint do usuário e é o que separa a feature de "pronta". Notas de

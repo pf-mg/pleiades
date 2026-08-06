@@ -34,6 +34,9 @@ import {
   globToRegExp,
   type InferenceMode,
   type InferencePath,
+  BATCH_RUN_STATUS_LABEL,
+  isLiveBatchRun,
+  rebaseRoutineToProject,
   type Routine,
   type SaveRoutineInput,
   type ChatMessage,
@@ -856,7 +859,7 @@ export function createRealBackend(): Backend {
    * spec: capacidade desconhecida = sem visão (bloqueia, nunca envia às cegas).
    */
   async function imageSendBlockReason(session: Session): Promise<string | null> {
-    if (session.inference_path === 'pleiades_server' || session.inference_path === 'openshift_ai') {
+    if (session.inference_path === 'pleiades_server') {
       return '⚠️ Esta rota ainda não suporta imagens. Troque para um modelo local ou provedor externo, ou remova a imagem colada.';
     }
     const endpoint =
@@ -1317,23 +1320,22 @@ export function createRealBackend(): Backend {
     }
   }
 
+  // `institutional_allowed` não nomeia uma rota: a custódia institucional pode ser servida
+  // pelo PLEIADES Server ou por um provedor OpenAI-compat declarado institucional. Sem o
+  // endpoint em mãos aqui, cai na rota institucional fixa.
   const pathForRoute = (mode: InferenceMode): InferencePath =>
-    mode === 'pleiades_server_allowed'
+    mode === 'pleiades_server_allowed' || mode === 'institutional_allowed'
       ? 'pleiades_server'
-      : mode === 'openshift_ai_allowed'
-        ? 'openshift_ai'
-        : mode === 'pi_authenticated_providers_allowed'
-          ? 'pi_provider'
-          : 'local_only';
+      : mode === 'pi_authenticated_providers_allowed'
+        ? 'pi_provider'
+        : 'local_only';
 
   const providerForRoute = (mode: InferenceMode): Session['provider'] =>
-    mode === 'pleiades_server_allowed'
+    mode === 'pleiades_server_allowed' || mode === 'institutional_allowed'
       ? 'pleiades_server'
-      : mode === 'openshift_ai_allowed'
-        ? 'openshift_ai'
-        : mode === 'pi_authenticated_providers_allowed'
-          ? 'pi_authenticated_provider'
-          : 'local';
+      : mode === 'pi_authenticated_providers_allowed'
+        ? 'pi_authenticated_provider'
+        : 'local';
 
   const oneLine = (text: string, max = 160): string => {
     const flat = text.replace(/\s+/g, ' ').trim();
@@ -1656,7 +1658,6 @@ export function createRealBackend(): Backend {
           node_token_configured: srv.node_token_configured,
           admin_token_configured: srv.admin_token_configured,
         },
-        openshift_ai: { state: 'unavailable', detail: 'Endpoint institucional não configurado' },
         ollama: { state: sec.safe_to_use ? 'active' : 'degraded', secure: sec.safe_to_use, detail: sec.safe_to_use ? `${sec.ollama_url} · ${models.filter((m) => m.runtime === 'ollama').length} modelos · origem verificada` : `Inseguro: ${sec.warnings.join(', ') || 'verifique o runtime'}` },
         providers: providerStatuses,
         pi: { state: pingPi ? 'active' : 'unavailable', detail: pingPi ? `Harness Pi disponível (${pi.commandLabel()})` : 'Runtime do Pi embutido indisponível — chat básico' },
@@ -2772,12 +2773,33 @@ export function createRealBackend(): Backend {
       } else if (!store.getPersona(action.persona_id)) {
         throw new Error('Persona da rotina não encontrada.');
       }
-      const isUpdate = !!input.routine_id;
+      const existing = input.routine_id ? store.getRoutine(input.routine_id) : undefined;
+      const isUpdate = !!existing;
+      // Troca de projeto: a rota da rotina é re-derivada da política do destino, aqui no
+      // backend — o renderer não é autoridade sobre isso (§5.1: rotina nunca amplia o que o
+      // projeto permite). Um run vivo guarda o projeto e os arquivos que o usuário autorizou;
+      // mover a rotina embaixo dele deixaria o run com um pé em cada projeto.
+      const moved = !!existing && existing.project_id !== input.project_id;
+      const fromName = moved ? store.getProject(existing!.project_id)?.name ?? existing!.project_id : '';
+      let patch = input;
+      if (existing && moved) {
+        const live = store.listBatchRuns().filter((r) => r.routine_id === existing.routine_id && isLiveBatchRun(r.status));
+        if (live.length > 0) {
+          throw new Error(
+            `Esta rotina tem execução não concluída (${live
+              .map((r) => BATCH_RUN_STATUS_LABEL[r.status].toLowerCase())
+              .join(', ')}). Conclua ou pare a execução antes de mover a rotina para outro projeto.`,
+          );
+        }
+        patch = rebaseRoutineToProject(input, project.default_inference_policy);
+      }
       // Rota travada na criação (§5.2): nasce da política do projeto; trocar exige editar.
-      const routine = store.saveRoutine(input, project.default_inference_policy);
+      const routine = store.saveRoutine(patch, project.default_inference_policy);
       store.pushAudit(
         'routine.save',
-        `Rotina "${routine.name}" ${isUpdate ? 'atualizada' : 'criada'} (rota: ${routine.inference_route})`,
+        moved
+          ? `Rotina "${routine.name}" movida do projeto "${fromName}" para "${project.name}" (rota redefinida: ${routine.inference_route})`
+          : `Rotina "${routine.name}" ${isUpdate ? 'atualizada' : 'criada'} (rota: ${routine.inference_route})`,
         'notice',
         { project_id: routine.project_id },
       );
@@ -3073,7 +3095,7 @@ export function createRealBackend(): Backend {
 
 /**
  * Texto do destino ainda não conectado. O `switch` é EXAUSTIVO de propósito (F16 §5.3): das
- * cinco rotas, três chegam aqui só quando o destino não está configurado, e `local_only` e
+ * quatro rotas, duas chegam aqui só quando o destino não está configurado, e `local_only` e
  * `openai_compat` nunca chegam — são tratadas no ramo de streaming. Se um valor novo entrar
  * em `InferencePath`, `assertNever` faz o compilador apontar este ponto, em vez de a rota
  * cair em silêncio num texto genérico.
@@ -3087,8 +3109,6 @@ function destinationLabel(path: Session['inference_path']): string {
   switch (path) {
     case 'pleiades_server':
       return 'o PLEIADES Server';
-    case 'openshift_ai':
-      return 'o Red Hat OpenShift AI';
     case 'pi_provider':
       return 'um provedor autenticado do Pi';
     case 'openai_compat':

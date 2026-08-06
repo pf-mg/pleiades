@@ -192,6 +192,18 @@ export const BatchRunItem = z.object({
 2. **Rota de inferência travada na criação da rotina:** trocar a rota exige
    editar a rotina (ato auditado). Rotina criada com `local_only` jamais envia
    dado para fora por mudança ambiental — mesmo num run de madrugada.
+   - *Revisado em 2026-08-06 — mover a rotina de projeto:* o projeto de uma
+     rotina passou a ser editável (antes o `<select>` era travado na edição). A
+     troca **não carrega a rota antiga**: `inference_route` é re-derivada da
+     política do projeto de destino no backend (o renderer não é autoridade
+     sobre isso), e o modelo e a granularidade de commit — que dependiam do
+     projeto antigo — voltam ao padrão do destino. A rota nunca é ampliada por
+     mudança de projeto, e o evento `routine.save` registra origem → destino.
+   - A troca é **recusada enquanto houver run vivo** da rotina (`scheduled`,
+     `running`, `paused`, `waiting_approval`): o run guarda o `project_id` e a
+     lista de arquivos que o usuário autorizou, então retomá-lo com a rotina já
+     movida o deixaria com um pé em cada projeto. Runs encerrados não são
+     reescritos — o histórico continua atribuído ao projeto em que rodou.
 3. **Toda execução de item é auditável.** No modo padrão, cada item é uma sessão
    inspecionável na íntegra (mensagens, tool calls, diffs propostos). No modo
    "saída em arquivo" (§3.8), a auditoria do sucesso migra para o par

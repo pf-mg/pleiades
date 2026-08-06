@@ -11,7 +11,7 @@ audiencia: "usuario, operador-de-nodo"
 # Instalação e conexão
 
 Colocar o harness para funcionar e decidir **de onde vem a inferência**. Cada caminho de
-inferência (`local_only`, `pleiades_server`, `pi_provider`, `openshift_ai`,
+inferência (`local_only`, `pleiades_server`, `pi_provider`,
 `openai_compat`) e cada zona de confiança têm implicações de sigilo distintas — o conceito está em
 [Caminhos de inferência e sigilo](../../explicacao/caminhos-de-inferencia-e-sigilo.md).
 

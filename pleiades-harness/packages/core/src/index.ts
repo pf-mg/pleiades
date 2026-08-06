@@ -2,7 +2,7 @@
  * @pleiades/core — model inventory, governance and system status (MVP scaffold).
  *
  * The production target rewrites the Python node in TS: registration, heartbeat, dynamic
- * Ollama inventory, server/OpenShift inference clients — all with the environment proxy
+ * Ollama inventory, server and OpenAI-compat inference clients — all with the environment proxy
  * disabled on sensitive calls and Ollama security parity (spec §6.2). Here the data is
  * seeded so the desktop UI can demonstrate dual-whitelist governance (RF-003) and the
  * inference-path indicators (§10A) end-to-end.
@@ -15,8 +15,6 @@ export function inferencePathForProvider(provider: ModelEndpoint['provider']): I
       return 'local_only';
     case 'pleiades_server':
       return 'pleiades_server';
-    case 'openshift_ai':
-      return 'openshift_ai';
     default:
       return 'pi_provider';
   }
@@ -29,7 +27,6 @@ export const PATH_TRAITS: Record<
 > = {
   local_only: { label: 'Local direto', streams: true, offline: true, governed: false, external: false },
   pleiades_server: { label: 'PLEIADES Server', streams: false, offline: false, governed: true, external: false },
-  openshift_ai: { label: 'OpenShift AI', streams: false, offline: false, governed: true, external: false },
   pi_provider: { label: 'Provedor Pi', streams: true, offline: false, governed: false, external: true },
   // F16: `external` aqui é indicativo — a custódia real de um provedor OpenAI-compat é a zona
   // declarada (`zoneOf`), não uma constante da rota. Use zoneOf para qualquer decisão.
@@ -78,7 +75,6 @@ function seedModels(): ModelEndpoint[] {
     m('uncensored-mix:8b', 'uncensored-mix:8b', 'local', 'ollama', { stream: true, shared: false, approved: false, ctx: 8192, size: '4.9 GB', blocked: 'Bloqueado por política central de conteúdo' }),
     m('PLEIADES-Forense-70B', 'PLEIADES Forense 70B', 'pleiades_server', 'pleiades', { stream: false, shared: true, approved: true, ctx: 32768, caps: ['chat', 'tools', 'long-context'] }),
     m('PLEIADES-Geral-32B', 'PLEIADES Geral 32B', 'pleiades_server', 'pleiades', { stream: false, shared: true, approved: true, ctx: 16384, caps: ['chat'] }),
-    m('rhoai/llama-3.3-70b', 'RHOAI · Llama 3.3 70B', 'openshift_ai', 'openshift_ai', { stream: false, shared: true, approved: true, ctx: 65536, caps: ['chat', 'tools'] }),
     m('openai-codex/gpt-5.5', 'openai-codex · gpt-5.5', 'pi_authenticated_provider', 'pleiades', { stream: true, shared: true, approved: true, ctx: 200000, caps: ['chat', 'tools', 'vision'], external: true }),
     m('openai-codex/gpt-5.4', 'openai-codex · gpt-5.4', 'pi_authenticated_provider', 'pleiades', { stream: true, shared: true, approved: true, ctx: 200000, caps: ['chat', 'tools', 'vision'], external: true }),
     m('openai-codex/gpt-5.4-mini', 'openai-codex · gpt-5.4-mini', 'pi_authenticated_provider', 'pleiades', { stream: true, shared: true, approved: true, ctx: 128000, caps: ['chat', 'tools'], external: true }),
@@ -154,7 +150,6 @@ export function seedSystemStatus(): SystemStatus {
       node_token_configured: true,
       admin_token_configured: true,
     },
-    openshift_ai: { state: 'unavailable', detail: 'Endpoint institucional não configurado' },
     ollama: { state: 'active', secure: true, detail: 'localhost:11434 · 6 modelos · origem verificada' },
     // F16 — o mock não configura provedores; o preview web exercita a lista vazia.
     providers: [],

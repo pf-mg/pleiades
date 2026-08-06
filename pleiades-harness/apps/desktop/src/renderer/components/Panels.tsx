@@ -79,7 +79,7 @@ export function ModelsPanel(): JSX.Element {
     { title: 'Local · Ollama', items: models.filter((m) => m.provider === 'local') },
     {
       title: 'Remoto · Pleiades',
-      items: models.filter((m) => m.provider === 'pleiades_server' || m.provider === 'openshift_ai'),
+      items: models.filter((m) => m.provider === 'pleiades_server'),
     },
     // APIs configuradas por chave (tarifadas por token) — um grupo por provedor.
     // Só as assinaturas subsidiadas (login via terminal, ex.: openai-codex) ficam em "Assinaturas Pi".
@@ -252,7 +252,6 @@ export function NodePanel(): JSX.Element {
       recovery: reconnecting ? 'Reconectando…' : 'Tentar reconectar',
       onRecover: () => void reconnectServer(),
     },
-    { key: 'openshift_ai', label: 'Red Hat OpenShift AI', Icon: Server, detail: status.openshift_ai.detail, state: status.openshift_ai.state },
     { key: 'ollama', label: 'Runtime local · Ollama', Icon: Cpu, detail: status.ollama.detail, state: status.ollama.state },
     // F16 — uma linha por provedor OpenAI-compat configurado, no lugar do antigo item fixo
     // do LM Studio (que agora é apenas mais um provedor da lista).

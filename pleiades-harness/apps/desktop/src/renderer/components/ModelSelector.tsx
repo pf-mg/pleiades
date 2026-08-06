@@ -7,7 +7,6 @@ import { PATH_LABEL, ZONE_LABEL, modeForEndpoint, pathClass } from '../util';
 const GROUP_ORDER: { provider: ModelProvider; label: string }[] = [
   { provider: 'local', label: 'Local · Ollama (Pi direto)' },
   { provider: 'pleiades_server', label: 'PLEIADES Server (governado)' },
-  { provider: 'openshift_ai', label: 'Red Hat OpenShift AI' },
   { provider: 'pi_authenticated_provider', label: 'Provedores Pi (assinatura)' },
   // F16 — servidores remotos configurados pelo usuário. Os de loopback entram no grupo
   // `local`, porque em custódia eles são indistinguíveis de um runtime local.
@@ -151,7 +150,7 @@ function ModelOption({
   onPick: () => void;
 }): JSX.Element {
   const path = m.inference_path;
-  const governed = m.approved_centrally && (path === 'pleiades_server' || path === 'openshift_ai');
+  const governed = m.approved_centrally && path === 'pleiades_server';
   const reason = blocked ?? m.blocked_reason;
   // F16 — a custódia é o que decide onde o modelo pode ser usado, então ela é mostrada
   // explicitamente nos modelos de provedor configurado (nas rotas fixas ela é redundante

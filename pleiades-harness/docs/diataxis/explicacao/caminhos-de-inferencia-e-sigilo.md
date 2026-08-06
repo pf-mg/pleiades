@@ -15,13 +15,13 @@ diataxis: "explanation"
 ## O que esta página deve conter
 
 * o problema: num chat comum, o usuário não sabe onde seu dado foi parar;
-* os cinco caminhos e o que cada um implica em termos de saída de dados;
+* os quatro caminhos e o que cada um implica em termos de saída de dados;
 * por que mecanismo (`InferencePath`) e custódia (`TrustZone`) são eixos separados depois de `openai_compat` — o mesmo protocolo pode apontar para esta máquina, uma máquina institucional ou um destino externo;
 * por que `machine` é verificado por loopback, enquanto `institutional` e `external` são declarações auditáveis corroboradas, mas não inferidas, pela rede;
 * por que o caminho e a zona são exibidos na sessão, na mensagem e no seletor — e não só nas configurações;
 * por que o streaming difere por caminho, e por que a degradação é sinalizada em vez de escondida;
 * o perfil de sigilo como teto, não como preferência;
-* o que ainda não está resolvido (contrato do OpenShift AI, degradação do cofre quando o chaveiro do SO não está disponível e verificação OpenAI-compat contra intranet real).
+* o que ainda não está resolvido (degradação do cofre quando o chaveiro do SO não está disponível e verificação OpenAI-compat contra intranet real).
 
 ## O que não pertence a esta página
 

@@ -29,6 +29,8 @@ import {
   type DataSource,
   type KnowledgeBundle,
   effectiveAllowedPaths,
+  normalizeInferenceMode,
+  normalizeInferencePath,
   parsePersonasExport,
   parsePromptTemplatesExport,
   type SecrecyProfile,
@@ -154,9 +156,10 @@ function inferenceForSecrecy(profile: SecrecyProfile): { provider: ModelProvider
 function pathForMode(mode: InferenceMode): InferencePath {
   switch (mode) {
     case 'pleiades_server_allowed':
+    // Institucional remoto genérico: a rota concreta sai do endpoint escolhido; na ausência
+    // dele, `pleiades_server` é a rota institucional disponível.
+    case 'institutional_allowed':
       return 'pleiades_server';
-    case 'openshift_ai_allowed':
-      return 'openshift_ai';
     case 'pi_authenticated_providers_allowed':
       return 'pi_provider';
     default:
@@ -168,8 +171,6 @@ function modeForProvider(provider: ModelProvider): InferenceMode {
   switch (provider) {
     case 'pleiades_server':
       return 'pleiades_server_allowed';
-    case 'openshift_ai':
-      return 'openshift_ai_allowed';
     case 'pi_authenticated_provider':
     case 'future_provider':
       return 'pi_authenticated_providers_allowed';
@@ -1177,6 +1178,20 @@ export class JsonStore {
 }
 
 function normalizePersisted(state: Persisted): Persisted {
+  // Rota/modo `openshift_ai*` gravados antes da remoção da rota fixa do OpenShift AI. As duas
+  // funções normalizam para o equivalente institucional atual, preservando a custódia.
+  for (const project of state.projects) {
+    project.default_inference_policy = normalizeInferenceMode(project.default_inference_policy);
+  }
+  for (const session of state.sessions) {
+    session.inference_policy = normalizeInferenceMode(session.inference_policy);
+    session.inference_path = normalizeInferencePath(session.inference_path);
+    if ((session.provider as string) === 'openshift_ai') session.provider = 'pleiades_server';
+  }
+  for (const routine of state.routines ?? []) {
+    routine.inference_route = normalizeInferenceMode(routine.inference_route);
+  }
+
   for (const project of state.projects) {
     if (project.secrecy_profile === 'pi_subscriptions_allowed') {
       project.default_provider = 'pi_authenticated_provider';

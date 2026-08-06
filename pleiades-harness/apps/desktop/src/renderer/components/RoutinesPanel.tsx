@@ -22,8 +22,10 @@ import {
 } from 'lucide-react';
 import {
   BATCH_ITEM_FILE_TOKEN,
+  BATCH_RUN_STATUS_LABEL,
   effectiveConcurrency,
   isFilePromptField,
+  rebaseRoutineToProject,
   ROUTINE_CONCURRENCY_CHOICES,
   type BatchInput,
   type BatchRun,
@@ -41,15 +43,7 @@ import { useEscapeToClose } from './common';
 
 const client = getClient();
 
-const RUN_STATUS_LABEL: Record<BatchRun['status'], string> = {
-  scheduled: 'Agendada',
-  running: 'Em execução',
-  paused: 'Pausada',
-  waiting_approval: 'Aguardando aprovação',
-  succeeded: 'Concluída',
-  completed_with_errors: 'Concluída com erros',
-  cancelled: 'Cancelada',
-};
+const RUN_STATUS_LABEL = BATCH_RUN_STATUS_LABEL;
 
 const ITEM_STATUS_LABEL: Record<BatchRunItem['status'], string> = {
   pending: 'na fila',
@@ -64,7 +58,7 @@ const ITEM_STATUS_LABEL: Record<BatchRunItem['status'], string> = {
 const ROUTE_LABEL: Record<Routine['inference_route'], string> = {
   local_only: 'somente local',
   pleiades_server_allowed: 'PLEIADES Server',
-  openshift_ai_allowed: 'OpenShift AI',
+  institutional_allowed: 'institucional (interno)',
   pi_authenticated_providers_allowed: 'provedores Pi (externo)',
 };
 
@@ -72,7 +66,7 @@ const ROUTE_LABEL: Record<Routine['inference_route'], string> = {
 const ROUTE_PATH: Record<Routine['inference_route'], string> = {
   local_only: 'local_only',
   pleiades_server_allowed: 'pleiades_server',
-  openshift_ai_allowed: 'openshift_ai',
+  institutional_allowed: 'pleiades_server',
   pi_authenticated_providers_allowed: 'pi_provider',
 };
 
@@ -308,6 +302,10 @@ function RoutineEditor({
 
   const activeProjects = projects.filter((p) => !p.archived);
   const project = projects.find((p) => p.project_id === form.project_id);
+  // Projeto de origem da edição: comparar com o do formulário diz se ESTE salvamento move a
+  // rotina — é o gatilho do aviso de rota redefinida (o backend refaz a conta de todo modo).
+  const originProjectId = useRef(draft.project_id).current;
+  const movingProject = !!form.routine_id && form.project_id !== originProjectId;
   // A rota da rotina é travada na criação a partir da política do projeto; o seletor de
   // modelo só oferece modelos dessa rota (nunca amplia o que o projeto permite).
   const route = form.inference_route ?? project?.default_inference_policy ?? 'local_only';
@@ -363,8 +361,19 @@ function RoutineEditor({
             Projeto
             <select
               value={form.project_id}
-              disabled={!!form.routine_id}
-              onChange={(e) => setForm({ ...form, project_id: e.target.value })}
+              onChange={(e) => {
+                const target = projects.find((p) => p.project_id === e.target.value);
+                // Reprojeta no destino já aqui, para a tela mostrar a rota e os modelos do
+                // projeto novo antes de salvar. Voltar ao projeto de origem restaura o que
+                // estava gravado — desistir da troca não deve custar a config antiga.
+                setForm((f) => {
+                  const next = { ...f, project_id: e.target.value };
+                  if (e.target.value === originProjectId) {
+                    return { ...next, inference_route: draft.inference_route, model: draft.model ?? null, git_granularity: draft.git_granularity };
+                  }
+                  return target ? rebaseRoutineToProject(next, target.default_inference_policy) : next;
+                });
+              }}
             >
               <option value="">— escolha —</option>
               {activeProjects.map((p) => (
@@ -374,6 +383,14 @@ function RoutineEditor({
               ))}
             </select>
           </label>
+          {movingProject && (
+            <p style={{ fontSize: 12, color: 'var(--amber)', margin: '-4px 0 0' }}>
+              Mover para outro projeto redefine a rota de inferência para a política do projeto de destino
+              {project ? ` (${ROUTE_LABEL[project.default_inference_policy]})` : ''} e volta o modelo e o commit
+              automático ao padrão desse projeto — a rotina nunca leva permissão do projeto antigo. O histórico de
+              execuções continua registrado no projeto em que rodou.
+            </p>
+          )}
 
           <label className="form-field">
             Tipo de ação
@@ -609,8 +626,9 @@ function RoutineEditor({
           </label>
 
           <p style={{ fontSize: 12, opacity: 0.7, margin: 0 }}>
-            A rotina roda com a política do projeto — a rota de inferência fica travada na criação e cada
-            arquivo do lote gera uma conversa auditável.
+            A rotina roda com a política do projeto — a rota de inferência fica travada na criação (só muda ao
+            mover a rotina para outro projeto, ato registrado na auditoria) e cada arquivo do lote gera uma
+            conversa auditável.
           </p>
           {error && <p style={{ color: 'var(--red)', margin: 0 }}>{error}</p>}
         </div>

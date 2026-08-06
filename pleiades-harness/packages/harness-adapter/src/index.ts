@@ -435,7 +435,7 @@ export class HarnessAdapter {
       return `Aqui vai um resumo conciso.\n\n1. **Contexto** — pontos centrais do material.\n2. **Achados** — itens que merecem atenção.\n3. **Próximos passos** — o que recomendo verificar.\n\nQuer que eu detalhe algum tópico ou gere um arquivo a partir disto?`;
     }
     const traitNote =
-      session.inference_path === 'pleiades_server' || session.inference_path === 'openshift_ai'
+      session.inference_path === 'pleiades_server'
         ? '\n\n_Resposta pelo caminho governado — sem streaming de tokens no MVP, por isso ela chega de uma vez._'
         : '';
     return `Entendi: "${content.trim().slice(0, 140)}". Posso aprofundar, comparar fontes ou, se você anexar um projeto, agir sobre os arquivos com aprovação a cada passo.${traitNote}`;

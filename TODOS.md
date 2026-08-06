@@ -51,12 +51,13 @@ fases 0–3 implementadas em 2026-08-05.*
   virou um redirecionamento; a de `pleiades-harness/docs/` é a canônica e registra a
   implementação. Fontes: [`docs/embedded-pi-spec.md`](docs/embedded-pi-spec.md) e
   [`pleiades-harness/docs/embedded-pi-spec.md`](pleiades-harness/docs/embedded-pi-spec.md).
-- [ ] **Fechar os remanescentes do Harness MVP.** Restam três, não quatro: validar
+- [ ] **Fechar os remanescentes do Harness MVP.** Restam dois: validar
   empacotamento/instaladores nas plataformas piloto (mac/win/linux já declarados no
-  `electron-builder.yml`), definir o contrato real do OpenShift AI quando disponível e
-  avançar o sandbox de SO. *(A tradução de eventos estruturados/RPC do Pi está entregue, e
-  a tabela de status do [`pleiades-harness/README.md`](pleiades-harness/README.md) já foi
-  corrigida em 2026-07-25.)*
+  `electron-builder.yml`) e avançar o sandbox de SO. *(A tradução de eventos
+  estruturados/RPC do Pi está entregue, e a tabela de status do
+  [`pleiades-harness/README.md`](pleiades-harness/README.md) já foi corrigida em 2026-07-25.
+  O contrato do OpenShift AI saiu da lista em 2026-08-06: a rota foi removida do produto, e
+  um endpoint desses é alcançado como provedor `openai_compat` institucional.)*
 
 ## P1 — especificações prontas ou continuações diretas
 
@@ -208,9 +209,9 @@ fases 0–3 implementadas em 2026-08-05.*
 - [ ] **Autoresearch governado.** Reavaliar como demonstração somente após F6/F7/F13 e F8;
   definir orçamento, isolamento, rollback e dataset não sensível. Fonte:
   [`idea-autoresearch-governado.md`](pleiades-harness/docs/idea-autoresearch-governado.md).
-- [ ] **Questões institucionais do desktop.** Obter o contrato de autenticação/API do
-  OpenShift AI, classificar provedores/subscrições Pi permitidos e fixar o padrão de
-  commits automáticos. Fonte:
+- [ ] **Questões institucionais do desktop.** Classificar provedores/subscrições Pi
+  permitidos e fixar o padrão de commits automáticos. *(O contrato do OpenShift AI saiu
+  daqui em 2026-08-06 junto com a rota.)* Fonte:
   [`desktop-harness-requirements-v3b.md`](docs/desktop-harness-requirements-v3b.md).
 
 ## P3 — itens estratégicos explicitamente adiados

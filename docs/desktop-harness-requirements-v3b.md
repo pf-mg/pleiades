@@ -11,6 +11,26 @@ Antecessores (**históricos, não normativos**): `desktop-harness-requirements.m
 `desktop-harness-requirements-v2.md` (v2)
 Decisão de base: `desktop-harness-runtime-decision.md` (Opção B — Node/TS, decidida)
 
+> **Emenda de 2026-08-06 — a rota `openshift_ai` foi retirada do produto.** Onde esta
+> especificação prescreve uma rota, um adaptador, um destino de UI, uma credencial ou um modo
+> de política dedicados ao Red Hat OpenShift AI, leia-se: **não se aplica**. A F16 (provedores
+> OpenAI-compat configuráveis, com custódia declarada) cobre o caso — um endpoint do OpenShift
+> AI é alcançado como um provedor `openai_compat` declarado `institutional`, com a mesma
+> classificação de sigilo que a rota fixa teria. Consequências normativas:
+>
+> - `InferencePath` tem quatro valores: `local_only`, `pleiades_server`, `pi_provider`,
+>   `openai_compat`. `ModelProvider` e `ModelRuntime` perderam `openshift_ai`.
+> - O modo `openshift_ai_allowed` (§14.7, §10A) chama-se **`institutional_allowed`** e designa
+>   custódia institucional remota em geral, não um fornecedor. Dado gravado com o nome antigo
+>   é lido por `normalizeInferenceMode`/`normalizeInferencePath` (`packages/contracts`).
+> - `SystemStatus` não tem mais o campo `openshift_ai`, e a UI não tem mais o item de status
+>   nem a entrada de onboarding correspondentes.
+> - A questão em aberto §17 sobre o contrato de autenticação/API do OpenShift AI está
+>   **encerrada**: ela deixou de ser um pré-requisito do produto.
+>
+> O corpo da especificação foi deixado como estava, por ser registro datado; esta emenda é que
+> vale onde houver conflito.
+
 ## 0. O que mudou da v3 para a v3b
 
 A v3b mantém a decisão técnica central da v3 — **aplicativo desktop em Node/TypeScript com Electron e Pi como harness agentico** — e incorpora definições de produto e MVP que estavam em aberto:
