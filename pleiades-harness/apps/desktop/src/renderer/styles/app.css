@@ -3260,6 +3260,20 @@ pre.data-sql {
 .modal.compact {
   width: min(430px, 100%);
 }
+/*
+  Formulário longo (ex.: editor de rotina): mais largo, e a rolagem fica no corpo —
+  o título e os botões de ação permanecem visíveis em vez de rolarem junto.
+*/
+.modal.form-wide {
+  width: min(880px, 100%);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.modal.form-wide > .modal-body {
+  overflow-y: auto;
+  min-height: 0;
+}
 .modal-head {
   position: relative;
   padding: var(--space-4) var(--space-5) 8px;
@@ -3298,6 +3312,30 @@ pre.data-sql {
 .form-field {
   display: grid;
   gap: 6px;
+  /* Grid item não encolhe abaixo do conteúdo sem isto — origem de rolagem horizontal. */
+  min-width: 0;
+}
+/*
+  Duas colunas para campos curtos. `.span-2` volta o item para a linha inteira
+  (cartões, textarea, avisos). Em janela estreita tudo colapsa para uma coluna.
+*/
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3) var(--space-4);
+  align-items: start;
+}
+.form-grid > .span-2 {
+  grid-column: 1 / -1;
+}
+.form-grid + .form-grid {
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--line);
+}
+@media (max-width: 780px) {
+  .form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 .form-field > label {
   font-size: 11.5px;
@@ -3306,17 +3344,34 @@ pre.data-sql {
   text-transform: uppercase;
   color: var(--muted);
 }
-.form-field input[type='text'] {
+/*
+  Inclui os inputs sem atributo `type` (o padrão é texto, e a maioria dos formulários
+  do app os escreve assim) — antes só `[type='text']` casava, e esses campos ficavam
+  com a aparência nativa do Chromium, destoando dos selects ao lado.
+*/
+.form-field input[type='text'],
+.form-field input:not([type]) {
   height: 38px;
+  width: 100%;
+  min-width: 0;
   padding: 0 12px;
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
   background: var(--raise);
+  color: inherit;
+  font: inherit;
   outline: none;
 }
-/* Selects acompanham a altura/borda dos inputs e não esticam com a linha do grid. */
+/*
+  Selects acompanham a altura/borda dos inputs e não esticam com a linha do grid.
+  `min-width: 0` é obrigatório: dentro do `.form-field` (que é grid) o mínimo automático
+  vale a OPÇÃO MAIS LONGA — um id como "Intel/Qwen3.6-35B-A3B-int4-mixed-AutoRound ·
+  SEPINF Prod · Servidor OpenAI-compat" vencia o `max-width: 100%` e estourava o modal
+  na horizontal. Com o mínimo zerado o select encolhe e o texto trunca.
+*/
 .form-field select {
   height: 38px;
+  min-width: 0;
   align-self: start;
   padding: 0 10px;
   border: 1px solid var(--line);
@@ -3325,6 +3380,28 @@ pre.data-sql {
   color: inherit;
   font: inherit;
   outline: none;
+  max-width: 100%;
+}
+/* Textareas seguem a mesma moldura dos inputs — antes ficavam com o visual nativo. */
+.form-field textarea {
+  width: 100%;
+  max-width: 100%;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--raise);
+  color: inherit;
+  font: inherit;
+  outline: none;
+  resize: vertical;
+}
+.form-field textarea:focus {
+  border-color: var(--green);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--green) 12%, transparent);
+}
+/* Exemplos como `S38932.xml.txt` não podem esticar a coluna do formulário. */
+.form-field code {
+  overflow-wrap: anywhere;
 }
 .form-field input:focus,
 .form-field select:focus {

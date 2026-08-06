@@ -366,311 +366,340 @@ function RoutineEditor({
 
   return (
     <div className="scrim" onClick={onClose}>
-      <div className="modal" onClick={(e) => e.stopPropagation()}>
+      {/*
+        Formulário largo em duas colunas: os campos curtos (nome/projeto, ação/alvo,
+        resultado/execução, commit/modelo) emparelham por afinidade, e só os blocos que
+        precisam de linha inteira — cartões, textarea e notas — ocupam as duas colunas.
+        Sem isso a rotina virava uma coluna única de ~1300px, sempre com rolagem.
+      */}
+      <div className="modal form-wide" onClick={(e) => e.stopPropagation()}>
         <div className="modal-head">
           <h3>{form.routine_id ? 'Editar rotina' : 'Nova rotina'}</h3>
           <button className="icon-btn" onClick={onClose} aria-label="Fechar">
             <X size={16} />
           </button>
         </div>
-        <div className="modal-body stack">
-          <label className="form-field">
-            Nome
-            <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Ex.: Triagem da pasta de entrada" />
-          </label>
-          <label className="form-field">
-            Descrição (opcional)
-            <input value={form.description ?? ''} onChange={(e) => setForm({ ...form, description: e.target.value })} />
-          </label>
-          <label className="form-field">
-            Projeto
-            <select
-              value={form.project_id}
-              onChange={(e) => {
-                const target = projects.find((p) => p.project_id === e.target.value);
-                // Reprojeta no destino já aqui, para a tela mostrar a rota e os modelos do
-                // projeto novo antes de salvar. Voltar ao projeto de origem restaura o que
-                // estava gravado — desistir da troca não deve custar a config antiga.
-                setForm((f) => {
-                  const next = { ...f, project_id: e.target.value };
-                  if (e.target.value === originProjectId) {
-                    return {
-                      ...next,
-                      inference_route: draft.inference_route,
-                      inference_path: draft.inference_path ?? null,
-                      model: draft.model ?? null,
-                      git_granularity: draft.git_granularity,
-                    };
-                  }
-                  return target ? rebaseRoutineToProject(next, target.default_inference_policy) : next;
-                });
-              }}
-            >
-              <option value="">— escolha —</option>
-              {activeProjects.map((p) => (
-                <option key={p.project_id} value={p.project_id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          {movingProject && (
-            <p style={{ fontSize: 12, color: 'var(--amber)', margin: '-4px 0 0' }}>
-              Mover para outro projeto redefine a rota de inferência para a política do projeto de destino
-              {project ? ` (${PATH_LABEL[pathForMode(project.default_inference_policy)]})` : ''} e volta o modelo e o commit
-              automático ao padrão desse projeto — a rotina nunca leva permissão do projeto antigo. O histórico de
-              execuções continua registrado no projeto em que rodou.
-            </p>
-          )}
-
-          <label className="form-field">
-            Tipo de ação
-            <select
-              value={action.kind}
-              onChange={(e) =>
-                setAction(
-                  e.target.value === 'persona_task'
-                    ? { kind: 'persona_task', persona_id: '', task_prompt: '' }
-                    : { kind: 'prompt_template', template_id: '', input_mapping: {} },
-                )
-              }
-            >
-              <option value="prompt_template">Template da biblioteca de prompts (F2)</option>
-              <option value="persona_task">Tarefa de persona (F1)</option>
-            </select>
-          </label>
-
-          {action.kind === 'prompt_template' && (
-            <>
-              <label className="form-field">
-                Template
-                <select
-                  value={action.template_id}
-                  onChange={(e) => {
-                    const tpl = templates.find((t) => t.template_id === e.target.value);
-                    // Pré-mapeia: primeiro campo de arquivo ← arquivo do lote; demais ← default.
-                    const mapping: Record<string, string> = {};
-                    let fileMapped = false;
-                    for (const f of tpl?.fields ?? []) {
-                      if (!fileMapped && isFilePromptField(f.type)) {
-                        mapping[f.name] = BATCH_ITEM_FILE_TOKEN;
-                        fileMapped = true;
-                      } else if (f.default_value !== undefined) {
-                        mapping[f.name] = f.default_value;
-                      }
-                    }
-                    setAction({ kind: 'prompt_template', template_id: e.target.value, input_mapping: mapping });
-                  }}
-                >
-                  <option value="">— escolha —</option>
-                  {templates.map((t) => (
-                    <option key={t.template_id} value={t.template_id}>
-                      {t.title}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              {template && template.fields.length > 0 && (
-                <div className="card">
-                  <strong style={{ fontSize: 13 }}>Campos do template</strong>
-                  {template.fields.map((f) => {
-                    const value = action.input_mapping[f.name] ?? '';
-                    const isItem = value === BATCH_ITEM_FILE_TOKEN;
-                    return (
-                      <div key={f.name} className="form-field" style={{ marginTop: 8 }}>
-                        {f.label}
-                        <div style={{ display: 'flex', gap: 6 }}>
-                          <select
-                            value={isItem ? 'item' : 'fixed'}
-                            onChange={(e) =>
-                              setAction({
-                                ...action,
-                                input_mapping: {
-                                  ...action.input_mapping,
-                                  [f.name]: e.target.value === 'item' ? BATCH_ITEM_FILE_TOKEN : f.default_value ?? '',
-                                },
-                              })
-                            }
-                          >
-                            <option value="item">Arquivo do lote</option>
-                            <option value="fixed">Valor fixo</option>
-                          </select>
-                          {!isItem && (
-                            <input
-                              style={{ flex: 1 }}
-                              value={value}
-                              placeholder={f.placeholder ?? ''}
-                              onChange={(e) =>
-                                setAction({
-                                  ...action,
-                                  input_mapping: { ...action.input_mapping, [f.name]: e.target.value },
-                                })
-                              }
-                            />
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </>
-          )}
-
-          {action.kind === 'persona_task' && (
-            <>
-              <label className="form-field">
-                Persona
-                <select value={action.persona_id} onChange={(e) => setAction({ ...action, persona_id: e.target.value })}>
-                  <option value="">— escolha —</option>
-                  {personas.map((p) => (
-                    <option key={p.persona_id} value={p.persona_id}>
-                      {p.icon} {p.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="form-field">
-                Tarefa (use {BATCH_ITEM_FILE_TOKEN} para referenciar o arquivo do lote)
-                <textarea
-                  rows={4}
-                  value={action.task_prompt}
-                  placeholder={`Ex.: Classifique o documento ${BATCH_ITEM_FILE_TOKEN} nas categorias padrão e liste as entidades citadas.`}
-                  onChange={(e) => setAction({ ...action, task_prompt: e.target.value })}
-                />
-              </label>
-            </>
-          )}
-
-          <label className="form-field">
-            Resultado
-            <select
-              value={form.output ? 'file' : 'chat'}
-              onChange={(e) =>
-                setForm({
-                  ...form,
-                  output:
-                    e.target.value === 'file'
-                      ? { kind: 'file', suffix: '.txt', folder: null, on_existing: 'skip' }
-                      : null,
-                })
-              }
-            >
-              <option value="chat">Uma conversa auditável por arquivo</option>
-              <option value="file">Gravar em arquivo (conversa-resumo única)</option>
-            </select>
-          </label>
-          {form.output && (
-            <div className="card">
-              <strong style={{ fontSize: 13 }}>Saída em arquivo</strong>
-              <div className="form-field" style={{ marginTop: 8 }}>
-                Sufixo do arquivo gerado (ex.: <code>.txt</code> → <code>S38932.xml.txt</code>)
-                <input
-                  value={form.output.suffix}
-                  onChange={(e) => setForm({ ...form, output: { ...form.output!, suffix: e.target.value } })}
-                />
-              </div>
-              <div className="form-field" style={{ marginTop: 8 }}>
-                Pasta de destino (vazio = ao lado do arquivo de entrada)
-                <input
-                  value={form.output.folder ?? ''}
-                  placeholder="Ex.: resultados"
-                  onChange={(e) =>
-                    setForm({ ...form, output: { ...form.output!, folder: e.target.value.trim() || null } })
-                  }
-                />
-              </div>
-              <div className="form-field" style={{ marginTop: 8 }}>
-                Se o arquivo de saída já existir
-                <select
-                  value={form.output.on_existing}
-                  onChange={(e) =>
-                    setForm({
-                      ...form,
-                      output: { ...form.output!, on_existing: e.target.value as 'skip' | 'overwrite' },
-                    })
-                  }
-                >
-                  <option value="skip">Pular (idempotente)</option>
-                  <option value="overwrite">Sobrescrever</option>
-                </select>
-              </div>
-              <p style={{ margin: '8px 0 0', fontSize: 12, opacity: 0.7 }}>
-                O harness grava a resposta final de cada item no arquivo — determinístico, sem depender do
-                modelo. Sucessos não geram conversa; falhas mantêm a conversa do item para diagnóstico.
-              </p>
-            </div>
-          )}
-
-          <label className="form-field">
-            Execução
-            <select
-              value={String(form.max_concurrency ?? 1)}
-              onChange={(e) => setForm({ ...form, max_concurrency: Number(e.target.value) })}
-            >
-              {ROUTINE_CONCURRENCY_CHOICES.map((n) => (
-                <option key={n} value={n}>
-                  {n === 1 ? '1 arquivo por vez (padrão)' : `${n} arquivos simultaneamente`}
-                </option>
-              ))}
-            </select>
-          </label>
-          {(form.max_concurrency ?? 1) > 1 && (
-            <p style={{ fontSize: 12, opacity: 0.7, margin: '-4px 0 0' }}>
-              Processar em paralelo encurta lotes grandes, mas multiplica o consumo por minuto:
-              cada arquivo simultâneo é um processo do Pi na sua máquina e uma requisição a mais
-              contra o limite do provedor. Se aparecerem erros de excesso de requisições, reduza.
-            </p>
-          )}
-
-          {project?.git_policy === 'auto_on_approval' && (
+        <div className="modal-body">
+          <div className="form-grid">
             <label className="form-field">
-              Commit automático (Git)
+              Nome
+              <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Ex.: Triagem da pasta de entrada" />
+            </label>
+            <label className="form-field">
+              Projeto
               <select
-                value={form.git_granularity ?? 'end_of_run'}
-                onChange={(e) =>
-                  setForm({ ...form, git_granularity: e.target.value as 'end_of_run' | 'per_file' | 'off' })
-                }
+                value={form.project_id}
+                onChange={(e) => {
+                  const target = projects.find((p) => p.project_id === e.target.value);
+                  // Reprojeta no destino já aqui, para a tela mostrar a rota e os modelos do
+                  // projeto novo antes de salvar. Voltar ao projeto de origem restaura o que
+                  // estava gravado — desistir da troca não deve custar a config antiga.
+                  setForm((f) => {
+                    const next = { ...f, project_id: e.target.value };
+                    if (e.target.value === originProjectId) {
+                      return {
+                        ...next,
+                        inference_route: draft.inference_route,
+                        inference_path: draft.inference_path ?? null,
+                        model: draft.model ?? null,
+                        git_granularity: draft.git_granularity,
+                      };
+                    }
+                    return target ? rebaseRoutineToProject(next, target.default_inference_policy) : next;
+                  });
+                }}
               >
-                <option value="end_of_run">Um commit único ao final da execução</option>
-                <option value="per_file">Um commit por arquivo processado</option>
-                <option value="off">Não commitar automaticamente</option>
+                <option value="">— escolha —</option>
+                {activeProjects.map((p) => (
+                  <option key={p.project_id} value={p.project_id}>
+                    {p.name}
+                  </option>
+                ))}
               </select>
             </label>
-          )}
+            <label className="form-field span-2">
+              Descrição (opcional)
+              <input value={form.description ?? ''} onChange={(e) => setForm({ ...form, description: e.target.value })} />
+            </label>
+            {movingProject && (
+              <p className="span-2" style={{ fontSize: 12, color: 'var(--amber)', margin: 0 }}>
+                Mover para outro projeto redefine a rota de inferência para a política do projeto de destino
+                {project ? ` (${PATH_LABEL[pathForMode(project.default_inference_policy)]})` : ''} e volta o modelo e o commit
+                automático ao padrão desse projeto — a rotina nunca leva permissão do projeto antigo. O histórico de
+                execuções continua registrado no projeto em que rodou.
+              </p>
+            )}
+          </div>
 
-          <label className="form-field">
-            Modelo (rota: {PATH_LABEL[routePath]})
-            <select value={form.model ?? ''} onChange={(e) => pickModel(e.target.value)}>
-              <option value="">
-                Padrão do projeto{project?.default_model ? ` (${project.default_model})` : ''}
-              </option>
-              {savedModelBlocked && (
-                <option value={form.model ?? ''} disabled>
-                  {form.model} — fora do sigilo permitido hoje
+          <div className="form-grid">
+            <label className="form-field">
+              Tipo de ação
+              <select
+                value={action.kind}
+                onChange={(e) =>
+                  setAction(
+                    e.target.value === 'persona_task'
+                      ? { kind: 'persona_task', persona_id: '', task_prompt: '' }
+                      : { kind: 'prompt_template', template_id: '', input_mapping: {} },
+                  )
+                }
+              >
+                <option value="prompt_template">Template da biblioteca de prompts (F2)</option>
+                <option value="persona_task">Tarefa de persona (F1)</option>
+              </select>
+            </label>
+
+            {action.kind === 'prompt_template' && (
+              <>
+                <label className="form-field">
+                  Template
+                  <select
+                    value={action.template_id}
+                    onChange={(e) => {
+                      const tpl = templates.find((t) => t.template_id === e.target.value);
+                      // Pré-mapeia: primeiro campo de arquivo ← arquivo do lote; demais ← default.
+                      const mapping: Record<string, string> = {};
+                      let fileMapped = false;
+                      for (const f of tpl?.fields ?? []) {
+                        if (!fileMapped && isFilePromptField(f.type)) {
+                          mapping[f.name] = BATCH_ITEM_FILE_TOKEN;
+                          fileMapped = true;
+                        } else if (f.default_value !== undefined) {
+                          mapping[f.name] = f.default_value;
+                        }
+                      }
+                      setAction({ kind: 'prompt_template', template_id: e.target.value, input_mapping: mapping });
+                    }}
+                  >
+                    <option value="">— escolha —</option>
+                    {templates.map((t) => (
+                      <option key={t.template_id} value={t.template_id}>
+                        {t.title}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {template && template.fields.length > 0 && (
+                  <div className="card span-2">
+                    <strong style={{ fontSize: 13 }}>Campos do template</strong>
+                    <div className="form-grid" style={{ marginTop: 8 }}>
+                      {template.fields.map((f) => {
+                        const value = action.input_mapping[f.name] ?? '';
+                        const isItem = value === BATCH_ITEM_FILE_TOKEN;
+                        return (
+                          <div key={f.name} className="form-field">
+                            {f.label}
+                            <div style={{ display: 'flex', gap: 6 }}>
+                              <select
+                                value={isItem ? 'item' : 'fixed'}
+                                onChange={(e) =>
+                                  setAction({
+                                    ...action,
+                                    input_mapping: {
+                                      ...action.input_mapping,
+                                      [f.name]: e.target.value === 'item' ? BATCH_ITEM_FILE_TOKEN : f.default_value ?? '',
+                                    },
+                                  })
+                                }
+                              >
+                                <option value="item">Arquivo do lote</option>
+                                <option value="fixed">Valor fixo</option>
+                              </select>
+                              {!isItem && (
+                                <input
+                                  style={{ flex: 1 }}
+                                  value={value}
+                                  placeholder={f.placeholder ?? ''}
+                                  onChange={(e) =>
+                                    setAction({
+                                      ...action,
+                                      input_mapping: { ...action.input_mapping, [f.name]: e.target.value },
+                                    })
+                                  }
+                                />
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+
+            {action.kind === 'persona_task' && (
+              <>
+                <label className="form-field">
+                  Persona
+                  <select value={action.persona_id} onChange={(e) => setAction({ ...action, persona_id: e.target.value })}>
+                    <option value="">— escolha —</option>
+                    {personas.map((p) => (
+                      <option key={p.persona_id} value={p.persona_id}>
+                        {p.icon} {p.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="form-field span-2">
+                  Tarefa (use {BATCH_ITEM_FILE_TOKEN} para referenciar o arquivo do lote)
+                  <textarea
+                    rows={4}
+                    value={action.task_prompt}
+                    placeholder={`Ex.: Classifique o documento ${BATCH_ITEM_FILE_TOKEN} nas categorias padrão e liste as entidades citadas.`}
+                    onChange={(e) => setAction({ ...action, task_prompt: e.target.value })}
+                  />
+                </label>
+              </>
+            )}
+          </div>
+
+          <div className="form-grid">
+            <label className="form-field">
+              Resultado
+              <select
+                value={form.output ? 'file' : 'chat'}
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    output:
+                      e.target.value === 'file'
+                        ? { kind: 'file', suffix: '.txt', folder: null, on_existing: 'skip' }
+                        : null,
+                  })
+                }
+              >
+                <option value="chat">Uma conversa auditável por arquivo</option>
+                <option value="file">Gravar em arquivo (conversa-resumo única)</option>
+              </select>
+            </label>
+
+            <label className="form-field">
+              Execução
+              <select
+                value={String(form.max_concurrency ?? 1)}
+                onChange={(e) => setForm({ ...form, max_concurrency: Number(e.target.value) })}
+              >
+                {ROUTINE_CONCURRENCY_CHOICES.map((n) => (
+                  <option key={n} value={n}>
+                    {n === 1 ? '1 arquivo por vez (padrão)' : `${n} arquivos simultaneamente`}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {(form.max_concurrency ?? 1) > 1 && (
+              <p className="span-2" style={{ fontSize: 12, opacity: 0.7, margin: 0 }}>
+                Processar em paralelo encurta lotes grandes, mas multiplica o consumo por minuto:
+                cada arquivo simultâneo é um processo do Pi na sua máquina e uma requisição a mais
+                contra o limite do provedor. Se aparecerem erros de excesso de requisições, reduza.
+              </p>
+            )}
+            {form.output && (
+              <div className="card span-2">
+                <strong style={{ fontSize: 13 }}>Saída em arquivo</strong>
+                <div className="form-grid" style={{ marginTop: 8 }}>
+                    <div className="form-field">
+                      {/*
+                        O rótulo precisa ser UM item do grid: solto, cada `code` e cada trecho de
+                        texto viravam linhas próprias e a frase quebrava em quatro.
+                      */}
+                      <span>
+                        Sufixo do arquivo gerado (ex.: <code>.txt</code> → <code>S38932.xml.txt</code>)
+                      </span>
+                      <input
+                        value={form.output.suffix}
+                        onChange={(e) => setForm({ ...form, output: { ...form.output!, suffix: e.target.value } })}
+                      />
+                    </div>
+                    <div className="form-field">
+                      Pasta de destino (vazio = ao lado do arquivo de entrada)
+                      <input
+                        value={form.output.folder ?? ''}
+                        placeholder="Ex.: resultados"
+                        onChange={(e) =>
+                          setForm({ ...form, output: { ...form.output!, folder: e.target.value.trim() || null } })
+                        }
+                      />
+                    </div>
+                    <div className="form-field">
+                      Se o arquivo de saída já existir
+                      <select
+                        value={form.output.on_existing}
+                        onChange={(e) =>
+                          setForm({
+                            ...form,
+                            output: { ...form.output!, on_existing: e.target.value as 'skip' | 'overwrite' },
+                          })
+                        }
+                      >
+                        <option value="skip">Pular (idempotente)</option>
+                        <option value="overwrite">Sobrescrever</option>
+                      </select>
+                    </div>
+                    <p className="span-2" style={{ margin: 0, fontSize: 12, opacity: 0.7 }}>
+                      O harness grava a resposta final de cada item no arquivo — determinístico, sem depender do
+                      modelo. Sucessos não geram conversa; falhas mantêm a conversa do item para diagnóstico.
+                    </p>
+                </div>
+              </div>
+            )}
+
+            {project?.git_policy === 'auto_on_approval' && (
+              <label className="form-field">
+                Commit automático (Git)
+                <select
+                  value={form.git_granularity ?? 'end_of_run'}
+                  onChange={(e) =>
+                    setForm({ ...form, git_granularity: e.target.value as 'end_of_run' | 'per_file' | 'off' })
+                  }
+                >
+                  <option value="end_of_run">Um commit único ao final da execução</option>
+                  <option value="per_file">Um commit por arquivo processado</option>
+                  <option value="off">Não commitar automaticamente</option>
+                </select>
+              </label>
+            )}
+
+            {/*
+              Modelo ocupa a linha inteira: os rótulos trazem id do modelo + provedor + rota
+              (ex.: "Intel/Qwen3.6-35B-A3B-int4-mixed-AutoRound · SEPINF Prod · Servidor
+              OpenAI-compat") e em meia largura o nome fica cortado justamente no que
+              distingue uma custódia da outra.
+            */}
+            <label className="form-field span-2">
+              Modelo (rota: {PATH_LABEL[routePath]})
+              <select value={form.model ?? ''} onChange={(e) => pickModel(e.target.value)}>
+                <option value="">
+                  Padrão do projeto{project?.default_model ? ` (${project.default_model})` : ''}
                 </option>
-              )}
-              {eligibleModels.map((m) => (
-                <option key={m.model_id} value={m.model_id}>
-                  {m.display_name} · {PATH_LABEL[m.inference_path]}
-                </option>
-              ))}
-            </select>
-          </label>
-          {savedModelBlocked && (
-            <p style={{ fontSize: 12, color: 'var(--amber)', margin: '-4px 0 0' }}>
-              O modelo gravado nesta rotina não é mais permitido pelo sigilo do projeto
-              {actionPersona ? ' ou da persona' : ''}. Escolha outro antes de salvar.
+                {savedModelBlocked && (
+                  <option value={form.model ?? ''} disabled>
+                    {form.model} — fora do sigilo permitido hoje
+                  </option>
+                )}
+                {eligibleModels.map((m) => (
+                  <option key={m.model_id} value={m.model_id}>
+                    {m.display_name} · {PATH_LABEL[m.inference_path]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {savedModelBlocked && (
+              <p className="span-2" style={{ fontSize: 12, color: 'var(--amber)', margin: 0 }}>
+                O modelo gravado nesta rotina não é mais permitido pelo sigilo do projeto
+                {actionPersona ? ' ou da persona' : ''}. Escolha outro antes de salvar.
+              </p>
+            )}
+
+            <p className="span-2" style={{ fontSize: 12, opacity: 0.7, margin: 0 }}>
+              A lista traz os modelos que o sigilo do projeto
+              {actionPersona ? ` e o teto da persona "${actionPersona.name}"` : ''} permite — inclusive os
+              mais restritivos que o padrão do projeto. A rota acompanha o modelo escolhido e fica gravada
+              na rotina; mudá-la exige editar aqui ou mover a rotina para outro projeto, atos registrados
+              na auditoria. Cada arquivo do lote gera uma conversa auditável.
             </p>
-          )}
+          </div>
 
-          <p style={{ fontSize: 12, opacity: 0.7, margin: 0 }}>
-            A lista traz os modelos que o sigilo do projeto
-            {actionPersona ? ` e o teto da persona "${actionPersona.name}"` : ''} permite — inclusive os
-            mais restritivos que o padrão do projeto. A rota acompanha o modelo escolhido e fica gravada
-            na rotina; mudá-la exige editar aqui ou mover a rotina para outro projeto, atos registrados
-            na auditoria. Cada arquivo do lote gera uma conversa auditável.
-          </p>
           {error && <p style={{ color: 'var(--red)', margin: 0 }}>{error}</p>}
         </div>
         <div className="modal-foot">
