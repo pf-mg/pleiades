@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>PLEIADES — I Workshop de IA da PF/MG</title>
+  <title>PLEIADES — I Workshop de IA da SR/PF/MG</title>
   <meta name="description" content="Apresentação do projeto PLEIADES para avaliação de impacto e viabilidade.">
   <link rel="stylesheet" href="vendor/reveal/reveal.css">
   <style>
@@ -1007,7 +1007,7 @@
           <span>LeIA Hub · Projeto PLEIADES</span>
         </div>
         <div class="title-wrap">
-          <div class="eyebrow">I Workshop de Inteligência Artificial · PF/MG</div>
+          <div class="eyebrow">I Workshop de Inteligência Artificial · SR/PF/MG</div>
           <h1>PLEIADES</h1>
           <p class="subtitle">Infraestrutura governada para IA institucional</p>
           <p class="claim">Do modelo na workstation ao agente que trabalha — com sigilo, rastreabilidade e escolha explícita da rota de inferência.</p>
@@ -1023,13 +1023,13 @@
       </section>
 
       <section>
-        <div class="eyebrow">A lacuna institucional</div>
-        <h2>Hoje a IA pode estar em toda parte — e a governança, em lugar nenhum.</h2>
+        <div class="eyebrow">Motivação inicial: A lacuna institucional</div>
+        <h2>Hoje a IA pode estar em toda parte.<br>E a governança, em lugar nenhum.</h2>
         <p class="lead">Workstations executam modelos de forma isolada, com controles diferentes e sem uma trilha única que responda às perguntas essenciais.</p>
         <div class="tension">
           <div class="tension-item">
             <span class="num">01 · DESTINO</span>
-            <p>Onde o dado foi processado — nesta máquina, na rede institucional ou fora dela?</p>
+            <p>Onde o dado foi processado: nesta máquina, na rede institucional ou fora dela?</p>
           </div>
           <div class="tension-item">
             <span class="num">02 · AUTORIZAÇÃO</span>
@@ -1040,7 +1040,7 @@
             <p>É possível reconstruir o que aconteceu sem reter conteúdo sensível por padrão?</p>
           </div>
         </div>
-        <div class="footer-line"><span>Problema atual: capacidade fragmentada + risco invisível</span></div>
+        <div class="footer-line"><span>Problema atual: capacidade fragmentada + ociosidade de infraestrutura distribuída + risco invisível</span></div>
         <aside class="notes">
           <p><strong>Mensagem:</strong> a dor não é “falta de LLM”. É falta de padronização, transparência e auditabilidade no caminho entre o dado e o resultado.</p>
           <p><strong>Fontes:</strong> Projeto_Pleiades.pdf, p. 1, respostas 4–6; README.md, seções “Sigilo por padrão” e “Governança de modelos”.</p>
@@ -1049,7 +1049,7 @@
 
       <section>
         <div class="eyebrow">A tese do produto</div>
-        <h2>O PLEIADES governa a viagem do dado — não apenas o acesso ao modelo.</h2>
+        <h2>O PLEIADES governa a viagem do dado e<br>ainda democratiza a capacidade.</h2>
         <div class="thesis-flow">
           <div class="flow-stage">
             <span class="stage-id">ENTRADA</span>
@@ -1066,7 +1066,7 @@
           <div class="flow-stage">
             <span class="stage-id">EXECUÇÃO</span>
             <h3>Rota adequada</h3>
-            <p>Local, distribuída, institucional ou externa — conforme a política.</p>
+            <p>Local, distribuída, institucional ou externa (conforme a política).</p>
           </div>
           <div class="flow-arrow">→</div>
           <div class="flow-stage output">
@@ -1076,11 +1076,11 @@
           </div>
         </div>
         <div class="route-strip">
-          <span>local_only</span>
-          <span>PLEIADES Server</span>
-          <span>OpenShift AI</span>
-          <span>provedor Pi</span>
+          <span>100% edge</span>
+          <span>Servidor PLEIADES</span>
           <span>OpenAI-compat</span>
+          <span>API pública</span>
+          <span>assinaturas</span>
         </div>
         <aside class="notes">
           <p><strong>Mensagem:</strong> a política acompanha cada projeto e mensagem. O mecanismo de inferência e a custódia do dado são eixos explícitos.</p>
@@ -1100,7 +1100,7 @@
               </div>
               <div class="impact-line">
                 <span class="index">2</span>
-                <div><h3>Sem ambiguidade</h3><p>Local direto, servidor governado, OpenShift e provedores externos recebem tratamentos distintos.</p></div>
+                <div><h3>Sem ambiguidade</h3><p>Local direto, servidor Pleiades, APIs internas ou públicas e outros provedores recebem tratamentos distintos.</p></div>
               </div>
               <div class="impact-line">
                 <span class="index">3</span>
@@ -1179,7 +1179,6 @@
             <h3>Nodes e endpoints</h3>
             <ul>
               <li>Workstations com modelos locais</li>
-              <li>OpenShift AI institucional</li>
               <li>APIs OpenAI-compat</li>
               <li>Provedores externos autorizados</li>
             </ul>
