@@ -163,6 +163,7 @@ function seedCase(name = 'Caso Alfa'): Seeded {
     input: { kind: 'files', relative_paths: ['dados.csv'] },
     schedule: { kind: 'now' },
     items_total: 1,
+    max_concurrency: 1,
     status: 'succeeded',
     created_at: NOW,
     started_at: NOW,

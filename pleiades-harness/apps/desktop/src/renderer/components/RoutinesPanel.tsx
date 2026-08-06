@@ -22,7 +22,9 @@ import {
 } from 'lucide-react';
 import {
   BATCH_ITEM_FILE_TOKEN,
+  effectiveConcurrency,
   isFilePromptField,
+  ROUTINE_CONCURRENCY_CHOICES,
   type BatchInput,
   type BatchRun,
   type BatchRunItem,
@@ -179,6 +181,7 @@ export function RoutinesPanel(): JSX.Element {
                 <p style={{ margin: '2px 0', opacity: 0.75, fontSize: 12 }}>
                   {projectName(r.project_id)} · {actionSummary(r.action)} · rota: {ROUTE_LABEL[r.inference_route]}
                   {r.output ? ` · saída: *${r.output.suffix}` : ''}
+                  {effectiveConcurrency(r.max_concurrency) > 1 ? ` · ${effectiveConcurrency(r.max_concurrency)} simultâneos` : ''}
                   {r.model ? ` · modelo: ${r.model}` : ''}
                   {r.last_run_at ? ` · última execução ${relativeTime(r.last_run_at)}` : ''}
                 </p>
@@ -282,6 +285,7 @@ function emptyRoutineDraft(projectId: string): SaveRoutineInput {
     output: null,
     model: null,
     git_granularity: 'end_of_run',
+    max_concurrency: 1,
   };
 }
 
@@ -550,6 +554,27 @@ function RoutineEditor({
             </div>
           )}
 
+          <label className="form-field">
+            Execução
+            <select
+              value={String(form.max_concurrency ?? 1)}
+              onChange={(e) => setForm({ ...form, max_concurrency: Number(e.target.value) })}
+            >
+              {ROUTINE_CONCURRENCY_CHOICES.map((n) => (
+                <option key={n} value={n}>
+                  {n === 1 ? '1 arquivo por vez (padrão)' : `${n} arquivos simultaneamente`}
+                </option>
+              ))}
+            </select>
+          </label>
+          {(form.max_concurrency ?? 1) > 1 && (
+            <p style={{ fontSize: 12, opacity: 0.7, margin: '-4px 0 0' }}>
+              Processar em paralelo encurta lotes grandes, mas multiplica o consumo por minuto:
+              cada arquivo simultâneo é um processo do Pi na sua máquina e uma requisição a mais
+              contra o limite do provedor. Se aparecerem erros de excesso de requisições, reduza.
+            </p>
+          )}
+
           {project?.git_policy === 'auto_on_approval' && (
             <label className="form-field">
               Commit automático (Git)
@@ -654,6 +679,10 @@ function RunWizard({
       ? `template "${templates.find((t) => t.template_id === (routine.action as { template_id: string }).template_id)?.title ?? '?'}"`
       : `persona "${personas.find((p) => p.persona_id === (routine.action as { persona_id: string }).persona_id)?.name ?? '?'}"`;
 
+  // Rotina gravada antes do campo existir chega sem `max_concurrency` — o normalizador
+  // dos contratos é o mesmo que o runner usa, então tela e execução nunca divergem.
+  const concurrency = effectiveConcurrency(routine.max_concurrency);
+
   const start = async (): Promise<void> => {
     setBusy(true);
     setError(null);
@@ -737,6 +766,13 @@ function RunWizard({
                 {' · modelo '}
                 <strong>{routine.model ?? project?.default_model ?? '?'}</strong>
                 {routine.model ? '' : ' (padrão do projeto)'}
+                {/* O ritmo é parte do alcance que este clique autoriza (spec §5.4). */}
+                {concurrency > 1 && (
+                  <>
+                    {' · até '}
+                    <strong>{concurrency} simultâneos</strong>
+                  </>
+                )}
                 {scheduledFor && (
                   <>
                     {' · início às '}
@@ -855,7 +891,11 @@ function RunDetail({
                 {RUN_STATUS_LABEL[run.status]}
               </span>
               <span style={{ fontSize: 13, opacity: 0.8 }}>
-                {done}/{run.items_total} item(ns){run.summary ? ` · ${run.summary}` : ''}
+                {done}/{run.items_total} item(ns)
+                {effectiveConcurrency(run.max_concurrency) > 1
+                  ? ` · até ${effectiveConcurrency(run.max_concurrency)} simultâneos`
+                  : ''}
+                {run.summary ? ` · ${run.summary}` : ''}
               </span>
               <span style={{ display: 'flex', gap: 6 }}>
                 {run.summary_session_id && (
@@ -874,7 +914,11 @@ function RunDetail({
                     className="btn ghost"
                     onClick={() => {
                       void client.stopBatchRun(runId).then(() => {
-                        showToast('Parada solicitada — o item atual será interrompido.');
+                        showToast(
+                          effectiveConcurrency(run.max_concurrency) > 1
+                            ? 'Parada solicitada — os itens em execução serão interrompidos.'
+                            : 'Parada solicitada — o item atual será interrompido.',
+                        );
                         void reload();
                       });
                     }}
@@ -922,8 +966,9 @@ function RunDetail({
           )}
           {run?.status === 'waiting_approval' && (
             <p style={{ margin: 0, fontSize: 13, color: 'var(--amber)' }}>
-              Um gate de permissão aguarda sua decisão — abra a conversa do item marcado
-              &quot;aguardando aprovação&quot; para aprovar ou negar; o lote retoma sozinho.
+              O lote ficou sem item executável: todo item ainda em curso aguarda um gate de
+              permissão. Abra a conversa de cada item marcado &quot;aguardando aprovação&quot; para
+              aprovar ou negar; o lote retoma sozinho a cada decisão.
             </p>
           )}
           <div className="stack" style={{ maxHeight: 380, overflowY: 'auto' }}>

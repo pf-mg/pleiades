@@ -5,7 +5,10 @@ import {
   batchOutputPath,
   buildBatchItemPrompt,
   buildBatchSummaryTexts,
+  effectiveConcurrency,
   globToRegExp,
+  MAX_ROUTINE_CONCURRENCY,
+  Routine,
   PromptTemplate,
   resolveBatchInputFiles,
   type WorkspaceFile,
@@ -144,5 +147,52 @@ describe('buildBatchSummaryTexts', () => {
     expect(assistant).toContain('docs/f90.xml` — timeout');
     expect(assistant).toContain('docs/f91.xml` — arquivo corrompido');
     expect(assistant).toContain('**25** de 27');
+  });
+});
+
+describe('effectiveConcurrency', () => {
+  it('trata rotina/run gravados antes do campo como serial', () => {
+    // As leituras do store não passam por `parse`, então o default do schema não alcança
+    // registros antigos: quem garante o 1 é este normalizador.
+    expect(effectiveConcurrency(undefined)).toBe(1);
+    expect(effectiveConcurrency(null)).toBe(1);
+  });
+
+  it('aplica o teto e o piso fora da UI', () => {
+    expect(effectiveConcurrency(4)).toBe(4);
+    expect(effectiveConcurrency(MAX_ROUTINE_CONCURRENCY)).toBe(MAX_ROUTINE_CONCURRENCY);
+    expect(effectiveConcurrency(999)).toBe(MAX_ROUTINE_CONCURRENCY);
+    expect(effectiveConcurrency(0)).toBe(1);
+    expect(effectiveConcurrency(-3)).toBe(1);
+  });
+
+  it('não confia em número quebrado', () => {
+    expect(effectiveConcurrency(2.7)).toBe(2);
+    expect(effectiveConcurrency(Number.NaN)).toBe(1);
+    expect(effectiveConcurrency(Number.POSITIVE_INFINITY)).toBe(1);
+  });
+});
+
+describe('max_concurrency nos contratos', () => {
+  const baseRoutine = {
+    routine_id: 'rtn_1',
+    name: 'Triagem',
+    project_id: 'prj_1',
+    action: { kind: 'persona_task' as const, persona_id: 'per_1', task_prompt: 'classifique $item.file' },
+    inference_route: 'local_only' as const,
+    created_at: '2026-08-06T00:00:00.000Z',
+    updated_at: '2026-08-06T00:00:00.000Z',
+  };
+
+  it('rotina sem o campo nasce serial (retrocompatibilidade)', () => {
+    expect(Routine.parse(baseRoutine).max_concurrency).toBe(1);
+  });
+
+  it('valor fora da faixa num pacote importado degrada para serial em vez de invalidar a rotina', () => {
+    // F17: o import faz safeParse e DESCARTA o que não valida — perder a rotina inteira
+    // por causa do paralelismo seria pior que perder o paralelismo.
+    const parsed = Routine.safeParse({ ...baseRoutine, max_concurrency: 999 });
+    expect(parsed.success).toBe(true);
+    expect(parsed.success && parsed.data.max_concurrency).toBe(1);
   });
 });
