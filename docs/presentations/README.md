@@ -23,4 +23,4 @@ Depois, abra `http://localhost:8765/2026-08-12-pleiades-workshop-ia-pfmg.html?pr
 
 ## Proveniência
 
-As capturas em `assets/` foram feitas no app local em execução em 2026-08-05. O conteúdo das telas é demonstrativo. As notas de cada slide indicam os documentos do repositório usados como fonte.
+As capturas em `assets/` foram feitas no app local em execução em 2026-08-05 e 2026-08-06. O conteúdo das telas é demonstrativo. As notas de cada slide indicam os documentos do repositório usados como fonte.

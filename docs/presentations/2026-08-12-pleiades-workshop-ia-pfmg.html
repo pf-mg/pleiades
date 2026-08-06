@@ -245,6 +245,9 @@
 
     .title-slide .title-wrap {
       margin-top: 72px;
+      max-width: 760px;
+      position: relative;
+      z-index: 2;
     }
 
     .title-slide h1 {
@@ -254,7 +257,7 @@
     }
 
     .title-slide .subtitle {
-      max-width: 1120px;
+      max-width: 740px;
       color: var(--muted);
       font-size: 38px;
       line-height: 1.2;
@@ -262,11 +265,42 @@
 
     .title-slide .claim {
       margin-top: 42px;
-      max-width: 1160px;
+      max-width: 720px;
       padding-left: 28px;
       border-left: 5px solid var(--green);
       font-size: 27px;
       line-height: 1.35;
+    }
+
+    .title-hero {
+      position: absolute;
+      top: 205px;
+      right: 78px;
+      width: 620px;
+      margin: 0;
+      z-index: 1;
+    }
+
+    .title-hero img,
+    .motivation-visual img {
+      display: block;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      object-fit: cover;
+      border: 1px solid rgba(23, 37, 30, 0.22);
+      border-radius: 18px;
+      box-shadow: 0 24px 55px rgba(37, 49, 42, 0.16);
+      background: var(--paper-2);
+    }
+
+    .title-hero figcaption,
+    .motivation-visual figcaption {
+      margin-top: 10px;
+      color: var(--muted);
+      font-family: "JetBrains Mono", monospace;
+      font-size: 12px;
+      letter-spacing: 0.04em;
+      text-align: right;
     }
 
     .bottom-meta {
@@ -345,6 +379,74 @@
       margin-top: 18px;
       font-size: 27px;
       line-height: 1.25;
+    }
+
+    .motivation-slide h2 {
+      max-width: 920px;
+    }
+
+    .motivation-slide .lead {
+      max-width: 820px;
+    }
+
+    .motivation-slide .tension {
+      margin-top: 126px;
+      padding: 28px 0;
+    }
+
+    .motivation-visual {
+      position: absolute;
+      top: 102px;
+      right: 78px;
+      width: 520px;
+      margin: 0;
+    }
+
+    .journey-slide h2 {
+      max-width: 940px;
+    }
+
+    .journey-visual {
+      position: absolute;
+      top: 102px;
+      right: 78px;
+      width: 520px;
+      margin: 0;
+    }
+
+    .journey-visual img {
+      display: block;
+      width: 100%;
+      border: 1px solid rgba(216, 194, 151, 0.58);
+      border-radius: 16px;
+      box-shadow: 0 22px 48px rgba(11, 28, 43, 0.18);
+    }
+
+    .journey-visual figcaption {
+      margin-top: 10px;
+      color: var(--muted);
+      font-family: "JetBrains Mono", monospace;
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      text-align: right;
+    }
+
+    .journey-slide .thesis-flow {
+      margin-top: 232px;
+    }
+
+    .journey-slide .flow-stage {
+      min-height: 220px;
+      padding: 24px 22px 20px;
+    }
+
+    .journey-slide .flow-stage h3 {
+      margin-top: 16px;
+      font-size: 27px;
+    }
+
+    .journey-slide .flow-stage p {
+      font-size: 19px;
     }
 
     .thesis-flow {
@@ -907,79 +1009,160 @@
       line-height: 1.3;
     }
 
-    .usecase-grid {
+    .case-layout {
       display: grid;
-      grid-template-columns: repeat(2, 1fr);
-      gap: 42px;
-      margin-top: 32px;
+      grid-template-columns: 0.78fr 1.22fr;
+      gap: 54px;
+      align-items: center;
+      margin-top: 34px;
     }
 
-    .usecase {
-      min-height: 420px;
-      padding: 28px 30px 26px;
-      border: 1px solid var(--line);
+    .case-copy {
+      padding-top: 24px;
       border-top: 6px solid var(--green);
-      background: rgba(251, 248, 241, 0.68);
     }
 
-    .usecase:nth-child(2) {
-      border-top-color: var(--navy);
-    }
+    .case-copy.navy { border-top-color: var(--navy); }
 
-    .usecase-tag {
-      color: var(--green);
-      font-family: "JetBrains Mono", monospace;
-      font-size: 14px;
-      letter-spacing: 0.11em;
-      text-transform: uppercase;
-    }
-
-    .usecase:nth-child(2) .usecase-tag {
-      color: var(--navy);
-    }
-
-    .usecase h3 {
-      margin-top: 14px;
+    .case-copy h3 {
       font-family: "Hanken Grotesk", sans-serif;
-      font-size: 33px;
+      font-size: 34px;
       font-weight: 760;
     }
 
-    .usecase-flow {
-      display: flex;
-      align-items: center;
-      gap: 12px;
+    .case-stages {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
       margin: 28px 0;
-      padding: 18px 0;
       border-top: 1px solid var(--line);
       border-bottom: 1px solid var(--line);
       color: var(--ink);
-      font-family: "JetBrains Mono", monospace;
-      font-size: 16px;
     }
 
-    .usecase-flow span:not(.arrow) {
-      flex: 1;
-      text-align: center;
+    .case-stage {
+      min-height: 94px;
+      padding: 15px 14px 14px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      border-right: 1px solid var(--line);
     }
 
-    .usecase-flow .arrow {
-      flex: 0;
+    .case-stage:last-child {
+      border-right: 0;
+    }
+
+    .case-stage span {
       color: var(--green);
-      font-size: 24px;
+      font-family: "JetBrains Mono", monospace;
+      font-size: 11px;
+      font-weight: 650;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
     }
 
-    .usecase p {
+    .case-stage strong {
+      display: block;
+      margin-top: 8px;
+      font-family: "Hanken Grotesk", sans-serif;
+      font-size: 18px;
+      font-weight: 670;
+      line-height: 1.18;
+    }
+
+    .author-view {
+      margin: 40px 0 0;
+      padding: 22px 28px 24px;
+      border-left: 6px solid var(--amber);
+      background: rgba(236, 182, 73, 0.09);
+    }
+
+    .author-view .view-label {
+      color: var(--rust);
+      font-family: "JetBrains Mono", monospace;
+      font-size: 13px;
+      font-style: normal;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+    }
+
+    .author-view p {
+      margin: 9px 0 0;
+      color: var(--ink);
+      font-size: 27px;
+      font-style: italic;
+      line-height: 1.3;
+    }
+
+    .case-copy p {
       color: var(--muted);
-      font-size: 21px;
+      font-size: 23px;
       line-height: 1.32;
     }
 
-    .usecase .usecase-outcome {
+    .case-copy .usecase-outcome {
       margin-top: 22px;
       padding-left: 17px;
       border-left: 4px solid var(--amber);
       color: var(--ink);
+    }
+
+    .case-placeholder {
+      position: relative;
+      height: 462px;
+      margin: 0;
+      display: grid;
+      place-items: center;
+      overflow: hidden;
+      border: 1px dashed var(--line-strong);
+      border-radius: 18px;
+      background:
+        linear-gradient(rgba(44, 116, 87, 0.055) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(44, 116, 87, 0.055) 1px, transparent 1px),
+        rgba(251, 248, 241, 0.68);
+      background-size: 34px 34px;
+    }
+
+    .case-placeholder::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 42px;
+      border-bottom: 1px solid var(--line);
+      background: rgba(220, 230, 237, 0.46);
+    }
+
+    .placeholder-copy {
+      max-width: 540px;
+      padding: 34px;
+      text-align: center;
+    }
+
+    .placeholder-copy span {
+      color: var(--green);
+      font-family: "JetBrains Mono", monospace;
+      font-size: 14px;
+      letter-spacing: 0.13em;
+      text-transform: uppercase;
+    }
+
+    .placeholder-copy strong {
+      display: block;
+      margin-top: 15px;
+      font-family: "Fraunces", serif;
+      font-size: 35px;
+      font-weight: 540;
+      line-height: 1.1;
+    }
+
+    .placeholder-copy p {
+      margin-top: 12px;
+      color: var(--muted);
+      font-size: 19px;
+      line-height: 1.3;
     }
 
     .decision-slide {
@@ -1009,6 +1192,92 @@
       font-family: "Fraunces", serif;
       font-size: 42px;
       line-height: 1.1;
+    }
+
+    .thanks-slide {
+      display: flex !important;
+      flex-direction: column;
+      justify-content: center;
+    }
+
+    .thanks-slide h2 {
+      max-width: 1120px;
+      margin-top: 22px;
+      font-size: 108px;
+      line-height: 0.98;
+    }
+
+    .thanks-slide .thanks-lead {
+      max-width: 920px;
+      margin-top: 28px;
+      color: var(--muted);
+      font-size: 30px;
+      line-height: 1.3;
+    }
+
+    .thanks-mark {
+      position: absolute;
+      top: 112px;
+      right: 92px;
+      width: 250px;
+      opacity: 0.12;
+    }
+
+    .thanks-person {
+      margin-top: 76px;
+      padding-top: 30px;
+      border-top: 2px solid var(--ink);
+    }
+
+    .thanks-name {
+      margin: 0;
+      font-family: "Hanken Grotesk", sans-serif;
+      font-size: 31px;
+      font-weight: 760;
+    }
+
+    .thanks-role {
+      margin: 8px 0 0;
+      color: var(--green);
+      font-family: "JetBrains Mono", monospace;
+      font-size: 16px;
+      letter-spacing: 0.04em;
+    }
+
+    .thanks-contacts {
+      display: grid;
+      grid-template-columns: 1.15fr 1fr 0.72fr;
+      gap: 42px;
+      margin-top: 34px;
+    }
+
+    .thanks-contact {
+      padding-right: 28px;
+      border-right: 1px solid var(--line);
+    }
+
+    .thanks-contact:last-child {
+      padding-right: 0;
+      border-right: 0;
+    }
+
+    .thanks-contact span {
+      display: block;
+      color: var(--rust);
+      font-family: "JetBrains Mono", monospace;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.11em;
+      text-transform: uppercase;
+    }
+
+    .thanks-contact a {
+      display: block;
+      margin-top: 10px;
+      color: var(--ink);
+      font-family: "Hanken Grotesk", sans-serif;
+      font-size: 24px;
+      text-decoration: none;
     }
 
     .decision-box ul {
@@ -1089,20 +1358,28 @@
           <p class="subtitle">Infraestrutura governada para IA institucional</p>
           <p class="claim">Do modelo na workstation ao agente que trabalha.<br>Com sigilo, rastreabilidade e escolha explícita da rota de inferência.</p>
         </div>
+        <figure class="title-hero">
+          <img src="assets/pleiades-capa-grafico.png" alt="PLEIADES Harness exibindo uma conversa de análise de dados com gráfico">
+          <figcaption>CAPTURA DEMONSTRATIVA DO HARNESS · ANÁLISE DE DADOS</figcaption>
+        </figure>
         <div class="bottom-meta">
           <span><strong>PCF Arnaldo Gomes dos Santos Junior</strong><br>Autor e responsável pelo projeto</span>
           <span>Projeto 05 · Propostas 2026</span>
         </div>
         <aside class="notes">
           <p><strong>Mensagem:</strong> o PLEIADES não é só um chatbot nem apenas um cluster de modelos. É a camada que torna a IA utilizável em trabalho institucional com fronteiras explícitas.</p>
-          <p><strong>Fontes:</strong> Projeto_Pleiades.pdf, p. 1; README.md; docs/desktop-harness-requirements-v3b.md, §§1–2.</p>
+          <p><strong>Fontes:</strong> Projeto_Pleiades.pdf, p. 1; README.md; docs/desktop-harness-requirements-v3b.md, §§1–2; captura da prévia local do Harness em 2026-08-06.</p>
         </aside>
       </section>
 
-      <section>
+      <section class="motivation-slide">
         <div class="eyebrow">Motivação inicial: A lacuna institucional</div>
         <h2>Hoje a IA pode estar em toda parte.<br>E a governança, em lugar nenhum.</h2>
         <p class="lead">Workstations executam modelos de forma isolada, com controles diferentes e sem uma trilha única que responda às perguntas essenciais.</p>
+        <figure class="motivation-visual">
+          <img src="assets/governanca-modelos-compacta.jpg" alt="Representação visual da governança de múltiplos modelos e camadas de inteligência artificial">
+          <figcaption>GOVERNANÇA SOBRE CAPACIDADE DISTRIBUÍDA</figcaption>
+        </figure>
         <div class="tension">
           <div class="tension-item">
             <span class="num">01 · DESTINO</span>
@@ -1120,13 +1397,17 @@
         <div class="footer-line"><span>Problema atual: capacidade fragmentada + ociosidade de infraestrutura distribuída + risco invisível</span></div>
         <aside class="notes">
           <p><strong>Mensagem:</strong> a dor não é “falta de LLM”. É falta de padronização, transparência e auditabilidade no caminho entre o dado e o resultado.</p>
-          <p><strong>Fontes:</strong> Projeto_Pleiades.pdf, p. 1, respostas 4–6; README.md, seções “Sigilo por padrão” e “Governança de modelos”.</p>
+          <p><strong>Fontes:</strong> Projeto_Pleiades.pdf, p. 1, respostas 4–6; README.md, seções “Sigilo por padrão” e “Governança de modelos”; imagem fornecida pelo autor.</p>
         </aside>
       </section>
 
-      <section>
+      <section class="journey-slide">
         <div class="eyebrow">A tese do produto</div>
-        <h2>O PLEIADES governa a viagem do dado e<br>ainda democratiza a capacidade.</h2>
+        <h2>O PLEIADES governa a viagem do dado e democratiza a capacidade.</h2>
+        <figure class="journey-visual">
+          <img src="assets/governanca-viagem-dados-compacta.jpg" alt="Representação visual da viagem governada do dado entre pessoas, políticas e sistemas">
+          <figcaption>DADO EM TRÂNSITO · POLÍTICA EM CADA ETAPA</figcaption>
+        </figure>
         <div class="thesis-flow">
           <div class="flow-stage">
             <span class="stage-id">ENTRADA</span>
@@ -1161,7 +1442,7 @@
         </div>
         <aside class="notes">
           <p><strong>Mensagem:</strong> a política acompanha cada projeto e mensagem. O mecanismo de inferência e a custódia do dado são eixos explícitos.</p>
-          <p><strong>Fontes:</strong> requisitos canônicos do Desktop Harness, princípios de produto, política de inferência e especificação de provedores OpenAI-compat.</p>
+          <p><strong>Fontes:</strong> requisitos canônicos do Desktop Harness, princípios de produto, política de inferência, especificação de provedores OpenAI-compat e imagem fornecida pelo autor.</p>
         </aside>
       </section>
 
@@ -1479,7 +1760,10 @@
           <div class="score-item"><div class="score-kicker">Implementação</div><h3>O piloto começa pequeno</h3><p>Reaproveita código, modelos, workstations e protocolos existentes.</p></div>
           <div class="score-item"><div class="score-kicker">Processo</div><h3>Controle desde a origem</h3><p>Requisitos, testes, documentação, gates e auditoria já fazem parte do desenho.</p></div>
         </div>
-        <p class="lead" style="margin-top:42px">Nem toda a visão está pronta. Mas acredito haver base suficientemente madura para aprender com segurança em um piloto.</p>
+        <blockquote class="author-view">
+          <span class="view-label">Opinião do proponente</span>
+          <p>“Nem toda a visão está pronta. Mas acredito haver base suficientemente madura para aprender com segurança em um piloto.”</p>
+        </blockquote>
         <aside class="notes">
           <p><strong>Mensagem:</strong> sintetizar os quatro eixos sem expor pesos ou transformar a apresentação numa reprodução da ficha.</p>
           <p><strong>Fontes:</strong> ficha de avaliação e evidências citadas nos slides anteriores.</p>
@@ -1487,89 +1771,146 @@
       </section>
 
       <section>
-        <div class="eyebrow">Casos de uso do Harness · dados e conhecimento</div>
-        <h2>Do arquivo disperso à resposta verificável.</h2>
-        <div class="usecase-grid">
-          <article class="usecase">
-            <span class="usecase-tag">Análise de dados</span>
+        <div class="eyebrow">Caso de uso do Harness · análise de dados</div>
+        <h2>Perguntas sobre planilhas viram tabelas e gráficos verificáveis.</h2>
+        <div class="case-layout">
+          <div class="case-copy">
             <h3>Perguntar, calcular e visualizar</h3>
-            <div class="usecase-flow">
-              <span>CSV · XLSX · Parquet</span><span class="arrow">→</span><span>consulta assistida</span><span class="arrow">→</span><span>tabela + gráfico</span>
+            <div class="case-stages" aria-label="Entrada: CSV, XLSX ou Parquet; processamento: consulta assistida; saída: tabela e gráfico">
+              <div class="case-stage"><span>Entrada</span><strong>CSV · XLSX · Parquet</strong></div>
+              <div class="case-stage"><span>Processamento</span><strong>Consulta assistida</strong></div>
+              <div class="case-stage"><span>Saída</span><strong>Tabela + gráfico</strong></div>
             </div>
             <p>O agente inspeciona o esquema, consulta os dados com DuckDB e entrega resultados que o usuário pode conferir e reutilizar.</p>
             <p class="usecase-outcome"><strong>Exemplo:</strong> consolidar arrecadação por UF e produzir uma série temporal com a consulta registrada.</p>
-          </article>
-          <article class="usecase">
-            <span class="usecase-tag">Gestão do conhecimento</span>
-            <h3>Consultar e manter memória institucional</h3>
-            <div class="usecase-flow">
-              <span>pasta · Obsidian · wiki</span><span class="arrow">→</span><span>fontes locais</span><span class="arrow">→</span><span>síntese + decisão</span>
-            </div>
-            <p>O Harness navega por conteúdo estruturado, responde com referências e pode registrar o aprendizado de volta na wiki do projeto.</p>
-            <p class="usecase-outcome"><strong>Skills</strong> acrescentam procedimentos e padrões reutilizáveis, habilitados por projeto ou conversa.</p>
-          </article>
+          </div>
+          <figure class="case-placeholder">
+            <div class="placeholder-copy"><span>Captura a inserir</span><strong>Conversa + gráfico</strong><p>Pergunta sobre uma planilha, consulta executada e visualização colorida no Harness.</p></div>
+          </figure>
         </div>
         <aside class="notes">
           <p><strong>Dados:</strong> há suporte a CSV, XLSX e Parquet, consultas DuckDB, tabelas e gráficos Vega-Lite.</p>
-          <p><strong>Conhecimento:</strong> wikis OKF, vaults Obsidian, menções a arquivos, fontes locais e skills isoladas compõem o contexto sem abrir toda a máquina.</p>
+          <p><strong>Imagem sugerida:</strong> conversa mostrando a pergunta, o SQL recolhível e o gráfico resultante.</p>
         </aside>
       </section>
 
       <section>
-        <div class="eyebrow">Casos de uso do Harness · documentos e escala</div>
-        <h2>O agente transforma arquivos; o Harness preserva o perímetro.</h2>
-        <div class="usecase-grid">
-          <article class="usecase">
-            <span class="usecase-tag">Edição e geração de PDF</span>
+        <div class="eyebrow">Caso de uso do Harness · gestão do conhecimento</div>
+        <h2>O conhecimento do projeto permanece local, navegável e citável.</h2>
+        <div class="case-layout">
+          <div class="case-copy navy">
+            <h3>Consultar e manter memória institucional</h3>
+            <div class="case-stages" aria-label="Entrada: pasta, Obsidian ou wiki; processamento: fontes locais; saída: síntese e decisão">
+              <div class="case-stage"><span>Entrada</span><strong>Pasta · Obsidian · wiki</strong></div>
+              <div class="case-stage"><span>Processamento</span><strong>Fontes locais</strong></div>
+              <div class="case-stage"><span>Saída</span><strong>Síntese + decisão</strong></div>
+            </div>
+            <p>O Harness navega por conteúdo estruturado, responde com referências e pode registrar o aprendizado de volta na wiki do projeto.</p>
+            <p class="usecase-outcome"><strong>Skills</strong> acrescentam procedimentos e padrões reutilizáveis, habilitados por projeto ou conversa.</p>
+          </div>
+          <figure class="case-placeholder">
+            <div class="placeholder-copy"><span>Captura a inserir</span><strong>Resposta com fontes locais</strong><p>Wiki do projeto aberta ao lado de uma resposta com referências navegáveis.</p></div>
+          </figure>
+        </div>
+        <aside class="notes">
+          <p><strong>Conhecimento:</strong> wikis OKF, vaults Obsidian, menções a arquivos, fontes locais e skills isoladas compõem o contexto sem abrir toda a máquina.</p>
+          <p><strong>Imagem sugerida:</strong> painel Conhecimento ou wiki e uma resposta com fontes explícitas.</p>
+        </aside>
+      </section>
+
+      <section>
+        <div class="eyebrow">Caso de uso do Harness · edição e geração de PDF</div>
+        <h2>Uma conversa pode produzir e transformar PDFs no próprio workspace.</h2>
+        <div class="case-layout">
+          <div class="case-copy">
             <h3>Da matéria-prima à peça pronta</h3>
-            <div class="usecase-flow">
-              <span>texto · página · PDFs</span><span class="arrow">→</span><span>skill + ferramentas</span><span class="arrow">→</span><span>PDF revisável</span>
+            <div class="case-stages" aria-label="Entrada: texto, página ou PDFs; processamento: skill e ferramentas; saída: PDF revisável">
+              <div class="case-stage"><span>Entrada</span><strong>Texto · página · PDFs</strong></div>
+              <div class="case-stage"><span>Processamento</span><strong>Skill + ferramentas</strong></div>
+              <div class="case-stage"><span>Saída</span><strong>PDF revisável</strong></div>
             </div>
             <p>Gerar documentos diagramados; juntar, dividir, reordenar, compactar, converter, aplicar marca d’água e ajustar metadados.</p>
             <p class="usecase-outcome"><strong>Resultado:</strong> novo arquivo no workspace, sem sobrescrever a origem e com operação registrada.</p>
-          </article>
-          <article class="usecase">
-            <span class="usecase-tag">Processamento em lote</span>
-            <h3>Uma rotina, muitos arquivos</h3>
-            <div class="usecase-flow">
-              <span>N entradas</span><span class="arrow">→</span><span>rotina governada</span><span class="arrow">→</span><span>N saídas + resumo</span>
-            </div>
-            <p>Classificar documentos, extrair campos ou converter formatos com confirmação prévia, progresso por item e retomada segura.</p>
-            <p class="usecase-outcome"><strong>Exemplo:</strong> extrair dados de uma pasta de textos para JSON ou XML e consolidar as ocorrências.</p>
-          </article>
+          </div>
+          <figure class="case-placeholder">
+            <div class="placeholder-copy"><span>Captura a inserir</span><strong>PDF antes e depois</strong><p>Conversa com a ferramenta executada e o novo documento disponível no painel Arquivos.</p></div>
+          </figure>
         </div>
         <aside class="notes">
           <p><strong>PDF:</strong> a ferramenta de exemplo cobre estrutura, conversão, segurança, overlays e compactação. A diagramação combina skill, template e ferramentas do workspace.</p>
-          <p><strong>Lote:</strong> rotinas registram entrada, modelo, rota, progresso, aprovações, saídas determinísticas e resumo agregado.</p>
+          <p><strong>Imagem sugerida:</strong> pedido, execução da ferramenta e arquivo PDF resultante.</p>
         </aside>
       </section>
 
       <section>
-        <div class="eyebrow">Casos de uso do Harness · pesquisa e multimídia</div>
-        <h2>Da busca externa ao artefato final, sob a mesma política.</h2>
-        <div class="usecase-grid">
-          <article class="usecase">
-            <span class="usecase-tag">Pesquisa web avançada</span>
+        <div class="eyebrow">Caso de uso do Harness · processamento em lote</div>
+        <h2>A mesma rotina processa muitos arquivos com progresso e rastreabilidade.</h2>
+        <div class="case-layout">
+          <div class="case-copy navy">
+            <h3>Uma rotina, muitos arquivos</h3>
+            <div class="case-stages" aria-label="Entrada: muitos arquivos; processamento: rotina governada; saída: arquivos e resumo">
+              <div class="case-stage"><span>Entrada</span><strong>Muitos arquivos</strong></div>
+              <div class="case-stage"><span>Processamento</span><strong>Rotina governada</strong></div>
+              <div class="case-stage"><span>Saída</span><strong>Arquivos + resumo</strong></div>
+            </div>
+            <p>Classificar documentos, extrair campos ou converter formatos com confirmação prévia, progresso por item e retomada segura.</p>
+            <p class="usecase-outcome"><strong>Exemplo:</strong> extrair dados de uma pasta de textos para JSON ou XML e consolidar as ocorrências.</p>
+          </div>
+          <figure class="case-placeholder">
+            <div class="placeholder-copy"><span>Captura a inserir</span><strong>Execução por item</strong><p>Rotina em andamento com contagem, estados, pendências e resumo consolidado.</p></div>
+          </figure>
+        </div>
+        <aside class="notes">
+          <p><strong>Lote:</strong> rotinas registram entrada, modelo, rota, progresso, aprovações, saídas determinísticas e resumo agregado.</p>
+          <p><strong>Imagem sugerida:</strong> tela de Rotinas durante um batch, com itens concluídos, pendentes e com erro.</p>
+        </aside>
+      </section>
+
+      <section>
+        <div class="eyebrow">Caso de uso do Harness · pesquisa web avançada</div>
+        <h2>A pesquisa web termina em um relatório com fontes verificáveis.</h2>
+        <div class="case-layout">
+          <div class="case-copy">
             <h3>Buscar, confrontar e relatar</h3>
-            <div class="usecase-flow">
-              <span>pergunta</span><span class="arrow">→</span><span>fontes web</span><span class="arrow">→</span><span>relatório citado</span>
+            <div class="case-stages" aria-label="Entrada: pergunta; processamento: fontes web; saída: relatório citado">
+              <div class="case-stage"><span>Entrada</span><strong>Pergunta</strong></div>
+              <div class="case-stage"><span>Processamento</span><strong>Fontes web</strong></div>
+              <div class="case-stage"><span>Saída</span><strong>Relatório citado</strong></div>
             </div>
             <p>Uma skill orienta estratégia de busca, comparação de fontes, registro de datas e síntese estruturada com links verificáveis.</p>
             <p class="usecase-outcome"><strong>Controle:</strong> o acesso à rede e o envio de contexto seguem a política e as permissões da conversa.</p>
-          </article>
-          <article class="usecase">
-            <span class="usecase-tag">Tarefas multimídia</span>
-            <h3>Operar ferramentas sem virar terminal</h3>
-            <div class="usecase-flow">
-              <span>URL · vídeo · áudio · imagem</span><span class="arrow">→</span><span>ferramentas</span><span class="arrow">→</span><span>mídia pronta</span>
-            </div>
-            <p>Baixar vídeo do YouTube, reprocessar vídeo, extrair ou transcrever áudio e gerar ou converter imagens dentro do workspace.</p>
-            <p class="usecase-outcome"><strong>Base existente:</strong> exemplos funcionais integram yt-dlp, FFmpeg, transcrição e geração de imagem.</p>
-          </article>
+          </div>
+          <figure class="case-placeholder">
+            <div class="placeholder-copy"><span>Captura a inserir</span><strong>Relatório com citações</strong><p>Pesquisa concluída, fontes abertas e artefato final salvo no projeto.</p></div>
+          </figure>
         </div>
         <aside class="notes">
           <p><strong>Pesquisa:</strong> é um caso de composição entre skill, ferramentas de rede autorizadas e geração de relatório; deve ser validado no piloto com fontes e perfis de sigilo definidos.</p>
+          <p><strong>Imagem sugerida:</strong> conversa com etapas da pesquisa e relatório final com links.</p>
+        </aside>
+      </section>
+
+      <section>
+        <div class="eyebrow">Caso de uso do Harness · tarefas multimídia</div>
+        <h2>Vídeo, áudio e imagem entram no mesmo fluxo de trabalho governado.</h2>
+        <div class="case-layout">
+          <div class="case-copy navy">
+            <h3>Operar ferramentas sem virar terminal</h3>
+            <div class="case-stages" aria-label="Entrada: URL, vídeo, áudio ou imagem; processamento: ferramentas; saída: mídia pronta">
+              <div class="case-stage"><span>Entrada</span><strong>URL · vídeo · áudio · imagem</strong></div>
+              <div class="case-stage"><span>Processamento</span><strong>Ferramentas</strong></div>
+              <div class="case-stage"><span>Saída</span><strong>Mídia pronta</strong></div>
+            </div>
+            <p>Baixar vídeo do YouTube, reprocessar vídeo, extrair ou transcrever áudio e gerar ou converter imagens dentro do workspace.</p>
+            <p class="usecase-outcome"><strong>Base existente:</strong> exemplos funcionais integram yt-dlp, FFmpeg, transcrição e geração de imagem.</p>
+          </div>
+          <figure class="case-placeholder">
+            <div class="placeholder-copy"><span>Captura a inserir</span><strong>Ferramenta + artefato</strong><p>Download ou edição concluída com vídeo, áudio ou imagem disponível no workspace.</p></div>
+          </figure>
+        </div>
+        <aside class="notes">
           <p><strong>Multimídia:</strong> o repositório contém ferramentas de exemplo para download de YouTube, reprocessamento de vídeo, transcrição de áudio e geração de imagem.</p>
+          <p><strong>Imagem sugerida:</strong> chamada de ferramenta seguida do player, waveform ou imagem produzida.</p>
         </aside>
       </section>
 
@@ -1588,6 +1929,35 @@
         <aside class="notes">
           <p><strong>Fechamento:</strong> pedir aprovação para o piloto, não homologação do produto final. O piloto é o mecanismo para medir impacto, complexidade e aderência real às regras.</p>
           <p><strong>Fontes:</strong> síntese da inscrição, ficha de avaliação, README.md, TODOS.md e roadmap do projeto.</p>
+        </aside>
+      </section>
+
+      <section class="thanks-slide">
+        <div class="eyebrow">PLEIADES · I Workshop de Inteligência Artificial</div>
+        <h2>Obrigado pela atenção.</h2>
+        <p class="thanks-lead">Perguntas, críticas e próximos passos são bem-vindos.</p>
+        <img class="thanks-mark" src="assets/pleiades-icon.svg" alt="" aria-hidden="true">
+        <div class="thanks-person">
+          <p class="thanks-name">Arnaldo Gomes</p>
+          <p class="thanks-role">UGE/SR/PF/MG · Perito Criminal Federal</p>
+          <div class="thanks-contacts">
+            <div class="thanks-contact">
+              <span>E-mail profissional</span>
+              <a href="mailto:arnaldo.agsj@pf.gov.br">arnaldo.agsj@pf.gov.br</a>
+            </div>
+            <div class="thanks-contact">
+              <span>E-mail pessoal</span>
+              <a href="mailto:agnoldo@gmail.com">agnoldo@gmail.com</a>
+            </div>
+            <div class="thanks-contact">
+              <span>Telefone</span>
+              <a href="tel:+5531996543777">(31) 99654-3777</a>
+            </div>
+          </div>
+        </div>
+        <aside class="notes">
+          <p><strong>Encerramento:</strong> agradecer e abrir para perguntas dos avaliadores.</p>
+          <p><strong>Fonte:</strong> dados de contato fornecidos pelo autor.</p>
         </aside>
       </section>
 
