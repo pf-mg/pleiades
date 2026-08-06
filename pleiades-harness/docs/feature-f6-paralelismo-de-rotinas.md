@@ -34,8 +34,8 @@ O que foi entregue:
 | Ponte local do PLEIADES Server com dedupe de partida | `main/piHarness.ts:797` |
 | Parada de **todos** os itens em execução do run | `main/realBackend.ts` (`stopBatchRun`) |
 | Pool espelhado no runner mock (preview web) | `shared/backend.ts` |
-| Editor de rotina, confirmação do disparo e detalhe do run | `renderer/components/RoutinesPanel.tsx` |
-| 23 testes novos (pool, predicado, contratos, ponta a ponta no mock) | `main/batchPool.test.ts`, `shared/batchConcurrency.test.ts`, `contracts/src/batch.test.ts` |
+| Editor de rotina, disparo (com override por run), confirmação e detalhe do run | `renderer/components/RoutinesPanel.tsx` |
+| 25 testes novos (pool, predicado, contratos, ponta a ponta no mock) | `main/batchPool.test.ts`, `shared/batchConcurrency.test.ts`, `contracts/src/batch.test.ts` |
 
 Duas correções de bugs **já alcançáveis antes desta feature** entraram junto (§4.1 e
 §3.2) — o runner sempre foi reentrante entre runs, então essas corridas não eram
@@ -227,8 +227,9 @@ max_concurrency: z.number().int().min(1).max(MAX_ROUTINE_CONCURRENCY).default(1)
 - `effectiveConcurrency(value)` é a **única porta** pela qual runner e UI leem o
   número: trata ausente (as leituras do store não passam por `parse`), fora da faixa
   e não-numérico. É o que faz o teto valer sem depender do `<select>`.
-- `startBatchRun` aceita `max_concurrency` como override do disparo (usado hoje pelos
-  testes; a UI não expõe — §7).
+- `startBatchRun` aceita `max_concurrency` como override do disparo, exposto na tela de
+  "Rodar…" (§5.5): dá para acelerar um lote grande sem reconfigurar a rotina, e o
+  override morre com o run — o padrão gravado na rotina não é tocado.
 
 O run **congela** o valor na confirmação (`BatchRun.max_concurrency`): editar a
 rotina depois não muda o ritmo de um run em andamento, mesmo espírito da rota travada.
@@ -272,8 +273,14 @@ Confronto item a item com §5 da spec:
 ### 5.5 UI
 
 - **Editor de rotina:** seletor "Execução" (1 / 2 / 4 / 8), com nota sobre consumo e
-  rate limit que só aparece quando o valor é > 1.
-- **Confirmação do disparo:** `· até N simultâneos` na linha de estimativa.
+  rate limit que só aparece quando o valor é > 1. Define o **padrão da rotina**.
+- **Disparo ("Rodar…"):** o mesmo seletor, semeado com o padrão da rotina e rotulado
+  ("— padrão da rotina" na opção correspondente), **valendo só para aquele disparo**. É
+  o lugar onde a decisão costuma nascer: o usuário só sabe que o lote é grande quando
+  vê a contagem de arquivos, e é ali que o ritmo importa. Trocar o valor troca também o
+  texto de apoio, que passa a dizer que o padrão da rotina segue como está.
+- **Confirmação do disparo:** `· até N simultâneos` na linha de estimativa, refletindo
+  o valor escolhido no passo anterior.
 - **Lista de rotinas e detalhe do run:** exibem o paralelismo quando > 1; o texto de
   `waiting_approval` foi reescrito para a semântica nova; o toast de parada fala no
   plural quando há vários itens em voo.
@@ -284,18 +291,19 @@ Confronto item a item com §5 da spec:
 
 ## 6. Testes
 
-23 testes novos, suíte total em 420 (de 397).
+25 testes novos, suíte total em 422 (de 397).
 
 - `main/batchPool.test.ts` (12): **limite 1 = ordem original, um por vez** (o teste
   que mais importa); teto de itens em voo respeitado com 8 itens e limite 4; nenhum
   item pego duas vezes com 50 itens e 8 workers; `shouldStop` interrompe a pegada;
   limite inválido degrada para serial; predicado de bloqueio nos quatro casos
   (incluindo "caso serial preservado").
-- `shared/batchConcurrency.test.ts` (6, ponta a ponta no runner do preview): rotina
+- `shared/batchConcurrency.test.ts` (8, ponta a ponta no runner do preview): rotina
   sem o campo roda serial e na ordem; 8 itens com limite 4 concluem sem passar do
   teto e geram 8 conversas distintas; lote paralelo termina antes do serial; o
   paralelismo do run é congelado no disparo; parar devolve os itens à fila e deixa o
-  run retomável; teto aplicado a valor que não passou pela UI.
+  run retomável; teto aplicado a valor que não passou pela UI; override do disparo vence
+  o padrão da rotina sem reescrevê-lo, e sua ausência cai no padrão da rotina.
 - `contracts/src/batch.test.ts` (5): `effectiveConcurrency` com ausente/fora da
   faixa/quebrado; rotina sem o campo nasce serial; valor absurdo em pacote importado
   degrada em vez de invalidar a rotina.
@@ -319,9 +327,6 @@ teste também para o auto-commit sob concorrência (§3.4).
 - **Backoff automático em 429.** O item falha com a mensagem do provedor e o lote
   segue; a resposta é reduzir o paralelismo. Backoff/retry pede telemetria real de
   erro para não virar mascaramento.
-- **Override de paralelismo na UI do disparo.** O backend aceita
-  (`options.max_concurrency`); a tela não expõe, para não multiplicar decisões no
-  fluxo de 3 passos. É uma linha de UI quando alguém quiser.
 - **Paralelismo em conversa avulsa ou por turno.** Fora de escopo: isto é sobre
   lotes.
 
@@ -344,6 +349,10 @@ teste também para o auto-commit sob concorrência (§3.4).
   `realBackend`, para ser testável sem Electron.
 - **O runner mock também foi paralelizado** — não estava no plano, mas sem isso a
   opção apareceria na UI do preview web sem efeito.
+- **O override por disparo ganhou UI depois** (2026-08-06, a pedido): a primeira versão
+  deixava o parâmetro só no editor da rotina, e na prática ninguém o encontrava — quem
+  vai rodar um lote clica em "Rodar…", não em "Editar". O backend já aceitava o
+  override; faltava a tela.
 
 ---
 

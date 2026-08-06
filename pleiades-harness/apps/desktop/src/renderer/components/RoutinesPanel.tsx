@@ -664,6 +664,11 @@ function RunWizard({
   const [when, setWhen] = useState<'now' | 'at'>('now');
   const [time, setTime] = useState('02:00');
   const [onMissed, setOnMissed] = useState<'ask' | 'run' | 'skip'>('ask');
+  // Semeado com o valor da rotina e alterável só para ESTE disparo: dá para acelerar um
+  // lote grande sem reconfigurar a rotina (e sem que a mudança sobreviva ao run).
+  // Rotina gravada antes do campo existir chega sem `max_concurrency` — o normalizador dos
+  // contratos é o mesmo que o runner usa, então tela e execução nunca divergem.
+  const [concurrency, setConcurrency] = useState(() => effectiveConcurrency(routine.max_concurrency));
   const [files, setFiles] = useState<string[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -697,10 +702,6 @@ function RunWizard({
       ? `template "${templates.find((t) => t.template_id === (routine.action as { template_id: string }).template_id)?.title ?? '?'}"`
       : `persona "${personas.find((p) => p.persona_id === (routine.action as { persona_id: string }).persona_id)?.name ?? '?'}"`;
 
-  // Rotina gravada antes do campo existir chega sem `max_concurrency` — o normalizador
-  // dos contratos é o mesmo que o runner usa, então tela e execução nunca divergem.
-  const concurrency = effectiveConcurrency(routine.max_concurrency);
-
   const start = async (): Promise<void> => {
     setBusy(true);
     setError(null);
@@ -712,6 +713,7 @@ function RunWizard({
       const run = await client.startBatchRun(routine.routine_id, input, {
         skip_processed: skipProcessed,
         schedule,
+        max_concurrency: concurrency,
       });
       onStarted(run);
     } catch (err) {
@@ -721,6 +723,8 @@ function RunWizard({
   };
 
   const scheduledFor = when === 'at' ? new Date(nextOccurrenceISO(time)) : null;
+  /** Padrão gravado na rotina — rotula a opção correspondente e explica o override. */
+  const routineDefault = effectiveConcurrency(routine.max_concurrency);
 
   return (
     <div className="scrim" onClick={onClose}>
@@ -744,6 +748,25 @@ function RunWizard({
             <input type="checkbox" checked={skipProcessed} onChange={(e) => setSkipProcessed(e.target.checked)} />
             Pular arquivos já processados com sucesso por esta rotina
           </label>
+
+          <label className="form-field">
+            Execução
+            <select value={String(concurrency)} onChange={(e) => setConcurrency(Number(e.target.value))}>
+              {ROUTINE_CONCURRENCY_CHOICES.map((n) => (
+                <option key={n} value={n}>
+                  {n === 1 ? '1 arquivo por vez' : `${n} arquivos simultaneamente`}
+                  {n === routineDefault ? ' — padrão da rotina' : ''}
+                </option>
+              ))}
+            </select>
+          </label>
+          <p style={{ fontSize: 12, opacity: 0.7, margin: '-4px 0 0' }}>
+            {concurrency === routineDefault
+              ? 'Vale só para este disparo — para mudar o padrão, edite a rotina.'
+              : `Só para este disparo (o padrão da rotina, ${routineDefault === 1 ? '1 arquivo por vez' : `${routineDefault} simultâneos`}, fica como está). ` +
+                'Processar em paralelo encurta lotes grandes, mas multiplica o consumo por minuto: ' +
+                'cada arquivo simultâneo é um processo do Pi e uma requisição a mais contra o limite do provedor.'}
+          </p>
 
           <label className="form-field">
             Quando
