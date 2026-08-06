@@ -32,6 +32,8 @@ import {
   buildHandoffPrompt,
   effectiveConcurrency,
   globToRegExp,
+  isModeAllowed,
+  pathForMode,
   type InferenceMode,
   type InferencePath,
   BATCH_RUN_STATUS_LABEL,
@@ -1320,15 +1322,8 @@ export function createRealBackend(): Backend {
     }
   }
 
-  // `institutional_allowed` não nomeia uma rota: a custódia institucional pode ser servida
-  // pelo PLEIADES Server ou por um provedor OpenAI-compat declarado institucional. Sem o
-  // endpoint em mãos aqui, cai na rota institucional fixa.
-  const pathForRoute = (mode: InferenceMode): InferencePath =>
-    mode === 'pleiades_server_allowed' || mode === 'institutional_allowed'
-      ? 'pleiades_server'
-      : mode === 'pi_authenticated_providers_allowed'
-        ? 'pi_provider'
-        : 'local_only';
+  /** Alias local do mapeamento dos contratos — o guard de `saveRoutine` usa o MESMO. */
+  const pathForRoute = pathForMode;
 
   const providerForRoute = (mode: InferenceMode): Session['provider'] =>
     mode === 'pleiades_server_allowed' || mode === 'institutional_allowed'
@@ -2792,6 +2787,31 @@ export function createRealBackend(): Backend {
           );
         }
         patch = rebaseRoutineToProject(input, project.default_inference_policy);
+      }
+      // Nunca amplia permissão (§5.1): a rota da rotina tem de caber no sigilo do projeto e,
+      // em tarefa de persona, também no teto dela. O editor já filtra os modelos por isso,
+      // mas o gate não pode morar na UI — `saveRoutine` é chamada pelo IPC, e a rota passou a
+      // acompanhar o modelo escolhido, então um cliente desatualizado (ou um bug de tela)
+      // conseguiria gravar uma rotina que manda dado para fora do que o projeto permite.
+      // Roda sobre o `patch` (já reprojetado, quando há troca de projeto): validar o `input`
+      // cru reprovaria uma mudança de projeto que o rebase acabou de tornar legítima.
+      //
+      // O teto da PERSONA não entra aqui de propósito: o harness já o aplica por
+      // REBAIXAMENTO ao criar a sessão do item (`createSession` corta a rota para local
+      // quando ela cai fora de persona ∩ projeto). Transformar isso em recusa de gravação
+      // tornaria insalvável uma rotina que rodaria em segurança — o editor já oferece só os
+      // modelos da interseção, que é onde essa restrição pertence.
+      const requested = patch.inference_route ?? existing?.inference_route ?? project.default_inference_policy;
+      if (!isModeAllowed(requested, [project.secrecy_profile])) {
+        store.pushAudit(
+          'routine.save',
+          `Rotina "${input.name}" recusada: rota ${requested} excede o sigilo do projeto "${project.name}"`,
+          'warning',
+          { project_id: project.project_id },
+        );
+        throw new Error(
+          `A rota "${requested}" não é permitida pelo sigilo do projeto. Escolha um modelo compatível.`,
+        );
       }
       // Rota travada na criação (§5.2): nasce da política do projeto; trocar exige editar.
       const routine = store.saveRoutine(patch, project.default_inference_policy);

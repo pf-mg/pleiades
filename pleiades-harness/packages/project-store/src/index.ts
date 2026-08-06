@@ -23,6 +23,7 @@ import {
   type DataSource,
   KnowledgeBundle,
   effectiveAllowedPaths,
+  pathForMode,
   parsePersonasExport,
   parsePromptTemplatesExport,
   type SecrecyProfile,
@@ -62,18 +63,6 @@ function inferenceForSecrecy(profile: SecrecyProfile): {
     case 'mixed_controlled':
     default:
       return { provider: 'local', model: 'qwen2.5:14b', mode: 'local_only', path: 'local_only' };
-  }
-}
-
-function pathForMode(mode: InferenceMode): InferencePath {
-  switch (mode) {
-    case 'pleiades_server_allowed':
-    case 'institutional_allowed':
-      return 'pleiades_server';
-    case 'pi_authenticated_providers_allowed':
-      return 'pi_provider';
-    default:
-      return 'local_only';
   }
 }
 

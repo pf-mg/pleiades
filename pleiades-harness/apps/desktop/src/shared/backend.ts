@@ -23,6 +23,7 @@ import {
   effectiveConcurrency,
   BATCH_RUN_STATUS_LABEL,
   isLiveBatchRun,
+  isModeAllowed,
   rebaseRoutineToProject,
   resolveBatchInputFiles,
   type Routine,
@@ -1083,6 +1084,14 @@ export function createBackend(): Backend {
           );
         }
         patch = rebaseRoutineToProject(input, project.default_inference_policy);
+      }
+      // Mesmo gate do backend real: a rota da rotina nunca amplia o sigilo do projeto (nem o
+      // teto da persona) — validado sobre o `patch` já reprojetado. Ver realBackend.saveRoutine.
+      const requested = patch.inference_route ?? existing?.inference_route ?? project.default_inference_policy;
+      if (!isModeAllowed(requested, [project.secrecy_profile])) {
+        throw new Error(
+          `A rota "${requested}" não é permitida pelo sigilo do projeto. Escolha um modelo compatível.`,
+        );
       }
       const routine = store.saveRoutine(patch, project.default_inference_policy);
       store.pushAudit(
