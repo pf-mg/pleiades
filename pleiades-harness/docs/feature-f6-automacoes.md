@@ -205,6 +205,10 @@ export const BatchRunItem = z.object({
 5. **Concorrência 1 item por run; 1 run em execução por projeto** (demais em
    fila FIFO). Botão **Parar** interrompe em < 1 s preservando estado
    (`paused`, retomável do próximo item).
+   - *Nota (2026-08-06):* a fila FIFO por projeto não está implementada — o runner
+     já é reentrante entre runs. Análise de viabilidade de um parâmetro de itens
+     simultâneos por run (padrão 1), com os pontos de acoplamento a corrigir:
+     `feature-f6-paralelismo-de-rotinas.md`.
 6. Entradas restritas ao workspace do projeto no MVP (pastas externas: Apêndice A).
 
 ## 6. Runner
