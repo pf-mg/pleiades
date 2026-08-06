@@ -31,6 +31,7 @@ import {
   effectiveAllowedPaths,
   normalizeInferenceMode,
   normalizeInferencePath,
+  pathForMode,
   parsePersonasExport,
   parsePromptTemplatesExport,
   type SecrecyProfile,
@@ -150,20 +151,6 @@ function inferenceForSecrecy(profile: SecrecyProfile): { provider: ModelProvider
       return { provider: 'pi_authenticated_provider', model: DEFAULT_PI_MODEL, mode: 'pi_authenticated_providers_allowed', path: 'pi_provider' };
     default:
       return { provider: 'local', model: '', mode: 'local_only', path: 'local_only' };
-  }
-}
-
-function pathForMode(mode: InferenceMode): InferencePath {
-  switch (mode) {
-    case 'pleiades_server_allowed':
-    // Institucional remoto genérico: a rota concreta sai do endpoint escolhido; na ausência
-    // dele, `pleiades_server` é a rota institucional disponível.
-    case 'institutional_allowed':
-      return 'pleiades_server';
-    case 'pi_authenticated_providers_allowed':
-      return 'pi_provider';
-    default:
-      return 'local_only';
   }
 }
 
