@@ -30,6 +30,7 @@ import {
   buildBatchItemPrompt,
   buildBatchSummaryTexts,
   buildHandoffPrompt,
+  effectiveConcurrency,
   globToRegExp,
   type InferenceMode,
   type InferencePath,
@@ -174,6 +175,7 @@ import { applyPiUpdate as applyPiRuntimeUpdate, checkPiUpdate as checkPiRuntimeU
 import { deleteToolSecrets, setToolSecrets, toolSecretsSet } from './toolSecrets';
 import { closeGovernedApplet, openGovernedApplet, setAppletAudit, setAppletInfer } from './appletHost';
 import { notifyRoutine, shouldNotifyRun } from './routineNotifications';
+import { isBatchRunBlocked, runWithConcurrency } from './batchPool';
 import { setDeepLinkAudit } from './deepLink';
 import { scanPackageManifest } from './packageScan';
 import { ServerConnector } from './serverConnector';
@@ -554,6 +556,14 @@ export function createRealBackend(): Backend {
    *    não registrados (até AUTO_REGISTER_LIMIT), para análise sem citar arquivos um a um.
    */
   async function autoRegisterWorkspaceData(project: Project, session: Session, mentions: FileMention[]): Promise<void> {
+    // Sob o lock do projeto: a lista de fontes é lida aqui e escrita depois de vários
+    // `await`, e `registerView` grava no catálogo DuckDB do projeto, que é single-writer.
+    // Serial, isso nunca importou; com itens de rotina em paralelo, dois turnos citando
+    // tabulares ao mesmo tempo duplicariam registro ou colidiriam no catálogo.
+    await withProjectLock(project.project_id, () => registerWorkspaceData(project, session, mentions));
+  }
+
+  async function registerWorkspaceData(project: Project, session: Session, mentions: FileMention[]): Promise<void> {
     const existing = new Map(store.listDataSources(project.project_id).map((d) => [d.relative_path, d]));
 
     const mentioned = mentions
@@ -641,6 +651,28 @@ export function createRealBackend(): Backend {
     return next;
   }
 
+  /**
+   * Exclusão mútua por projeto para seções críticas que leem e depois escrevem a MESMA
+   * árvore de trabalho. Serializar só o commit não basta: `autoCommit*` faz
+   * `changedFiles()` → monta a mensagem → commita, e com dois itens de rotina terminando
+   * juntos os dois enxergam os dois arquivos, o primeiro commit leva tudo e a mensagem do
+   * segundo descreve arquivos que já foram — mensagem de commit mentindo sobre o conteúdo,
+   * que numa trilha pericial é pior que o erro de `index.lock` que a fila já evitava.
+   *
+   * A fila nunca rejeita: um erro dentro da seção crítica não pode travar o projeto para
+   * quem vem depois (quem chama trata o próprio erro).
+   */
+  const projectLocks = new Map<string, Promise<unknown>>();
+  function withProjectLock<T>(projectId: string, fn: () => Promise<T>): Promise<T> {
+    const prev = projectLocks.get(projectId) ?? Promise.resolve();
+    const next = prev.catch(() => undefined).then(fn);
+    projectLocks.set(
+      projectId,
+      next.catch(() => undefined),
+    );
+    return next;
+  }
+
   /** Trunca a pergunta/tarefa do usuário para o corpo da mensagem de commit. */
   function commitTask(content: string): string {
     const firstLine = content.trim().split('\n')[0] ?? '';
@@ -670,66 +702,73 @@ export function createRealBackend(): Backend {
   async function autoCommitTurn(project: Project, session: Session, input: SendMessageInput, messageId: string): Promise<void> {
     if (project.git_policy !== 'auto_on_approval') return;
     if (suppressAutoCommit.has(session.session_id)) return;
-    try {
-      const state = await getGitState(project.project_id, project.root_path, project.git_policy);
-      if (!state.is_git_repo) return;
-      const files = await changedFiles(project.root_path);
-      if (files.length === 0) return;
-      const message = [
-        `pleiades: ${commitFileSummary(files)}`,
-        '',
-        `Tarefa: ${commitTask(input.content)}`,
-        '',
-        `Pleiades-Session: ${session.session_id}`,
-        `Pleiades-Message: ${messageId}`,
-      ].join('\n');
-      const result = await commitProjectTree(project, message);
-      store.pushAudit(
-        'git.commit',
-        `Commit automático ${result.hash} (${result.files} arquivo(s)) em "${project.name}"`,
-        'info',
-        { project_id: project.project_id, session_id: session.session_id },
-      );
-    } catch (err) {
-      store.pushAudit(
-        'git.commit',
-        `Falha no commit automático em "${project.name}": ${(err as Error).message}`,
-        'warning',
-        { project_id: project.project_id, session_id: session.session_id },
-      );
-    }
+    // Ler a árvore e commitar têm de ser um ato só por projeto — ver `withProjectLock`.
+    await withProjectLock(project.project_id, async () => {
+      try {
+        const state = await getGitState(project.project_id, project.root_path, project.git_policy);
+        if (!state.is_git_repo) return;
+        const files = await changedFiles(project.root_path);
+        if (files.length === 0) return;
+        const message = [
+          `pleiades: ${commitFileSummary(files)}`,
+          '',
+          `Tarefa: ${commitTask(input.content)}`,
+          '',
+          `Pleiades-Session: ${session.session_id}`,
+          `Pleiades-Message: ${messageId}`,
+        ].join('\n');
+        const result = await commitProjectTree(project, message);
+        store.pushAudit(
+          'git.commit',
+          `Commit automático ${result.hash} (${result.files} arquivo(s)) em "${project.name}"`,
+          'info',
+          { project_id: project.project_id, session_id: session.session_id },
+        );
+      } catch (err) {
+        store.pushAudit(
+          'git.commit',
+          `Falha no commit automático em "${project.name}": ${(err as Error).message}`,
+          'warning',
+          { project_id: project.project_id, session_id: session.session_id },
+        );
+      }
+    });
   }
 
   /** Commit de rotina (por arquivo ou ao final), com as mesmas garantias do autoCommitTurn. */
   async function autoCommitBatch(project: Project, taskLabel: string, runId: string): Promise<void> {
     if (project.git_policy !== 'auto_on_approval') return;
-    try {
-      const state = await getGitState(project.project_id, project.root_path, project.git_policy);
-      if (!state.is_git_repo) return;
-      const files = await changedFiles(project.root_path);
-      if (files.length === 0) return;
-      const message = [
-        `pleiades: ${commitFileSummary(files)}`,
-        '',
-        `Tarefa: ${taskLabel}`,
-        '',
-        `Pleiades-Run: ${runId}`,
-      ].join('\n');
-      const result = await commitProjectTree(project, message);
-      store.pushAudit(
-        'git.commit',
-        `Commit automático ${result.hash} (${result.files} arquivo(s)) em "${project.name}" — ${taskLabel}`,
-        'info',
-        { project_id: project.project_id },
-      );
-    } catch (err) {
-      store.pushAudit(
-        'git.commit',
-        `Falha no commit automático da rotina em "${project.name}": ${(err as Error).message}`,
-        'warning',
-        { project_id: project.project_id },
-      );
-    }
+    // Com `max_concurrency > 1` este é o ponto em que N itens chegam juntos: a seção
+    // crítica inteira (ler árvore → montar mensagem → commitar) roda uma de cada vez.
+    await withProjectLock(project.project_id, async () => {
+      try {
+        const state = await getGitState(project.project_id, project.root_path, project.git_policy);
+        if (!state.is_git_repo) return;
+        const files = await changedFiles(project.root_path);
+        if (files.length === 0) return;
+        const message = [
+          `pleiades: ${commitFileSummary(files)}`,
+          '',
+          `Tarefa: ${taskLabel}`,
+          '',
+          `Pleiades-Run: ${runId}`,
+        ].join('\n');
+        const result = await commitProjectTree(project, message);
+        store.pushAudit(
+          'git.commit',
+          `Commit automático ${result.hash} (${result.files} arquivo(s)) em "${project.name}" — ${taskLabel}`,
+          'info',
+          { project_id: project.project_id },
+        );
+      } catch (err) {
+        store.pushAudit(
+          'git.commit',
+          `Falha no commit automático da rotina em "${project.name}": ${(err as Error).message}`,
+          'warning',
+          { project_id: project.project_id },
+        );
+      }
+    });
   }
 
   /**
@@ -1162,10 +1201,61 @@ export function createRealBackend(): Backend {
     }
   }
 
-  /* ── F6 — runner de rotinas em batch (execução serial; 1 sessão por item) ──── */
+  /* ── F6 — runner de rotinas em batch (1 sessão por item; até max_concurrency itens) ── */
 
   const batchStopRequests = new Set<string>();
-  const batchActiveSession = new Map<string, string>(); // run_id → sessão do item corrente
+  /**
+   * Sessão de item em execução → run e item que a originaram. A chave é a SESSÃO (e não o
+   * run) porque um run paralelo tem várias sessões vivas ao mesmo tempo: quem chega pelo
+   * caminho de eventos — o listener de gates, lá embaixo — tem em mãos o `session_id` e
+   * precisa do item exato, não de "algum item em execução deste run".
+   */
+  const batchActiveSession = new Map<string, { runId: string; itemId: string }>();
+
+  /**
+   * Estado vivo de um run em execução (morre com o `executeBatchRun` que o criou).
+   * Existe para responder a UMA pergunta que a serialidade tornava trivial e o
+   * paralelismo não: "o lote ainda tem por onde andar?" — ver `refreshRunGateStatus`.
+   */
+  type BatchRunState = {
+    /** Sessões deste run paradas num gate, esperando decisão humana. */
+    gatedSessions: Set<string>;
+    /** Sessões de itens em execução (gatadas ou não). */
+    activeSessions: Set<string>;
+  };
+  const batchRunState = new Map<string, BatchRunState>();
+
+  /**
+   * Decide entre `running` e `waiting_approval` a partir do estado real do lote.
+   *
+   * Com execução serial, um gate parava tudo, e marcar o run era o mesmo que marcar o
+   * item. Com N itens correndo, gate é bloqueio DE UM ITEM: os outros seguem, e o run só
+   * está parado quando todo item vivo está travado num gate — o critério mora em
+   * `isBatchRunBlocked`, com o porquê de a fila não entrar na conta.
+   */
+  function refreshRunGateStatus(runId: string): void {
+    const state = batchRunState.get(runId);
+    if (!state) return;
+    const run = store.getBatchRun(runId);
+    if (!run || (run.status !== 'running' && run.status !== 'waiting_approval')) return;
+    const blocked = isBatchRunBlocked({ active: state.activeSessions.size, gated: state.gatedSessions.size });
+    if (blocked && run.status === 'running') {
+      store.updateBatchRun(runId, { status: 'waiting_approval' });
+      const routine = store.getRoutine(run.routine_id);
+      if (routine && shouldNotifyRun(run)) {
+        const gatedItem = [...state.gatedSessions]
+          .map((sid) => batchActiveSession.get(sid))
+          .find((scope): scope is { runId: string; itemId: string } => !!scope);
+        const inputRef =
+          store.listBatchRunItems(runId).find((i) => i.item_id === gatedItem?.itemId)?.input_ref ?? 'item';
+        // Um run agendado travado num gate fica parado até alguém abrir o app —
+        // é justamente o caso em que avisar o usuário muda o desfecho.
+        notifyRoutine(routine.name, { kind: 'waiting_approval', inputRef });
+      }
+    } else if (!blocked && run.status === 'waiting_approval') {
+      store.updateBatchRun(runId, { status: 'running' });
+    }
+  }
   // request_id | proposal_id → sessão que originou a pendência (F17 Fase 1 — ver o listener
   // que o alimenta, no fim deste arquivo). Entradas saem na resolução; o que sobra é pedido
   // nunca respondido, e o mapa morre com o processo.
@@ -1263,6 +1353,102 @@ export function createRealBackend(): Backend {
       .map((name) => (folder ? `${folder}/${name}` : name));
   }
 
+  /**
+   * Executa UM item do lote: cria a sessão, roda a inferência, grava o desfecho e, na
+   * granularidade `per_file`, commita. É o corpo do antigo laço serial, recortado sem
+   * mudança de lógica para que N deles possam correr ao mesmo tempo.
+   */
+  async function runBatchItem(ctx: {
+    runId: string;
+    item: BatchRunItem;
+    routine: Routine;
+    project: Project;
+    template: PromptTemplate | null;
+    state: BatchRunState;
+  }): Promise<void> {
+    const { runId, item, routine, project, template, state } = ctx;
+    const fileName = item.input_ref.split(/[/\\]/).pop() ?? item.input_ref;
+    let session: Session;
+    try {
+      session = await backend.createSession({
+        title: `Rotina "${routine.name}" · ${fileName}`,
+        project_id: project.project_id,
+        persona_id: routine.action.kind === 'persona_task' ? routine.action.persona_id : null,
+        model: routine.model ?? undefined,
+        provider: providerForRoute(routine.inference_route),
+        inference_policy: routine.inference_route,
+        inference_path: pathForRoute(routine.inference_route),
+      });
+    } catch (err) {
+      store.updateBatchRunItem(runId, item.item_id, { status: 'failed', error: (err as Error).message });
+      return;
+    }
+
+    store.updateBatchRunItem(runId, item.item_id, { status: 'running', session_id: session.session_id });
+    const { content, mentions } = buildBatchItemPrompt(routine.action, template, item.input_ref);
+    store.appendMessage({
+      message_id: uid('msg'),
+      session_id: session.session_id,
+      role: 'user',
+      content,
+      mentions,
+      streaming: false,
+      created_at: new Date().toISOString(),
+      tool_call_ids: [],
+      diff_proposal_id: null,
+    });
+    batchActiveSession.set(session.session_id, { runId, itemId: item.item_id });
+    state.activeSessions.add(session.session_id);
+    suppressAutoCommit.add(session.session_id);
+    try {
+      await runInference(session, { session_id: session.session_id, content, mentions });
+      if (batchStopRequests.has(runId)) {
+        // Parada durante o item: volta a 'pending' para reexecução limpa na retomada
+        // (a sessão parcial permanece auditável no histórico de conversas).
+        store.updateBatchRunItem(runId, item.item_id, { status: 'pending', session_id: null, summary: '' });
+        return;
+      }
+      const last = [...store.getMessages(session.session_id)].reverse().find((m) => m.role === 'assistant');
+      const text = (last?.content ?? '').trim();
+      const failed = !text || text.startsWith('⚠️');
+      if (!failed && routine.output) {
+        // Sucesso no modo saída em arquivo: o resultado vira arquivo e a sessão do
+        // item é descartada — a auditoria é o par entrada→saída + o registro do item.
+        const outPath = batchOutputPath(item.input_ref, routine.output);
+        writeWorkspaceFile(project.root_path, outPath, text);
+        store.deleteSession(session.session_id);
+        store.updateBatchRunItem(runId, item.item_id, {
+          status: 'succeeded',
+          session_id: null,
+          output_path: outPath,
+          summary: `Gravado em ${outPath}`,
+          error: null,
+        });
+      } else {
+        store.updateBatchRunItem(runId, item.item_id, {
+          status: failed ? 'failed' : 'succeeded',
+          summary: oneLine(text),
+          error: failed ? oneLine(text) || 'Sem resposta do modelo.' : null,
+        });
+      }
+    } catch (err) {
+      store.updateBatchRunItem(runId, item.item_id, { status: 'failed', error: oneLine((err as Error).message) });
+    } finally {
+      batchActiveSession.delete(session.session_id);
+      state.activeSessions.delete(session.session_id);
+      suppressAutoCommit.delete(session.session_id);
+      state.gatedSessions.delete(session.session_id);
+      // Reavalia SEMPRE, não só quando este item estava gatado: o worker que termina livre
+      // pode ser o último não-gatado do lote, e é a saída dele que deixa o run sem item
+      // executável. Só olhar o próprio item deixaria o run parado exibindo "em execução".
+      refreshRunGateStatus(runId);
+    }
+    // Rotinas gravadas antes do campo existir não têm git_granularity — tratar como padrão.
+    if ((routine.git_granularity ?? 'end_of_run') === 'per_file' && !batchStopRequests.has(runId)) {
+      await autoCommitBatch(project, `rotina "${routine.name}" · ${fileName}`, runId);
+    }
+  }
+
   async function executeBatchRun(runId: string): Promise<void> {
     const run = store.getBatchRun(runId);
     if (!run) return;
@@ -1281,88 +1467,19 @@ export function createRealBackend(): Backend {
         ? store.listPromptTemplates().find((t) => t.template_id === (routine.action as { template_id: string }).template_id) ?? null
         : null;
 
-    for (const item of store.listBatchRunItems(runId)) {
-      if (item.status !== 'pending') continue;
-      if (batchStopRequests.has(runId)) break;
+    // Paralelismo congelado na confirmação do disparo (o usuário autorizou ESTE ritmo);
+    // runs criados antes do campo existir caem em 1 pelo `effectiveConcurrency`.
+    const limit = effectiveConcurrency(run.max_concurrency);
+    const queue = store.listBatchRunItems(runId).filter((i) => i.status === 'pending');
+    const state: BatchRunState = { gatedSessions: new Set(), activeSessions: new Set() };
+    batchRunState.set(runId, state);
 
-      const fileName = item.input_ref.split(/[/\\]/).pop() ?? item.input_ref;
-      let session: Session;
-      try {
-        session = await backend.createSession({
-          title: `Rotina "${routine.name}" · ${fileName}`,
-          project_id: project.project_id,
-          persona_id: routine.action.kind === 'persona_task' ? routine.action.persona_id : null,
-          model: routine.model ?? undefined,
-          provider: providerForRoute(routine.inference_route),
-          inference_policy: routine.inference_route,
-          inference_path: pathForRoute(routine.inference_route),
-        });
-      } catch (err) {
-        store.updateBatchRunItem(runId, item.item_id, { status: 'failed', error: (err as Error).message });
-        continue;
-      }
-
-      store.updateBatchRunItem(runId, item.item_id, { status: 'running', session_id: session.session_id });
-      const { content, mentions } = buildBatchItemPrompt(routine.action, template, item.input_ref);
-      store.appendMessage({
-        message_id: uid('msg'),
-        session_id: session.session_id,
-        role: 'user',
-        content,
-        mentions,
-        streaming: false,
-        created_at: new Date().toISOString(),
-        tool_call_ids: [],
-        diff_proposal_id: null,
+    try {
+      await runWithConcurrency(queue, limit, (item) => runBatchItem({ runId, item, routine, project, template, state }), {
+        shouldStop: () => batchStopRequests.has(runId),
       });
-      batchActiveSession.set(runId, session.session_id);
-      suppressAutoCommit.add(session.session_id);
-      try {
-        await runInference(session, { session_id: session.session_id, content, mentions });
-        // Se um gate pôs o run em waiting_approval, a decisão já foi tomada na conversa
-        // do item (runInference só retorna depois) — o lote volta a correr.
-        if (store.getBatchRun(runId)?.status === 'waiting_approval') {
-          store.updateBatchRun(runId, { status: 'running' });
-        }
-        if (batchStopRequests.has(runId)) {
-          // Parada durante o item: volta a 'pending' para reexecução limpa na retomada
-          // (a sessão parcial permanece auditável no histórico de conversas).
-          store.updateBatchRunItem(runId, item.item_id, { status: 'pending', session_id: null, summary: '' });
-          break;
-        }
-        const last = [...store.getMessages(session.session_id)].reverse().find((m) => m.role === 'assistant');
-        const text = (last?.content ?? '').trim();
-        const failed = !text || text.startsWith('⚠️');
-        if (!failed && routine.output) {
-          // Sucesso no modo saída em arquivo: o resultado vira arquivo e a sessão do
-          // item é descartada — a auditoria é o par entrada→saída + o registro do item.
-          const outPath = batchOutputPath(item.input_ref, routine.output);
-          writeWorkspaceFile(project.root_path, outPath, text);
-          store.deleteSession(session.session_id);
-          store.updateBatchRunItem(runId, item.item_id, {
-            status: 'succeeded',
-            session_id: null,
-            output_path: outPath,
-            summary: `Gravado em ${outPath}`,
-            error: null,
-          });
-        } else {
-          store.updateBatchRunItem(runId, item.item_id, {
-            status: failed ? 'failed' : 'succeeded',
-            summary: oneLine(text),
-            error: failed ? oneLine(text) || 'Sem resposta do modelo.' : null,
-          });
-        }
-      } catch (err) {
-        store.updateBatchRunItem(runId, item.item_id, { status: 'failed', error: oneLine((err as Error).message) });
-      } finally {
-        batchActiveSession.delete(runId);
-        suppressAutoCommit.delete(session.session_id);
-      }
-      // Rotinas gravadas antes do campo existir não têm git_granularity — tratar como padrão.
-      if ((routine.git_granularity ?? 'end_of_run') === 'per_file' && !batchStopRequests.has(runId)) {
-        await autoCommitBatch(project, `rotina "${routine.name}" · ${fileName}`, runId);
-      }
+    } finally {
+      batchRunState.delete(runId);
     }
 
     if (batchStopRequests.has(runId)) {
@@ -2717,6 +2834,9 @@ export function createRealBackend(): Backend {
           input,
           schedule,
           items_total: files.length,
+          // Congelado aqui: é o número declarado na tela de confirmação, que o clique em
+          // Iniciar autoriza. Editar a rotina depois não acelera um run já disparado.
+          max_concurrency: effectiveConcurrency(options?.max_concurrency ?? routine.max_concurrency),
           status: immediate ? 'running' : 'scheduled',
           created_at: now,
           started_at: immediate ? now : null,
@@ -2727,11 +2847,14 @@ export function createRealBackend(): Backend {
         items,
       );
       store.touchRoutineRun(routineId);
+      // O ritmo autorizado entra na trilha junto com o alcance: "sobre quantos arquivos"
+      // e "quantos ao mesmo tempo" são as duas coisas que o clique em Iniciar aprovou.
+      const paceNote = run.max_concurrency > 1 ? `, até ${run.max_concurrency} simultâneos` : '';
       store.pushAudit(
         'routine.run',
         immediate
-          ? `Rotina "${routine.name}" disparada sobre ${files.length} arquivo(s) (rota: ${routine.inference_route})`
-          : `Rotina "${routine.name}" agendada para ${schedule.kind === 'at' ? schedule.start_at : '?'} — ${files.length} arquivo(s) (rota: ${routine.inference_route})`,
+          ? `Rotina "${routine.name}" disparada sobre ${files.length} arquivo(s) (rota: ${routine.inference_route}${paceNote})`
+          : `Rotina "${routine.name}" agendada para ${schedule.kind === 'at' ? schedule.start_at : '?'} — ${files.length} arquivo(s) (rota: ${routine.inference_route}${paceNote})`,
         'notice',
         { project_id: routine.project_id },
       );
@@ -2763,9 +2886,12 @@ export function createRealBackend(): Backend {
         return;
       }
       batchStopRequests.add(runId);
-      // Interrompe também o item corrente (mata subprocesso Pi / aborta request).
-      const sid = batchActiveSession.get(runId);
-      if (sid) activeStops.get(sid)?.();
+      // Interrompe TODOS os itens em execução (mata subprocesso Pi / aborta request). Os
+      // kills disparam juntos, então a garantia de "< 1 s" da spec não depende de quantos
+      // itens estavam correndo.
+      for (const [sid, scope] of batchActiveSession) {
+        if (scope.runId === runId) activeStops.get(sid)?.();
+      }
     },
     async resumeBatchRun(runId: string): Promise<BatchRun> {
       const run = store.getBatchRun(runId);
@@ -2913,34 +3039,30 @@ export function createRealBackend(): Backend {
     }
   });
 
-  // F6 fase 1 — fila de pendências mínima: gate (permissão/diff) durante um item de
-  // batch marca item + run como waiting_approval. A execução é serial, então o lote
-  // aguarda a decisão, tomada na conversa do item (badge de aprovações já existente);
-  // resolvida, o loop retoma sozinho.
+  // F6 — fila de pendências: gate (permissão/diff) durante um item de batch marca AQUELE
+  // item como waiting_approval. O item é achado pela sessão que emitiu o evento, não pelo
+  // primeiro item com status 'running': com paralelismo há vários, e escolher pelo status
+  // marcaria o arquivo errado — auditoria mentirosa, o pior defeito possível numa trilha
+  // pericial. O run só muda de status quando o lote inteiro fica sem saída
+  // (`refreshRunGateStatus`); a decisão é tomada na conversa do item, pelo badge de
+  // aprovações já existente, e o worker daquele item retoma sozinho.
   listeners.add((e) => {
     if (e.type !== 'permission_request' && e.type !== 'diff_proposal') return;
-    for (const [runId, sid] of batchActiveSession) {
-      if (sid !== e.session_id) continue;
-      const current = store.listBatchRunItems(runId).find((i) => i.status === 'running');
-      if (current) store.updateBatchRunItem(runId, current.item_id, { status: 'waiting_approval' });
-      const run = store.getBatchRun(runId);
-      if (run?.status === 'running') {
-        store.updateBatchRun(runId, { status: 'waiting_approval' });
-        const inputRef = current?.input_ref ?? 'item';
-        store.pushAudit(
-          'routine.gate',
-          `Rotina aguardando aprovação: gate durante o processamento de ${inputRef}`,
-          'warning',
-          { project_id: run.project_id, session_id: sid },
-        );
-        // Um run agendado travado num gate fica parado até alguém abrir o app —
-        // é justamente o caso em que avisar o usuário muda o desfecho.
-        if (shouldNotifyRun(run)) {
-          const routine = store.listRoutines().find((r) => r.routine_id === run.routine_id);
-          if (routine) notifyRoutine(routine.name, { kind: 'waiting_approval', inputRef });
-        }
-      }
-    }
+    const scope = batchActiveSession.get(e.session_id);
+    if (!scope) return;
+    const { runId, itemId } = scope;
+    const item = store.listBatchRunItems(runId).find((i) => i.item_id === itemId);
+    store.updateBatchRunItem(runId, itemId, { status: 'waiting_approval' });
+    const run = store.getBatchRun(runId);
+    if (!run) return;
+    store.pushAudit(
+      'routine.gate',
+      `Rotina aguardando aprovação: gate durante o processamento de ${item?.input_ref ?? 'item'}`,
+      'warning',
+      { project_id: run.project_id, session_id: e.session_id },
+    );
+    batchRunState.get(runId)?.gatedSessions.add(e.session_id);
+    refreshRunGateStatus(runId);
   });
 
   // Runs agendados que sobreviveram a um fechamento do app.
