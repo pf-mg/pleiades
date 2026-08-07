@@ -1,5 +1,6 @@
 import { Rail } from './components/Rail';
 import { Sidebar } from './components/Sidebar';
+import { SidebarResizer } from './components/SidebarResizer';
 import { Conversation } from './components/Conversation';
 import { Onboarding } from './components/Onboarding';
 import { NodePanel, SkillsPanel } from './components/Panels';
@@ -33,6 +34,9 @@ export function App(): JSX.Element {
     <div className="app" data-sidebar={sidebarHidden ? 'hidden' : 'shown'}>
       <Rail />
       {view === 'conversa' ? <Sidebar /> : <div />}
+      {/* Fora da <Sidebar> de propósito: a alça é absoluta em relação a .app e encosta na
+          borda por FORA da coluna, que tem overflow:hidden e a barra de rolagem da lista. */}
+      {view === 'conversa' && <SidebarResizer />}
       {view === 'conversa' && <Conversation />}
       {view === 'assistentes' && <AssistantsPanel />}
       {view === 'prompts' && <PromptsPanel />}
