@@ -11,9 +11,9 @@
  * dentro de um teste. Ela é o caminho que só apaga a origem depois de conferir o destino.
  */
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import os, { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { JsonStore } from './json-store';
 import { applyProjectMoveToStore, inspectProjectMove, moveProjectTree } from './project-move';
 
@@ -52,6 +52,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   for (const d of temps.splice(0)) rmSync(d, { recursive: true, force: true });
   if (ORIGINAL_DATA_DIR === undefined) delete process.env.PLEIADES_DATA_DIR;
   else process.env.PLEIADES_DATA_DIR = ORIGINAL_DATA_DIR;
@@ -102,15 +103,71 @@ describe('inspectProjectMove', () => {
     );
   });
 
-  it('recusa a pasta de outro projeto', () => {
+  it('recusa a pasta que JÁ É a raiz de outro projeto, nomeando-o', () => {
     const outro = tempDir('pleiades-outro-caso-');
     const check = inspectProjectMove({
       sourcePath: seedWorkspace(),
       destPath: outro,
-      otherRoots: [outro],
+      otherProjects: [{ name: 'Caso Beta', root_path: outro }],
     });
     expect(check.ok).toBe(false);
-    expect(check.blockers.join(' ')).toMatch(/outro projeto/);
+    // Sem o nome, a recusa é um beco sem saída: o usuário não sabe qual projeto soltar.
+    expect(check.blockers.join(' ')).toMatch(/"Caso Beta"/);
+  });
+
+  it('apenas AVISA quando o destino está dentro da pasta de outro projeto', () => {
+    // Organizar casos como subpastas de um guarda-chuva é escolha legítima; o que o usuário
+    // precisa é saber que o agente do projeto de fora passa a alcançar estes arquivos.
+    const guardaChuva = tempDir('pleiades-guarda-chuva-');
+    const dentro = join(guardaChuva, 'caso-novo');
+    mkdirSync(dentro, { recursive: true });
+
+    const check = inspectProjectMove({
+      sourcePath: seedWorkspace(),
+      destPath: dentro,
+      otherProjects: [{ name: 'Downloads', root_path: guardaChuva }],
+    });
+
+    expect(check.ok).toBe(true);
+    expect(check.blockers).toEqual([]);
+    expect(check.warnings.join(' ')).toMatch(/dentro do projeto "Downloads"/);
+    expect(check.warnings.join(' ')).toMatch(/sigilo/);
+  });
+
+  it('nomeia o projeto mais próximo quando há projetos aninhados', () => {
+    const externo = tempDir('pleiades-externo-');
+    const interno = join(externo, 'interno');
+    const dentro = join(interno, 'caso-novo');
+    mkdirSync(dentro, { recursive: true });
+
+    const check = inspectProjectMove({
+      sourcePath: seedWorkspace(),
+      destPath: dentro,
+      otherProjects: [
+        { name: 'Externo', root_path: externo },
+        { name: 'Interno', root_path: interno },
+      ],
+    });
+
+    expect(check.warnings.join(' ')).toMatch(/"Interno"/);
+    expect(check.warnings.join(' ')).not.toMatch(/"Externo"/);
+  });
+
+  it('resolve `~` ao comparar com as raízes dos outros projetos', () => {
+    // O caso real que motivou isto: um projeto gravado como `~/Downloads` (com til, como o
+    // usuário digitou) precisa casar com um destino absoluto dentro de /Users/<eu>/Downloads.
+    const home = tempDir('pleiades-home-');
+    const dentro = join(home, 'Downloads', 'caso-novo');
+    mkdirSync(dentro, { recursive: true });
+    vi.spyOn(os, 'homedir').mockReturnValue(home);
+
+    const check = inspectProjectMove({
+      sourcePath: seedWorkspace(),
+      destPath: dentro,
+      otherProjects: [{ name: 'Guarda-chuva', root_path: '~/Downloads' }],
+    });
+
+    expect(check.warnings.join(' ')).toMatch(/"Guarda-chuva"/);
   });
 
   it('recusa enquanto há turno ou rotina em andamento', () => {

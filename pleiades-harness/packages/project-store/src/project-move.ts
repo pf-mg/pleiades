@@ -40,8 +40,13 @@ export interface ProjectMoveInspectInput {
   sourcePath: string;
   /** Pasta escolhida pelo usuário. */
   destPath: string;
-  /** Raízes dos demais projetos: mover para cima de outro caso é recusado. */
-  otherRoots?: string[];
+  /**
+   * Os demais projetos desta máquina, com nome — o nome é o que torna a recusa acionável.
+   * "A pasta é de outro projeto" sem dizer qual não ajuda ninguém a resolver, ainda mais
+   * quando o projeto dono é uma pasta ampla (uma `~/Downloads` da vida) e o usuário nem
+   * lembra que a registrou.
+   */
+  otherProjects?: { name: string; root_path: string }[];
   /** Conversas deste projeto com turno em andamento — o Pi está com a pasta antiga como cwd. */
   busySessions?: number;
   /** Rotinas/lotes em execução no projeto, pelo mesmo motivo. */
@@ -164,9 +169,30 @@ export function inspectProjectMove(input: ProjectMoveInspectInput): ProjectMoveC
         `A pasta de destino não está vazia (${occupants.length} item(ns)). Escolha uma pasta vazia — misturar dois casos na mesma pasta não é reversível.`,
       );
     }
-    const collision = (input.otherRoots ?? []).map(resolveRoot).find((r) => r === dest || isInside(dest, r));
-    if (collision) {
-      blockers.push('A pasta de destino é (ou está dentro de) a pasta de outro projeto.');
+    // Dois casos bem diferentes, tratados de formas diferentes.
+    //
+    // Ser EXATAMENTE a raiz de outro projeto é recusa: dois casos passariam a dividir a
+    // mesma pasta, com dois `root_path` iguais no registro. Não há como desfazer depois
+    // qual arquivo era de quem.
+    //
+    // Ficar DENTRO da pasta de outro projeto é decisão do usuário, não erro. Ele pode estar
+    // organizando casos como subpastas de um guarda-chuva — mas precisa saber o que isso
+    // significa: o workspace do projeto de fora é o limite de leitura e escrita do agente
+    // dele, então o caso movido passa a ser visível e alterável de lá, sob o sigilo de lá.
+    const others = (input.otherProjects ?? []).map((p) => ({ name: p.name, root: resolveRoot(p.root_path) }));
+    const sameRoot = others.find((p) => p.root === dest);
+    if (sameRoot) {
+      blockers.push(`A pasta de destino é a pasta do projeto "${sameRoot.name}". Dois projetos não podem dividir a mesma pasta.`);
+    } else {
+      // O mais próximo (caminho mais longo) é o dono efetivo do que está ali.
+      const container = others
+        .filter((p) => isInside(dest, p.root))
+        .sort((a, b) => b.root.length - a.root.length)[0];
+      if (container) {
+        warnings.push(
+          `A pasta de destino fica dentro do projeto "${container.name}" (${container.root}). O agente daquele projeto passa a enxergar, ler e escrever os arquivos deste — e sob o perfil de sigilo daquele projeto, não deste.`,
+        );
+      }
     }
   }
 

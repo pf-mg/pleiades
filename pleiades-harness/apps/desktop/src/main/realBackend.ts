@@ -295,10 +295,10 @@ export function createRealBackend(): Backend {
     return inspectProjectMoveTree({
       sourcePath: project.root_path,
       destPath,
-      otherRoots: store
+      otherProjects: store
         .listProjects()
         .filter((p) => p.project_id !== project.project_id)
-        .map((p) => p.root_path),
+        .map((p) => ({ name: p.name, root_path: p.root_path })),
       busySessions: [...activeStops.keys()].filter((sid) => projectSessionIds.has(sid)).length,
       busyBatchRuns: store
         .listBatchRuns()
