@@ -214,6 +214,10 @@ select {
   gap: 8px;
   margin: 14px 8px 6px;
   color: var(--muted);
+  /* âncora dos popovers dos ícones do grupo (ex.: "Ordenar projetos"): com right:0 eles
+     alinham pela borda direita do cabeçalho, e não pela do ícone — que fica no meio da
+     fileira e jogaria o popover para fora da sidebar, que corta o transbordo horizontal. */
+  position: relative;
 }
 .group-label .eyebrow {
   flex: 1;
