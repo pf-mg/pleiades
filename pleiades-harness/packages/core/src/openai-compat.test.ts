@@ -10,6 +10,11 @@
  * o parsing de SSE e o cabeçalho de autorização sejam de fato verificados.
  */
 import http from 'node:http';
+import https from 'node:https';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
@@ -18,6 +23,7 @@ import {
   namespacedModelId,
   parseModelId,
   pathForProvider,
+  probeCertificate,
   validateZoneDeclaration,
 } from './openai-compat.js';
 
@@ -217,5 +223,115 @@ describe('inventário e chat contra servidor real', () => {
     const sec = await remote.validateSecurity(300);
     expect(sec.warnings).toContain('remote_without_tls');
     expect(sec.safe_to_use).toBe(false); // não respondeu — não contribui modelos (§7)
+  });
+});
+
+/* ── pinagem contra servidor com CA interna (§6.3) ────────────────────────── */
+
+/**
+ * O caso que a intranet realmente produz — e que passou despercebido até aparecer em
+ * produção: o servidor não apresenta um certificado autoassinado solto, apresenta uma CADEIA
+ * cuja raiz é uma CA institucional (ingress do OpenShift, PKI do órgão). Fixar só a folha
+ * fazia o handshake morrer em `SELF_SIGNED_CERT_IN_CHAIN`, porque o OpenSSL segue a cadeia
+ * que o servidor enviou até uma raiz que ninguém confia. Daí o servidor de teste servir
+ * `leaf + CA`, como o de verdade: com só a folha, o cenário não reproduz o bug.
+ *
+ * Os certificados são gerados na hora — nenhuma chave privada entra no repositório.
+ */
+const openssl = (args: string[], cwd: string): void => {
+  execFileSync('openssl', args, { cwd, stdio: 'pipe' });
+};
+
+const hasOpenssl = ((): boolean => {
+  try {
+    execFileSync('openssl', ['version'], { stdio: 'pipe' });
+    return true;
+  } catch {
+    return false;
+  }
+})();
+
+describe.skipIf(!hasOpenssl)('pinagem de certificado com CA interna (§6.3)', () => {
+  let dir: string;
+  let tlsServer: https.Server;
+  let tlsUrl: string;
+  let leafOnlyPem: string;
+
+  beforeAll(async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pleiades-tls-'));
+    openssl(['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'ca.key', '-out', 'ca.crt',
+      '-days', '2', '-subj', '/CN=CA Interna de Teste'], dir);
+    openssl(['req', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'leaf.key', '-out', 'leaf.csr',
+      '-subj', '/CN=localhost'], dir);
+    openssl(['x509', '-req', '-in', 'leaf.csr', '-CA', 'ca.crt', '-CAkey', 'ca.key',
+      '-CAcreateserial', '-out', 'leaf.crt', '-days', '2'], dir);
+
+    const read = (f: string): string => fs.readFileSync(path.join(dir, f), 'utf8');
+    leafOnlyPem = read('leaf.crt');
+    tlsServer = https.createServer(
+      // A cadeia completa no `cert` é o que o ingress institucional faz — e o que expõe o bug.
+      { key: read('leaf.key'), cert: `${leafOnlyPem}${read('ca.crt')}` },
+      (req, res) => {
+        if (req.url === '/v1/models') {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ data: [{ id: 'qwen36' }] }));
+          return;
+        }
+        res.writeHead(404).end();
+      },
+    );
+    await new Promise<void>((resolve) => tlsServer.listen(0, '127.0.0.1', resolve));
+    tlsUrl = `https://localhost:${(tlsServer.address() as AddressInfo).port}`;
+  });
+
+  afterAll(async () => {
+    await new Promise<void>((resolve) => tlsServer.close(() => resolve()));
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  const clientWith = (pem: string, fingerprint: string): OpenAiCompatClient =>
+    new OpenAiCompatClient({
+      id: 'interno',
+      label: 'Servidor Interno',
+      baseUrl: tlsUrl,
+      trustZone: 'institutional',
+      tlsCertPem: pem,
+      tlsFingerprint: fingerprint,
+    });
+
+  it('captura a cadeia inteira, mas identifica pelo fingerprint da folha', async () => {
+    const cert = await probeCertificate(tlsUrl);
+    expect(cert.pem.match(/BEGIN CERTIFICATE/g)).toHaveLength(2);
+    expect(cert.subject).toBe('localhost');
+    expect(cert.issuer).toBe('CA Interna de Teste');
+    // A ordem importa: a folha vem primeiro, e é dela o fingerprint que a UI mostra para
+    // conferência fora de banda.
+    const base64 = (pem: string): string => pem.split(/-----[^-]+-----/).join('').replace(/\s/g, '');
+    expect(base64(cert.pem.split('-----END CERTIFICATE-----')[0] ?? '')).toBe(base64(leafOnlyPem));
+  });
+
+  it('fecha o handshake com a cadeia fixada', async () => {
+    const cert = await probeCertificate(tlsUrl);
+    const sec = await clientWith(cert.pem, cert.fingerprint).validateSecurity(5000);
+    expect(sec.warnings).toEqual([]);
+    expect(sec.cert_pinned).toBe(true);
+    expect(sec.models_endpoint_valid).toBe(true);
+  });
+
+  it('fixar só a folha não fecha o handshake — a regressão que motivou a cadeia', async () => {
+    const cert = await probeCertificate(tlsUrl);
+    const sec = await clientWith(leafOnlyPem, cert.fingerprint).validateSecurity(5000);
+    expect(sec.models_endpoint_valid).toBe(false);
+    expect(sec.warnings.join()).toContain('self-signed certificate in certificate chain');
+  });
+
+  // Roda DEPOIS do teste de handshake bem-sucedido de propósito: mesma CA, mesmo host, mesma
+  // porta. Se o cliente aceitasse socket de pool, esta conexão pegaria carona na anterior e a
+  // pinagem passaria batida — foi assim que o furo apareceu.
+  it('recusa a conexão quando o fingerprint não é o fixado', async () => {
+    const cert = await probeCertificate(tlsUrl);
+    const sec = await clientWith(cert.pem, `AA:${'BB:'.repeat(30)}CC`).validateSecurity(5000);
+    expect(sec.warnings).toContain('cert_pin_mismatch');
+    expect(sec.models_endpoint_valid).toBe(false);
   });
 });

@@ -168,6 +168,37 @@ function normalizeFingerprint(fp: string): string {
   return fp.replace(/[^a-fA-F0-9]/g, '').toUpperCase();
 }
 
+function toPem(raw: Buffer): string {
+  return `-----BEGIN CERTIFICATE-----\n${raw
+    .toString('base64')
+    .replace(/(.{64})/g, '$1\n')
+    .trim()}\n-----END CERTIFICATE-----\n`;
+}
+
+/**
+ * Serializa a CADEIA apresentada, da folha para a raiz, não só a folha.
+ *
+ * Só a folha não basta quando o servidor manda cadeia: o OpenSSL monta o caminho de
+ * confiança usando os certificados que o servidor enviou e vai parar na raiz interna, que
+ * não está em nenhum armazenamento confiável — o handshake morre em
+ * `SELF_SIGNED_CERT_IN_CHAIN` mesmo com a folha correta em `ca`. É o caso do ingress do
+ * OpenShift e de qualquer CA institucional. Fixar a cadeia toda torna aquela raiz confiável
+ * PARA ESTA CONEXÃO apenas; a identidade continua presa ao fingerprint da folha, então
+ * trocar o servidor por outro emitido pela mesma CA continua sendo detectado.
+ */
+function chainToPem(leaf: tls.DetailedPeerCertificate): string {
+  const pems: string[] = [];
+  const seen = new Set<string>();
+  let node: tls.DetailedPeerCertificate | undefined = leaf;
+  // A raiz autoassinada aponta para si mesma como emissora; sem o `seen`, laço infinito.
+  while (node?.raw && !seen.has(node.fingerprint256)) {
+    seen.add(node.fingerprint256);
+    pems.push(toPem(node.raw));
+    node = node.issuerCertificate;
+  }
+  return pems.join('');
+}
+
 /**
  * Lê o certificado apresentado por um servidor TLS, para o usuário conferir o fingerprint
  * fora de banda antes de fixá-lo (fluxo TOFU do §6.3).
@@ -191,19 +222,18 @@ export function probeCertificate(
         rejectUnauthorized: false, // ver docstring: só handshake, nenhum dado trafega
       },
       () => {
-        const cert = socket.getPeerCertificate(false);
+        const cert = socket.getPeerCertificate(true);
         socket.destroy();
         if (!cert || !cert.raw) {
           reject(new Error('servidor não apresentou certificado'));
           return;
         }
-        const pem = `-----BEGIN CERTIFICATE-----\n${cert.raw
-          .toString('base64')
-          .replace(/(.{64})/g, '$1\n')
-          .trim()}\n-----END CERTIFICATE-----\n`;
         resolve({
+          // O fingerprint é o da FOLHA — é ele que a UI mostra para conferência fora de banda
+          // e que o `checkServerIdentity` compara. O PEM leva a cadeia inteira (ver
+          // `chainToPem`), porque é o que permite o handshake fechar com CA interna.
           fingerprint: cert.fingerprint256 ?? '',
-          pem,
+          pem: chainToPem(cert),
           subject: flatten(cert.subject?.CN),
           issuer: flatten(cert.issuer?.CN),
           validTo: cert.valid_to ?? '',
@@ -264,6 +294,12 @@ export class OpenAiCompatClient {
     return {
       ca: [tlsCertPem],
       rejectUnauthorized: true,
+      // Sem pool: o agente global do Node (keepAlive ligado desde a v19) reaproveita socket
+      // por host/porta/`ca`, e o pino NÃO entra nessa chave. Um provedor repinado para outro
+      // fingerprint sob a mesma CA pegaria carona numa conexão já aberta e o
+      // `checkServerIdentity` abaixo nunca rodaria — o handshake é o único ponto onde a
+      // pinagem é conferida, então ele precisa acontecer em toda requisição.
+      agent: false,
       // Servidor de intranet costuma não ter SAN casando com o IP; o pino substitui a
       // conferência de nome, que é o que o usuário efetivamente autorizou.
       checkServerIdentity: (_host: string, cert: tls.PeerCertificate): Error | undefined => {
