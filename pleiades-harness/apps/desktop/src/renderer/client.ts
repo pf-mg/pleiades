@@ -63,6 +63,8 @@ function ipcClient(bridge: PleiadesBridge): PleiadesClient {
     createProject: (input) => inv('createProject', input),
     updateProject: (id, patch) => inv('updateProject', id, patch),
     deleteProject: (id) => inv('deleteProject', id),
+    inspectProjectMove: (id, destPath) => inv('inspectProjectMove', id, destPath),
+    moveProject: (id, destPath) => inv('moveProject', id, destPath),
     getGitState: (id) => inv('getGitState', id),
     gitInit: (id) => inv('gitInit', id),
     gitCommit: (id, message) => inv('gitCommit', id, message),

@@ -8,6 +8,7 @@ import {
   FolderInput,
   FolderOutput,
   FolderPlus,
+  FolderSymlink,
   MoreVertical,
   Pencil,
   Plus,
@@ -21,6 +22,7 @@ import { PathPill, SecrecyDot, StatusDot, useEscapeToClose } from './common';
 import { NewProjectModal } from './NewProjectModal';
 import { ExportProjectModal, ImportProjectModal } from './ProjectBundle';
 import { EditProjectModal } from './EditProjectModal';
+import { MoveProjectModal } from './MoveProjectModal';
 import { BRAND_NAME } from '@shared/brand';
 
 export function Sidebar(): JSX.Element {
@@ -63,6 +65,7 @@ export function Sidebar(): JSX.Element {
   });
   const [showNew, setShowNew] = useState(false);
   const [editingProject, setEditingProject] = useState<Project | null>(null);
+  const [movingProject, setMovingProject] = useState<Project | null>(null);
   const [exportingProject, setExportingProject] = useState<Project | null>(null);
   const [importingProject, setImportingProject] = useState(false);
   const [deletingProject, setDeletingProject] = useState<Project | null>(null);
@@ -298,6 +301,7 @@ export function Sidebar(): JSX.Element {
                 <ProjectMenuButton
                   project={p}
                   onEdit={() => setEditingProject(p)}
+                  onMove={() => setMovingProject(p)}
                   onExport={() => setExportingProject(p)}
                   onArchive={() => setArchivingProject(p)}
                   onDelete={() => setDeletingProject(p)}
@@ -363,6 +367,7 @@ export function Sidebar(): JSX.Element {
         />
       )}
       {editingProject && <EditProjectModal project={editingProject} onClose={() => setEditingProject(null)} />}
+      {movingProject && <MoveProjectModal project={movingProject} onClose={() => setMovingProject(null)} />}
       {exportingProject && (
         <ExportProjectModal project={exportingProject} onClose={() => setExportingProject(null)} />
       )}
@@ -471,16 +476,18 @@ export function Sidebar(): JSX.Element {
   );
 }
 
-/** Menu flutuante (⋮) com "Editar"/"Arquivar"/"Excluir" — some por padrão, aparece no hover da linha. */
+/** Menu flutuante (⋮) com "Editar"/"Mover"/"Arquivar"/"Excluir" — some por padrão, aparece no hover da linha. */
 function ProjectMenuButton({
   project,
   onEdit,
+  onMove,
   onExport,
   onArchive,
   onDelete,
 }: {
   project: Project;
   onEdit: () => void;
+  onMove: () => void;
   onExport: () => void;
   onArchive: () => void;
   onDelete: () => void;
@@ -518,6 +525,15 @@ function ProjectMenuButton({
             }}
           >
             <Pencil size={13} /> Editar projeto
+          </button>
+          <button
+            className="model-opt"
+            onClick={() => {
+              setOpen(false);
+              onMove();
+            }}
+          >
+            <FolderSymlink size={13} /> Mover projeto…
           </button>
           <button
             className="model-opt"

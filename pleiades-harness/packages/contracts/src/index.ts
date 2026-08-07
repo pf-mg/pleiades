@@ -2222,6 +2222,50 @@ export function resourceBundleSelectionSize(selection: ResourceBundleSelection):
 }
 
 /* ────────────────────────────────────────────────────────────────────────────
+ * Mudar a pasta de um projeto
+ *
+ * Nada aqui reescreve caminho gravado: o único absoluto que aponta para a pasta é
+ * `Project.root_path` (e o `KnowledgeBundle.root_path`, que é derivado do relativo).
+ * Conversas, mensagens e auditoria moram em `~/.pleiades` e não se mexem. É por isso
+ * que "mover" é mover bytes + trocar dois registros, e não uma migração.
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+/** Vistoria da mudança: o que vai acontecer, e o que impede. Não grava nada. */
+export interface ProjectMoveCheck {
+  /** Pasta atual, já resolvida (`~` expandido). */
+  source_path: string;
+  /** Pasta escolhida, já resolvida. */
+  dest_path: string;
+  /** `true` quando não há bloqueio — os avisos não impedem. */
+  ok: boolean;
+  /** Impedimentos. Enquanto houver algum, mover é recusado. */
+  blockers: string[];
+  /** Ressalvas que o usuário decide aceitar (ex.: cópia entre volumes). */
+  warnings: string[];
+  /**
+   * Mesmo volume = renomeação (instantânea e atômica por item). Volumes diferentes
+   * obrigam a copiar e apagar, que é lento e só remove a origem depois de conferir.
+   */
+  same_volume: boolean;
+  /** Itens no topo da pasta do projeto (inclui ocultos como `.git` e `.pleiades`). */
+  entries: number;
+  /** Tamanho total da pasta, para o usuário dimensionar uma cópia entre volumes. */
+  size_bytes: number;
+}
+
+export interface ProjectMoveResult {
+  project: Project;
+  /** `rename` = mesmo volume; `copy` = copiou e só então apagou a origem. */
+  strategy: 'rename' | 'copy';
+  /** Wikis cujo caminho absoluto foi rederivado a partir do relativo. */
+  knowledge_bundles: number;
+  /** Fontes de dados cujas views do DuckDB foram reapontadas para a pasta nova. */
+  data_sources_refreshed: number;
+  /** Não fatal: a pasta mudou, mas algo pediu atenção depois (view que não recarregou etc.). */
+  warnings: string[];
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
  * Rotinas em batch (F6, RF-018 recortado)
  * Spec: docs/feature-f6-automacoes.md — a rotina define O QUÊ; o disparo define
  * SOBRE O QUÊ (BatchInput) e QUANDO (BatchSchedule). Uma sessão auditável por item.
@@ -3050,6 +3094,17 @@ export interface PleiadesClient {
   createProject(input: CreateProjectInput): Promise<Project>;
   updateProject(id: string, patch: Partial<Project>): Promise<Project>;
   deleteProject(id: string): Promise<void>;
+  /**
+   * Vistoria da mudança de pasta antes de mexer em qualquer byte — mesma disciplina do
+   * preview do pacote (F17): nada é gravado antes de o usuário ver o que vai acontecer.
+   */
+  inspectProjectMove(projectId: string, destPath: string): Promise<ProjectMoveCheck>;
+  /**
+   * Muda a pasta do projeto: leva o conteúdo para `destPath` (que precisa existir e estar
+   * vazia), aponta `root_path` para lá e rederiva o absoluto das wikis. As conversas não
+   * se mexem — elas nunca moraram na pasta.
+   */
+  moveProject(projectId: string, destPath: string): Promise<ProjectMoveResult>;
   getGitState(projectId: string): Promise<GitProjectState | null>;
   /** `git init` na raiz do projeto (cria .gitignore inicial se ausente). */
   gitInit(projectId: string): Promise<GitProjectState | null>;

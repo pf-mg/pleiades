@@ -79,6 +79,8 @@ import {
   type ProjectBundleExportResult,
   type ProjectBundleImportResult,
   type ProjectBundlePreview,
+  type ProjectMoveCheck,
+  type ProjectMoveResult,
   projectPolicyDifferences,
   type ResourceBundleSelection,
   PROVIDER_KEY_IDS,
@@ -131,6 +133,12 @@ import {
   restoreWorkspaceFiles,
   writeProjectBundle,
 } from '@pleiades/project-store/project-bundle';
+import {
+  applyProjectMoveToStore,
+  // Mesmo cuidado do import de pacote: o método do backend se chama igual.
+  inspectProjectMove as inspectProjectMoveTree,
+  moveProjectTree,
+} from '@pleiades/project-store/project-move';
 import {
   computeBundleConflicts,
   importBundleItems,
@@ -273,6 +281,33 @@ export function createRealBackend(): Backend {
   // Turno em andamento por sessão — cada rota de inferência registra como pará-lo (matar o
   // subprocesso Pi, abortar o request do Ollama/Server), e stopGeneration() só invoca.
   const activeStops = new Map<string, () => void>();
+
+  /**
+   * Vistoria da mudança de pasta com o que só o backend sabe: quais casos já ocupam pastas
+   * nesta máquina, e o que está rodando agora. O cwd do Pi é resolvido a cada turno, então
+   * turnos futuros pegam a pasta nova sozinhos — o que não pode acontecer é mover o chão
+   * de um turno em andamento.
+   */
+  function projectMoveCheck(project: Project, destPath: string): ProjectMoveCheck {
+    const projectSessionIds = new Set(
+      store.listSessions().filter((s) => s.project_id === project.project_id).map((s) => s.session_id),
+    );
+    return inspectProjectMoveTree({
+      sourcePath: project.root_path,
+      destPath,
+      otherRoots: store
+        .listProjects()
+        .filter((p) => p.project_id !== project.project_id)
+        .map((p) => p.root_path),
+      busySessions: [...activeStops.keys()].filter((sid) => projectSessionIds.has(sid)).length,
+      busyBatchRuns: store
+        .listBatchRuns()
+        .filter(
+          (r) =>
+            r.project_id === project.project_id && (r.status === 'running' || r.status === 'waiting_approval'),
+        ).length,
+    });
+  }
 
   // F11 — imagem colada ainda não enviada: image_id → caminho absoluto no disco. Alimenta
   // discardPastedImage (remover o chip antes do envio apaga o arquivo); enviar remove a
@@ -1932,6 +1967,58 @@ export function createRealBackend(): Backend {
     async deleteProject(id: string): Promise<void> {
       store.deleteProject(id);
     },
+
+    async inspectProjectMove(projectId: string, destPath: string): Promise<ProjectMoveCheck> {
+      const project = store.getProject(projectId);
+      if (!project) throw new Error('Projeto não encontrado');
+      return projectMoveCheck(project, destPath);
+    },
+
+    /**
+     * A ordem é deliberada: vistoria → bytes → registro. Se a vistoria reprova, nada foi
+     * tocado; se o move falha, ele mesmo garante que o caso continua inteiro na origem e o
+     * registro segue apontando para lá. O registro só muda depois que os arquivos chegaram.
+     */
+    async moveProject(projectId: string, destPath: string): Promise<ProjectMoveResult> {
+      const project = store.getProject(projectId);
+      if (!project) throw new Error('Projeto não encontrado');
+
+      const check = projectMoveCheck(project, destPath);
+      if (!check.ok) throw new Error(check.blockers.join(' '));
+
+      const outcome = moveProjectTree(check.source_path, check.dest_path);
+      const registry = applyProjectMoveToStore(store, projectId, check.dest_path);
+      const warnings = [...outcome.warnings];
+
+      // As views do DuckDB guardam o caminho absoluto do arquivo — sem recriá-las, a aba
+      // Dados continuaria consultando a pasta antiga (que não existe mais). Não é fatal:
+      // a fonte segue registrada e o usuário pode reatualizá-la pela própria aba.
+      let refreshed = 0;
+      for (const source of store.listDataSources(projectId)) {
+        try {
+          store.updateDataSource(await refreshView(source, check.dest_path));
+          refreshed++;
+        } catch (err) {
+          warnings.push(`A fonte de dados "${source.relative_path}" não recarregou: ${(err as Error).message}`);
+        }
+      }
+
+      store.pushAudit(
+        'project.move',
+        `Projeto "${project.name}" movido de ${check.source_path} para ${check.dest_path} (${outcome.strategy === 'copy' ? 'cópia entre volumes' : 'renomeação'}).`,
+        'notice',
+        { project_id: projectId },
+      );
+
+      return {
+        project: registry.project,
+        strategy: outcome.strategy,
+        knowledge_bundles: registry.knowledgeBundles,
+        data_sources_refreshed: refreshed,
+        warnings,
+      };
+    },
+
     async getGitState(projectId: string): Promise<GitProjectState | null> {
       const project = store.getProject(projectId);
       if (!project) return null;

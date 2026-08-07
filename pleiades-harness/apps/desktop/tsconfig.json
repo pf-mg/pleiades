@@ -20,6 +20,7 @@
       "@pleiades/project-store/system-tools": ["../../packages/project-store/src/system-tools.ts"],
       "@pleiades/project-store/resource-bundle": ["../../packages/project-store/src/resource-bundle.ts"],
       "@pleiades/project-store/project-bundle": ["../../packages/project-store/src/project-bundle.ts"],
+      "@pleiades/project-store/project-move": ["../../packages/project-store/src/project-move.ts"],
       "@pleiades/contracts": ["../../packages/contracts/src/index.ts"],
       "@pleiades/core": ["../../packages/core/src/index.ts"],
       "@pleiades/harness-adapter": ["../../packages/harness-adapter/src/index.ts"],
