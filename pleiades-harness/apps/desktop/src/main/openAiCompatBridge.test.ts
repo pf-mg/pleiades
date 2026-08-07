@@ -72,6 +72,48 @@ describe('ponte /oc/<provedor>/v1/chat/completions', () => {
     expect(JSON.parse(text)).toMatchObject({ model: 'llama' });
   });
 
+  it('descarta stream_options ao virar a chamada para não-streaming', async () => {
+    // O vLLM recusa (400) um corpo com `stream_options` e `stream: false` — combinação que a
+    // própria ponte criava, porque o Pi manda `include_usage` junto com o pedido de
+    // streaming. LM Studio e llama.cpp ignoram o campo, então o defeito só aparecia em vLLM.
+    let seenPayload = '';
+    setOpenAiCompatForwarder(async (_id, payload) => {
+      seenPayload = payload;
+      return { status: 200, contentType: 'application/json', body: JSON.stringify({ choices: [] }) };
+    });
+
+    await post('/oc/lab/v1/chat/completions', {
+      model: 'qwen36',
+      messages: [{ role: 'user', content: 'oi' }],
+      stream: true,
+      stream_options: { include_usage: true },
+      temperature: 0.2,
+    });
+
+    const forwarded = JSON.parse(seenPayload) as Record<string, unknown>;
+    expect(forwarded).not.toHaveProperty('stream_options');
+    expect(forwarded.stream).toBe(false);
+    // Só o campo contraditório sai; o resto do que o Pi mandou continua atravessando cru.
+    expect(forwarded.temperature).toBe(0.2);
+    expect(forwarded.model).toBe('qwen36');
+  });
+
+  it('erro do servidor com corpo {error:{message}} chega legível ao Pi, não "[object Object]"', async () => {
+    setOpenAiCompatForwarder(async () => ({
+      status: 400,
+      contentType: 'application/json',
+      body: JSON.stringify({ error: { message: 'Stream options can only be defined when `stream=True`.', type: 'BadRequestError' } }),
+    }));
+    const res = await fetch(`${bridgeUrl}/oc/lab/v1/chat/completions`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ model: 'x', messages: [], stream: true }),
+    });
+    const text = await res.text();
+    expect(text).toMatch(/Stream options can only be defined/);
+    expect(text).not.toMatch(/object Object/);
+  });
+
   it('provedor não utilizável responde 503 — não escorrega para outro caminho', async () => {
     // Suspenso por troca de certificado, desabilitado ou removido: o registro devolve null.
     setOpenAiCompatForwarder(async () => null);

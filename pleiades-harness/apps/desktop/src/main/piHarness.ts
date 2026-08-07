@@ -941,7 +941,7 @@ async function handlePleiadesBridgeRequest(req: IncomingMessage, res: ServerResp
 
     const input = JSON.parse(await readRequestBody(req)) as JsonRecord;
     const wantsStream = input.stream === true;
-    const upstreamBody = { ...input, stream: false };
+    const upstreamBody = nonStreamingUpstreamBody(input);
     const messages = Array.isArray(input.messages) ? input.messages : [];
     const approxChars = JSON.stringify(messages).length;
     writePiDebug(
@@ -1008,7 +1008,7 @@ async function handleOpenAiCompatBridgeRequest(req: IncomingMessage, res: Server
   // Upstream sempre sem streaming (como na rota do PLEIADES Server): a ponte reconstrói o
   // SSE para o Pi quando ele pede. Um servidor que não suporta `stream: false` seria a
   // exceção, não a regra, entre os runtimes OpenAI-compat.
-  const payload = JSON.stringify({ ...input, stream: false });
+  const payload = JSON.stringify(nonStreamingUpstreamBody(input));
   writePiDebug(`oc bridge request provider=${providerId} model=${String(input.model ?? '')} stream=${wantsStream}`);
 
   const upstream = await openAiCompatForwarder(providerId, payload);
@@ -1119,6 +1119,38 @@ function writeOpenAiSseChunks(
   res.end('data: [DONE]\n\n');
 }
 
+/**
+ * Corpo para o upstream não-streaming, a partir do que o Pi mandou.
+ *
+ * Tirar `stream_options` junto com o `stream` não é zelo: a especificação da OpenAI só
+ * admite esse campo quando `stream` é `true`, e o vLLM aplica a regra ao pé da letra
+ * (`Stream options can only be defined when stream=True`). O Pi manda
+ * `stream_options.include_usage` sempre que pede streaming, então a ponte — que converte a
+ * chamada para não-streaming e reconstrói o SSE depois — montava um corpo autocontraditório
+ * e levava 400 do servidor. LM Studio e llama.cpp ignoram o campo em silêncio, e era isso
+ * que fazia o defeito parecer específico de um servidor.
+ */
+function nonStreamingUpstreamBody(input: JsonRecord): JsonRecord {
+  const { stream_options: _streamOnly, ...rest } = input;
+  return { ...rest, stream: false };
+}
+
+/**
+ * `{"error": {"message": …}}` é a forma que OpenAI, vLLM e derivados usam para erro — o
+ * `String()` direto nela produzia o inútil "[object Object]" na conversa, escondendo
+ * justamente o texto que diz o que consertar. Mensagem de servidor vira uma linha só: ela
+ * aparece dentro de um balão de chat, e o vLLM devolve o corpo rejeitado inteiro no erro.
+ */
+function describeErrorField(value: unknown): string {
+  if (value && typeof value === 'object') {
+    const record = value as { message?: unknown; error?: unknown; detail?: unknown };
+    const inner = record.message ?? record.error ?? record.detail;
+    if (typeof inner === 'string') return inner.replace(/\s+/g, ' ').slice(0, 400);
+    return JSON.stringify(value).slice(0, 400);
+  }
+  return String(value).replace(/\s+/g, ' ').slice(0, 400);
+}
+
 function describePleiadesUpstreamError(status: number, body: string): string {
   if (!body.trim()) return `HTTP ${status} sem corpo`;
   try {
@@ -1128,7 +1160,7 @@ function describePleiadesUpstreamError(status: number, body: string): string {
       const record = detail as { error?: unknown; message?: unknown };
       return `HTTP ${status} ${String(record.error ?? '')}${record.message ? ` — ${String(record.message)}` : ''}`.trim();
     }
-    return `HTTP ${status} ${String(detail ?? parsed.error ?? parsed.message ?? body)}`;
+    return `HTTP ${status} ${describeErrorField(detail ?? parsed.error ?? parsed.message ?? body)}`;
   } catch {
     return `HTTP ${status} ${body.slice(0, 400)}`;
   }
