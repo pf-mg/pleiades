@@ -3,13 +3,22 @@
    ============================================================================ */
 
 .app {
+  position: relative; /* âncora da alça de redimensionamento (.sidebar-resizer) */
   display: grid;
-  grid-template-columns: 58px minmax(264px, 304px) 1fr;
+  /* --sidebar-w é escrito no <html> pela alça de redimensionamento (SidebarResizer.tsx);
+     o fallback aqui é o mesmo SIDEBAR_DEFAULT de lá e vale antes da primeira pintura. */
+  grid-template-columns: 58px var(--sidebar-w, 284px) 1fr;
   height: 100vh;
   overflow: hidden;
 }
 .app[data-sidebar='hidden'] {
   grid-template-columns: 58px 0 1fr;
+}
+/* durante o arraste, o cursor de coluna vale para a janela toda e nada é selecionado
+   por engano quando o ponteiro escapa da alça */
+body.col-resizing {
+  cursor: col-resize;
+  user-select: none;
 }
 
 .drag {
@@ -499,6 +508,47 @@ select {
   gap: 7px;
   align-content: center;
   background: color-mix(in srgb, var(--panel-2) 70%, transparent);
+}
+
+/* Alça de redimensionamento da coluna de navegação. Fica logo à DIREITA da borda da
+   sidebar — encostada nela, mas fora — porque a barra de rolagem da lista mora nos últimos
+   10px de dentro da coluna e uma alça sobreposta a engoliria. Área de acerto de 8px; o traço
+   verde de 1px é pintado sobre a própria borda e só aparece no hover/foco/arraste. */
+.sidebar-resizer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(58px + var(--sidebar-w, 284px));
+  width: 8px;
+  z-index: 12;
+  cursor: col-resize;
+  touch-action: none;
+}
+.sidebar-resizer::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -1px;
+  width: 1px;
+  background: var(--green);
+  opacity: 0;
+  transition: opacity var(--dur) var(--ease);
+}
+.sidebar-resizer:hover::after,
+.sidebar-resizer:focus-visible::after,
+body.col-resizing .sidebar-resizer::after {
+  opacity: 1;
+}
+/* o traço engrossado é o próprio anel de foco: o outline global de 2px desenharia um
+   retângulo do tamanho da janela em volta da tira, o que não ajuda ninguém */
+.sidebar-resizer:focus-visible {
+  outline: none;
+}
+.sidebar-resizer:focus-visible::after,
+body.col-resizing .sidebar-resizer::after {
+  left: -2px;
+  width: 3px;
 }
 
 /* ── Buttons ─────────────────────────────────────────────────────────────── */
@@ -3601,7 +3651,8 @@ pre.data-sql {
   .app {
     grid-template-columns: 58px 1fr;
   }
-  .app .sidebar {
+  .app .sidebar,
+  .app .sidebar-resizer {
     display: none;
   }
 }
