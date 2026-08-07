@@ -401,8 +401,20 @@ export class ProviderRegistry {
     try {
       const sec = await client.validateSecurity(INVENTORY_TIMEOUT_MS);
       if (sec.auth_required) return { ok: false, detail: 'token de API exigido ou inválido' };
+      if (sec.warnings.includes('cert_pin_mismatch')) {
+        return {
+          ok: false,
+          detail:
+            'o certificado apresentado não confere com o fixado — verifique o certificado de novo e confirme a troca com quem administra o servidor',
+        };
+      }
       if (!sec.models_endpoint_valid) {
-        return { ok: false, detail: `sem resposta válida em ${config.baseUrl}/v1/models` };
+        // Sem o motivo, "sem resposta válida" cobre desde servidor fora do ar até certificado
+        // interno não fixado — e o usuário não tem como saber qual dos dois consertar.
+        const why = sec.warnings.find((w) => w.startsWith('models_check_failed:'));
+        const reason = why ? ` — ${why.slice('models_check_failed:'.length)}` : '';
+        const endpoint = new URL('/v1/models', config.baseUrl).toString();
+        return { ok: false, detail: `sem resposta válida em ${endpoint}${reason}` };
       }
       const count = (await client.listModels(INVENTORY_TIMEOUT_MS)).length;
       const warn = sec.warnings.includes('remote_without_tls')
