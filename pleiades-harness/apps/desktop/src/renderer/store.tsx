@@ -22,6 +22,7 @@ import type {
   PermissionRequest,
   Persona,
   Project,
+  ProjectMoveResult,
   PromptTemplate,
   SavePersonaInput,
   SavePromptTemplateInput,
@@ -139,6 +140,8 @@ interface AppState {
   importPersonas(json: string): Promise<number>;
   createProject(input: CreateProjectInput): Promise<Project>;
   updateProject(id: string, patch: Partial<Project>): Promise<Project>;
+  /** Muda a pasta do projeto no disco e reaponta o registro (a pasta destino deve estar vazia). */
+  moveProject(id: string, destPath: string): Promise<ProjectMoveResult>;
   deleteProject(id: string): Promise<void>;
   sendMessage(content: string, mentions: FileMention[], images?: ImageAttachment[]): Promise<void>;
   /** Interrompe o turno em andamento na sessão indicada (botão "Parar" da Composer). */
@@ -621,6 +624,16 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
     [client],
   );
 
+  const moveProject = useCallback(
+    async (id: string, destPath: string): Promise<ProjectMoveResult> => {
+      const result = await client.moveProject(id, destPath);
+      setProjects((prev) => prev.map((proj) => (proj.project_id === id ? result.project : proj)));
+      void reloadAudit();
+      return result;
+    },
+    [client],
+  );
+
   const deleteProject = useCallback(
     async (id: string): Promise<void> => {
       await client.deleteProject(id);
@@ -1044,6 +1057,7 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
     importPersonas,
     createProject,
     updateProject,
+    moveProject,
     deleteProject,
     sendMessage,
     stopGeneration,

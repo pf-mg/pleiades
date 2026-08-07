@@ -582,6 +582,13 @@ export function createBackend(): Backend {
     async deleteProject(id): Promise<void> {
       store.deleteProject(id);
     },
+    // Mesma limitação da F9/F17: mover uma pasta é I/O de verdade e só existe no desktop.
+    async inspectProjectMove() {
+      throw new Error('Mudar a pasta do projeto exige o aplicativo desktop (o preview no navegador não acessa arquivos).');
+    },
+    async moveProject() {
+      throw new Error('Mudar a pasta do projeto exige o aplicativo desktop (o preview no navegador não acessa arquivos).');
+    },
     async getGitState(projectId: string): Promise<GitProjectState | null> {
       return store.getGitState(projectId);
     },
