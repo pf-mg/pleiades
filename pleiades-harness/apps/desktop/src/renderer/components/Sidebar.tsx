@@ -2,9 +2,12 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Archive,
   ArchiveRestore,
+  ArrowDownAZ,
+  ArrowUpDown,
   ChevronRight,
   ChevronsDownUp,
   ChevronsUpDown,
+  Clock,
   FolderInput,
   FolderOutput,
   FolderPlus,
@@ -13,8 +16,10 @@ import {
   Pencil,
   Plus,
   Search,
+  ShieldCheck,
   Trash2,
 } from 'lucide-react';
+import { SecrecyProfile } from '@pleiades/contracts';
 import type { Project, ServiceStatus, Session } from '@pleiades/contracts';
 import { useApp } from '../store';
 import { fullTimestamp, relativeTime, pathClass } from '../util';
@@ -24,6 +29,26 @@ import { ExportProjectModal, ImportProjectModal } from './ProjectBundle';
 import { EditProjectModal } from './EditProjectModal';
 import { MoveProjectModal } from './MoveProjectModal';
 import { BRAND_NAME } from '@shared/brand';
+
+/**
+ * Critérios de ordenação da lista de projetos. `access` é o padrão porque a pergunta mais
+ * frequente na sidebar é "onde eu estava?", e não "como se chama?".
+ *
+ * `secrecy` ordena pela cor da bolinha — o `SecrecyDot` que abre cada linha — na ordem
+ * declarada do enum `SecrecyProfile`, que vai do mais restrito (só local) ao misto. É a
+ * mesma ordem que o seletor de sigilo já apresenta ao criar um projeto.
+ */
+type ProjectSort = 'access' | 'name' | 'secrecy';
+
+const PROJECT_SORT_OPTIONS: { id: ProjectSort; label: string; hint: string; icon: JSX.Element }[] = [
+  { id: 'access', label: 'Por acesso', hint: 'conversa mais recente primeiro', icon: <Clock size={13} /> },
+  { id: 'name', label: 'Por nome', hint: 'A–Z', icon: <ArrowDownAZ size={13} /> },
+  { id: 'secrecy', label: 'Por sigilo, depois nome', hint: 'na ordem da bolinha', icon: <ShieldCheck size={13} /> },
+];
+
+const SECRECY_RANK = SecrecyProfile.options;
+
+const byName = (a: Project, b: Project): number => a.name.localeCompare(b.name, 'pt-BR');
 
 export function Sidebar(): JSX.Element {
   const {
@@ -61,6 +86,14 @@ export function Sidebar(): JSX.Element {
       return localStorage.getItem('pleiades.standalone_open') === '1';
     } catch {
       return false;
+    }
+  });
+  const [sort, setSortState] = useState<ProjectSort>(() => {
+    try {
+      const saved = localStorage.getItem('pleiades.projects_sort');
+      return PROJECT_SORT_OPTIONS.some((o) => o.id === saved) ? (saved as ProjectSort) : 'access';
+    } catch {
+      return 'access';
     }
   });
   const [showNew, setShowNew] = useState(false);
@@ -121,6 +154,15 @@ export function Sidebar(): JSX.Element {
     });
   };
 
+  const setSort = (next: ProjectSort): void => {
+    setSortState(next);
+    try {
+      localStorage.setItem('pleiades.projects_sort', next);
+    } catch {
+      /* preferência não crítica */
+    }
+  };
+
   const toggleStandalone = (): void => {
     setStandaloneOpen((v) => {
       try {
@@ -170,10 +212,35 @@ export function Sidebar(): JSX.Element {
     return map;
   }, [sessions, q]);
   const archivedCount = useMemo(() => projects.filter((p) => p.archived).length, [projects]);
-  const visibleProjects = useMemo(
-    () => (showArchived ? projects : projects.filter((p) => !p.archived)),
-    [projects, showArchived],
-  );
+
+  // Último acesso = conversa mais recente do projeto. Deliberadamente sobre TODAS as
+  // conversas, não sobre as filtradas pela busca: digitar no campo de busca não pode
+  // reordenar a lista debaixo do cursor.
+  const lastAccessByProject = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const s of sessions) {
+      if (!s.project_id) continue;
+      const at = Date.parse(s.last_activity_at);
+      if (Number.isFinite(at) && at > (map[s.project_id] ?? 0)) map[s.project_id] = at;
+    }
+    return map;
+  }, [sessions]);
+
+  const visibleProjects = useMemo(() => {
+    const list = showArchived ? [...projects] : projects.filter((p) => !p.archived);
+    // Todo critério cai no nome como desempate: sem isso, projetos empatados (nunca
+    // abertos, ou de mesmo sigilo) trocariam de lugar a cada render.
+    if (sort === 'name') return list.sort(byName);
+    if (sort === 'secrecy') {
+      return list.sort(
+        (a, b) =>
+          SECRECY_RANK.indexOf(a.secrecy_profile) - SECRECY_RANK.indexOf(b.secrecy_profile) || byName(a, b),
+      );
+    }
+    return list.sort(
+      (a, b) => (lastAccessByProject[b.project_id] ?? 0) - (lastAccessByProject[a.project_id] ?? 0) || byName(a, b),
+    );
+  }, [projects, showArchived, sort, lastAccessByProject]);
 
   return (
     <aside className="sidebar">
@@ -239,6 +306,7 @@ export function Sidebar(): JSX.Element {
 
         <div className="group-label">
           <span className="eyebrow">Projetos</span>
+          <ProjectSortButton sort={sort} onChange={setSort} />
           <button
             className="group-action"
             data-tip="Colapsar todos"
@@ -473,6 +541,72 @@ export function Sidebar(): JSX.Element {
         </div>
       )}
     </aside>
+  );
+}
+
+/**
+ * Ícone "Ordenar projetos" no cabeçalho do grupo. A preferência é do usuário e persiste em
+ * localStorage, como "Mostrar arquivados" e o estado de expansão — a sidebar é desmontada
+ * ao trocar de aba, e sem isso a escolha se perderia a cada ida às Configurações.
+ */
+function ProjectSortButton({
+  sort,
+  onChange,
+}: {
+  sort: ProjectSort;
+  onChange: (next: ProjectSort) => void;
+}): JSX.Element {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent): void => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, [open]);
+
+  const active = PROJECT_SORT_OPTIONS.find((o) => o.id === sort);
+
+  return (
+    // `position: static` de propósito: quem ancora o popover é o `.group-label`, para ele
+    // alinhar pela borda direita do cabeçalho em vez da do ícone (ver app.css).
+    <div className="project-menu" style={{ position: 'static' }} ref={ref}>
+      <button
+        className="group-action"
+        data-tip={`Ordenar projetos · ${active?.label ?? ''}`}
+        aria-label="Ordenar projetos"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+      >
+        <ArrowUpDown size={15} />
+      </button>
+      {open && (
+        <div className="popover project-menu-popover" style={{ width: 232 }} role="menu">
+          {PROJECT_SORT_OPTIONS.map((option) => (
+            <button
+              key={option.id}
+              className="model-opt"
+              role="menuitemradio"
+              aria-checked={option.id === sort}
+              data-active={option.id === sort}
+              onClick={() => {
+                setOpen(false);
+                onChange(option.id);
+              }}
+            >
+              {option.icon}
+              <span className="mo-name">
+                <b>{option.label}</b>
+                <span className="mo-sub">{option.hint}</span>
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 
