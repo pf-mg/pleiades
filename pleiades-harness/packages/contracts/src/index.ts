@@ -1238,7 +1238,7 @@ export const Persona = z.object({
   /** Pacotes habilitados quando a persona está ativa (ids de SkillPackage). */
   enabled_skill_ids: z.array(z.string()).default([]),
   enabled_tool_ids: z.array(z.string()).default([]),
-  /** Reservado para F3 (bundles OKF de conhecimento). Vazio no MVP. */
+  /** Bundles OKF usados pela persona. Vazio = herdar as wikis padrão do projeto. */
   knowledge_bundle_ids: z.array(z.string()).default([]),
   /**
    * `system` — personas embutidas do harness (F4 "Analista de Dados"): não editáveis,
@@ -2804,6 +2804,22 @@ export const KnowledgeBundle = z.object({
   registered_at: z.string(),
 });
 export type KnowledgeBundle = z.infer<typeof KnowledgeBundle>;
+
+/**
+ * Resolve as wikis disponíveis para uma persona dentro do projeto atual.
+ *
+ * Personas antigas e personas sem seleção explícita preservam o comportamento da F3:
+ * recebem todas as wikis `default_active` do projeto. Uma seleção explícita restringe
+ * o turno às wikis escolhidas; ids de outro projeto ou removidos são ignorados.
+ */
+export function resolvePersonaKnowledgeBundles(
+  bundles: KnowledgeBundle[],
+  knowledgeBundleIds: string[] = [],
+): KnowledgeBundle[] {
+  if (knowledgeBundleIds.length === 0) return bundles.filter((bundle) => bundle.default_active);
+  const selected = new Set(knowledgeBundleIds);
+  return bundles.filter((bundle) => selected.has(bundle.bundle_id));
+}
 
 export interface RegisterKnowledgeBundleInput {
   project_id: string;

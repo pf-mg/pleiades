@@ -7,6 +7,7 @@ import {
   matchBundleSourcePaths,
   normalizeRelativeFolder,
   parseFrontmatterTags,
+  resolvePersonaKnowledgeBundles,
   stripFrontmatter,
 } from './index';
 
@@ -342,5 +343,46 @@ describe('KnowledgeBundle', () => {
     expect(bundle.doc_count).toBe(0);
     expect(bundle.entry_file).toBe('index.md');
     expect(bundle.validation.status).toBe('unvalidated');
+  });
+
+  it('herda somente as wikis padrão quando a persona não faz seleção explícita', () => {
+    const base = KnowledgeBundle.parse({
+      bundle_id: 'kb_default',
+      project_id: 'proj_1',
+      name: 'Padrão',
+      root_path: `${ROOT}/wiki-default`,
+      root_relative_path: 'wiki-default',
+      registered_at: new Date().toISOString(),
+    });
+    const optIn = KnowledgeBundle.parse({
+      ...base,
+      bundle_id: 'kb_opt_in',
+      name: 'Opt-in',
+      root_path: `${ROOT}/wiki-opt-in`,
+      root_relative_path: 'wiki-opt-in',
+      default_active: false,
+    });
+
+    expect(resolvePersonaKnowledgeBundles([base, optIn])).toEqual([base]);
+  });
+
+  it('restringe o turno à seleção explícita e ignora ids indisponíveis', () => {
+    const first = KnowledgeBundle.parse({
+      bundle_id: 'kb_1',
+      project_id: 'proj_1',
+      name: 'Primeira',
+      root_path: `${ROOT}/wiki-1`,
+      root_relative_path: 'wiki-1',
+      registered_at: new Date().toISOString(),
+    });
+    const second = KnowledgeBundle.parse({
+      ...first,
+      bundle_id: 'kb_2',
+      name: 'Segunda',
+      root_path: `${ROOT}/wiki-2`,
+      root_relative_path: 'wiki-2',
+    });
+
+    expect(resolvePersonaKnowledgeBundles([first, second], ['kb_2', 'kb_removida'])).toEqual([second]);
   });
 });

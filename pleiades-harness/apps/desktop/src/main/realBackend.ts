@@ -64,6 +64,7 @@ import {
   buildOkfNavigationInstructions,
   matchBundleSourcePaths,
   normalizeRelativeFolder,
+  resolvePersonaKnowledgeBundles,
   type RegisterKnowledgeBundleInput,
   type ModelEndpoint,
   type Persona,
@@ -954,10 +955,13 @@ export function createRealBackend(): Backend {
     // AGENTS.md/CLAUDE.md: convenções e contexto do lugar de trabalho antes de tudo mais.
     const globalInstructions = readGlobalInstructions().trim();
     const projectInstructions = project ? readProjectInstructions(project.root_path).trim() : '';
-    // F3 — wikis ativas do projeto entram como instruções de navegação OKF (§5.1, D1:
-    // toda wiki registrada fica ativa por padrão nas conversas do projeto).
+    // F3 — sem seleção na persona, entram as wikis padrão do projeto. Uma seleção
+    // explícita restringe o turno às wikis da persona que pertencem a este projeto.
     const activeBundles = project
-      ? store.listKnowledgeBundles(project.project_id).filter((b) => b.default_active)
+      ? resolvePersonaKnowledgeBundles(
+          store.listKnowledgeBundles(project.project_id),
+          persona?.knowledge_bundle_ids,
+        )
       : [];
     // F3 §5.2 — catálogo de frontmatter das wikis ativas. Varredura por turno em vez de
     // índice persistido: são leituras de 4 KB por página, com teto, e assim o catálogo
