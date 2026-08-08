@@ -2286,6 +2286,50 @@ export function resourceBundleSelectionSize(selection: ResourceBundleSelection):
   );
 }
 
+export interface ResourceBundleDependencyResolution {
+  selection: ResourceBundleSelection;
+  /** Referências declaradas pela persona que não estão instaladas na origem. */
+  missing_package_ids: string[];
+  /** Bases são conteúdo de projeto e só podem viajar no pacote de projeto F17. */
+  project_knowledge_ids: string[];
+}
+
+/** Inclui automaticamente skills e ferramentas exigidas pelas personas selecionadas. */
+export function resolveResourceBundleDependencies(
+  selection: ResourceBundleSelection,
+  personas: Persona[],
+  availableSkillIds: string[],
+  availableToolIds: string[],
+): ResourceBundleDependencyResolution {
+  const selectedPersonas = personas.filter((persona) => selection.persona_ids.includes(persona.persona_id));
+  const availableSkills = new Set(availableSkillIds);
+  const availableTools = new Set(availableToolIds);
+  const skillIds = new Set(selection.skill_package_ids);
+  const toolIds = new Set(selection.tool_package_ids);
+  const missing = new Set<string>();
+  const knowledge = new Set<string>();
+  for (const persona of selectedPersonas) {
+    for (const id of persona.enabled_skill_ids) {
+      if (availableSkills.has(id)) skillIds.add(id);
+      else missing.add(id);
+    }
+    for (const id of persona.enabled_tool_ids) {
+      if (availableTools.has(id)) toolIds.add(id);
+      else if (!(SYSTEM_TOOL_IDS as readonly string[]).includes(id)) missing.add(id);
+    }
+    for (const id of persona.knowledge_bundle_ids) knowledge.add(id);
+  }
+  return {
+    selection: {
+      ...selection,
+      skill_package_ids: [...skillIds],
+      tool_package_ids: [...toolIds],
+    },
+    missing_package_ids: [...missing],
+    project_knowledge_ids: [...knowledge],
+  };
+}
+
 /* ────────────────────────────────────────────────────────────────────────────
  * Mudar a pasta de um projeto
  *
@@ -2829,6 +2873,44 @@ export interface RegisterKnowledgeBundleInput {
   create_if_missing?: boolean;
   /** Nome do sumário quando não é `index.md`; vazio/ausente = detectar automaticamente. */
   entry_file?: string;
+}
+
+export const KnowledgePageMode = z.enum(['create_page', 'append_section']);
+export type KnowledgePageMode = z.infer<typeof KnowledgePageMode>;
+export const KnowledgePageType = z.enum(['decision', 'concept', 'procedure', 'dataset', 'note']);
+export type KnowledgePageType = z.infer<typeof KnowledgePageType>;
+
+export interface ProposeKnowledgePageUpdateInput {
+  project_id: string;
+  bundle_id: string;
+  source_message_ids: string[];
+  page_type: KnowledgePageType;
+  target_relative_path?: string;
+  mode: KnowledgePageMode;
+}
+
+export interface KnowledgePageProposal {
+  target_relative_path: string;
+  markdown: string;
+  existing_markdown: string;
+  referenced_paths: string[];
+  mode: KnowledgePageMode;
+}
+
+export interface SaveKnowledgePageUpdateInput {
+  project_id: string;
+  bundle_id: string;
+  target_relative_path: string;
+  markdown: string;
+  source_message_ids: string[];
+  mode: KnowledgePageMode;
+  /** Confirmação explícita após a UI mostrar um scan médio/alto não bloqueante. */
+  accept_scan_risk?: boolean;
+}
+
+export interface SaveKnowledgePageUpdateResult {
+  relative_path: string;
+  scan: PromptInjectionScanResult | null;
 }
 
 /**
@@ -3629,6 +3711,10 @@ export interface PleiadesClient {
   registerKnowledgeBundle(input: RegisterKnowledgeBundleInput): Promise<KnowledgeBundle>;
   /** Remove o registro (os arquivos da wiki não são tocados). */
   removeKnowledgeBundle(bundleId: string): Promise<void>;
+  /** Monta um rascunho OKF determinístico a partir de respostas da conversa. */
+  proposeKnowledgePageUpdate(input: ProposeKnowledgePageUpdateInput): Promise<KnowledgePageProposal>;
+  /** Grava exatamente o texto revisado pelo usuário, após boundary e scan de injeção. */
+  saveKnowledgePageUpdate(input: SaveKnowledgePageUpdateInput): Promise<SaveKnowledgePageUpdateResult>;
 
   /** Applets governados (F13) — pacotes com face applet, para a galeria do projeto. */
   listApplets(projectId: string): Promise<AppletSummary[]>;

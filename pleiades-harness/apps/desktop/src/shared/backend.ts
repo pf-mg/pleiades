@@ -1135,6 +1135,12 @@ export function createBackend(): Backend {
       store.removeKnowledgeBundle(bundleId);
       store.pushAudit('knowledge.remove', `Wiki ${bundle ? `"${bundle.name}"` : bundleId} removida do registro (arquivos preservados)`, 'notice');
     },
+    async proposeKnowledgePageUpdate() {
+      throw new Error('Salvar aprendizado exige o aplicativo desktop (o preview não grava arquivos).');
+    },
+    async saveKnowledgePageUpdate() {
+      throw new Error('Salvar aprendizado exige o aplicativo desktop (o preview não grava arquivos).');
+    },
 
     /* ── Rotinas em batch (F6 — runner mock: mesma orquestração, respostas simuladas) ── */
     async listRoutines(): Promise<Routine[]> {

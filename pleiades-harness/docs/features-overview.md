@@ -39,7 +39,7 @@ Prioridade (P0–P3) é assunto do `TODOS.md`; este mapa não a repete.
 |---|---------|--------|-------------|-------|
 | F1 | **Personas** (assistentes restritos) | Entregue (fases 1–3) | — | [feature-f1-personas.md](feature-f1-personas.md) |
 | F2 | **Biblioteca de prompts** | Parcial (fases 1+2) | Deep link `pleiades://template/…` e assistente CAPTEI/CO-STAR | [feature-f2-biblioteca-de-prompts.md](feature-f2-biblioteca-de-prompts.md) |
-| F3 | **Conhecimento local (OKF)** | Parcial (fase 1 — consumo de wiki) | Ingestão ("Salvar na wiki"), wikis globais, linter, embeddings; decisões em aberto | [feature-f3-conhecimento-local-okf.md](feature-f3-conhecimento-local-okf.md), [feature-f3-fase2-salvar-na-wiki.md](feature-f3-fase2-salvar-na-wiki.md) |
+| F3 | **Conhecimento local (OKF)** | Parcial (consumo + MVP “Salvar aprendizado”) | Wikis globais, linter, embeddings e ingestão ampla; decisões em aberto | [feature-f3-conhecimento-local-okf.md](feature-f3-conhecimento-local-okf.md), [feature-f3-fase2-salvar-na-wiki.md](feature-f3-fase2-salvar-na-wiki.md) |
 | F4 | **Análise de dados** (arquivos → SQL → tabelas/gráficos) | Parcial (fases 1–3) | E2E do loop agêntico com modelo real e DuckDB na build empacotada | [feature-f4-analise-de-dados.md](feature-f4-analise-de-dados.md) |
 | F5 | **Resumo de transição** e medidor de contexto | Entregue (MVP, fases 1–3) | — | [feature-f5-resumo-de-transicao.md](feature-f5-resumo-de-transicao.md) |
 | F6 | **Rotinas em batch** | Parcial (fases 0+1) | Recorrência (condicionada a demanda); notificações e relatório semanal | [feature-f6-automacoes.md](feature-f6-automacoes.md) |

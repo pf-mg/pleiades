@@ -58,6 +58,7 @@ import {
   type HarnessEvent,
   type HarnessEventType,
   KnowledgeBundle,
+  type KnowledgePageProposal,
   knowledgeRootLabel,
   OKF_ENTRY_CANDIDATES,
   buildOkfCatalogBlock,
@@ -66,6 +67,7 @@ import {
   normalizeRelativeFolder,
   resolvePersonaKnowledgeBundles,
   type RegisterKnowledgeBundleInput,
+  type SaveKnowledgePageUpdateResult,
   type ModelEndpoint,
   type Persona,
   type Project,
@@ -85,6 +87,7 @@ import {
   type ProjectMoveResult,
   projectPolicyDifferences,
   type ResourceBundleSelection,
+  resolveResourceBundleDependencies,
   PROVIDER_KEY_IDS,
   PROVIDER_KEY_OPTIONS,
   type SavePersonaInput,
@@ -211,6 +214,30 @@ import {
 
 let n = 0;
 const uid = (p: string): string => `${p}_${Date.now().toString(36)}${(n++).toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+
+function knowledgePagePath(bundle: KnowledgeBundle, target: string): string {
+  const raw = target.trim().replace(/\\/g, '/');
+  if (raw.startsWith('/') || /^[A-Za-z]:\//.test(raw)) {
+    throw new Error('Caminho de página inválido. Use um caminho relativo dentro da wiki.');
+  }
+  const clean = raw.replace(/^\.\//, '');
+  const parts = clean.split('/');
+  if (!clean || clean.includes('\0') || parts.some((part) => !part || part === '.' || part === '..')) {
+    throw new Error('Caminho de página inválido. Use um caminho relativo dentro da wiki.');
+  }
+  if (!clean.toLowerCase().endsWith('.md')) throw new Error('A página da wiki precisa terminar em .md.');
+  return bundle.root_relative_path ? `${bundle.root_relative_path}/${clean}` : clean;
+}
+
+function knowledgeSlug(text: string): string {
+  return text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 64) || 'aprendizado';
+}
 
 /* ── F11 — imagens coladas no Composer, persistidas como arquivo real (§5 da spec) ──── */
 
@@ -2494,11 +2521,27 @@ export function createRealBackend(): Backend {
       destPath: string,
       label?: string,
     ): Promise<ResourceBundleExportResult> {
-      const personas = store.listPersonas().filter((p) => selection.persona_ids.includes(p.persona_id));
+      const allPersonas = store.listPersonas();
+      const allSkills = store.listSkillPackages();
+      const allTools = store.listToolPackages();
+      const dependencies = resolveResourceBundleDependencies(
+        selection,
+        allPersonas,
+        allSkills.map((skill) => skill.skill_package_id),
+        allTools.map((tool) => tool.tool_package_id),
+      );
+      if (dependencies.missing_package_ids.length > 0) {
+        throw new Error(`Não é possível exportar: dependências ausentes na origem (${dependencies.missing_package_ids.join(', ')}).`);
+      }
+      if (dependencies.project_knowledge_ids.length > 0) {
+        throw new Error('O assistente referencia bases de projeto. Use “Exportar projeto” para levar o assistente e as wikis sem quebrar os vínculos.');
+      }
+      selection = dependencies.selection;
+      const personas = allPersonas.filter((p) => selection.persona_ids.includes(p.persona_id));
       const templates = store.listPromptTemplates().filter((t) => selection.template_ids.includes(t.template_id));
       const skills = bundlePackageSources(
         selection.skill_package_ids,
-        store.listSkillPackages().map((s) => ({
+        allSkills.map((s) => ({
           id: s.skill_package_id,
           name: s.name,
           version: s.version,
@@ -2508,7 +2551,7 @@ export function createRealBackend(): Backend {
       );
       const tools = bundlePackageSources(
         selection.tool_package_ids,
-        store.listToolPackages().map((t) => ({
+        allTools.map((t) => ({
           id: t.tool_package_id,
           name: t.name,
           version: t.version,
@@ -2971,6 +3014,125 @@ export function createRealBackend(): Backend {
         'notice',
         { project_id: bundle?.project_id ?? null },
       );
+    },
+    async proposeKnowledgePageUpdate(input): Promise<KnowledgePageProposal> {
+      const project = store.getProject(input.project_id);
+      const bundle = store.getKnowledgeBundle(input.bundle_id);
+      if (!project || !bundle || bundle.project_id !== project.project_id) {
+        throw new Error('Projeto ou base de conhecimento não encontrado.');
+      }
+      const wanted = new Set(input.source_message_ids);
+      const sourceMessages = store.listSessions()
+        .filter((session) => session.project_id === project.project_id)
+        .flatMap((session) => store.getMessages(session.session_id))
+        .filter((message) => wanted.has(message.message_id) && message.role === 'assistant');
+      if (sourceMessages.length === 0) throw new Error('Selecione ao menos uma resposta do assistente.');
+
+      const body = sourceMessages.map((message) => message.content.trim()).filter(Boolean).join('\n\n');
+      if (!body) throw new Error('A resposta selecionada está vazia.');
+      const firstLine = body.split('\n').find((line) => line.trim()) ?? 'Aprendizado';
+      const title = firstLine.replace(/^#+\s*/, '').replace(/[*_`]/g, '').trim().slice(0, 100) || 'Aprendizado';
+      const referencedPaths = [...new Set(sourceMessages.flatMap((message) => message.bundle_sources ?? []))];
+      const date = new Date().toISOString();
+      const target = input.target_relative_path?.trim() || `notes/${date.slice(0, 10)}-${knowledgeSlug(title)}.md`;
+      const fullRelativePath = knowledgePagePath(bundle, target);
+      const existing = readMention(project.root_path, fullRelativePath);
+      const existingMarkdown = existing.ok ? existing.text : '';
+      if (input.mode === 'append_section' && !existing.ok) {
+        throw new Error('A página indicada não existe nessa base. Confira o caminho relativo.');
+      }
+      if (input.mode === 'append_section' && existing.truncated) {
+        throw new Error('A página é grande demais para uma inclusão segura pelo revisor. Edite-a diretamente no workspace.');
+      }
+      const sources = referencedPaths.length > 0
+        ? `\n\n## Fontes\n\n${referencedPaths.map((path) => `- \`${path}\``).join('\n')}`
+        : '';
+      const markdown = input.mode === 'append_section'
+        ? `## ${title}\n\n${body}${sources}`
+        : `---\ntype: ${input.page_type}\ntitle: ${JSON.stringify(title)}\ntimestamp: ${JSON.stringify(date)}\ntags: ["pleiades", "aprendizado"]\n---\n\n# ${title}\n\n${body}${sources}\n`;
+      return {
+        target_relative_path: target,
+        markdown,
+        existing_markdown: existingMarkdown,
+        referenced_paths: referencedPaths,
+        mode: input.mode,
+      };
+    },
+    async saveKnowledgePageUpdate(input): Promise<SaveKnowledgePageUpdateResult> {
+      const project = store.getProject(input.project_id);
+      const bundle = store.getKnowledgeBundle(input.bundle_id);
+      if (!project || !bundle || bundle.project_id !== project.project_id) {
+        throw new Error('Projeto ou base de conhecimento não encontrado.');
+      }
+      if (!input.markdown.trim()) throw new Error('O Markdown revisado não pode ficar vazio.');
+      const fullRelativePath = knowledgePagePath(bundle, input.target_relative_path);
+      const existing = readMention(project.root_path, fullRelativePath);
+      if (input.mode === 'create_page' && existing.ok) {
+        throw new Error('Já existe uma página nesse caminho. Escolha outro caminho ou use “Acrescentar seção”.');
+      }
+      if (input.mode === 'append_section' && !existing.ok) {
+        throw new Error('A página de destino não existe. Use “Criar página”.');
+      }
+      if (input.mode === 'append_section' && existing.truncated) {
+        throw new Error('A página é grande demais para uma inclusão segura pelo revisor. Edite-a diretamente no workspace.');
+      }
+
+      const sourceIds = new Set(input.source_message_ids);
+      const sourceSession = store.listSessions().find((session) =>
+        session.project_id === project.project_id && store.getMessages(session.session_id).some((message) => sourceIds.has(message.message_id)),
+      );
+      const policy = effectivePromptInjectionPolicy({
+        configuredMode: loadSettings().promptInjectionMode ?? DEFAULT_PROMPT_INJECTION_MODE,
+        projectSecrecy: project.secrecy_profile,
+        inferencePath: sourceSession?.inference_path ?? 'local_only',
+        hasUntrustedContent: true,
+      });
+      const scan = policy.mode === 'off' ? null : scanPromptInjection({
+        sourceKind: 'workspace_file',
+        sourceLabel: fullRelativePath,
+        text: input.markdown,
+        mode: policy.mode,
+        mandatory: policy.mandatory,
+      });
+      if (scan?.blocked) {
+        store.pushAudit('prompt_injection.block', `Gravação na wiki bloqueada em "${fullRelativePath}" (${summarizeFindings(scan)})`, 'warning', {
+          project_id: project.project_id,
+          session_id: sourceSession?.session_id ?? null,
+        });
+        throw new Error(`Gravação bloqueada pela checagem de injeção: ${summarizeFindings(scan)}`);
+      }
+      if (scan && (scan.risk === 'medium' || scan.risk === 'high') && !input.accept_scan_risk) {
+        throw new Error(`CONFIRM_SCAN:${scan.risk}:${summarizeFindings(scan)}`);
+      }
+
+      const finalMarkdown = input.mode === 'append_section'
+        ? `${existing.text.trimEnd()}\n\n${input.markdown.trim()}\n`
+        : input.markdown;
+      writeWorkspaceFile(project.root_path, fullRelativePath, finalMarkdown);
+
+      const logRelativePath = bundle.root_relative_path ? `${bundle.root_relative_path}/log.md` : 'log.md';
+      if (workspaceFileExists(project.root_path, logRelativePath)) {
+        const log = readMention(project.root_path, logRelativePath);
+        if (log.ok && !log.truncated) {
+          const entry = `- ${new Date().toISOString()} — aprendizado salvo em \`${fullRelativePath}\` a partir da conversa PLEIADES.`;
+          writeWorkspaceFile(project.root_path, logRelativePath, `${log.text.trimEnd()}\n${entry}\n`);
+        }
+      }
+      store.pushAudit('knowledge.save', `Aprendizado revisado pelo usuário salvo em ${fullRelativePath}`, scan?.risk === 'medium' || scan?.risk === 'high' ? 'warning' : 'notice', {
+        project_id: project.project_id,
+        session_id: sourceSession?.session_id ?? null,
+      });
+      if (project.git_policy === 'auto_on_approval') {
+        try {
+          await commitProjectTree(project, `pleiades: salvar aprendizado em ${input.target_relative_path}`);
+        } catch (err) {
+          store.pushAudit('git.commit_error', `Aprendizado salvo, mas o commit automático falhou: ${(err as Error).message}`, 'warning', {
+            project_id: project.project_id,
+            session_id: sourceSession?.session_id ?? null,
+          });
+        }
+      }
+      return { relative_path: fullRelativePath, scan };
     },
 
     /* ── Rotinas em batch (F6) ─────────────────────────────────────────────── */
