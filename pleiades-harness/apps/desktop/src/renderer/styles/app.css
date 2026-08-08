@@ -867,7 +867,9 @@ body.col-resizing .sidebar-resizer::after {
   overflow: hidden;
 }
 .convo[data-haspanel='true'] {
-  grid-template-columns: minmax(0, 1fr) 380px;
+  /* 344px deixa as quatro abas (.ctx-tabs) com rótulo inteiro e ~10px de folga na
+     mais apertada ("Recursos"); medido: só abaixo de ~320px elas começam a truncar. */
+  grid-template-columns: minmax(0, 1fr) 344px;
 }
 .thread {
   display: grid;
@@ -2326,8 +2328,8 @@ pre.data-sql {
 }
 .ctx-tabs {
   display: flex;
-  gap: 2px;
-  padding: 10px 10px 0;
+  gap: 0;
+  padding: 8px 6px 0;
   border-bottom: 1px solid var(--line);
 }
 .ctx-tab {
@@ -2336,8 +2338,8 @@ pre.data-sql {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  padding: 8px 4px;
+  gap: 5px;
+  padding: 7px 2px;
   border: 0;
   border-bottom: 2px solid transparent;
   background: transparent;
