@@ -738,7 +738,18 @@ export class JsonStore {
       source: { kind: source.kind, location },
     };
     this.persist();
-    return { ...pkg, origin, enabled: true, hash, updated_at: now, source: { kind: source.kind, location } };
+    // `installed_at` vem do override, não do manifesto: `readSkillManifest` carimba a hora
+    // da leitura, e devolver aquele valor faria o retorno divergir por milissegundos do que
+    // `listSkillPackages()` mostra logo em seguida.
+    return {
+      ...pkg,
+      origin,
+      enabled: true,
+      hash,
+      installed_at: now,
+      updated_at: now,
+      source: { kind: source.kind, location },
+    };
   }
 
   /**
@@ -903,8 +914,19 @@ export class JsonStore {
 
     fs.cpSync(src, dest, { recursive: true });
     const pkg = readSkillManifest(dest, safe);
+    const now = iso();
     const overrides = (this.state.skillOverrides ??= {});
-    overrides[pkg.skill_package_id] = { enabled: true, origin: 'local', installed_at: iso() };
+    // A pasta de origem é estável (`~/.agents/skills/<nome>`) e é onde o instalador da
+    // skill grava as versões novas, então vale como origem gravada: reimportar depois é
+    // um clique no botão de atualizar, sem ter que reinformar de onde veio.
+    overrides[pkg.skill_package_id] = {
+      enabled: true,
+      origin: 'local',
+      installed_at: now,
+      updated_at: now,
+      hash: hashPackageDir(dest),
+      source: { kind: 'folder', location: src },
+    };
     this.persist();
     return this.listSkillPackages();
   }

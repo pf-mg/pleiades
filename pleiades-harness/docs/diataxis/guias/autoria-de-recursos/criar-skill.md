@@ -60,7 +60,7 @@ da skill quando a tarefa combina. Esse carregamento progressivo poupa contexto.
 ## 4. Instale no harness
 
 1. Abra **Skills** no rail lateral. A página tem o título **Skills & Ferramentas**.
-2. Na aba **Skills**, selecione **Instalar pacote…**.
+2. Na aba **Skills**, selecione **Instalar skill…**.
 3. Escolha **Pasta local**, **Repositório Git** ou **Pacote npm**.
 4. Informe a origem e confirme **Instalar**.
 5. Revise qualquer alerta da checagem de conteúdo antes de usar o pacote.
@@ -70,7 +70,33 @@ O harness copia o pacote para
 máquina. Para uma skill já presente em `~/.agents/skills/`, use **Importar da máquina…**;
 ela só passa a valer depois dessa importação explícita.
 
-## 5. Habilite onde será usada
+Quando a skill vem de um repositório que hospeda várias, aponte para a pasta dela — ou pela
+URL de clone com `#subpasta`, ou colando a URL da pasta no GitHub/GitLab:
+
+```text
+https://github.com/org/repo.git#.pi/skills/minha-skill
+https://github.com/org/repo/tree/main/skills/minha-skill
+```
+
+Sem isso o pacote instalado é o repositório inteiro, sem `SKILL.md` no topo, e o catálogo
+mostra a versão errada. Se o `SKILL.md` e a pasta `references/` estiverem separados na
+origem, nenhuma subpasta resolve: monte o diretório na mão e instale por **Pasta local**.
+
+## 5. Atualize quando sair uma versão nova
+
+O card da skill tem **Atualizar**, entre "abrir pasta" e "remover". Com a origem gravada na
+instalação, é um clique mais confirmação; skills instaladas antes desse registro pedem a
+origem uma vez.
+
+A pasta é **substituída** pelo conteúdo novo — edições feitas nela por fora se perdem. O
+nome da pasta não muda, então a skill continua ligada às personas e conversas onde já
+estava, com o mesmo estado. Uma origem inacessível ou reprovada na checagem de conteúdo não
+derruba o que está instalado, e conteúdo idêntico é reportado como "já estava atualizada".
+
+Skills que trazem um atualizador próprio (um CLI que reescreve o pacote) continuam
+funcionando por esse caminho. Escolha um dos dois: as duas vias gravam na mesma pasta.
+
+## 6. Habilite onde será usada
 
 A instalação e o toggle do catálogo controlam o estado **global exibido pelo harness**. A
 seleção explícita do turno fica na conversa:
@@ -93,7 +119,7 @@ Para verificar a ativação, faça um pedido que corresponda claramente à `desc
 modelo não escolher a skill, nomeie-a no pedido: “Use a skill `resumo-decisao` para…”. O
 modelo precisa carregar `SKILL.md` antes de seguir o procedimento.
 
-## 6. Conheça os limites do caminho
+## 7. Conheça os limites do caminho
 
 - Conversas de projeto sempre passam pelo Pi e podem usar as skills selecionadas.
 - Conversas avulsas também podem usá-las com rotas executadas pelo Pi, inclusive Ollama

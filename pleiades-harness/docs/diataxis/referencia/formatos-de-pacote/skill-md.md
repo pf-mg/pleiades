@@ -69,6 +69,48 @@ máquina sem uma decisão explícita.
 Na instalação, o harness examina todo o `SKILL.md` em busca de sinais de prompt injection.
 O pacote aparece no catálogo com origem, versão, estado global e status de assinatura.
 
+### Origem Git com subpasta
+
+Um repositório pode hospedar várias skills — o padrão comum é `.pi/skills/<nome>` ou
+`skills/<nome>`. Clonar a raiz nesse caso instala um pacote sem `SKILL.md` no topo, e o
+catálogo passa a ler o `package.json` da raiz, que descreve outro artefato. Duas formas
+apontam para a pasta certa:
+
+| Forma | Exemplo |
+|---|---|
+| URL de clone com `#subpasta` | `https://github.com/org/repo.git#.pi/skills/minha-skill` |
+| URL da pasta no GitHub/GitLab | `https://github.com/org/repo/tree/main/skills/minha-skill` |
+
+Só a subpasta vira o pacote, e o nome instalado é o do último segmento — não o do
+repositório. Na URL de navegação, o ref também é respeitado: `…/tree/v2.1.0/skills/x`
+instala aquela tag. Uma URL de arquivo (`/blob/…`) é recusada com a indicação de informar a
+pasta. Um branch com barra (`feature/x`) é indistinguível do caminho nessa forma; use
+`#subpasta` nesses casos.
+
+Nem todo repositório expõe uma pasta pronta. Quando o `SKILL.md` e a pasta `references/`
+moram em lugares diferentes na origem, nenhuma subpasta serve: monte o diretório
+localmente e instale por **Pasta local**, ou use o instalador do próprio projeto quando
+ele gravar em `~/.agents/skills/` — daí vale **Importar da máquina…**.
+
+### Atualização
+
+O card de cada skill tem **Atualizar**, entre "abrir pasta" e "remover". A instalação grava
+a origem concreta, então o botão reinstala por cima sem perguntar nada; instalações
+anteriores a esse registro pedem a origem uma vez, e ela fica gravada.
+
+Garantias da reinstalação:
+
+- a pasta **não muda de nome**, mesmo quando a origem sugere outro — o id `sk_<pasta>` é o
+  que personas e conversas referenciam;
+- o conteúdo novo é materializado e validado antes da troca, com o mesmo exame de prompt
+  injection da instalação. Origem quebrada ou rejeitada deixa a versão atual intacta;
+- o estado (habilitada/desabilitada) e a data de instalação são preservados;
+- conteúdo idêntico é reportado como "já estava atualizada", sem alarde de sucesso falso.
+
+A pasta instalada é **substituída**: edições feitas nela por fora se perdem. Skills com
+canal próprio de atualização (um CLI que reescreve o pacote) continuam respondendo a esse
+canal — as duas vias competem pela mesma pasta, então escolha uma.
+
 ## Descoberta e ativação
 
 1. O catálogo mostra as skills instaladas e globalmente habilitadas.
