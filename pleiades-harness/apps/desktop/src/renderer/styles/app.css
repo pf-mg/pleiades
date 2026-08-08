@@ -147,7 +147,9 @@ select {
   overflow: hidden;
 }
 .sidebar-head {
-  padding: 38px var(--space-4) 12px;
+  /* 38px no topo é a faixa de arraste da janela (semáforo do macOS) — não encolher.
+     O rodapé fica curto de propósito: cada pixel aqui é altura de lista de projetos. */
+  padding: 38px var(--space-4) 10px;
 }
 .sidebar-head .kicker {
   display: block;
@@ -160,14 +162,8 @@ select {
   letter-spacing: -0.01em;
   line-height: 1;
 }
-.sidebar-head .sub {
-  margin-top: 5px;
-  color: var(--muted);
-  font-size: 12px;
-}
-
 .sidebar-actions {
-  padding: 8px var(--space-4) 12px;
+  padding: 4px var(--space-4) 12px;
   display: grid;
   justify-items: stretch;
   gap: 8px;
