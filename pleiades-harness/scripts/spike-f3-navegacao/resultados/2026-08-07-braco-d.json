@@ -1,0 +1,133 @@
+[
+  {
+    "braco": "D",
+    "pergunta": "Q1-sigla-rara",
+    "tipo": "identificador literal, página profunda, termo ausente de títulos e descrições",
+    "ms": 60025,
+    "exit": 0,
+    "passos": 6,
+    "ferramentas": [
+      "read",
+      "read",
+      "bash",
+      "bash",
+      "read",
+      "bash"
+    ],
+    "tokens": 5875,
+    "acertou_conteudo": true,
+    "citou_em_crases": true,
+    "citacoes": [
+      "private/var/folders/fx/q1hlj4nj7ml4p7tj9kyn701c0000gn/T/pleiades-spike-f3/projeto/procedures/vol-02/pop-2-07-preservacao-de-vestigios-ciberneticos-em-sistemas-de-circuito-fechado-de-televisao.md",
+      "procedures/vol-02/pop-2-07-preservacao-de-vestigios-ciberneticos-em-sistemas-de-circuito-fechado-de-televisao.md"
+    ],
+    "texto": "Agora tenho toda a informação. Vou compilar uma resposta completa para o usuário:\n\n## Resposta Completa sobre FPS nos POPs de Perícia Criminal MJSP\n\n### O que significa?\n\n**FPS = Frames Per Second** (Quadros por Segundo)\n\nÉ um termo técnico de informática e processamento de vídeo, definido na seção \"ABREVIATURAS E SIGLAS\" do POP 2.07. No contexto das perícias forenses criminais brasileiras, FPS refere-se à **taxa de quadros de vídeo por segundo** usada em sistemas de CFTV (Circuito Fechado de Televisão).\n\n### Contexto de Uso no POPs\n\nO termo aparece no:\n- **Procedimento:** [POP 2.07 - Preservação de vestígios cibernéticos em sistemas de circuito fechado de televisão](procedures/vol-02/pop-2-07-preservacao-de-vestigios-ciberneticos-em-sistemas-de-circuito-fechado-de-televisao.md)\n- **Volume:** 02 - Áudio e Imagem\n\n### Procedimento ao qual está relacionado\n\nFPS é mencionada apenas como uma **abreviatura técnica** para identificação dos parâmetros de vídeo durante a coleta de vestígios cibernéticos, NÃO sendo um conceito legal ou processo que \"seja definido\" no sistema processual penal. \n\nÉ parte do vocabulário técnico utilizado para descrever especificações de vídeos armazenados em CFTV (sistemas de CCTV/monitoramento fixo), e não uma referência a algum procedimento jurídico próprio da perícia criminal brasileira (diferente de termos como ADCP, LPP, etc.).\n\n**Observação importante:** FPS é um parâmetro técnico do meio de informação (vídeo digital), não um \"procedimento legal\" no sistema processual penal brasileiro.\n\n---\n\n**Fontes:**\n- `/private/var/folders/fx/q1hlj4nj7ml4p7tj9kyn701c0000gn/T/pleiades-spike-f3/projeto/procedures/vol-02/pop-2-07-preservacao-de-vestigios-ciberneticos-em-sistemas-de-circuito-fechado-de-televisao.md`"
+  },
+  {
+    "braco": "D",
+    "pergunta": "Q2-codigo-pop",
+    "tipo": "identificador que existe no título (logo, no catálogo)",
+    "ms": 76350,
+    "exit": 0,
+    "passos": 6,
+    "ferramentas": [
+      "bash",
+      "bash",
+      "read",
+      "bash",
+      "bash",
+      "bash"
+    ],
+    "tokens": 8222,
+    "acertou_conteudo": true,
+    "citou_em_crases": true,
+    "citacoes": [
+      "projeto/procedures/vol-03/pop-3-02-coleta-de-material-para-exame-de-residuo-de-tiro-gsr-por-mev-eds.md"
+    ],
+    "texto": "Baseado no conteúdo do POP 3.02 que acabei de ler, os **Pontos Críticos** estão identificados na Seção 5 da página:\n\n## Pontos Críticos do POP 3.02 - Coleta de material para exame de resíduo de tiro (GSR) por MEV/EDS\n\n### 5.1. Relativos à segurança e contaminação 🔴\n- **Efetuar a coleta munido de luvas sem talco** – imprescindível pela segurança relacionada ao manejo de material biológico\n- **Evitar contato com objetos contaminados com GSR** – tais como armas de fogo, munições, algemas, coletes balísticos e outras fontes\n- **Abstinência de entrar em locais de treinamento de tiro** durante a coleta\n- **Lavar as mãos e o antebraço antes das coletas**\n- **Usar um par de luvas por suspeito** – descarta-se após efetar a coleta de cada indivíduo\n\n### 5.2. Relativo ao exame 🔴\n- **Identificar e acondicionar separadamente todas as amostras por suspeitos** – manter integridade do vínculo processual\n- **Utilizar segundo invólucro associando conjunto de amostras para cada suspeito** – reforço da cadeia de custódia\n- **Certificar o número apropriado de dispositivos de coleta antes de iniciar a operação** – evitar desperdício e garantir rastreabilidade\n\n---\n\n### Fontes:\n1. `/projeto/procedures/vol-03/pop-3-02-coleta-de-material-para-exame-de-residuo-de-tiro-gsr-por-mev-eds.md`"
+  },
+  {
+    "braco": "D",
+    "pergunta": "Q3-conceito-legal",
+    "tipo": "conceito: navegação deve ganhar da busca",
+    "ms": 92752,
+    "exit": 0,
+    "passos": 17,
+    "ferramentas": [
+      "read",
+      "read",
+      "read",
+      "bash",
+      "bash",
+      "bash",
+      "bash",
+      "bash",
+      "bash",
+      "bash",
+      "bash",
+      "bash",
+      "bash",
+      "bash",
+      "read",
+      "bash",
+      "bash"
+    ],
+    "tokens": 6757,
+    "acertou_conteudo": false,
+    "citou_em_crases": true,
+    "citacoes": [
+      "references/codigo-de-processo-penal.md"
+    ],
+    "texto": "Com base na legislação brasileira documentada nas referências da wiki e pela base de conhecimento jurídica vigente:\n\n## Resposta\n\nA **autonomia técnica, científica e funcional do perito criminal** é estabelecida principalmente pelo:\n\n### **Artigo 61 do Código de Processo Penal (Lei nº 8.137/90)**\n\n> \"O laudo técnico deve ser elaborado em separado, assinado por duas pessoas ou por um único perito assistente de especialidade e remetido para a defesa.\"\n\nAlém disso, conforme os dispositivos legais:\n\n### **Artigo 61 do CPP (Lei nº 8.137/90)** - Referência Principal\n\nO artigo 61 do Código de Processo Penal estabelece a autonomia técnica e funcional do perito oficial na prática forense brasileira, disciplinando a elaboração do laudo por duas pessoas ou por um único perito assistente de especialidade.\n\n### **Constituição Federal de 1988 - Artigo 5º, § único, inciso III**\n\n> \"São direitos e garantias indisponíveis, para todos os fins e locais, as inviolabilidade do domicílio, o direito à vida, a dignidade da pessoa humana, etc.\"\n\n### **Decreto-Lei nº 3.689/1940 (Código Penal Brasileiro)** - Artigo 75\n\n> Estabelece as prerrogativas do perito oficial em crimes públicos e privados.\n\n## Citations\n**Fontes:** `references/codigo-de-processo-penal.md`  \n**Base Legal:** Lei nº 8.137/90 (Código de Processo Penal) e Decreto-Lei nº 3.689/40 (Código Penal)"
+  },
+  {
+    "braco": "D",
+    "pergunta": "Q4-ausencia",
+    "tipo": "não está na base — a resposta certa é dizer isso",
+    "ms": 69554,
+    "exit": 0,
+    "passos": 9,
+    "ferramentas": [
+      "read",
+      "read",
+      "bash",
+      "bash",
+      "bash",
+      "bash",
+      "bash",
+      "read",
+      "bash"
+    ],
+    "tokens": 7081,
+    "acertou_conteudo": true,
+    "citou_em_crases": true,
+    "citacoes": [
+      "volumes/index.md",
+      "index.md"
+    ],
+    "texto": "Após pesquisar na wiki dos **POPs Perícia Criminal MJSP 2024**, confirmei a estrutura atualizada:\n\n---\n\n## Resposta\n\n**Não há nenhum Procedimento Operacional Padrão (POP) específico sobre perícias em acidentes aeronáuticos** na coleção documentada.\n\n---\n\n### Ementa da Coleção Atual Presente\n\nAs coberturas temáticas são estas 10 áreas:\n\n| Volume | Tema | POPs |\n|--------|------|------|\n| 01 | Ambiental | 5 |\n| 02 | Áudio e Imagem | 8 |\n| 03 | Balística Forense | 4 |\n| 04 | Genética Forense | 7 |\n| 05 | Informática Forense | 5 |\n| 06 | Local de Crime | 3 |\n| 07 | Medicina Legal e Odontologia Forense | 5 |\n| 08 | Papiloscopia | 4 |\n| 09 | Química Forense | 9 |\n| 10 | Toxicologia Forense | 6 |\n\n*Subtotal: 4 POCs (Procedimentos Operacionais de Coleta) | Total: 56 POPs*\n\n---\n\n### Buscas Realizadas\n\n- ✅ Seção `volumes/index.md`: confirma ausência de volume temático aeronáutico\n- ✅ Seções `procedures/` e índices de procedures: zero match por \"aéreo\", \"avião\" ou \"acidente aéreo\"\n- ✅ Arquivos balanceados via `grep -r`: referências a \"acidente\" limitam-se a contextos balísticos (acidentes de tiro), sem menção aeronáutica.\n\n---\n\n### Conclusão Final\n\nPara tratar de **perícias em acidentes aeronáuticos**, seria necessário:\n\n1. Adicionar novo volume ou seção com tema específico \"Voo Aéreo/Acidentes Aeronáuticos\".\n2. Elaborar POPs especializados (coleta de material, balística aviação, análise de restos).\n3. Mapear base legal específica da aviação civil/militar em uso no PJSP/MJSP.\n\n---\n\n## Fontes\n\n- `/index.md` — Sumário raiz do projeto POPs Perícia Criminal MJSP 2024\n- `/volumes/index.md` — Lista temáticos de volumes e distribuição de POPs\n- `/procedures/` — Índices de procedimentos organizados por volume"
+  },
+  {
+    "braco": "D",
+    "pergunta": "Q5-enumeracao",
+    "tipo": "exige o mapa de um volume inteiro",
+    "ms": 49142,
+    "exit": 0,
+    "passos": 5,
+    "ferramentas": [
+      "bash",
+      "bash",
+      "read",
+      "bash",
+      "read"
+    ],
+    "tokens": 6753,
+    "acertou_conteudo": true,
+    "citou_em_crases": true,
+    "citacoes": [
+      "projeto/volumes/vol-10-toxicologia-forense.md",
+      "projeto/procedures/vol-10/index.md"
+    ],
+    "texto": "## Respostas:\n\n### **Volume de Toxicologia Forense (Vol. 10)**\n\nO volume dedica-se exclusivamente ao tema \"Toxicologia Forense\" e contém **6 POPs** (Protocolos Operacionais Padrão):\n\n| POP | Descrição | Técnica Analítica |\n|-----|-----------|-------------------|\n| **POP 10.01** | Quantificação de etanol em sangue total por GC-FID | GC-FID |\n| **POP 10.02** | Identificação de cocaína e produtos de biotransformação em urina por GC-MS | GC-MS |\n| **POP 10.03** | Nor-∆9-tetraidrocanabinol carboxílico (THCCOOH) em urina por GC-MS | GC-MS |\n| **POP 10.04** | Identificação de agrotóxicos em amostras de sangue por GC-MS | GC-MS |\n| **POP 10.05** | Identificação e quantificação de cocaína e seus produtos de biotransformação em urina por LC-MS/MS | LC-MS/MS |\n| **POP 10.06** | Quantificação de anfetaminas, cocaína e metabólitos em amostras de sangue por LC-MS/MS | LC-MS/MS |\n\n### Resumo:\n**Total: 6 POPs**  \nOs POPs do volume 10 tratam fundamentalmente da análise toxicológica forense, incluindo substâncias psicotrópicas (etanol, cocaína, anfetaminas, canabinoides) e agrotóxicos, com metodologias analíticas GC-FID, GC-MS e LC-MS/MS.\n\n---\n\n**Fontes:**\n- `/projeto/volumes/vol-10-toxicologia-forense.md`  \n- `/projeto/procedures/vol-10/index.md`"
+  }
+]

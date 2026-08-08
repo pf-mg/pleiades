@@ -2915,12 +2915,28 @@ function catalogSections(catalogs: OkfBundleCatalog[], withDescriptions: boolean
     .join('\n\n');
 }
 
+/**
+ * Aviso das wikis que ficaram sem catálogo — e a disciplina reforçada que elas exigem.
+ *
+ * Sem mapa, a busca textual autorizada em §5.3 vira o modo principal de procura, e o
+ * spike (§9.1.1) mostrou o que acontece quando ela não acha: em dois braços independentes
+ * a pergunta de conceito falhou, e no pior deles o modelo **confabulou** — atribuiu a
+ * autonomia pericial a uma lei errada, com citação inventada, tendo a resposta certa
+ * dentro da wiki. Busca frustrada empurra o modelo para a memória paramétrica.
+ *
+ * Daí as três regras abaixo, que só aparecem nesta condição: navegar antes de buscar,
+ * parar de repetir busca que não achou, e tratar "não encontrei" como resultado a
+ * declarar — nunca como licença para completar de memória.
+ */
 function suppressedNote(skipped: OkfBundleCatalog[], hasListed: boolean): string {
   if (skipped.length === 0) return '';
+  const nomes = skipped.map((c) => `**${c.name}** (${knowledgeRootLabel(c.root_relative_path)})`).join(', ');
   return (
-    `\n\n${hasListed ? 'Fora do catálogo' : 'Sem catálogo'} por tamanho: ` +
-    `${skipped.map((c) => `**${c.name}** (${knowledgeRootLabel(c.root_relative_path)})`).join(', ')}. ` +
-    `Nessas wikis, use o sumário e a busca textual — não conclua nada sobre elas a partir do catálogo acima.`
+    `\n\n${hasListed ? 'Fora do catálogo' : 'Sem catálogo'} por tamanho: ${nomes}.\n` +
+    `Nessas wikis não há mapa de páginas, e por isso a disciplina muda:\n` +
+    `- Navegue pelo sumário e pelos links ANTES de buscar. Sem o mapa, a busca textual erra com facilidade o que existe, e a navegação é o caminho confiável.\n` +
+    `- Busca sem resultado não é evidência de ausência — significa que você não encontrou, não que não existe. Depois de duas buscas frustradas, volte a navegar pelos links em vez de repetir buscas.\n` +
+    `- Se ainda assim não encontrar, diga que não localizou o assunto na base. NUNCA complete a resposta com conhecimento seu sobre o tema: aqui, uma afirmação sem página que a sustente é um erro, não uma ajuda.`
   );
 }
 
@@ -2964,7 +2980,9 @@ export function buildOkfCatalogBlock(catalogs: OkfBundleCatalog[], budget = CATA
   }
 
   // Nem a lista nua coube: todo mundo vira "sem catálogo", que é honesto e não engana.
-  return `## Catálogo das wikis do projeto${suppressedNote([...listed, ...skipped], false)}`;
+  // O título fala em ausência de catálogo, não em catálogo: anunciar "Catálogo das wikis"
+  // para em seguida dizer que não há nenhum é ruído no topo do bloco.
+  return `## Wikis do projeto sem catálogo${suppressedNote([...listed, ...skipped], false)}`;
 }
 
 /**
