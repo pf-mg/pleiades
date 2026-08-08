@@ -13,7 +13,7 @@
     "dev": "npm run dev --workspace @pleiades/desktop",
     "preview:web": "npm run preview:web --workspace @pleiades/desktop",
     "build": "npm run build --workspace @pleiades/desktop",
-    "typecheck": "tsc -b",
+    "typecheck": "npm run typecheck --workspace @pleiades/desktop",
     "verify:server": "tsx scripts/verify-server.mts",
     "test": "vitest run",
     "lint": "echo \"(lint not configured in MVP scaffold)\"",
