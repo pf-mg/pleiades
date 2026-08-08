@@ -261,6 +261,14 @@ export type Project = z.infer<typeof Project>;
 export const SkillKind = z.enum(['workflow', 'skill', 'tool_bundle']);
 export type SkillKind = z.infer<typeof SkillKind>;
 
+/** Where a package is being installed from (RF-015; piloto não restringe origem). */
+export const SkillInstallSource = z.object({
+  kind: z.enum(['folder', 'git', 'npm']),
+  /** Folder path, Git clone URL, or npm package spec (name[@version]). */
+  location: z.string(),
+});
+export type SkillInstallSource = z.infer<typeof SkillInstallSource>;
+
 export const SkillPackage = z.object({
   skill_package_id: z.string(),
   name: z.string(),
@@ -275,16 +283,14 @@ export const SkillPackage = z.object({
   declared_permissions: z.array(z.string()),
   installed_at: z.string(),
   updated_at: z.string(),
+  /**
+   * Origem concreta gravada na instalação — o que permite reinstalar por cima na
+   * atualização. Ausente nas skills instaladas antes disso e nas que vieram de bundle
+   * (F9), onde a pasta de origem era temporária: aí a UI pede a origem ao atualizar.
+   */
+  source: SkillInstallSource.optional(),
 });
 export type SkillPackage = z.infer<typeof SkillPackage>;
-
-/** Where a package is being installed from (RF-015; piloto não restringe origem). */
-export const SkillInstallSource = z.object({
-  kind: z.enum(['folder', 'git', 'npm']),
-  /** Folder path, Git clone URL, or npm package spec (name[@version]). */
-  location: z.string(),
-});
-export type SkillInstallSource = z.infer<typeof SkillInstallSource>;
 
 export interface SkillInstallResult {
   ok: boolean;
@@ -294,6 +300,22 @@ export interface SkillInstallResult {
   /** Refreshed global package list after the install. */
   packages: SkillPackage[];
   /** F8 — checagem do manifesto. Presente quando a política não está em `off`. */
+  scan?: PromptInjectionScanResult;
+}
+
+/** Resultado de uma reinstalação por cima (atualização de skill). */
+export interface SkillUpdateResult {
+  ok: boolean;
+  error?: string;
+  /** O pacote já com a versão nova (quando ok). */
+  pkg?: SkillPackage;
+  /** Versão que estava instalada antes — a UI mostra "3.8.0 → 4.0.4". */
+  previous_version?: string;
+  /** `false` quando o conteúdo é byte a byte o mesmo: já estava atualizada. */
+  changed?: boolean;
+  /** Lista global atualizada. */
+  packages: SkillPackage[];
+  /** F8 — o texto novo entra no contexto do modelo, então passa pelo mesmo gate da instalação. */
   scan?: PromptInjectionScanResult;
 }
 
@@ -3471,6 +3493,12 @@ export interface PleiadesClient {
   listSkillPackages(): Promise<SkillPackage[]>;
   /** Install a global skill/workflow/tool package from a folder, Git repo or npm (RF-015). */
   installSkillPackage(source: SkillInstallSource): Promise<SkillInstallResult>;
+  /**
+   * Reinstala uma skill por cima, mantendo a pasta (o id `sk_<pasta>` é referenciado por
+   * personas e conversas). `source` omitido usa a origem gravada na instalação; skills sem
+   * origem gravada exigem que o chamador informe uma.
+   */
+  updateSkillPackage(packageId: string, source?: SkillInstallSource): Promise<SkillUpdateResult>;
   /** Enable/disable an installed package; returns the refreshed list. */
   setSkillPackageEnabled(packageId: string, enabled: boolean): Promise<SkillPackage[]>;
   /** Remove an installed package from the managed directory; returns the refreshed list. */

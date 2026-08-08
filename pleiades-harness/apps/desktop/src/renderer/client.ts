@@ -104,6 +104,7 @@ function ipcClient(bridge: PleiadesBridge): PleiadesClient {
     importProjectBundle: (path, input) => inv('importProjectBundle', path, input),
     listSkillPackages: () => inv('listSkillPackages'),
     installSkillPackage: (source) => inv('installSkillPackage', source),
+    updateSkillPackage: (id, source) => inv('updateSkillPackage', id, source),
     setSkillPackageEnabled: (id, enabled) => inv('setSkillPackageEnabled', id, enabled),
     removeSkillPackage: (id) => inv('removeSkillPackage', id),
     listImportableSkills: () => inv('listImportableSkills'),

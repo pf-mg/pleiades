@@ -797,12 +797,19 @@ function ToolCard({ tool }: { tool: ToolPackage }): JSX.Element {
  * Mantemos o formulário aberto para o usuário reconhecer o aviso — a trilha durável
  * fica na Atividade (`prompt_injection.warn`).
  */
-function ManifestScanWarning({ scan }: { scan: PromptInjectionScanResult }): JSX.Element {
+function ManifestScanWarning({
+  scan,
+  verb = 'Instalado',
+}: {
+  scan: PromptInjectionScanResult;
+  /** "Instalado" na instalação, "Atualizado" na reinstalação por cima. */
+  verb?: string;
+}): JSX.Element {
   return (
     <div className="install-error" style={{ borderColor: 'var(--amber, #d97706)' }}>
       <ShieldAlert size={14} style={{ flexShrink: 0, marginTop: 1 }} />
       <span>
-        Instalado, mas o manifesto tem sinais de <b>prompt injection</b> (risco {scan.risk}).
+        {verb}, mas o manifesto tem sinais de <b>prompt injection</b> (risco {scan.risk}).
         O texto de um manifesto chega ao modelo — revise a origem antes de habilitar o pacote.
         {scan.findings.length > 0 && (
           <> Achados: {scan.findings.map((f) => f.category).join(', ')}.</>
@@ -952,8 +959,65 @@ function InstallToolForm({ onClose }: { onClose: () => void }): JSX.Element {
 }
 
 function SkillCard({ sk }: { sk: SkillPackage }): JSX.Element {
-  const { setSkillEnabled, removeSkill } = useApp();
+  const { setSkillEnabled, removeSkill, updateSkill } = useApp();
   const [busy, setBusy] = useState(false);
+  /** Formulário de origem aberto (skill sem origem gravada). */
+  const [asking, setAsking] = useState(false);
+  const [status, setStatus] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
+  const [scanWarning, setScanWarning] = useState<PromptInjectionScanResult | null>(null);
+
+  const runUpdate = async (source?: SkillInstallSource): Promise<boolean> => {
+    setBusy(true);
+    setStatus(null);
+    setScanWarning(null);
+    try {
+      const result = await updateSkill(sk.skill_package_id, source);
+      if (!result.ok) {
+        setStatus({ tone: 'error', text: result.error ?? 'Falha ao atualizar.' });
+        return false;
+      }
+      const to = result.pkg?.version ?? sk.version;
+      setStatus({
+        tone: 'ok',
+        text: result.changed
+          ? `Atualizada: ${result.previous_version ?? sk.version} → ${to}.`
+          : `Já estava atualizada (${to}); nada mudou.`,
+      });
+      if (result.scan && (result.scan.risk === 'medium' || result.scan.risk === 'high')) {
+        setScanWarning(result.scan);
+      }
+      return true;
+    } catch (err) {
+      setStatus({ tone: 'error', text: (err as Error).message });
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /**
+   * Com origem gravada, um clique + confirmação. Sem ela (toda skill instalada antes da
+   * gravação de origem), abre o formulário: o usuário informa de onde vem uma vez e a
+   * origem fica registrada para as próximas.
+   */
+  const update = async (): Promise<void> => {
+    if (!sk.source) {
+      setStatus(null);
+      setScanWarning(null);
+      setAsking(true);
+      return;
+    }
+    const origem =
+      sk.source.kind === 'folder' ? 'da pasta' : sk.source.kind === 'git' ? 'do repositório' : 'do pacote npm';
+    const ok = window.confirm(
+      `Atualizar "${sk.name}" (versão ${sk.version}) reinstalando ${origem}:\n\n${sk.source.location}\n\n` +
+        'A pasta instalada será substituída — edições feitas nela se perdem. ' +
+        `O estado (${sk.enabled ? 'habilitada' : 'desabilitada'}) e os vínculos com assistentes e ` +
+        'conversas são mantidos.',
+    );
+    if (!ok) return;
+    await runUpdate();
+  };
 
   const toggle = async (): Promise<void> => {
     setBusy(true);
@@ -984,69 +1048,212 @@ function SkillCard({ sk }: { sk: SkillPackage }): JSX.Element {
   };
 
   return (
-    <div className="card raise row-between" data-disabled={!sk.enabled}>
-      <div style={{ minWidth: 0 }}>
-        <div style={{ display: 'flex', gap: 8, alignItems: 'baseline' }}>
-          <b style={{ fontSize: 14 }}>{sk.name}</b>
-          <span className="mono" style={{ fontSize: 11.5, color: 'var(--muted)' }}>
-            {sk.version}
-          </span>
-          <span className="tag">{sk.kind}</span>
-          <span className="tag" style={{ fontSize: 10 }}>
-            {sk.origin}
-          </span>
-        </div>
-        {sk.description && (
-          <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 4 }}>{sk.description}</div>
-        )}
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 6, flexWrap: 'wrap' }}>
-          {sk.signature_status === 'valid' ? (
-            <span className="tag" style={{ color: 'var(--green-ink)' }}>
-              <ShieldCheck size={12} /> assinado
+    <div className="card raise" data-disabled={!sk.enabled}>
+      <div className="row-between">
+        <div style={{ minWidth: 0 }}>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'baseline' }}>
+            <b style={{ fontSize: 14 }}>{sk.name}</b>
+            <span className="mono" style={{ fontSize: 11.5, color: 'var(--muted)' }}>
+              {sk.version}
             </span>
-          ) : (
-            <span className="tag" style={{ color: 'var(--amber-ink)' }}>
-              <ShieldAlert size={12} /> {sk.signature_status === 'unsigned' ? 'sem assinatura' : 'origem desconhecida'}
+            <span className="tag">{sk.kind}</span>
+            <span className="tag" style={{ fontSize: 10 }}>
+              {sk.origin}
             </span>
+          </div>
+          {sk.description && (
+            <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 4 }}>{sk.description}</div>
           )}
-          <span className="mono" style={{ fontSize: 11, color: 'var(--faint)' }}>
-            {sk.install_path}
-          </span>
-          {sk.declared_permissions.map((p) => (
-            <span className="tag" key={p} style={{ fontSize: 10 }}>
-              {p}
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 6, flexWrap: 'wrap' }}>
+            {sk.signature_status === 'valid' ? (
+              <span className="tag" style={{ color: 'var(--green-ink)' }}>
+                <ShieldCheck size={12} /> assinado
+              </span>
+            ) : (
+              <span className="tag" style={{ color: 'var(--amber-ink)' }}>
+                <ShieldAlert size={12} /> {sk.signature_status === 'unsigned' ? 'sem assinatura' : 'origem desconhecida'}
+              </span>
+            )}
+            <span className="mono" style={{ fontSize: 11, color: 'var(--faint)' }}>
+              {sk.install_path}
             </span>
-          ))}
+            {sk.declared_permissions.map((p) => (
+              <span className="tag" key={p} style={{ fontSize: 10 }}>
+                {p}
+              </span>
+            ))}
+          </div>
         </div>
-      </div>
-      <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexShrink: 0 }}>
-        {isElectron && (
+        <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexShrink: 0 }}>
+          {isElectron && (
+            <button
+              className="icon-btn"
+              title="Abrir pasta da skill (editar externamente)"
+              aria-label={`Abrir pasta de ${sk.name}`}
+              onClick={() => void openFolder()}
+            >
+              <FolderOpen size={15} />
+            </button>
+          )}
           <button
             className="icon-btn"
-            title="Abrir pasta da skill (editar externamente)"
-            aria-label={`Abrir pasta de ${sk.name}`}
-            onClick={() => void openFolder()}
+            title={
+              sk.source
+                ? `Atualizar reinstalando de ${sk.source.location}`
+                : 'Atualizar (informe de onde reinstalar — esta skill não tem origem registrada)'
+            }
+            aria-label={`Atualizar ${sk.name}`}
+            onClick={() => void update()}
+            disabled={busy}
           >
-            <FolderOpen size={15} />
+            <RefreshCw size={15} className={busy ? 'spin' : undefined} />
           </button>
-        )}
-        <button
-          className="icon-btn danger"
-          title="Remover pacote"
-          aria-label={`Remover ${sk.name}`}
-          onClick={() => void remove()}
-          disabled={busy}
-        >
-          <Trash2 size={15} />
-        </button>
-        <button
-          className="toggle"
-          data-on={sk.enabled}
-          title={sk.enabled ? 'Habilitado' : 'Desabilitado'}
-          aria-label={sk.enabled ? 'Desabilitar' : 'Habilitar'}
-          onClick={() => void toggle()}
-          disabled={busy}
+          <button
+            className="icon-btn danger"
+            title="Remover pacote"
+            aria-label={`Remover ${sk.name}`}
+            onClick={() => void remove()}
+            disabled={busy}
+          >
+            <Trash2 size={15} />
+          </button>
+          <button
+            className="toggle"
+            data-on={sk.enabled}
+            title={sk.enabled ? 'Habilitado' : 'Desabilitado'}
+            aria-label={sk.enabled ? 'Desabilitar' : 'Habilitar'}
+            onClick={() => void toggle()}
+            disabled={busy}
+          />
+        </div>
+      </div>
+
+      {asking && (
+        <SkillUpdateSourceForm
+          skill={sk}
+          busy={busy}
+          onCancel={() => setAsking(false)}
+          onConfirm={async (source) => {
+            const ok = await runUpdate(source);
+            if (ok) setAsking(false);
+          }}
         />
+      )}
+
+      {status && (
+        <div
+          className={status.tone === 'error' ? 'install-error' : undefined}
+          style={
+            status.tone === 'error'
+              ? undefined
+              : { marginTop: 10, fontSize: 12.5, color: 'var(--green-ink)' }
+          }
+        >
+          {status.tone === 'error' && <ShieldAlert size={14} style={{ flexShrink: 0, marginTop: 1 }} />}
+          {status.text}
+        </div>
+      )}
+
+      {scanWarning && <ManifestScanWarning scan={scanWarning} verb="Atualizado" />}
+    </div>
+  );
+}
+
+/**
+ * Origem para atualizar uma skill que não tem nenhuma registrada — o caso de tudo que foi
+ * instalado antes da gravação de origem. Informada uma vez, fica gravada e o próximo
+ * clique no ícone atualiza direto.
+ */
+function SkillUpdateSourceForm({
+  skill,
+  busy,
+  onCancel,
+  onConfirm,
+}: {
+  skill: SkillPackage;
+  busy: boolean;
+  onCancel: () => void;
+  onConfirm: (source: SkillInstallSource) => void | Promise<void>;
+}): JSX.Element {
+  const [kind, setKind] = useState<SkillInstallSource['kind']>('git');
+  const [location, setLocation] = useState('');
+
+  const pickFolder = async (): Promise<void> => {
+    const selected = await window.pleiades?.selectDirectory?.();
+    if (selected) setLocation(selected);
+  };
+
+  const confirm = (): void => {
+    if (!location.trim()) return;
+    void onConfirm({ kind, location: location.trim() });
+  };
+
+  return (
+    <div className="install-form" style={{ marginTop: 12, paddingLeft: 11 }}>
+      <p style={{ fontSize: 12.5, color: 'var(--muted)', margin: 0 }}>
+        Esta skill foi instalada antes do registro de origem, então o harness não sabe de onde ela
+        veio. Informe a origem: a pasta <span className="mono">{skill.install_path.split('/').pop()}</span> será
+        substituída pelo conteúdo novo (edições locais se perdem) e a origem fica gravada para as
+        próximas atualizações.
+      </p>
+
+      <div className="seg" style={{ marginTop: 10 }}>
+        {INSTALL_KINDS.map(({ kind: k, label, Icon }) => (
+          <button
+            key={k}
+            data-on={kind === k}
+            onClick={() => {
+              setKind(k);
+              setLocation('');
+            }}
+            disabled={busy}
+          >
+            <Icon size={13} /> {label}
+          </button>
+        ))}
+      </div>
+
+      <div className="form-field" style={{ marginTop: 10 }}>
+        {kind === 'folder' ? (
+          <div style={{ display: 'flex', gap: 8 }}>
+            <input
+              type="text"
+              value={location}
+              placeholder="~/skills/minha-skill"
+              onChange={(e) => setLocation(e.target.value)}
+              disabled={busy}
+              style={{ flex: 1 }}
+            />
+            <button className="btn subtle" onClick={() => void pickFolder()} disabled={busy}>
+              <FolderInput size={14} /> Escolher…
+            </button>
+          </div>
+        ) : (
+          <input
+            type="text"
+            value={location}
+            placeholder={
+              kind === 'git'
+                ? 'URL do repo, ou a URL da pasta no GitHub (…/tree/main/skills/x)'
+                : '@scope/skill ou skill@1.2.3'
+            }
+            onChange={(e) => setLocation(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') confirm();
+            }}
+            disabled={busy}
+          />
+        )}
+      </div>
+
+      <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 10 }}>
+        <button className="btn ghost" onClick={onCancel} disabled={busy}>
+          Cancelar
+        </button>
+        <button className="btn" onClick={confirm} disabled={busy || !location.trim()}>
+          {busy ? <RefreshCw size={15} className="spin" /> : <RefreshCw size={15} />}
+          {busy ? 'Atualizando…' : 'Atualizar'}
+        </button>
       </div>
     </div>
   );
@@ -1120,7 +1327,15 @@ function ImportSkillsForm({ onClose }: { onClose: () => void }): JSX.Element {
 
 const INSTALL_KINDS: { kind: SkillInstallSource['kind']; label: string; Icon: typeof Package; hint: string }[] = [
   { kind: 'folder', label: 'Pasta local', Icon: FolderInput, hint: 'Copia a pasta da skill (com SKILL.md) para o diretório gerenciado.' },
-  { kind: 'git', label: 'Repositório Git', Icon: GitBranch, hint: 'git clone --depth 1 da URL para o diretório gerenciado.' },
+  {
+    kind: 'git',
+    label: 'Repositório Git',
+    Icon: GitBranch,
+    hint:
+      'git clone --depth 1 da URL para o diretório gerenciado. Repositório que hospeda várias skills: ' +
+      'cole a URL da pasta no GitHub/GitLab (…/tree/main/skills/x) ou use #subpasta — nos dois casos ' +
+      'só aquela pasta é instalada.',
+  },
   { kind: 'npm', label: 'Pacote npm', Icon: Package, hint: 'npm pack do pacote; conteúdo extraído no diretório gerenciado.' },
 ];
 
@@ -1215,7 +1430,11 @@ function InstallPackageForm({ onClose }: { onClose: () => void }): JSX.Element {
           <input
             type="text"
             value={location}
-            placeholder={kind === 'git' ? 'https://github.com/org/skill.git' : '@scope/skill ou skill@1.2.3'}
+            placeholder={
+              kind === 'git'
+                ? 'URL do repo, ou a URL da pasta no GitHub (…/tree/main/skills/x)'
+                : '@scope/skill ou skill@1.2.3'
+            }
             onChange={(e) => setLocation(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter') void install();

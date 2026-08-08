@@ -29,6 +29,7 @@ import type {
   Session,
   ImportableSkill,
   SkillInstallResult,
+  SkillUpdateResult,
   SkillInstallSource,
   SkillPackage,
   SystemStatus,
@@ -164,6 +165,8 @@ interface AppState {
   /** Recarrega os pacotes de ferramentas instalados (ex.: arquivos copiados manualmente na pasta). */
   refreshTools(): Promise<void>;
   installSkill(source: SkillInstallSource): Promise<SkillInstallResult>;
+  /** Reinstala por cima, mantendo a pasta. `source` omitido usa a origem gravada. */
+  updateSkill(packageId: string, source?: SkillInstallSource): Promise<SkillUpdateResult>;
   setSkillEnabled(packageId: string, enabled: boolean): Promise<void>;
   removeSkill(packageId: string): Promise<void>;
   listImportableSkills(): Promise<ImportableSkill[]>;
@@ -822,6 +825,16 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
     [client, reloadAudit],
   );
 
+  const updateSkill = useCallback(
+    async (packageId: string, source?: SkillInstallSource): Promise<SkillUpdateResult> => {
+      const result = await client.updateSkillPackage(packageId, source);
+      setSkills(result.packages);
+      void reloadAudit();
+      return result;
+    },
+    [client, reloadAudit],
+  );
+
   const setSkillEnabled = useCallback(
     async (packageId: string, enabled: boolean) => {
       setSkills((list) =>
@@ -1073,6 +1086,7 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
     refreshResources,
     refreshProjects,
     installSkill,
+    updateSkill,
     setSkillEnabled,
     removeSkill,
     listImportableSkills,
