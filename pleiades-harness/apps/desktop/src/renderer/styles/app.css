@@ -201,6 +201,11 @@ select {
 
 .sidebar-scroll {
   overflow-y: auto;
+  /* nunca rola na horizontal: nomes de projeto/conversa usam elipse e a coluna é
+     redimensionável (SidebarResizer). Sem isto o overflow-x `visible` viraria `auto`
+     por causa do overflow-y e qualquer filho largo (o nome do modelo, os ícones de
+     ação) faria surgir uma barra horizontal na coluna estreita. */
+  overflow-x: hidden;
   padding: 2px var(--space-2) 16px;
   display: flex;
   flex-direction: column;
@@ -494,6 +499,15 @@ select {
   align-items: center;
   gap: 6px;
   margin-top: 2px;
+  min-width: 0;
+}
+/* nome do modelo: elipse em vez de corte seco quando a coluna aperta (o título
+   completo continua no atributo title) */
+.session-row .spath > .mono {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .sidebar-foot {
@@ -508,6 +522,25 @@ select {
   gap: 7px;
   align-content: center;
   background: color-mix(in srgb, var(--panel-2) 70%, transparent);
+  /* teto do rodapé de status: 5 linhas visíveis, o resto rola (ver .sidebar-foot-list) */
+  --stat-rows-max: 5;
+  --stat-row-h: 16px;
+  --stat-gap: 7px;
+}
+
+/* Lista de serviços do rodapé. Cresce até --stat-rows-max linhas e daí rola — a barra
+   mora nos 6px que a lista avança sobre o padding direito do rodapé, então o texto
+   alinhado à direita não fica embaixo dela. */
+.sidebar-foot-list {
+  display: grid;
+  gap: var(--stat-gap);
+  max-height: calc(
+    var(--stat-rows-max) * var(--stat-row-h) + (var(--stat-rows-max) - 1) * var(--stat-gap)
+  );
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin-right: -6px;
+  padding-right: 6px;
 }
 
 /* Alça de redimensionamento da coluna de navegação. Fica logo à DIREITA da borda da
@@ -2883,6 +2916,9 @@ pre.data-sql {
   align-items: center;
   gap: 8px;
   font-size: 11.5px;
+  line-height: var(--stat-row-h, 16px);
+  /* altura fixa: o teto de 5 linhas da lista é calculado a partir dela */
+  height: var(--stat-row-h, 16px);
   color: var(--muted);
   min-width: 0;
 }
