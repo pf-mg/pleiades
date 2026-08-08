@@ -133,6 +133,8 @@ function ipcClient(bridge: PleiadesBridge): PleiadesClient {
     listKnowledgeBundles: (projectId) => inv('listKnowledgeBundles', projectId),
     registerKnowledgeBundle: (input) => inv('registerKnowledgeBundle', input),
     removeKnowledgeBundle: (bundleId) => inv('removeKnowledgeBundle', bundleId),
+    proposeKnowledgePageUpdate: (input) => inv('proposeKnowledgePageUpdate', input),
+    saveKnowledgePageUpdate: (input) => inv('saveKnowledgePageUpdate', input),
     listApplets: (projectId) => inv('listApplets', projectId),
     openApplet: (projectId, appletId) => inv('openApplet', projectId, appletId),
     closeApplet: (sessionToken) => inv('closeApplet', sessionToken),

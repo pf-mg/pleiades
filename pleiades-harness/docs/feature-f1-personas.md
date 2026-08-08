@@ -146,8 +146,8 @@ Persistência: seção `personas` em `~/.pleiades/store.json`.
 
 ### 6.0 Pontos de entrada (como uma conversa com persona começa)
 
-1. **Galeria → "Conversar" (fluxo principal):** cria conversa **avulsa** já com
-   `persona_id` e o modelo padrão da persona (respeitando o teto), navega para a view
+1. **Galeria → "Conversar em projeto" (fluxo principal):** escolhe o projeto e cria a
+   conversa já com `project_id`, `persona_id` e o modelo padrão da persona (respeitando o teto), navega para a view
    de conversa vazia com os quebra-gelos visíveis.
 2. **Seletor no cabeçalho da thread vazia:** o `+` da Sidebar segue criando conversa
    sem persona (avulsa ou de projeto). Enquanto a conversa está vazia, o cabeçalho
@@ -232,7 +232,8 @@ feature — persona sem teto de sigilo aplicado seria só um CustomGPT local.
   configuração, segredos e gates F7.
 - Persona com wikis selecionadas → em conversa de projeto entram somente as bases
   selecionadas que pertencem àquele projeto; sem seleção, valem as wikis padrão.
-- Exportar/importar persona entre duas máquinas → comportamento idêntico.
+- Exportar/importar persona com pacote de recursos — ou pacote de projeto quando houver wiki —
+  preserva o comportamento e as dependências.
 - `preview:web` (mock) exibe galeria e editor.
 
 ## 11. Decisões de detalhamento (2026-07-04)

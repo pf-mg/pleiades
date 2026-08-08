@@ -133,8 +133,8 @@ interface AppState {
   finishOnboarding(): void;
   selectSession(id: string): void;
   newSession(projectId?: string | null): Promise<void>;
-  /** Galeria de Assistentes → "Conversar": conversa avulsa já com a persona (F1 §6.0). */
-  startPersonaChat(personaId: string): Promise<void>;
+  /** Galeria de Assistentes → "Conversar em projeto": cria a conversa já vinculada. */
+  startPersonaChat(personaId: string, projectId: string): Promise<void>;
   savePersona(input: SavePersonaInput): Promise<Persona>;
   deletePersona(personaId: string): Promise<void>;
   /** Importa personas de um JSON exportado; retorna quantas foram adicionadas. */
@@ -578,8 +578,8 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
   );
 
   const startPersonaChat = useCallback(
-    async (personaId: string) => {
-      const s = await client.createSession({ persona_id: personaId });
+    async (personaId: string, projectId: string) => {
+      const s = await client.createSession({ persona_id: personaId, project_id: projectId });
       setSessions((prev) => [s, ...prev]);
       setMessages((m) => ({ ...m, [s.session_id]: [] }));
       setActiveSessionId(s.session_id);

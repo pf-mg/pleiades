@@ -118,10 +118,12 @@ meu-kit/
     └── <tool_package_id>/   # idem, formato aceito por installToolPackage
 ```
 
-Nota sobre referências pendentes: `Persona.enabled_skill_ids`/`enabled_tool_ids` são ids locais. Ao importar uma
-persona cujo id referenciado não existe na máquina de destino, o import **não bloqueia nem remove a referência**
-— fica visível na UI como aviso ("N ferramentas referenciadas não encontradas") para o usuário instalar depois ou
-desmarcar manualmente.
+Ao selecionar uma persona, o export inclui automaticamente as skills e ferramentas que ela
+referencia. Dependência ausente na origem bloqueia o export com erro acionável. Bases OKF são
+conteúdo de projeto: persona com `knowledge_bundle_ids` deve viajar por **Exportar projeto**, que
+leva os registros e, no modo completo, os arquivos. O JSON simples de personas fica restrito a
+personas sem dependências. Bundles antigos ainda podem trazer referências pendentes; o import
+preserva e mostra o aviso para correção manual.
 
 ## 4. API do cliente (`PleiadesClient`)
 
@@ -208,8 +210,10 @@ de dados paralelo, é orquestração sobre o que já existe.
   `origin='imported'`.
 - Importar bundle com um item de mesmo nome já existente localmente → tela de conflito aparece; "pular" preserva
   o local; "substituir" atualiza; "duplicar" cria novo id sem tocar no existente.
-- Persona importada referenciando `tool_id` inexistente localmente → importa mesmo assim, com aviso visível na
-  UI (não bloqueia o import).
+- Selecionar uma persona inclui automaticamente suas skills e ferramentas; dependência ausente
+  na origem bloqueia a criação de um pacote incompleto.
+- Persona ligada a wiki orienta o usuário a usar o pacote de projeto; o JSON simples não permite
+  importar/exportar silenciosamente uma persona com dependências.
 - `preview:web` (mock) simula export/import de Personas e Prompts sem Electron; skills/tools (pasta real) podem
   ficar restritos ao app Electron, documentar a limitação no mock.
 

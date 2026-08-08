@@ -3,11 +3,14 @@ import { AlertTriangle, Bot, ChevronDown, ClipboardCopy, Eye, EyeOff, Folder, Fo
 import {
   effectiveAllowedZones,
   isEndpointAllowed,
+  resolvePersonaKnowledgeBundles,
+  SYSTEM_TOOL_IDS,
   SYSTEM_PERSONA_ANALISTA_ID,
   SYSTEM_PERSONA_ANALISTA_PUBLICOS_ID,
   TABULAR_DATA_EXTS,
   type AppletSummary,
   type ChatMessage,
+  type KnowledgeBundle,
   type Persona,
   type Session,
   type WorkspaceFile,
@@ -60,6 +63,8 @@ export function Conversation(): JSX.Element {
     toolCalls,
     personas,
     models,
+    skills,
+    tools,
     showToast,
     showAgentSteps,
     stepsOverrides,
@@ -81,6 +86,8 @@ export function Conversation(): JSX.Element {
   const [workspaceFiles, setWorkspaceFiles] = useState<WorkspaceFile[]>([]);
   const [applets, setApplets] = useState<AppletSummary[]>([]);
   const [showApplets, setShowApplets] = useState(false);
+  const [knowledgeBundles, setKnowledgeBundles] = useState<KnowledgeBundle[]>([]);
+  const [toolConfigIssues, setToolConfigIssues] = useState<Record<string, string[]> | null>(null);
 
   // Diálogos de confirmação inline: Esc fecha o que estiver aberto. Nunca há dois
   // ao mesmo tempo, então a cadeia de else resolve. O input do diálogo de renomear
@@ -127,6 +134,72 @@ export function Conversation(): JSX.Element {
   const activePersona = session?.persona_id
     ? personas.find((p) => p.persona_id === session.persona_id) ?? null
     : null;
+
+  useEffect(() => {
+    let alive = true;
+    setKnowledgeBundles([]);
+    if (!project) return () => { alive = false; };
+    void getClient().listKnowledgeBundles(project.project_id)
+      .then((bundles) => { if (alive) setKnowledgeBundles(bundles); })
+      .catch(() => { if (alive) setKnowledgeBundles([]); });
+    return () => { alive = false; };
+  }, [project?.project_id]);
+
+  useEffect(() => {
+    let alive = true;
+    setToolConfigIssues(null);
+    if (!session) return () => { alive = false; };
+    const selected = tools.filter((tool) => session.enabled_tool_ids.includes(tool.tool_package_id));
+    void Promise.all(selected.map(async (tool) => {
+      try {
+        const status = await getClient().getToolConfig(tool.tool_package_id);
+        return [tool.tool_package_id, status.missing] as const;
+      } catch {
+        return [tool.tool_package_id, ['configuração indisponível']] as const;
+      }
+    })).then((entries) => { if (alive) setToolConfigIssues(Object.fromEntries(entries)); });
+    return () => { alive = false; };
+  }, [session?.session_id, session?.enabled_tool_ids.join('|'), tools]);
+
+  const resourceStatus = useMemo(() => {
+    if (!session) return null;
+    const issues: string[] = [];
+    const skillById = new Map(skills.map((skill) => [skill.skill_package_id, skill]));
+    const toolById = new Map(tools.map((tool) => [tool.tool_package_id, tool]));
+    let activeSkills = 0;
+    let activeTools = 0;
+
+    for (const id of session.enabled_skill_ids) {
+      const skill = skillById.get(id);
+      if (!skill) issues.push(`Skill ausente: ${id}`);
+      else if (!skill.enabled) issues.push(`Skill desabilitada: ${skill.name}`);
+      else activeSkills += 1;
+    }
+    for (const id of session.enabled_tool_ids) {
+      if ((SYSTEM_TOOL_IDS as readonly string[]).includes(id)) {
+        activeTools += 1;
+        continue;
+      }
+      const tool = toolById.get(id);
+      if (!tool) issues.push(`Ferramenta ausente: ${id}`);
+      else if (!tool.enabled) issues.push(`Ferramenta desabilitada: ${tool.title}`);
+      else if (!tool.manifest.execution) issues.push(`Ferramenta sem face executável: ${tool.title}`);
+      else if (toolConfigIssues === null) issues.push(`Verificando configuração: ${tool.title}`);
+      else if ((toolConfigIssues[id]?.length ?? 0) > 0) issues.push(`Ferramenta requer configuração: ${tool.title} (${toolConfigIssues[id]!.join(', ')})`);
+      else activeTools += 1;
+    }
+
+    const activeKnowledge = project
+      ? resolvePersonaKnowledgeBundles(knowledgeBundles, activePersona?.knowledge_bundle_ids)
+      : [];
+    if (activePersona && activePersona.knowledge_bundle_ids.length > 0) {
+      const available = new Set(knowledgeBundles.map((bundle) => bundle.bundle_id));
+      for (const id of activePersona.knowledge_bundle_ids) {
+        if (!available.has(id)) issues.push(`Base indisponível neste projeto: ${id}`);
+      }
+    }
+    return { activeSkills, activeTools, activeKnowledge: activeKnowledge.length, issues };
+  }, [session, skills, tools, toolConfigIssues, project, knowledgeBundles, activePersona]);
 
   // F4 §3.4 — "modo de análise" ativo: persona de sistema "Analista de Dados" (qualquer
   // teto) ou workspace com arquivos tabulares (o registro de views é automático — citar
@@ -366,6 +439,7 @@ export function Conversation(): JSX.Element {
                       persona={activePersona}
                       locked={list.length > 0}
                     />
+                    {resourceStatus && <ResourceStatusChip status={resourceStatus} />}
                     <PathPill path={session.inference_path} xs />
                     <span
                       className="tag storage-policy-tag"
@@ -635,6 +709,33 @@ export function Conversation(): JSX.Element {
         </div>
       )}
     </div>
+  );
+}
+
+function ResourceStatusChip({
+  status,
+}: {
+  status: { activeSkills: number; activeTools: number; activeKnowledge: number; issues: string[] };
+}): JSX.Element {
+  const summary = `${status.activeSkills} skill(s) · ${status.activeTools} ferramenta(s) · ${status.activeKnowledge} base(s)`;
+  const title = status.issues.length > 0
+    ? `Recursos efetivamente ativos: ${summary}\n\nPendências:\n${status.issues.map((issue) => `• ${issue}`).join('\n')}`
+    : `Recursos efetivamente ativos: ${summary}`;
+  return (
+    <span
+      className="tag"
+      style={{
+        fontSize: 10,
+        display: 'inline-flex',
+        gap: 4,
+        alignItems: 'center',
+        borderColor: status.issues.length > 0 ? 'var(--amber)' : undefined,
+      }}
+      title={title}
+    >
+      {status.issues.length > 0 && <AlertTriangle size={10} />}
+      Recursos {status.activeSkills}/{status.activeTools}/{status.activeKnowledge}
+    </span>
   );
 }
 

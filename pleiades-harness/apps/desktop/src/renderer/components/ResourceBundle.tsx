@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import {
   RESOURCE_BUNDLE_TYPE_LABEL,
+  resolveResourceBundleDependencies,
   resourceBundleSelectionSize,
   type ResourceBundleConflict,
   type ResourceBundleConflictResolution,
@@ -92,7 +93,16 @@ export function ExportBundleModal({ onClose }: { onClose: () => void }): JSX.Ele
   // Personas do sistema são semeadas em toda instalação: exportá-las só geraria
   // conflito garantido do outro lado, sem entregar nada novo.
   const ownPersonas = useMemo(() => personas.filter((p) => p.origin !== 'system'), [personas]);
-  const total = resourceBundleSelectionSize(selection);
+  const dependencies = useMemo(
+    () => resolveResourceBundleDependencies(
+      selection,
+      personas,
+      skills.map((skill) => skill.skill_package_id),
+      tools.map((tool) => tool.tool_package_id),
+    ),
+    [selection, personas, skills, tools],
+  );
+  const total = resourceBundleSelectionSize(dependencies.selection);
 
   const toggle = (key: keyof ResourceBundleSelection, id: string): void => {
     setSelection((prev) => {
@@ -153,7 +163,7 @@ export function ExportBundleModal({ onClose }: { onClose: () => void }): JSX.Ele
     if (!dest) return;
     setBusy(true);
     try {
-      const result = await getClient().exportResourceBundle(selection, dest, label);
+      const result = await getClient().exportResourceBundle(dependencies.selection, dest, label);
       setDone({ path: result.path, count: result.manifest.items.length });
     } catch (err) {
       setError((err as Error).message);
@@ -208,6 +218,22 @@ export function ExportBundleModal({ onClose }: { onClose: () => void }): JSX.Ele
               {section('Skills e workflows', 'skill_package_ids', skills.map((s) => ({ id: s.skill_package_id, label: s.name, hint: `v${s.version}` })), Puzzle)}
               {section('Ferramentas', 'tool_package_ids', tools.map((t) => ({ id: t.tool_package_id, label: t.title || t.name, hint: `v${t.version}` })), Wrench)}
 
+              {resourceBundleSelectionSize(dependencies.selection) > resourceBundleSelectionSize(selection) && (
+                <div className="card" style={{ fontSize: 12 }}>
+                  As dependências dos assistentes selecionados serão incluídas automaticamente.
+                </div>
+              )}
+              {dependencies.project_knowledge_ids.length > 0 && (
+                <div className="card" style={{ fontSize: 12, borderColor: 'var(--amber)' }}>
+                  <b>Bases de projeto não cabem neste pacote de recursos.</b> Use “Exportar projeto” para preservar os vínculos com as wikis.
+                </div>
+              )}
+              {dependencies.missing_package_ids.length > 0 && (
+                <div className="card" style={{ fontSize: 12, borderColor: 'var(--danger)' }}>
+                  Dependências ausentes: {dependencies.missing_package_ids.join(', ')}
+                </div>
+              )}
+
               {error && (
                 <div className="card" style={{ borderColor: 'var(--danger, #b3261e)', fontSize: 12 }}>
                   {error}
@@ -230,7 +256,7 @@ export function ExportBundleModal({ onClose }: { onClose: () => void }): JSX.Ele
               <button className="btn ghost" onClick={onClose}>
                 Cancelar
               </button>
-              <button className="btn" disabled={total === 0 || busy || !isElectron} onClick={() => void save()}>
+              <button className="btn" disabled={total === 0 || busy || !isElectron || dependencies.project_knowledge_ids.length > 0 || dependencies.missing_package_ids.length > 0} onClick={() => void save()}>
                 <Download size={15} /> {busy ? 'Gravando…' : 'Salvar como…'}
               </button>
             </>

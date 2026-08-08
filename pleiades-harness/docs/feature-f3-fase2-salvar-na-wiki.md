@@ -1,7 +1,10 @@
 # F3 Fase 2 — "Salvar na wiki": revisão governada de página proposta
 
-**Status:** Proposta para implementação futura — prospecção fechada, não iniciada
-**Data:** 2026-07-28
+**Status:** MVP implementado em 2026-08-08 — rascunho determinístico, revisão
+`Ler | Editar | Comparar`, boundary, scan de injeção com confirmação, auditoria, `log.md`
+e commit conforme política Git. Diff LCS unificado e reescrita opcional por agente ficam
+para uma iteração posterior.
+**Data:** 2026-07-28 (implementação MVP: 2026-08-08)
 **Requisitos relacionados:** RF-010 (workspaces), RF-016 (instruções), RF-017 (inferência)
 **Documentos relacionados:** `feature-f3-conhecimento-local-okf.md` (§9 US-05, §4 contratos,
 Apêndice D), `feature-f8-prompt-injection.md`, `feature-git-integration.md`

@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { BookMarked, BookOpen, Check, Copy, FileText, Paperclip, Trash2 } from 'lucide-react';
-import type { ApprovalScope } from '@pleiades/contracts';
+import type { ApprovalScope, KnowledgeBundle, KnowledgePageMode, KnowledgePageProposal, KnowledgePageType } from '@pleiades/contracts';
 import { ImageThumb } from '../imageAttachments';
+import { getClient } from '../client';
 import { useActiveSession, useApp, useEffectiveShowAgentSteps, type UiMessage } from '../store';
 import { durationBetween, fullTimestamp, messageTimestamp, personaColorVar } from '../util';
-import { Md, PathPill, WorkspaceFileActions, isReadableDoc, type FileReferenceContext } from './common';
+import { Md, PathPill, WorkspaceFileActions, isReadableDoc, useEscapeToClose, type FileReferenceContext } from './common';
 import { bundleSourceLabels } from './wikiDoc';
 import { ChartCard, DataTableCard, DiffCard, ImageCard, PermissionCard, ToolCallCard } from './artifacts';
 
@@ -223,6 +224,7 @@ export function Message({
   const governed = m.inference_path === 'pleiades_server';
   const waitingGoverned = m.streaming && governed && m.content.length === 0;
   const sourceLabels = useMemo(() => bundleSourceLabels(m.bundle_sources ?? []), [m.bundle_sources]);
+  const [saveLearningOpen, setSaveLearningOpen] = useState(false);
 
   // Resumo de transição (F5 §5.4): primeira mensagem da sessão continuada, com estilo
   // distinto — não é fala do assistente nem do usuário.
@@ -293,6 +295,20 @@ export function Message({
       {!m.streaming && !waitingGoverned && m.content.trim().length > 0 && (
         <div className="msg-actions">
           <CopyButton text={m.content} />
+          {!isUser && fileContext?.projectId && (
+            <button
+              className="msg-action"
+              title="Salvar esta resposta como aprendizado revisável numa base OKF"
+              aria-label="Salvar aprendizado"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                setSaveLearningOpen(true);
+              }}
+            >
+              <BookMarked size={14} />
+              <span>Salvar aprendizado</span>
+            </button>
+          )}
           {isUser && (
             <>
               <button
@@ -422,6 +438,190 @@ export function Message({
           })}
         </div>
       )}
+      {saveLearningOpen && fileContext?.projectId && (
+        <SaveLearningModal
+          projectId={fileContext.projectId}
+          messageId={m.message_id}
+          onClose={() => setSaveLearningOpen(false)}
+        />
+      )}
+    </div>
+  );
+}
+
+function SaveLearningModal({ projectId, messageId, onClose }: { projectId: string; messageId: string; onClose: () => void }): JSX.Element {
+  useEscapeToClose(onClose);
+  const { showToast, reloadAudit } = useApp();
+  const [bundles, setBundles] = useState<KnowledgeBundle[] | null>(null);
+  const [bundleId, setBundleId] = useState('');
+  const [mode, setMode] = useState<KnowledgePageMode>('create_page');
+  const [pageType, setPageType] = useState<KnowledgePageType>('note');
+  const [requestedPath, setRequestedPath] = useState('');
+  const [proposal, setProposal] = useState<KnowledgePageProposal | null>(null);
+  const [path, setPath] = useState('');
+  const [markdown, setMarkdown] = useState('');
+  const [tab, setTab] = useState<'preview' | 'edit' | 'compare'>('preview');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    void getClient().listKnowledgeBundles(projectId)
+      .then((list) => {
+        if (!alive) return;
+        setBundles(list);
+        setBundleId(list[0]?.bundle_id ?? '');
+      })
+      .catch((err) => {
+        if (!alive) return;
+        setBundles([]);
+        setError((err as Error).message);
+      });
+    return () => { alive = false; };
+  }, [projectId]);
+
+  const propose = async (): Promise<void> => {
+    if (!bundleId) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const next = await getClient().proposeKnowledgePageUpdate({
+        project_id: projectId,
+        bundle_id: bundleId,
+        source_message_ids: [messageId],
+        page_type: pageType,
+        mode,
+        target_relative_path: requestedPath.trim() || undefined,
+      });
+      setProposal(next);
+      setPath(next.target_relative_path);
+      setMarkdown(next.markdown);
+      setTab('preview');
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const save = async (acceptScanRisk = false): Promise<void> => {
+    if (!proposal || !path.trim() || !markdown.trim()) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await getClient().saveKnowledgePageUpdate({
+        project_id: projectId,
+        bundle_id: bundleId,
+        target_relative_path: path,
+        markdown,
+        source_message_ids: [messageId],
+        mode,
+        accept_scan_risk: acceptScanRisk,
+      });
+      showToast(result.scan && (result.scan.risk === 'medium' || result.scan.risk === 'high')
+        ? `Aprendizado salvo com alerta de segurança em ${result.relative_path}`
+        : `Aprendizado salvo em ${result.relative_path} ✓`);
+      void reloadAudit();
+      onClose();
+    } catch (err) {
+      const message = (err as Error).message;
+      if (message.startsWith('CONFIRM_SCAN:')) {
+        const payload = message.slice('CONFIRM_SCAN:'.length);
+        const separator = payload.indexOf(':');
+        const risk = separator >= 0 ? payload.slice(0, separator) : payload;
+        const details = separator >= 0 ? payload.slice(separator + 1) : '';
+        const confirmed = window.confirm(`A checagem encontrou risco ${risk}: ${details}\n\nGravar mesmo assim?`);
+        setBusy(false);
+        if (confirmed) await save(true);
+        return;
+      }
+      setError(message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const finalText = proposal && mode === 'append_section'
+    ? `${proposal.existing_markdown.trimEnd()}\n\n${markdown.trim()}\n`
+    : markdown;
+
+  return (
+    <div className="scrim" onMouseDown={onClose}>
+      <div className="modal" style={{ width: 'min(920px, 100%)' }} role="dialog" aria-modal="true" onMouseDown={(e) => e.stopPropagation()}>
+        <div className="modal-head">
+          <h3>Salvar aprendizado</h3>
+          <p>Revise o caminho e o Markdown. Nada será gravado antes da confirmação.</p>
+        </div>
+        <div className="modal-body">
+          {bundles === null ? (
+            <span style={{ fontSize: 12, color: 'var(--muted)' }}>Carregando bases…</span>
+          ) : bundles.length === 0 ? (
+            <div className="card" style={{ fontSize: 12 }}>Este projeto não possui uma base de conhecimento registrada.</div>
+          ) : !proposal ? (
+            <div className="stack" style={{ gap: 12 }}>
+              <div className="form-field">
+                <label>Base de conhecimento</label>
+                <select value={bundleId} onChange={(e) => setBundleId(e.target.value)}>
+                  {bundles.map((bundle) => <option key={bundle.bundle_id} value={bundle.bundle_id}>{bundle.name}</option>)}
+                </select>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                <div className="form-field">
+                  <label>Operação</label>
+                  <select value={mode} onChange={(e) => setMode(e.target.value as KnowledgePageMode)}>
+                    <option value="create_page">Criar página</option>
+                    <option value="append_section">Acrescentar seção</option>
+                  </select>
+                </div>
+                <div className="form-field">
+                  <label>Tipo OKF</label>
+                  <select value={pageType} onChange={(e) => setPageType(e.target.value as KnowledgePageType)}>
+                    <option value="note">Nota</option>
+                    <option value="decision">Decisão</option>
+                    <option value="concept">Conceito</option>
+                    <option value="procedure">Procedimento</option>
+                    <option value="dataset">Conjunto de dados</option>
+                  </select>
+                </div>
+              </div>
+              {mode === 'append_section' && (
+                <div className="form-field">
+                  <label>Página existente</label>
+                  <input className="mono" value={requestedPath} onChange={(e) => setRequestedPath(e.target.value)} placeholder="notes/pagina-existente.md" />
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="stack" style={{ gap: 10 }}>
+              <div className="form-field">
+                <label>Caminho relativo à base</label>
+                <input value={path} onChange={(e) => setPath(e.target.value)} className="mono" />
+              </div>
+              <div style={{ display: 'flex', gap: 6 }}>
+                {(['preview', 'edit', 'compare'] as const).map((value) => (
+                  <button key={value} className={`btn ${tab === value ? '' : 'ghost'}`} onClick={() => setTab(value)}>
+                    {value === 'preview' ? 'Ler' : value === 'edit' ? 'Editar' : 'Comparar'}
+                  </button>
+                ))}
+              </div>
+              {tab === 'preview' && <div className="card" style={{ maxHeight: 420, overflow: 'auto' }}><Md>{finalText}</Md></div>}
+              {tab === 'edit' && <textarea rows={18} className="mono" value={markdown} onChange={(e) => setMarkdown(e.target.value)} />}
+              {tab === 'compare' && (
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                  <div><div className="eyebrow">Antes</div><pre className="card" style={{ maxHeight: 380, overflow: 'auto', whiteSpace: 'pre-wrap' }}>{proposal.existing_markdown || '(arquivo novo)'}</pre></div>
+                  <div><div className="eyebrow">Depois</div><pre className="card" style={{ maxHeight: 380, overflow: 'auto', whiteSpace: 'pre-wrap' }}>{finalText}</pre></div>
+                </div>
+              )}
+            </div>
+          )}
+          {error && <div className="card" style={{ marginTop: 10, fontSize: 12, borderColor: 'var(--danger)' }}>{error}</div>}
+        </div>
+        <div className="modal-foot">
+          <button className="btn ghost" onClick={onClose}>Cancelar</button>
+          {!proposal && bundles && bundles.length > 0 && <button className="btn" disabled={busy || !bundleId || (mode === 'append_section' && !requestedPath.trim())} onClick={() => void propose()}>{busy ? 'Preparando…' : 'Preparar rascunho'}</button>}
+          {proposal && <button className="btn" disabled={busy || !path.trim() || !markdown.trim()} onClick={() => void save()}>{busy ? 'Gravando…' : 'Gravar na wiki'}</button>}
+        </div>
+      </div>
     </div>
   );
 }

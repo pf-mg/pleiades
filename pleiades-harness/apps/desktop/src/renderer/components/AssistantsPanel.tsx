@@ -12,6 +12,7 @@ import { Bot, Copy, Download, Eye, Lock, MessageSquarePlus, Pencil, Plus, Trash2
 import {
   PERSONA_COLORS,
   isEndpointAllowed,
+  parsePersonasExport,
   serializePersonas,
   type KnowledgeBundle,
   type ModelEndpoint,
@@ -43,9 +44,10 @@ const SECRECY_HELP: Record<SecrecyProfile, string> = {
 };
 
 export function AssistantsPanel(): JSX.Element {
-  const { personas, deletePersona, importPersonas, startPersonaChat } = useApp();
+  const { personas, projects, deletePersona, importPersonas, startPersonaChat } = useApp();
   const [search, setSearch] = useState('');
   const [editor, setEditor] = useState<{ draft: SavePersonaInput; readOnly: boolean } | null>(null);
+  const [projectChatPersona, setProjectChatPersona] = useState<Persona | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
   const filtered = useMemo(() => {
@@ -69,6 +71,12 @@ export function AssistantsPanel(): JSX.Element {
   };
 
   const exportOne = (persona: Persona): void => {
+    if (persona.enabled_skill_ids.length > 0 || persona.enabled_tool_ids.length > 0 || persona.knowledge_bundle_ids.length > 0) {
+      window.alert(persona.knowledge_bundle_ids.length > 0
+        ? 'Este assistente depende de bases de projeto. Use “Exportar projeto” para preservar as wikis e seus vínculos.'
+        : 'Este assistente possui dependências. Use o pacote de recursos para incluir skills e ferramentas automaticamente.');
+      return;
+    }
     downloadJson(`${slugify(persona.name, 'persona')}.pleiades-personas.json`, serializePersonas([persona]));
   };
 
@@ -76,13 +84,22 @@ export function AssistantsPanel(): JSX.Element {
   const exportAll = (): void => {
     const own = personas.filter((p) => p.origin !== 'system');
     if (own.length === 0) return;
+    if (own.some((p) => p.enabled_skill_ids.length > 0 || p.enabled_tool_ids.length > 0 || p.knowledge_bundle_ids.length > 0)) {
+      window.alert('Há assistentes com dependências. Use um pacote de recursos — ou “Exportar projeto” quando houver bases OKF associadas.');
+      return;
+    }
     downloadJson('assistentes.pleiades-personas.json', serializePersonas(own));
   };
 
   const onImportFile = async (file: File | undefined): Promise<void> => {
     if (!file) return;
     try {
-      const added = await importPersonas(await file.text());
+      const json = await file.text();
+      const incoming = parsePersonasExport(json);
+      if (incoming.some((p) => p.enabled_skill_ids.length > 0 || p.enabled_tool_ids.length > 0 || p.knowledge_bundle_ids.length > 0)) {
+        throw new Error('O JSON contém dependências sem os respectivos recursos. Importe um pacote de recursos ou um pacote de projeto.');
+      }
+      const added = await importPersonas(json);
       window.alert(added > 0 ? `${added} persona(s) importada(s).` : 'Nenhuma persona nova no arquivo.');
     } catch (err) {
       window.alert(`Falha ao importar: ${(err as Error).message}`);
@@ -159,7 +176,7 @@ export function AssistantsPanel(): JSX.Element {
                 <PersonaCard
                   key={p.persona_id}
                   persona={p}
-                  onChat={() => void startPersonaChat(p.persona_id)}
+                  onChat={() => setProjectChatPersona(p)}
                   onEdit={() => setEditor({ draft: { ...p }, readOnly: false })}
                   onView={() => setEditor({ draft: { ...p }, readOnly: true })}
                   onDuplicate={() => setEditor({ draft: { ...p, persona_id: undefined, name: `${p.name} (cópia)` }, readOnly: false })}
@@ -177,7 +194,7 @@ export function AssistantsPanel(): JSX.Element {
                   <PersonaCard
                     key={p.persona_id}
                     persona={p}
-                    onChat={() => void startPersonaChat(p.persona_id)}
+                    onChat={() => setProjectChatPersona(p)}
                     onEdit={() => setEditor({ draft: { ...p }, readOnly: false })}
                     onView={() => setEditor({ draft: { ...p }, readOnly: true })}
                     onDuplicate={() => setEditor({ draft: { ...p, persona_id: undefined, name: `${p.name} (cópia)` }, readOnly: false })}
@@ -192,6 +209,17 @@ export function AssistantsPanel(): JSX.Element {
       </div>
 
       {editor && <PersonaEditorModal draft={editor.draft} readOnly={editor.readOnly} onClose={() => setEditor(null)} />}
+      {projectChatPersona && (
+        <ProjectChatModal
+          persona={projectChatPersona}
+          projects={projects}
+          onClose={() => setProjectChatPersona(null)}
+          onStart={async (projectId) => {
+            await startPersonaChat(projectChatPersona.persona_id, projectId);
+            setProjectChatPersona(null);
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -354,9 +382,70 @@ function PersonaCard({
             <Trash2 size={15} />
           </button>
         )}
-        <button className="btn" onClick={onChat} title="Iniciar conversa avulsa com esta persona">
-          <MessageSquarePlus size={14} /> Conversar
+        <button className="btn" onClick={onChat} title="Iniciar conversa desta persona em um projeto">
+          <MessageSquarePlus size={14} /> Conversar em projeto
         </button>
+      </div>
+    </div>
+  );
+}
+
+function ProjectChatModal({
+  persona,
+  projects,
+  onClose,
+  onStart,
+}: {
+  persona: Persona;
+  projects: Project[];
+  onClose: () => void;
+  onStart: (projectId: string) => Promise<void>;
+}): JSX.Element {
+  useEscapeToClose(onClose);
+  const [projectId, setProjectId] = useState(projects[0]?.project_id ?? '');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const start = async (): Promise<void> => {
+    if (!projectId || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await onStart(projectId);
+    } catch (err) {
+      setError((err as Error).message);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="scrim" onMouseDown={onClose}>
+      <div className="modal compact" role="dialog" aria-modal="true" onMouseDown={(e) => e.stopPropagation()}>
+        <div className="modal-head">
+          <h3>Conversar em projeto</h3>
+          <p>Escolha o projeto para iniciar uma conversa com {persona.icon} {persona.name}.</p>
+        </div>
+        <div className="modal-body">
+          {projects.length === 0 ? (
+            <div className="card" style={{ fontSize: 12 }}>Crie um projeto antes de iniciar esta conversa.</div>
+          ) : (
+            <div className="form-field">
+              <label>Projeto</label>
+              <select value={projectId} onChange={(e) => setProjectId(e.target.value)}>
+                {projects.map((project) => (
+                  <option key={project.project_id} value={project.project_id}>{project.name}</option>
+                ))}
+              </select>
+            </div>
+          )}
+          {error && <div className="card" style={{ fontSize: 12, color: 'var(--danger)' }}>{error}</div>}
+        </div>
+        <div className="modal-foot">
+          <button className="btn ghost" onClick={onClose}>Cancelar</button>
+          <button className="btn" disabled={!projectId || busy} onClick={() => void start()}>
+            <MessageSquarePlus size={14} /> {busy ? 'Abrindo…' : 'Iniciar conversa'}
+          </button>
+        </div>
       </div>
     </div>
   );
