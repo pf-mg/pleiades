@@ -266,6 +266,12 @@ export const SkillInstallSource = z.object({
   kind: z.enum(['folder', 'git', 'npm']),
   /** Folder path, Git clone URL, or npm package spec (name[@version]). */
   location: z.string(),
+  /**
+   * F18 — commit materializado na instalação (só `kind: 'git'`). Sem ele, verificar se um
+   * repositório tem novidade exigiria cloná-lo; com ele, basta um `git ls-remote`.
+   * Opcional: instalações anteriores à F18 não têm, e passam a ter na primeira atualização.
+   */
+  commit: z.string().optional(),
 });
 export type SkillInstallSource = z.infer<typeof SkillInstallSource>;
 
@@ -317,6 +323,43 @@ export interface SkillUpdateResult {
   packages: SkillPackage[];
   /** F8 — o texto novo entra no contexto do modelo, então passa pelo mesmo gate da instalação. */
   scan?: PromptInjectionScanResult;
+}
+
+/* ── F18 — verificação de atualizações (feature-f18-atualizacoes.md §3) ─────── */
+
+/**
+ * `pinned` e `no_source` **não são erro**: são estados normais e permanentes de uma origem.
+ * Separá-los de `check_failed` é o que evita a aba mostrar uma lista de falsos problemas.
+ */
+export type ResourceUpdateStatus =
+  | 'update_available'
+  | 'up_to_date'
+  /** Origem npm fixada numa versão exata — não há o que atualizar sem mudar a origem. */
+  | 'pinned'
+  /** Instalada antes da gravação de origem, ou vinda de um bundle (F9). */
+  | 'no_source'
+  /** Rede fora, pasta de origem sumida, origem Git sem commit registrado. */
+  | 'check_failed';
+
+/** Uma linha da aba Atualizações. */
+export interface ResourceUpdateEntry {
+  kind: 'pi_runtime' | 'skill';
+  /** `'pi'` para o runtime; `skill_package_id` para skills. */
+  id: string;
+  name: string;
+  installed_version: string;
+  /** Versão/rótulo disponível na origem; `null` quando a checagem não determinou. */
+  available_version: string | null;
+  status: ResourceUpdateStatus;
+  /** Origem consultada — a UI mostra de onde a atualização viria. */
+  source?: SkillInstallSource;
+  /** Motivo legível de `pinned`/`no_source`/`check_failed`. Sempre acionável. */
+  detail?: string;
+}
+
+export interface ResourceUpdatesReport {
+  checked_at: string;
+  entries: ResourceUpdateEntry[];
 }
 
 /** A skill found in the machine's global ~/.agents/skills, available to import into the isolated Pi. */
@@ -3283,6 +3326,14 @@ export interface PleiadesClient {
   applyPiUpdate(version?: string | null): Promise<PiRuntimeUpdateInfo>;
   /** Volta à versão anterior (ou ao Pi do bundle, se não houver anterior). */
   revertPiUpdate(): Promise<PiRuntimeUpdateInfo>;
+
+  /**
+   * F18 — checagem barata de atualizações do runtime Pi e das skills, sem baixar pacote.
+   * Nunca rejeita: falha de um item vira `status: 'check_failed'` com `detail`. Aplicar
+   * continua sendo `applyPiUpdate`/`updateSkillPackage` — não há operação de lote aqui,
+   * porque o resultado do gate da F8 é por pacote e precisa ficar preso à sua linha.
+   */
+  checkResourceUpdates(): Promise<ResourceUpdatesReport>;
 
   /** Read the UI-editable runtime settings. */
   getSettings(): Promise<AppSettings>;

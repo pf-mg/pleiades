@@ -709,8 +709,9 @@ export class JsonStore {
     const origin: SkillPackage['origin'] =
       source.kind === 'folder' ? 'local' : source.kind === 'git' ? 'repository' : 'manual';
 
+    let commit: string | undefined;
     try {
-      materializeInstallSource(source, dest);
+      commit = materializeInstallSource(source, dest).commit;
     } catch (err) {
       fs.rmSync(dest, { recursive: true, force: true });
       throw new Error(installErrorMessage(source.kind, err));
@@ -729,13 +730,14 @@ export class JsonStore {
     const now = iso();
     const overrides = (this.state.skillOverrides ??= {});
     // A origem concreta fica gravada aqui — é o que torna a atualização um clique só.
+    const recordedSource: SkillInstallSource = { kind: source.kind, location, ...(commit ? { commit } : {}) };
     overrides[pkg.skill_package_id] = {
       enabled: true,
       origin,
       installed_at: now,
       updated_at: now,
       hash,
-      source: { kind: source.kind, location },
+      source: recordedSource,
     };
     this.persist();
     // `installed_at` vem do override, não do manifesto: `readSkillManifest` carimba a hora
@@ -748,7 +750,7 @@ export class JsonStore {
       hash,
       installed_at: now,
       updated_at: now,
-      source: { kind: source.kind, location },
+      source: recordedSource,
     };
   }
 
@@ -796,8 +798,9 @@ export class JsonStore {
     const staging = fs.mkdtempSync(path.join(this.skillsDir, '.staging-'));
     const previousHash = previous?.hash ?? '';
     let hash: string;
+    let commit: string | undefined;
     try {
-      materializeInstallSource({ kind: effective.kind, location }, staging);
+      commit = materializeInstallSource({ kind: effective.kind, location }, staging).commit;
       if (!hasSkillManifest(staging)) {
         throw new Error('A origem não contém um SKILL.md (nem um package.json legado).');
       }
@@ -824,6 +827,14 @@ export class JsonStore {
     const pkg = readSkillManifest(target, destName);
     const now = iso();
     const overrides = (this.state.skillOverrides ??= {});
+    // A origem é reescrita inteira, e não mesclada: o commit gravado tem de descrever o que
+    // está instalado *agora*. Manter o commit anterior quando a origem nova não deu nenhum
+    // (mudou para pasta/npm, ou o `git` falhou) faria a verificação mentir depois.
+    const recordedSource: SkillInstallSource = {
+      kind: effective.kind,
+      location,
+      ...(commit ? { commit } : {}),
+    };
     overrides[packageId] = {
       ...previous,
       enabled: previous?.enabled ?? true,
@@ -831,7 +842,7 @@ export class JsonStore {
       installed_at: previous?.installed_at ?? now,
       updated_at: now,
       hash,
-      source: { kind: effective.kind, location },
+      source: recordedSource,
     };
     this.persist();
     return {
@@ -842,7 +853,7 @@ export class JsonStore {
         installed_at: overrides[packageId].installed_at ?? now,
         updated_at: now,
         hash,
-        source: { kind: effective.kind, location },
+        source: recordedSource,
       },
       // Sem hash anterior (instalação antiga) não dá para afirmar que nada mudou.
       changed: previousHash === '' || previousHash !== hash,
@@ -1558,8 +1569,12 @@ export function parseGitLocation(location: string): GitLocation {
 /**
  * Materializa a origem (pasta local, clone Git raso ou tarball npm) dentro de `dest`,
  * que deve existir vazio ou não existir. Compartilhada por skills e ferramentas.
+ *
+ * Devolve o `commit` materializado quando a origem é Git (F18 §5): é o que permite
+ * verificar novidade depois com um `git ls-remote`, sem clonar de novo. Origem de pasta
+ * ou npm devolve `{}` — lá a verificação é hash local e consulta ao registro.
  */
-function materializeInstallSource(source: SkillInstallSource, dest: string): void {
+function materializeInstallSource(source: SkillInstallSource, dest: string): { commit?: string } {
   const location = source.location.trim();
   if (source.kind === 'folder') {
     const src = location.startsWith('~') ? path.join(os.homedir(), location.slice(1)) : location;
@@ -1571,6 +1586,7 @@ function materializeInstallSource(source: SkillInstallSource, dest: string): voi
     }
     if (!stat.isDirectory()) throw new Error('A origem precisa ser uma pasta.');
     fs.cpSync(src, dest, { recursive: true });
+    return {};
   } else if (source.kind === 'git') {
     const { url, subpath, ref } = parseGitLocation(location);
     // `--branch` aceita branch ou tag; sem ref, vale o branch padrão do repositório.
@@ -1580,8 +1596,9 @@ function materializeInstallSource(source: SkillInstallSource, dest: string): voi
         stdio: 'pipe',
         timeout: 120_000,
       });
+      const commit = headCommit(dest);
       fs.rmSync(path.join(dest, '.git'), { recursive: true, force: true });
-      return;
+      return { commit };
     }
     // Repo que hospeda várias skills (`.pi/skills/<nome>`, `skills/<nome>`): clona fora do
     // dir gerenciado e promove só a subpasta — instalar o repo inteiro deixaria o SKILL.md
@@ -1592,6 +1609,7 @@ function materializeInstallSource(source: SkillInstallSource, dest: string): voi
         stdio: 'pipe',
         timeout: 120_000,
       });
+      const commit = headCommit(clone);
       const src = path.join(clone, subpath);
       let stat: fs.Stats;
       try {
@@ -1602,6 +1620,7 @@ function materializeInstallSource(source: SkillInstallSource, dest: string): voi
       if (!stat.isDirectory()) throw new Error(`"${subpath}" não é uma pasta no repositório.`);
       fs.cpSync(src, dest, { recursive: true });
       fs.rmSync(path.join(dest, '.git'), { recursive: true, force: true });
+      return { commit };
     } finally {
       fs.rmSync(clone, { recursive: true, force: true });
     }
@@ -1623,6 +1642,27 @@ function materializeInstallSource(source: SkillInstallSource, dest: string): voi
       timeout: 60_000,
     });
     fs.rmSync(tarPath, { force: true });
+    return {};
+  }
+}
+
+/**
+ * SHA do HEAD de um clone recém-feito. Falha (git ausente, repo raso estranho) devolve
+ * `undefined` em vez de lançar: perder a marca de commit degrada a *verificação* futura,
+ * e derrubar por isso uma instalação que já deu certo seria desproporcional.
+ */
+function headCommit(repoDir: string): string | undefined {
+  try {
+    const out = execFileSync('git', ['rev-parse', 'HEAD'], {
+      cwd: repoDir,
+      stdio: 'pipe',
+      timeout: 15_000,
+    })
+      .toString()
+      .trim();
+    return /^[0-9a-f]{40}$/i.test(out) ? out : undefined;
+  } catch {
+    return undefined;
   }
 }
 

@@ -175,7 +175,7 @@ describe('instalação por Git com subpasta', () => {
     const repo = repoWithSkillInSubdir('4.0.4');
     const location = `${repo}#.pi/skills/exemplo`;
     const pkg = store.installSkillPackage({ kind: 'git', location });
-    expect(pkg.source).toEqual({ kind: 'git', location });
+    expect(pkg.source).toMatchObject({ kind: 'git', location });
 
     // Nova versão publicada no repositório.
     const skill = join(repo, '.pi', 'skills', 'exemplo');
@@ -196,6 +196,53 @@ describe('instalação por Git com subpasta', () => {
     expect(changed).toBe(true);
     expect(updated.version).toBe('4.1.0');
     expect(readFileSync(join(skillsDir, 'exemplo', 'SKILL.md'), 'utf8')).toContain('Corpo v4.1.0');
+  });
+
+  /**
+   * F18 §5 — sem o commit gravado, verificar novidade num repositório exigiria cloná-lo.
+   * O commit precisa acompanhar a instalação: o da instalação é o HEAD do momento, e o da
+   * atualização é o HEAD novo — senão a verificação seguinte compararia contra o passado.
+   */
+  it('grava o commit materializado, e o atualiza junto com o conteúdo', () => {
+    const repo = repoWithSkillInSubdir('4.0.4');
+    const location = `${repo}#.pi/skills/exemplo`;
+    const head = (): string =>
+      execFileSync('git', ['-C', repo, 'rev-parse', 'HEAD'], { stdio: 'pipe' }).toString().trim();
+
+    const primeiro = head();
+    const pkg = store.installSkillPackage({ kind: 'git', location });
+    expect(pkg.source?.commit).toBe(primeiro);
+
+    const skill = join(repo, '.pi', 'skills', 'exemplo');
+    writeFileSync(
+      join(skill, 'SKILL.md'),
+      '---\nname: exemplo\ndescription: Skill em subpasta\nversion: 4.1.0\n---\n\nCorpo v4.1.0.\n',
+      'utf8',
+    );
+    execFileSync('git', ['-C', repo, 'add', '-A'], { stdio: 'pipe' });
+    execFileSync(
+      'git',
+      ['-C', repo, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '-m', 'v4.1.0'],
+      { stdio: 'pipe' },
+    );
+    const segundo = head();
+    expect(segundo).not.toBe(primeiro);
+
+    const { pkg: updated } = store.updateSkillPackage('sk_exemplo');
+    expect(updated.source?.commit).toBe(segundo);
+  });
+
+  it('atualizar de uma origem de pasta apaga o commit da origem Git anterior', () => {
+    const repo = repoWithSkillInSubdir('4.0.4');
+    store.installSkillPackage({ kind: 'git', location: `${repo}#.pi/skills/exemplo` });
+
+    // Trocar de origem tem de limpar o commit: mantê-lo faria a verificação seguinte
+    // comparar uma pasta local contra o sha de um repositório que não é mais a origem.
+    const pasta = join(repo, '.pi', 'skills', 'exemplo');
+    const { pkg } = store.updateSkillPackage('sk_exemplo', { kind: 'folder', location: pasta });
+
+    expect(pkg.source).toEqual({ kind: 'folder', location: pasta });
+    expect(pkg.source?.commit).toBeUndefined();
   });
 
   it('subpasta inexistente falha sem deixar pacote pela metade', () => {

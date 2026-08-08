@@ -43,6 +43,9 @@ import {
   type ModelEndpoint,
   OKF_ENTRY_CANDIDATES,
   type PiRuntimeUpdateInfo,
+  type ResourceUpdateEntry,
+  type ResourceUpdateStatus,
+  type ResourceUpdatesReport,
   normalizeRelativeFolder,
   type RegisterKnowledgeBundleInput,
   type Persona,
@@ -434,6 +437,49 @@ export function createBackend(): Backend {
     },
     async revertPiUpdate(): Promise<PiRuntimeUpdateInfo> {
       throw new Error('Atualização do Pi indisponível no preview do navegador');
+    },
+
+    /**
+     * F18 — o preview não tem rede, registro npm nem `git`: percorre os cinco estados em
+     * ciclo pelas skills instaladas, para a aba ser navegável e revisável no navegador com
+     * todos os casos visíveis (critério de aceite do §12).
+     */
+    async checkResourceUpdates(): Promise<ResourceUpdatesReport> {
+      // Ordenado por importância, não por simetria: o preview mostra um estado por skill
+      // instalada, e o mock hoje tem menos skills que estados — os primeiros da lista são os
+      // que precisam ser revisáveis sempre.
+      const simulated: { status: ResourceUpdateStatus; available: (v: string) => string | null; detail?: string }[] = [
+        { status: 'update_available', available: () => '2.1.0' },
+        { status: 'up_to_date', available: (v) => v },
+        { status: 'check_failed', available: () => null, detail: 'Registro npm inacessível (simulado).' },
+        { status: 'no_source', available: () => null, detail: 'Sem origem registrada (simulado).' },
+        // `available` é a própria versão instalada: é nela que a origem está fixada.
+        { status: 'pinned', available: (v) => v, detail: 'Origem fixada nesta versão (simulado).' },
+      ];
+      const entries: ResourceUpdateEntry[] = [
+        {
+          kind: 'pi_runtime',
+          id: 'pi',
+          name: 'Runtime Pi',
+          installed_version: '0.80.10',
+          available_version: '0.80.10',
+          status: 'up_to_date',
+        },
+        ...store.listSkillPackages().map((pkg, i): ResourceUpdateEntry => {
+          const sim = simulated[i % simulated.length]!;
+          return {
+            kind: 'skill',
+            id: pkg.skill_package_id,
+            name: pkg.name,
+            installed_version: pkg.version,
+            available_version: sim.available(pkg.version),
+            status: sim.status,
+            source: sim.status === 'no_source' ? undefined : pkg.source,
+            detail: sim.detail,
+          };
+        }),
+      ];
+      return { checked_at: new Date().toISOString(), entries };
     },
 
     // Browser-preview fallback keeps settings in memory only — the real Electron

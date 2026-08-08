@@ -40,7 +40,7 @@ registerDocsSchemePrivileges();
  * separately via `pleiades:event` (see backend.tapEvents → webContents.send).
  */
 const INVOKABLE = [
-  'getSystemStatus', 'listModels', 'refreshModels', 'checkPiUpdate', 'applyPiUpdate', 'revertPiUpdate', 'getSettings', 'saveSettings', 'setOpenRouterKey', 'setProviderKey', 'saveServerConfig', 'testServerConnection', 'reconnectServer', 'listProviders', 'saveProvider', 'removeProvider', 'testProvider', 'inspectProviderCertificate', 'resumeProvider', 'getGlobalInstructions', 'saveGlobalInstructions', 'getProjectInstructions', 'saveProjectInstructions', 'listProjects', 'createProject', 'updateProject', 'deleteProject', 'inspectProjectMove', 'moveProject', 'getGitState', 'gitInit', 'gitCommit', 'generateMethodAnnex',
+  'getSystemStatus', 'listModels', 'refreshModels', 'checkPiUpdate', 'applyPiUpdate', 'revertPiUpdate', 'checkResourceUpdates', 'getSettings', 'saveSettings', 'setOpenRouterKey', 'setProviderKey', 'saveServerConfig', 'testServerConnection', 'reconnectServer', 'listProviders', 'saveProvider', 'removeProvider', 'testProvider', 'inspectProviderCertificate', 'resumeProvider', 'getGlobalInstructions', 'saveGlobalInstructions', 'getProjectInstructions', 'saveProjectInstructions', 'listProjects', 'createProject', 'updateProject', 'deleteProject', 'inspectProjectMove', 'moveProject', 'getGitState', 'gitInit', 'gitCommit', 'generateMethodAnnex',
   'listWorkspaceFiles', 'searchWorkspaceFiles', 'readWorkspaceFile', 'listSessions', 'getSession', 'createSession', 'updateSession',
   'deleteSession', 'getMessages', 'sendMessage', 'stopGeneration', 'summarizeAndContinue',
   'savePastedImage', 'discardPastedImage', 'readPastedImage', 'importAttachedFiles',

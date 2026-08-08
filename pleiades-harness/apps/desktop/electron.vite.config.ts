@@ -1,7 +1,10 @@
+import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, externalizeDepsPlugin } from 'electron-vite';
 import react from '@vitejs/plugin-react';
+
+const { version } = createRequire(import.meta.url)('./package.json') as { version: string };
 
 const dir = fileURLToPath(new URL('.', import.meta.url));
 const pkg = (name: string) => resolve(dir, `../../packages/${name}/src/index.ts`);
@@ -50,6 +53,8 @@ export default defineConfig({
     root: resolve(dir, 'src/renderer'),
     resolve: { alias },
     plugins: [react()],
+    // F18 — a aba Atualizações mostra a versão instalada do app (que não se atualiza sozinho).
+    define: { __APP_VERSION__: JSON.stringify(version) },
     build: { rollupOptions: { input: resolve(dir, 'src/renderer/index.html') } },
   },
 });

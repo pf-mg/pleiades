@@ -100,6 +100,22 @@ importação não torna os itens ativos automaticamente e não elimina as verifi
 pacote. O objetivo é distribuir um kit coerente sem transformar compartilhamento em
 execução implícita.
 
+## Atualização: por que só a skill se atualiza
+
+Uma skill guarda a origem de onde foi instalada, então atualizá-la é reinstalar por cima a
+partir daquela origem — com o mesmo gate de prompt injection da primeira vez, porque o texto
+novo entra no contexto do modelo exatamente como o antigo. É isso que a seção
+**Configurações → Atualizações** verifica e aplica, junto do runtime Pi.
+
+Ferramentas ainda não têm esse caminho. Trocar a versão de uma ferramenta exige removê-la e
+instalá-la de novo — e **remover apaga também os valores de configuração e os segredos** que
+ela guardava no cofre, de modo que uma ferramenta configurada precisa ser configurada outra
+vez. Preservar configuração e segredos através da troca é justamente o trabalho que falta
+para que ferramentas se atualizem como skills.
+
+Pacotes de recursos não se atualizam por natureza: são arquivos de transporte, sem origem
+remota a consultar. A versão nova de um kit chega importando o pacote novo, item a item.
+
 ## Escolhendo o recurso
 
 - Procedimento editorial, checklist ou método de análise: **skill**.
@@ -118,6 +134,7 @@ a skill orienta o uso de ferramentas e um applet oferece a operação manual equ
 - `docs/feature-f7-ferramentas.md`
 - `docs/feature-f9-exportacao-importacao-de-recursos.md`
 - `docs/feature-f13-applets-governados.md`
+- `docs/feature-f18-atualizacoes.md`
 
 ---
 

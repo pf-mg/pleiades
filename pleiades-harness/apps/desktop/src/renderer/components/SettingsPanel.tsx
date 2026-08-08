@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Bot,
   CircleCheck,
@@ -17,6 +17,9 @@ import {
   type AppSettings,
   type PiRuntimeUpdateInfo,
   PROVIDER_KEY_OPTIONS,
+  type ResourceUpdateEntry,
+  type ResourceUpdateStatus,
+  type ResourceUpdatesReport,
 } from '@pleiades/contracts';
 import { getClient, isElectron } from '../client';
 import { useApp } from '../store';
@@ -33,7 +36,7 @@ import { ProvidersSection } from './ProvidersSection';
  * foram implementadas: o que se mexe todo dia (aparência) vem primeiro; o que se configura uma
  * vez na instalação (servidor, runtime) fica por último, junto da zona de perigo.
  */
-type SettingsSection = 'preferencias' | 'modelos' | 'agente' | 'privacidade' | 'sistema';
+type SettingsSection = 'preferencias' | 'modelos' | 'agente' | 'privacidade' | 'atualizacoes' | 'sistema';
 
 /**
  * `desc` alimenta o subtítulo do cabeçalho, que troca a cada seção. Mantenha cada um em uma única
@@ -71,9 +74,15 @@ const SECTIONS: {
     Icon: ShieldCheck,
   },
   {
+    id: 'atualizacoes',
+    label: 'Atualizações',
+    desc: 'O que está em dia, o que não está e o que não é atualizável.',
+    Icon: RefreshCw,
+  },
+  {
     id: 'sistema',
     label: 'Sistema',
-    desc: 'Conexão com o servidor, runtime Pi e ações destrutivas.',
+    desc: 'Conexão com o servidor, ambiente e ações destrutivas.',
     Icon: Server,
   },
 ];
@@ -107,6 +116,7 @@ export function SettingsPanel(): JSX.Element {
             {section === 'modelos' && <ModelsSection />}
             {section === 'agente' && <AgentSection />}
             {section === 'privacidade' && <PrivacySection />}
+            {section === 'atualizacoes' && <UpdatesSection />}
             {section === 'sistema' && <SystemSection />}
           </div>
         </div>
@@ -272,13 +282,6 @@ function SystemSection(): JSX.Element {
         </p>
       </div>
 
-      <div className="card">
-        <h3 className="eyebrow" style={{ marginBottom: 8 }}>
-          Runtime Pi embutido
-        </h3>
-        <PiRuntimeUpdateSection />
-      </div>
-
       {/* Estas duas linhas eram `set-row`s com um toggle e uma tag que nada configuravam.
           Como estado do ambiente elas informam o mesmo em um terço do espaço. */}
       <div className="card">
@@ -287,14 +290,13 @@ function SystemSection(): JSX.Element {
         </h3>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <span className="tag mono">pi · rpc-jsonl</span>
-          <span className="tag">
-            <RefreshCw size={12} /> Atualizações automáticas
-          </span>
         </div>
+        {/* A tag "Atualizações automáticas" que ficava aqui afirmava uma capacidade que não
+            existe: nada se atualiza sozinho. Quem atualiza é a seção Atualizações, a pedido. */}
         <p style={{ color: 'var(--faint)', fontSize: 12, marginTop: 10 }}>
           Informativo, não configurável aqui. O Pi roda como subprocesso Node isolado via RPC JSONL —
-          sem ele o app degrada para chat básico. As atualizações são controláveis pela TI e preservam
-          configurações e sessões.
+          sem ele o app degrada para chat básico. Atualizar o runtime Pi e as skills é feito na seção
+          <b> Atualizações</b>, sempre a pedido — nada se atualiza sozinho.
         </p>
       </div>
 
@@ -865,24 +867,69 @@ function ServerConfigForm({
   );
 }
 
+/* ── Atualizações (F18) ──────────────────────────────────────────────────── */
+
+const UPDATE_STATUS_LABEL: Record<ResourceUpdateStatus, string> = {
+  update_available: 'atualização disponível',
+  up_to_date: 'em dia',
+  pinned: 'origem fixada',
+  no_source: 'sem origem',
+  check_failed: 'não verificada',
+};
+
+/** Só o que realmente falhou usa cor de alerta: `pinned` e `no_source` são estados normais. */
+const UPDATE_STATUS_STYLE: Record<ResourceUpdateStatus, React.CSSProperties> = {
+  update_available: { color: 'var(--green-ink)' },
+  up_to_date: {},
+  pinned: {},
+  no_source: {},
+  check_failed: { color: 'var(--red-ink)' },
+};
+
+type ApplyOutcome = { tone: 'ok' | 'warn' | 'error'; text: string };
+
+const OUTCOME_COLOR: Record<ApplyOutcome['tone'], string> = {
+  ok: 'var(--green-ink)',
+  warn: 'var(--red-ink)',
+  error: 'var(--red-ink)',
+};
+
 /**
- * Atualização do runtime Pi embutido. O catálogo de modelos (inclusive das assinaturas,
- * ex.: ChatGPT) é fixo por versão do pacote do Pi — atualizar aqui instala uma versão nova
- * em ~/.pleiades/pi-runtime sem reempacotar o app, com rollback para a anterior/embutida.
+ * F18 — o único lugar que responde "estou atualizado?".
+ *
+ * Três decisões que explicam o formato desta tela:
+ * — **nada verifica sozinho.** Verificar é rede (registro npm, `git ls-remote` por skill), e
+ *   abrir Configurações não deve disparar N requisições. O botão é explícito e o `checked_at`
+ *   fica visível para o usuário saber a idade do que está lendo;
+ * — **skill sem origem não abre formulário aqui.** A linha manda para Skills & Ferramentas,
+ *   onde o formulário de origem já existe. Duplicá-lo seria duas implementações divergindo;
+ * — **o lote é sequencial e o Pi vai por último.** Trocar o runtime invalida o Pi resolvido e
+ *   repovoa o inventário de modelos; no meio da fila isso pegaria as skills seguintes.
  */
-function PiRuntimeUpdateSection(): JSX.Element {
-  const { refreshModels } = useApp();
-  const [info, setInfo] = useState<PiRuntimeUpdateInfo | null>(null);
-  const [phase, setPhase] = useState<'idle' | 'checking' | 'updating' | 'reverting'>('idle');
+function UpdatesSection(): JSX.Element {
+  const { refreshModels, updateSkill, setView } = useApp();
+  const [report, setReport] = useState<ResourceUpdatesReport | null>(null);
+  const [piInfo, setPiInfo] = useState<PiRuntimeUpdateInfo | null>(null);
+  const [phase, setPhase] = useState<'idle' | 'checking' | 'applying' | 'reverting'>('idle');
   const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState<string | null>(null);
+  const [outcomes, setOutcomes] = useState<Record<string, ApplyOutcome>>({});
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const cancelled = useRef(false);
 
   const check = async (): Promise<void> => {
     setPhase('checking');
     setError(null);
-    setDone(null);
+    setOutcomes({});
     try {
-      setInfo(await getClient().checkPiUpdate());
+      // Duas consultas em vez de uma: `activeSource`/`previousVersion` — de que o botão
+      // Reverter depende — só existem no PiRuntimeUpdateInfo. É um GET a mais por clique,
+      // preferível a enfiar campos específicos do Pi num contrato genérico de linha.
+      const [next, pi] = await Promise.all([
+        getClient().checkResourceUpdates(),
+        getClient().checkPiUpdate(),
+      ]);
+      setReport(next);
+      setPiInfo(pi);
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -890,39 +937,121 @@ function PiRuntimeUpdateSection(): JSX.Element {
     }
   };
 
-  useEffect(() => {
-    void check();
-  }, []);
+  /** Marca a linha como em dia sem re-verificar tudo (seria outra rodada de rede). */
+  const markUpToDate = (id: string, installedVersion?: string): void => {
+    setReport((r) =>
+      r
+        ? {
+            ...r,
+            entries: r.entries.map((e) =>
+              e.id === id
+                ? {
+                    ...e,
+                    status: 'up_to_date',
+                    installed_version: installedVersion ?? e.installed_version,
+                    available_version: null,
+                    detail: undefined,
+                  }
+                : e,
+            ),
+          }
+        : r,
+    );
+  };
 
-  const apply = async (): Promise<void> => {
-    if (!info?.latestVersion) return;
-    setPhase('updating');
-    setError(null);
-    setDone(null);
+  const applySkill = async (e: ResourceUpdateEntry): Promise<ApplyOutcome> => {
     try {
-      const next = await getClient().applyPiUpdate(info.latestVersion);
-      setInfo(next);
-      setDone(`Pi v${next.activeVersion} ativo — inventário de modelos atualizado.`);
+      const result = await updateSkill(e.id);
+      if (!result.ok) return { tone: 'error', text: result.error ?? 'Falha ao atualizar.' };
+      const to = result.pkg?.version ?? e.installed_version;
+      markUpToDate(e.id, to);
+      const risk = result.scan?.risk;
+      if (risk === 'medium' || risk === 'high') {
+        return {
+          tone: 'warn',
+          text: `Atualizada para ${to}, mas o conteúdo novo levantou suspeita de prompt injection (risco ${risk}). Revise em Skills & Ferramentas.`,
+        };
+      }
+      return result.changed
+        ? { tone: 'ok', text: `Atualizada: ${result.previous_version ?? e.installed_version} → ${to}.` }
+        : { tone: 'ok', text: `Já estava atualizada (${to}); nada mudou.` };
+    } catch (err) {
+      return { tone: 'error', text: (err as Error).message };
+    }
+  };
+
+  const applyPi = async (e: ResourceUpdateEntry): Promise<ApplyOutcome> => {
+    try {
+      const next = await getClient().applyPiUpdate(e.available_version);
+      setPiInfo(next);
+      markUpToDate(e.id, next.activeVersion ?? e.installed_version);
       void refreshModels();
+      return { tone: 'ok', text: `Runtime Pi v${next.activeVersion} ativo — inventário de modelos atualizado.` };
     } catch (err) {
-      setError((err as Error).message);
+      return { tone: 'error', text: (err as Error).message };
+    }
+  };
+
+  const applyOne = async (e: ResourceUpdateEntry): Promise<ApplyOutcome> => {
+    setBusyId(e.id);
+    try {
+      const outcome = e.kind === 'pi_runtime' ? await applyPi(e) : await applySkill(e);
+      setOutcomes((prev) => ({ ...prev, [e.id]: outcome }));
+      return outcome;
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const confirmSkillReplacement = (count: number): boolean =>
+    window.confirm(
+      `Atualizar ${count} recurso(s) reinstalando cada um da origem registrada.\n\n` +
+        'As pastas instaladas serão substituídas — edições feitas nelas se perdem. O estado ' +
+        '(habilitada/desabilitada) e os vínculos com assistentes e conversas são mantidos.',
+    );
+
+  const applyAll = async (): Promise<void> => {
+    const targets = (report?.entries ?? []).filter((e) => e.status === 'update_available');
+    if (targets.length === 0) return;
+    if (!confirmSkillReplacement(targets.length)) return;
+
+    // Skills primeiro, Pi por último — ver o cabeçalho desta seção.
+    const ordered = [
+      ...targets.filter((e) => e.kind === 'skill'),
+      ...targets.filter((e) => e.kind === 'pi_runtime'),
+    ];
+    cancelled.current = false;
+    setPhase('applying');
+    setError(null);
+    try {
+      for (const e of ordered) {
+        // Cancelar age ENTRE itens: a troca de pasta do update é atômica e interrompê-la
+        // no meio deixaria a instalação num estado que ninguém pediu.
+        if (cancelled.current) break;
+        await applyOne(e);
+      }
     } finally {
       setPhase('idle');
     }
   };
 
-  const revert = async (): Promise<void> => {
+  const revertPi = async (): Promise<void> => {
     setPhase('reverting');
     setError(null);
-    setDone(null);
     try {
       const next = await getClient().revertPiUpdate();
-      setInfo(next);
-      setDone(
-        next.activeSource === 'managed'
-          ? `Revertido para o Pi v${next.activeVersion}.`
-          : 'Revertido para o Pi embutido no app.',
-      );
+      setPiInfo(next);
+      markUpToDate('pi', next.activeVersion ?? undefined);
+      setOutcomes((prev) => ({
+        ...prev,
+        pi: {
+          tone: 'ok',
+          text:
+            next.activeSource === 'managed'
+              ? `Revertido para o Pi v${next.activeVersion}.`
+              : 'Revertido para o Pi embutido no app.',
+        },
+      }));
       void refreshModels();
     } catch (err) {
       setError((err as Error).message);
@@ -932,49 +1061,144 @@ function PiRuntimeUpdateSection(): JSX.Element {
   };
 
   const busy = phase !== 'idle';
-  const updateAvailable = !!info?.latestVersion && info.latestVersion !== info.activeVersion;
-  const sourceLabel =
-    info?.activeSource === 'managed' ? 'atualização instalada' : info?.activeSource === 'embedded' ? 'embutido no app' : 'pi do sistema';
+  const entries = report?.entries ?? [];
+  const pending = entries.filter((e) => e.status === 'update_available').length;
+  const piSourceLabel =
+    piInfo?.activeSource === 'managed'
+      ? 'atualização instalada'
+      : piInfo?.activeSource === 'embedded'
+        ? 'embutido no app'
+        : piInfo?.activeSource === 'system'
+          ? 'pi do sistema'
+          : null;
+
   return (
     <>
-      <p style={{ color: 'var(--faint)', fontSize: 12, marginBottom: 8 }}>
-        O catálogo de modelos (inclusive de assinaturas) é fixo em cada versão do Pi. Atualizar instala a
-        versão nova em ~/.pleiades/pi-runtime, sem reinstalar o app, e dá para reverter. Sessões e
-        credenciais não são afetadas.
-      </p>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-        <span className="tag mono">
-          {info?.activeVersion ? `v${info.activeVersion}` : '—'} · {sourceLabel}
-        </span>
-        {info?.latestVersion && (
-          <span style={{ color: 'var(--faint)', fontSize: 12 }}>
-            {updateAvailable ? `disponível: v${info.latestVersion}` : 'atualizado ✓'}
-          </span>
+      <div className="card">
+        <h3 className="eyebrow" style={{ marginBottom: 8 }}>
+          Recursos verificáveis
+        </h3>
+        <p style={{ color: 'var(--faint)', fontSize: 12, marginBottom: 12 }}>
+          Verificar consulta o registro npm e os repositórios de origem das skills — só metadados,
+          nunca o conteúdo dos pacotes. Nada é verificado em segundo plano: a checagem acontece
+          quando você pede.
+        </p>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
+          <button className="btn ghost" disabled={busy} onClick={() => void check()}>
+            <RefreshCw size={15} className={phase === 'checking' ? 'spin' : ''} /> Verificar tudo
+          </button>
+          {pending > 0 && (
+            <button className="btn" disabled={busy} onClick={() => void applyAll()}>
+              <Download size={15} /> {phase === 'applying' ? 'Atualizando…' : `Atualizar todas (${pending})`}
+            </button>
+          )}
+          {phase === 'applying' && (
+            <button className="btn ghost" onClick={() => (cancelled.current = true)}>
+              Cancelar após o item atual
+            </button>
+          )}
+          {report && (
+            <span style={{ color: 'var(--faint)', fontSize: 12 }}>
+              verificado em {new Date(report.checked_at).toLocaleString('pt-BR')}
+            </span>
+          )}
+          {error && <span style={{ color: 'var(--red-ink)', fontSize: 12 }}>{error}</span>}
+        </div>
+
+        {!report && phase !== 'checking' && (
+          <p style={{ color: 'var(--faint)', fontSize: 12 }}>
+            Nenhuma verificação nesta sessão ainda.
+          </p>
         )}
+
+        {entries.map((e) => {
+          const outcome = outcomes[e.id];
+          const isPi = e.kind === 'pi_runtime';
+          const versions =
+            e.status === 'update_available' && e.available_version
+              ? `${e.installed_version} → ${e.available_version}`
+              : e.installed_version;
+          return (
+            <div className="set-row" key={e.id}>
+              <div className="sr-info">
+                <b>{e.name}</b>
+                <p>
+                  <span className="mono">{versions}</span>
+                  {isPi && piSourceLabel ? ` · ${piSourceLabel}` : ''}
+                  {e.source ? ` · ${e.source.kind}` : ''}
+                  {e.detail ? ` — ${e.detail}` : ''}
+                </p>
+                {outcome && (
+                  <p style={{ color: OUTCOME_COLOR[outcome.tone] }}>{outcome.text}</p>
+                )}
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <span className="tag" style={UPDATE_STATUS_STYLE[e.status]}>
+                  {UPDATE_STATUS_LABEL[e.status]}
+                </span>
+                {e.status === 'update_available' && (
+                  <button
+                    className="btn ghost"
+                    disabled={busy || busyId === e.id}
+                    onClick={() => {
+                      if (!confirmSkillReplacement(1)) return;
+                      void applyOne(e);
+                    }}
+                  >
+                    {busyId === e.id ? (
+                      <RefreshCw size={15} className="spin" />
+                    ) : (
+                      <Download size={15} />
+                    )}
+                    {busyId === e.id ? 'Atualizando…' : 'Atualizar'}
+                  </button>
+                )}
+                {e.status === 'no_source' && (
+                  <button className="btn ghost" disabled={busy} onClick={() => setView('skills')}>
+                    Abrir em Skills
+                  </button>
+                )}
+                {isPi && piInfo?.activeSource === 'managed' && (
+                  <button className="btn ghost" disabled={busy} onClick={() => void revertPi()}>
+                    {phase === 'reverting'
+                      ? 'Revertendo…'
+                      : `Reverter para ${piInfo.previousVersion ? `v${piInfo.previousVersion}` : 'o Pi embutido'}`}
+                  </button>
+                )}
+              </div>
+            </div>
+          );
+        })}
       </div>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
-        <button className="btn ghost" disabled={busy} onClick={() => void check()}>
-          <RefreshCw size={15} className={phase === 'checking' ? 'spin' : ''} /> Verificar
-        </button>
-        {updateAvailable && (
-          <button className="btn" disabled={busy} onClick={() => void apply()}>
-            <Download size={15} /> {phase === 'updating' ? 'Instalando… (pode levar minutos)' : `Atualizar para v${info?.latestVersion}`}
-          </button>
-        )}
-        {info?.activeSource === 'managed' && (
-          <button className="btn ghost" disabled={busy} onClick={() => void revert()}>
-            {phase === 'reverting'
-              ? 'Revertendo…'
-              : `Reverter para ${info.previousVersion ? `v${info.previousVersion}` : 'o Pi embutido'}`}
-          </button>
-        )}
-        {error ? (
-          <span style={{ color: 'var(--red-ink)', fontSize: 12 }}>{error}</span>
-        ) : done ? (
-          <span style={{ color: 'var(--green-ink)', fontSize: 12 }}>{done}</span>
-        ) : info?.checkError ? (
-          <span style={{ color: 'var(--faint)', fontSize: 12 }}>{info.checkError}</span>
-        ) : null}
+
+      <div className="card">
+        <h3 className="eyebrow" style={{ marginBottom: 8 }}>
+          O que não é atualizado aqui
+        </h3>
+        <SetRow
+          title="Ferramentas"
+          desc="Não têm caminho de atualização: para trocar a versão, remova e instale de novo."
+          help="Remover uma ferramenta apaga também os valores de configuração e os segredos guardados no cofre — uma ferramenta configurada (como o send_email) precisa ser configurada outra vez depois de reinstalada. Atualização preservando configuração está prevista para uma fase seguinte."
+        >
+          <span className="tag">
+            <ShieldAlert size={12} /> Remover e reinstalar perde a configuração
+          </span>
+        </SetRow>
+        <SetRow
+          title="Pacotes de recursos"
+          desc="São arquivos de transporte, sem origem remota — não há versão nova a consultar."
+          help="Para receber uma versão nova de um kit, importe o pacote novo em Skills & Ferramentas → Pacotes; a tela de conflito decide item a item o que substituir."
+        >
+          <span className="tag">Importar o pacote novo</span>
+        </SetRow>
+        <SetRow
+          title="O aplicativo PLEIADES"
+          desc="Ainda não há canal de distribuição; a atualização é feita por quem instalou o app."
+          help="Quando houver distribuição, a verificação do app passa a aparecer na lista acima, junto dos demais recursos."
+        >
+          <span className="tag mono">v{__APP_VERSION__}</span>
+        </SetRow>
       </div>
     </>
   );
