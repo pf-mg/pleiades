@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildOkfCatalogBlock,
   buildOkfNavigationInstructions,
+  frontmatterScalar,
   KnowledgeBundle,
   matchBundleSourcePaths,
   normalizeRelativeFolder,
+  parseFrontmatterTags,
+  stripFrontmatter,
 } from './index';
 
 const ROOT = '/Users/perito/Casos/operacao-marola';
@@ -144,6 +148,139 @@ describe('buildOkfNavigationInstructions', () => {
     expect(text).toContain('`inicio.md`');
     expect(text).toContain('raiz do projeto');
     expect(text).not.toContain('`/inicio.md`');
+  });
+
+  it('autoriza busca literal confinada às raízes dos bundles ativos (§5.3)', () => {
+    const text = buildOkfNavigationInstructions([
+      { name: 'Legislação Ambiental', root_relative_path: 'docs/wiki' },
+      { name: 'POPs', root_relative_path: 'conhecimento/pops' },
+    ]);
+    expect(text).toContain('busca textual restrita a `docs/wiki/`, `conhecimento/pops/`');
+    // O resultado da busca é porta de entrada, não fonte: o rigor de citação do §5.1
+    // depende de o arquivo ser efetivamente aberto.
+    expect(text).toContain('PORTA DE ENTRADA, não uma fonte');
+  });
+
+  it('não restringe o escopo da busca quando a wiki é o projeto inteiro', () => {
+    const text = buildOkfNavigationInstructions([{ name: 'Claudio', root_relative_path: '' }]);
+    expect(text).toContain('use busca textual em vez de navegar');
+    expect(text).not.toContain('restrita a');
+  });
+});
+
+describe('frontmatter (compartilhado entre o leitor de wiki e o catálogo)', () => {
+  it('lê chaves de topo e devolve o corpo sem o bloco', () => {
+    const { body, fields } = stripFrontmatter('---\ntitle: "Lei do Ar"\ntags: [ar, norma]\n---\n# Lei do Ar\n');
+    expect(fields.get('title')).toBe('"Lei do Ar"');
+    expect(body).toBe('# Lei do Ar\n');
+  });
+
+  it('tira as aspas do YAML — o exemplo real do repo cita o title', () => {
+    expect(frontmatterScalar('"Conhecimento OKF em vez de RAG ingênuo"')).toBe(
+      'Conhecimento OKF em vez de RAG ingênuo',
+    );
+    expect(frontmatterScalar(undefined)).toBe('');
+  });
+
+  it('normaliza tags em lista, com ou sem colchetes e com # do Obsidian', () => {
+    expect(parseFrontmatterTags('[ar, "norma"]')).toEqual(['ar', 'norma']);
+    expect(parseFrontmatterTags('#casa, #reforma')).toEqual(['casa', 'reforma']);
+    expect(parseFrontmatterTags('a, b, c', 2)).toEqual(['a', 'b']);
+  });
+});
+
+describe('buildOkfCatalogBlock', () => {
+  const entry = (relative_path: string, title: string, description = '', tags: string[] = []) => ({
+    relative_path,
+    title,
+    description,
+    tags,
+  });
+
+  it('lista as páginas com caminho relativo ao projeto e afirma completude', () => {
+    const text = buildOkfCatalogBlock([
+      {
+        name: 'Legislação Ambiental',
+        root_relative_path: 'docs/wiki',
+        over_limit: false,
+        entries: [
+          entry('docs/wiki/index.md', 'Sumário', 'Ponto de entrada', ['okf']),
+          entry('docs/wiki/normas/lei-x.md', 'Lei X'),
+        ],
+      },
+    ]);
+    expect(text).toContain('- `docs/wiki/index.md` — Sumário — Ponto de entrada [okf]');
+    // Sem description nem tags, a linha para no título — nada de travessão órfão.
+    expect(text).toMatch(/- `docs\/wiki\/normas\/lei-x\.md` — Lei X$/m);
+    expect(text).toContain('ela não existe nessas wikis');
+    // Catálogo não é leitura: sem isso o agente responde a partir de title/description.
+    expect(text).toContain('NÃO é ter lido');
+  });
+
+  it('suprime o bundle acima do teto e AVISA, para a completude não virar mentira', () => {
+    const text = buildOkfCatalogBlock([
+      { name: 'Wiki pequena', root_relative_path: 'docs/wiki', over_limit: false, entries: [entry('docs/wiki/a.md', 'A')] },
+      { name: 'Vault gigante', root_relative_path: '', over_limit: true, entries: [] },
+    ]);
+    expect(text).toContain('- `docs/wiki/a.md` — A');
+    expect(text).toContain('Fora do catálogo por tamanho: **Vault gigante** (raiz do projeto)');
+    expect(text).toContain('não conclua nada sobre elas a partir do catálogo acima');
+  });
+
+  it('trunca descrição longa mas nunca a lista de páginas', () => {
+    const text = buildOkfCatalogBlock([
+      {
+        name: 'W',
+        root_relative_path: 'w',
+        over_limit: false,
+        entries: [entry('w/a.md', 'A', 'x'.repeat(400))],
+      },
+    ]);
+    expect(text).toContain('…');
+    expect(text).not.toContain('x'.repeat(200));
+  });
+
+  it('estourado o orçamento, derruba a coluna de descrição e mantém TODAS as páginas', () => {
+    const catalog = [
+      {
+        name: 'W',
+        root_relative_path: 'w',
+        over_limit: false,
+        entries: Array.from({ length: 30 }, (_, i) => entry(`w/p-${i}.md`, `Página ${i}`, 'd'.repeat(150), ['t'])),
+      },
+    ];
+    const full = buildOkfCatalogBlock(catalog)!;
+    expect(full).toContain('d'.repeat(150));
+
+    const tight = buildOkfCatalogBlock(catalog, full.length - 1)!;
+    expect(tight).not.toContain('ddd');
+    expect(tight).toContain('Descrições omitidas por tamanho');
+    // O invariante: nenhuma página some junto com as descrições.
+    for (let i = 0; i < 30; i++) expect(tight).toContain(`\`w/p-${i}.md\``);
+    expect(tight).toContain('[t]');
+  });
+
+  it('quando nem a lista nua cabe, o bundle inteiro sai anunciado', () => {
+    const text = buildOkfCatalogBlock(
+      [
+        {
+          name: 'W',
+          root_relative_path: 'w',
+          over_limit: false,
+          entries: Array.from({ length: 30 }, (_, i) => entry(`w/p-${i}.md`, `Página ${i}`)),
+        },
+      ],
+      600,
+    )!;
+    expect(text).not.toContain('`w/p-0.md`');
+    expect(text).toContain('Sem catálogo por tamanho: **W** (w/)');
+  });
+
+  it('sem wiki catalogável e sem wiki suprimida, não há bloco', () => {
+    expect(buildOkfCatalogBlock([])).toBeNull();
+    expect(
+      buildOkfCatalogBlock([{ name: 'Vazia', root_relative_path: 'w', over_limit: false, entries: [] }]),
+    ).toBeNull();
   });
 });
 

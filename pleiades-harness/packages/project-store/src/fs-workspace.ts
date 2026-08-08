@@ -7,7 +7,15 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { normalizeRelativeFolder, OKF_ENTRY_CANDIDATES, type WorkspaceFile } from '@pleiades/contracts';
+import {
+  frontmatterScalar,
+  normalizeRelativeFolder,
+  OKF_ENTRY_CANDIDATES,
+  parseFrontmatterTags,
+  stripFrontmatter,
+  type OkfCatalogEntry,
+  type WorkspaceFile,
+} from '@pleiades/contracts';
 
 const IGNORE = new Set(['.git', 'node_modules', '.DS_Store', 'dist', 'out', '.vite', '.next', '__pycache__', '.venv']);
 const MAX_ENTRIES = 4000;
@@ -247,6 +255,100 @@ export function inspectKnowledgeDir(
   walk(dir, 0);
 
   return { ok: true, entry_file: entryFile, doc_count: count };
+}
+
+/**
+ * Teto de páginas do catálogo (§5.2). É um pré-filtro barato — evita ler o topo de
+ * milhares de arquivos de um vault grande; quem decide de fato o que cabe no prompt é o
+ * orçamento em caracteres de `buildOkfCatalogBlock`, porque o custo por página varia
+ * demais com o tamanho da `description`. Acima do teto o catálogo do bundle é suprimido
+ * inteiro — ver `OkfBundleCatalog.over_limit` para por que não se trunca.
+ */
+const MAX_CATALOG_ENTRIES = 400;
+/** Frontmatter e primeiro heading vivem no topo; ler o arquivo inteiro seria desperdício. */
+const CATALOG_HEAD_BYTES = 4096;
+const CATALOG_HEADING_RE = /^#[ \t]+(.+)$/m;
+
+/** Lê só o começo de um arquivo de texto (o resto não interessa ao catálogo). */
+function readHead(abs: string, bytes: number): string {
+  let fd: number | null = null;
+  try {
+    fd = fs.openSync(abs, 'r');
+    const buf = Buffer.alloc(bytes);
+    const read = fs.readSync(fd, buf, 0, bytes, 0);
+    return buf.subarray(0, read).toString('utf8');
+  } catch {
+    return '';
+  } finally {
+    if (fd !== null) {
+      try {
+        fs.closeSync(fd);
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+}
+
+/**
+ * Catálogo de frontmatter de uma wiki (F3 §5.2): para cada página `.md`, `title`,
+ * `description` e `tags`. É o mesmo material que o §7 mandaria para o embedder, usado
+ * direto no prompt — sem vetor, sem índice, sem reindexação.
+ *
+ * Os caminhos saem relativos à raiz do **projeto** (não à do bundle), para casar com a
+ * convenção de citação do bloco 📚 e com o que o agente precisa passar para `read`.
+ */
+export function readKnowledgeCatalog(
+  root: string,
+  relativeFolder: string,
+  limit: number = MAX_CATALOG_ENTRIES,
+): { entries: OkfCatalogEntry[]; over_limit: boolean } {
+  const base = resolveRoot(root);
+  const rel = normalizeRelativeFolder(relativeFolder);
+  const dir = path.resolve(base, rel || '.');
+  if (dir !== base && !dir.startsWith(base + path.sep)) return { entries: [], over_limit: false };
+
+  const paths: string[] = [];
+  let overLimit = false;
+  const walk = (d: string, depth: number): void => {
+    if (overLimit || depth > MAX_DEPTH) return;
+    let dirEntries: fs.Dirent[];
+    try {
+      dirEntries = fs.readdirSync(d, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of dirEntries) {
+      if (overLimit) return;
+      if (IGNORE.has(e.name) || e.name.startsWith('.')) continue;
+      if (e.isDirectory()) walk(path.join(d, e.name), depth + 1);
+      else if (e.isFile() && e.name.toLowerCase().endsWith('.md')) {
+        // Passar do teto encerra a varredura: o catálogo já não vai ser emitido, e
+        // continuar andando na árvore só gastaria IO.
+        if (paths.length >= limit) {
+          overLimit = true;
+          return;
+        }
+        paths.push(path.relative(base, path.join(d, e.name)).split(path.sep).join('/'));
+      }
+    }
+  };
+  walk(dir, 0);
+  if (overLimit) return { entries: [], over_limit: true };
+
+  const entries = paths.sort().map((relativePath) => {
+    const { body, fields } = stripFrontmatter(readHead(path.resolve(base, relativePath), CATALOG_HEAD_BYTES));
+    const heading = CATALOG_HEADING_RE.exec(body)?.[1]?.trim();
+    return {
+      relative_path: relativePath,
+      // Vault Obsidian raramente tem frontmatter: cair no heading e depois no nome do
+      // arquivo é o que mantém o catálogo útil fora de bundles OKF bem formados.
+      title: frontmatterScalar(fields.get('title')) || heading || path.basename(relativePath, '.md'),
+      description: frontmatterScalar(fields.get('description')),
+      tags: parseFrontmatterTags(fields.get('tags'), 6),
+    };
+  });
+  return { entries, over_limit: false };
 }
 
 /**

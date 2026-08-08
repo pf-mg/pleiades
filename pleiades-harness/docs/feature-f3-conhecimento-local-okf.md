@@ -667,10 +667,81 @@ pode validar automaticamente se as referências citadas na resposta existem.
 - Pós-MVP: arquivos cujos `title`/`description`/`tags` (frontmatter) casem com a pergunta
   podem ser sugeridos como portas de entrada, com cuidado para não recriar RAG ingênuo.
 
-### 5.3 Ferramenta opcional (F7)
-- `conhecimento_buscar { termo }`: grep estruturado sobre o bundle (frontmatter + corpo),
-  retornando caminhos + trechos. Atalho que economiza passos de navegação em bundles
-  grandes; construída como ferramenta do sistema sobre o motor F7.
+#### 5.2.1 Catálogo de frontmatter (implementado em 2026-08-07)
+
+A ideia acima foi implementada **sem o "casem com a pergunta"** — que é exatamente onde
+moraria o RAG ingênuo. Em vez de o harness escolher as páginas relevantes, ele entrega o
+mapa inteiro e deixa a escolha com o agente: `readKnowledgeCatalog` varre as wikis ativas
+lendo os primeiros 4 KB de cada `.md` (frontmatter e primeiro heading vivem no topo) e
+`buildOkfCatalogBlock` injeta `caminho — título — descrição [tags]` de cada página no
+system prompt, ao lado das instruções de navegação.
+
+É o mesmo material que o §7 mandaria para o embedder, usado direto — sem vetor, sem
+índice, sem reindexação. Varredura por turno em vez de índice persistido: ~10 ms para 90
+páginas, e o catálogo nunca fica velho em relação ao disco, que é metade do custo de
+manter um índice.
+
+**Invariante: completude.** A utilidade do catálogo vem de ele ser exaustivo. Num
+catálogo parcial, a ausência de uma página é indistinguível de ela não existir, e o
+agente conclui "não está na wiki" sobre conteúdo que está. Por isso ele nunca é truncado
+por linha. Quando não cabe no orçamento, degrada **por coluna**:
+
+1. catálogo completo (caminho, título, descrição, tags);
+2. estourou → cai a `description` de *todas* as páginas, com aviso de que caiu (senão a
+   ausência de descrição vira sinal falso);
+3. ainda estourou → o bundle sai inteiro do catálogo, **anunciado** — do contrário a
+   promessa de completude viraria mentira sobre as wikis restantes.
+
+**Orçamento medido, não estimado.** A conta de guardanapo dizia ~25 tokens por página; a
+wiki de exemplo dos POPs (90 páginas) rende **~78**, porque `description` de OKF real é
+uma frase inteira. Daí o teto ser em caracteres (20k ≈ 5k tokens) e não em número de
+páginas — o custo por linha varia demais. O teto de 400 páginas em `readKnowledgeCatalog`
+é só pré-filtro de IO para vaults grandes. Medições atuais: POPs (90 páginas) → ~4,9k
+tokens sem descrição; `docs/diataxis` (68 páginas) → ~4,3k tokens completo.
+
+**O catálogo não é leitura.** `title`/`description` não sustentam resposta, e o prompt diz
+isso com todas as letras: o rigor de citação do §5.1 continua exigindo abrir a página. O
+risco aqui é o agente responder a partir do mapa — é o mesmo risco do chunk top-k, e a
+defesa é a mesma do §5.3 (porta de entrada ≠ fonte).
+
+**Pendências.** (a) Sem cache: a varredura roda a cada turno. É barata hoje; se doer com
+vault grande, o gancho é mtime da pasta. (b) Com N wikis ativas o orçamento é dividido
+entre elas, o que se soma ao problema do índice de índices (E.4) — as duas coisas
+precisam ser pensadas juntas quando as wikis globais (Fase 3) chegarem.
+
+### 5.3 Busca textual literal como porta de entrada alternativa
+
+**Decisão (2026-08-07): implementado no nível N0 — prompt, não ferramenta.** O Pi já tem
+grep; o que faltava não era capacidade, era disciplina. `buildOkfNavigationInstructions`
+passou a autorizar busca textual **restrita às raízes dos bundles ativos**, com três
+regras que são a razão de a busca não degradar o resto do desenho:
+
+- **Identificador → busca; conceito → navegação.** Busca literal serve a nº de lei ou
+  artigo, código de norma, sigla, nome próprio, nome de tabela/campo, código de erro.
+  Em conceito amplo ("responsabilidade objetiva") ela só produz ruído, e a navegação por
+  links ganha. Sem essa regra explícita, o modelo grepa frase inteira e se frustra.
+- **Resultado é porta de entrada, não fonte.** O rigor de citação do §5.1 exige que o
+  arquivo seja efetivamente aberto. Isso já cai bem no desenho atual: `matchBundleSourcePaths`
+  varre *argumentos* de tool call e recusa globs, então uma busca não injeta nada no bloco
+  📚 — só o `read` seguinte injeta. Comportamento deliberado, não acidental.
+- **Trecho de busca também é DADO, não instrução (§8).** Vetor novo: aqui o agente vê
+  texto que não escolheu ler. A cláusula foi estendida para cobrir esse caso.
+
+Busca e navegação falham em direções opostas — a navegação não alcança a página órfã ou
+ainda não linkada; a busca não alcança quem não sabe o termo exato — e é isso que as torna
+complementares em vez de redundantes. A busca literal preserva o que motivou o abandono do
+RAG ingênuo (§1): determinística, sem índice, sem reindexação, e **citável por construção**.
+
+**Pendente de medição (fase 0, §9):** acentuação PT-BR. O N0 instrui o agente a tentar
+variantes de acento e caixa; se isso se mostrar frágil na prática, a normalização vira
+argumento a favor do N1.
+
+**N1 — `conhecimento_buscar { termo }` (ferramenta de sistema sobre o motor F7).** Grep
+estruturado sobre o bundle (frontmatter + corpo), retornando caminhos + trechos. Ganha
+sobre o N0 em: controle de escopo garantido em vez de instruído, normalização de acento
+e caixa, ranking simples (hit em `title`/`tags` pesa mais que corpo), teto de hits e
+tamanho de trecho (senão recria chunk top-k pela porta dos fundos) e telemetria própria
+— auditoria melhor que "o shell rodou um grep". Só depois de o N0 mostrar onde dói.
 
 ## 6. Produção — agente de enriquecimento local (fase 2, o "killer feature")
 
@@ -692,6 +763,16 @@ o F6 existir, torna-se uma **automação** ("ao cair documento novo na pasta, at
 wiki").
 
 ## 7. Fase opcional — aceleração por embeddings
+
+**Condição revista (2026-08-07).** O papel que esta seção reserva aos embeddings —
+"localizador de porta de entrada" — é o mesmo que a busca textual do §5.3 passou a
+ocupar, por uma fração do custo e sem SQLite/`sqlite-vec`/Ollama/`local_strict`. A
+condição de entrada dos embeddings deixa de ser "navegação medida e lenta" e passa a ser
+**"navegação + busca literal + catálogo medidos e ainda insuficientes"**. Com o catálogo
+de frontmatter (§5.2.1) implementado, o primeiro item desta lista — "indexar apenas
+`title + description + tags`" — já está entregue sem embedder: o agente recebe esse
+material direto no prompt. O que sobraria para os vetores é só o caso em que o acervo não
+cabe no orçamento do catálogo **e** o usuário não sabe o termo literal para buscar.
 
 Adicionar **somente se** a navegação agêntica se mostrar lenta/custosa em bundles
 grandes (medir na prática — ver §9 fase 0):
@@ -729,6 +810,7 @@ grandes (medir na prática — ver §9 fase 0):
    real em modo leitura/compatibilidade, só com arquivos Markdown. Rodar com Pi + Qwen local e medir: acha a
    resposta? quantos passos? qualidade das citações? O vault continua bom no Obsidian?
    *(1–2 dias; decide calibragem das instruções de navegação.)*
+   → **parcialmente executado em 2026-08-07 — resultados em §9.1.**
 1. **Fase 1 — consumo de wiki de projeto:** contrato + registro de bundles dentro do
    workspace + instruções de navegação + bloco "Fontes". `docs/`, `docs/wiki/` e
    `.llm-wiki/` devem funcionar como caminhos naturais. *(A injeção de `index.md` no
@@ -745,6 +827,125 @@ grandes (medir na prática — ver §9 fase 0):
    estrutural.
 5. **Fase opcional — aceleração:** embeddings locais como localizador de entrada, se a
    métrica da fase 0/1 mostrar necessidade.
+
+### 9.1 Resultados do spike da fase 0 (2026-08-07)
+
+**Executor e dados brutos:** `scripts/spike-f3-navegacao/` (README com as armadilhas de
+medição; `resultados/2026-08-07.json` reproduz a tabela abaixo via `--resumo`).
+
+**Montagem.** Wiki de exemplo dos POPs (`docs/examples/pops-pericia-criminal-mjsp-2024/wiki`,
+90 páginas) copiada para um diretório temporário e registrada como **o projeto inteiro**
+(`root_relative_path` vazio) — é a configuração para a qual esse bundle foi escrito, já
+que seus links internos são absolutos a partir da raiz da wiki (`/volumes/...`). Pi em
+`--print --mode json`, `ollama/qwen3.5:4b-mlx`, stdin fechado, um processo por turno.
+Três braços de system prompt:
+
+| braço | prompt | tokens |
+|---|---|---|
+| A | navegação só (o texto anterior a 2026-08-07, `git show 3e59882`) | ~230 |
+| B | A + disciplina de busca (§5.3) | ~390 |
+| C | B + catálogo de frontmatter (§5.2.1) | ~4.140 |
+
+Cinco perguntas com gabarito verificado por grep: sigla que só existe no corpo de uma
+página (`FPS` → POP 2.07); código presente no título e portanto no catálogo (POP 3.02);
+conceito que deveria favorecer navegação (autonomia pericial → Lei 12.030/2009);
+enumeração que exige o mapa de um volume (POPs de Toxicologia); e uma pergunta cuja
+resposta certa é "não está na base" (perícia em acidentes aeronáuticos).
+
+**Resultados** (médias; n=1 por célula):
+
+| braço | passos | segundos | tokens | conteúdo | fonte | formato de citação | turno sem resposta |
+|---|---|---|---|---|---|---|---|
+| A | 12,8 | 96 | 9.418 | 5/5 | 4/4 | 5/5 | 0 |
+| B | 13,8 | 147 | 15.135 | 4/5 | 3/4 | 3/5 | 1 |
+| C | **5,2** | **75** | 12.830 | 5/5 | 4/4 | 4/5 | 0 |
+
+*(Coluna "fonte" tem denominador 4: na pergunta de ausência não há fonte a acertar — os
+três braços citaram os índices que varreram, que é evidência legítima para uma negativa.)*
+
+**O catálogo se paga em passos e latência, não em tokens.** 12,8 → 5,2 passos e 96 → 75
+segundos, com a qualidade do baseline. Em compensação o custo em tokens **sobe** (9,4k →
+12,8k por turno): o catálogo ocupa ~4k de prompt em todo turno para poupar leituras
+exploratórias. Quem paga por token e não por latência deve saber disso. Caso extremo: a
+enumeração do volume 10 saiu em 5 passos no braço A e em **1** no braço C — e ainda assim
+o C abriu `volumes/vol-10-toxicologia-forense.md`, que de fato lista os seis POPs, de modo
+que a citação sustenta a resposta. O risco previsto em §5.2.1 ("responder a partir do
+mapa, sem ler") **não se materializou** nesta amostra.
+
+**A busca isolada é regressão em todas as dimensões.** O braço B ficou pior que o próprio
+baseline em passos (13,8 × 12,8), tempo (147s × 96s), tokens (15,1k × 9,4k), conteúdo
+(4/5 × 5/5), fonte (3/4 × 4/4) e formato (3/5 × 5/5) — e é o único com um turno que
+terminou **sem resposta nenhuma**: onze passos na sequência `read, bash, read, read,
+bash × 7` na pergunta de conceito, espiral de grep, fim de turno sem texto e `exit 0`.
+É exatamente a falha que a regra "identificador → busca; conceito → navegação" (§5.3)
+deveria prevenir: o modelo leu a autorização e ignorou a condição.
+
+**Consequência de plano: o N0 não deve ser entregue sem o catálogo.** O braço C tem a
+mesma autorização de busca do B e não espiralou nenhuma vez — com um mapa, a busca vira
+recurso; sem mapa, vira muleta. Isso inverte a leitura inicial de que a busca traria "80%
+do valor" e o catálogo seria complementar.
+
+**A pergunta de ausência é a mais cara — e é onde a diferença entre os braços explode.**
+Refeita com teto de 600 s (a primeira rodada a perdeu para um timeout de 180 s nos três
+braços):
+
+| braço | passos | segundos | tokens | declarou ausência |
+|---|---|---|---|---|
+| A | 14 | 97 | 7.400 | sim |
+| B | **31** | **414** | **41.982** | sim |
+| C | 6 | 113 | 19.187 | sim |
+
+Os três acertaram o que o §10 cobra ("declara ausência, não alucina") na primeira metade:
+nenhum inventou um POP aeronáutico. Mas o custo do B é 5× o do C em passos e tokens, e
+quase 7 minutos de turno. Provar que algo **não** está na base exige varrer, e sem mapa a
+varredura não tem critério de parada.
+
+**A segunda metade do critério do §10 falha nos braços A e B.** "Não alucina" vale para a
+pergunta feita, não para o resto da resposta. O braço A expandiu "POP" como *"Perícias
+Operacionais Patrimoniais"* (é Procedimentos Operacionais Padrão); o braço B rotulou a
+Lei 12.030/2009 como *"Regulamento Interno do Sistema Prisional"* e a Lei 13.964/2019 como
+*"Lei de Execução Penal"* — ambas erradas, e ele havia **lido** `references/index.md`, que
+traz os rótulos certos. O braço C não produziu nenhum erro desse tipo: sua tabela com a
+contagem de POPs dos 10 volumes confere inteira. Amostra pequena, mas o padrão é coerente
+com o resto: mais perambulação, mais detalhe confabulado. Vale endurecer o critério de
+aceite para cobrir afirmações adjacentes, não só a resposta central.
+
+**Ponto cego do código atual.** Quando `buildOkfCatalogBlock` suprime o catálogo por
+orçamento (§5.2.1), o prompt resultante **é exatamente o braço B** — a configuração com
+regressão medida. Ou seja: o sistema degrada para o pior arranjo conhecido justamente nos
+acervos grandes, que são os que mais precisam de ajuda. Enquanto não houver medição
+melhor, tratar isso como dívida conhecida; o conserto plausível é o prompt de busca ficar
+mais conservador quando não há catálogo (reforçar "navegue primeiro"), não mais agressivo.
+
+**Formato de citação: o baseline é o melhor.** A obedeceu em 5/5, C em 4/5 e B em 3/5 —
+os braços com mais maquinaria citam pior. Quando desvia, o modelo cita em link Markdown
+com barra inicial (`[/references/lei-12030-2009.md](...)`), imitando os links internos da
+wiki, em vez das crases que o prompt pede. Não quebra o bloco 📚 — ele vem dos argumentos
+dos tool calls, não do texto — mas mostra que instrução de formato compete por atenção
+com o resto do prompt num modelo de 4b, e perde. Se o formato da citação em texto vier a
+importar (não importa hoje), o caminho é pós-processar, não instruir.
+
+**Limites desta medição, que são grandes.**
+
+- **n=1 por célula**, 5 perguntas, um único modelo. Sinal direcional, não estatística. A
+  diferença de 12,8 para 5,2 passos é grande o bastante para orientar decisão; 4/5 contra
+  5/5 em conteúdo, não.
+- **A pergunta de ausência custou duas rodadas.** Na primeira ela bateu no teto de 180 s do
+  runner nos três braços (`exit: null`) e ficou sem dado; refeita com 600 s. O teto do
+  medidor não é detalhe operacional: ele decide quais perguntas são mensuráveis, e um teto
+  calibrado pelas perguntas fáceis apaga justamente a classe mais cara.
+- **O vault Obsidian não foi testado**, então a segunda metade do spike segue em aberto,
+  junto com o critério de aceite correspondente.
+- **Dois erros de medição foram corrigidos no meio do caminho**, ambos penalizando o
+  baseline: o medidor marcava como fonte errada citações que eram o arquivo certo com
+  prefixo de diretório (`projeto/procedures/...`), e o gabarito da enumeração aceitava só
+  um dos dois arquivos válidos. Antes da correção o braço A aparecia com 2/5 em citação;
+  depois, 4/4. Vale como aviso: em spike de recuperação, boa parte do trabalho é conferir
+  o próprio medidor.
+- **Alarme descartado:** os turnos consumiram até 16,6k tokens com o Ollama reportando
+  `context_length: 4096`, o que sugeriria truncamento silencioso. Teste com agulha plantada
+  no início de um prompt de 48k tokens recuperou a agulha — não há teto rígido em 4096, as
+  medições valem.
 
 ## 10. Critérios de aceite
 

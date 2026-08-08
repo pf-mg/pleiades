@@ -60,6 +60,7 @@ import {
   KnowledgeBundle,
   knowledgeRootLabel,
   OKF_ENTRY_CANDIDATES,
+  buildOkfCatalogBlock,
   buildOkfNavigationInstructions,
   matchBundleSourcePaths,
   normalizeRelativeFolder,
@@ -113,6 +114,7 @@ import {
   inspectKnowledgeDir,
   listWorkspaceFiles,
   listFolderFileNames,
+  readKnowledgeCatalog,
   resolveRoot,
   searchWorkspaceFiles,
   readMention,
@@ -937,6 +939,19 @@ export function createRealBackend(): Backend {
     const activeBundles = project
       ? store.listKnowledgeBundles(project.project_id).filter((b) => b.default_active)
       : [];
+    // F3 §5.2 — catálogo de frontmatter das wikis ativas. Varredura por turno em vez de
+    // índice persistido: são leituras de 4 KB por página, com teto, e assim o catálogo
+    // nunca fica velho em relação ao disco (que é metade do custo de um índice).
+    // Falha de IO aqui não pode derrubar o turno: sem catálogo, navegação e busca seguem.
+    const bundleCatalogs = project
+      ? activeBundles.map((b) => {
+          try {
+            return { name: b.name, root_relative_path: b.root_relative_path, ...readKnowledgeCatalog(project.root_path, b.root_relative_path) };
+          } catch {
+            return { name: b.name, root_relative_path: b.root_relative_path, entries: [], over_limit: false };
+          }
+        })
+      : [];
     const hasAttachments = input.mentions.some((m) => m.attach);
     // F4 (revisão de UX, jul/2026) — se as ferramentas de análise entram no turno (projeto com
     // dados, ad-hoc) mas a persona ativa não é uma das personas de sistema (que já embutem
@@ -963,6 +978,7 @@ export function createRealBackend(): Backend {
       // D6 — também quando uma conversa avulsa roda com ferramentas (ex.: rede) no turno.
       hasAttachments || project || standaloneTools.length > 0 ? PI_UNTRUSTED_CONTENT_INSTRUCTION : null,
       activeBundles.length > 0 ? buildOkfNavigationInstructions(activeBundles) : null,
+      activeBundles.length > 0 ? buildOkfCatalogBlock(bundleCatalogs) : null,
       handoff ? `Resumo de transição da conversa anterior:\n\n${handoff}` : null,
       persona?.system_prompt ?? null,
       needsDataGuidance ? DATA_ANALYSIS_GUIDANCE : null,
