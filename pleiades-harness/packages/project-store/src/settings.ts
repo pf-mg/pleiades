@@ -101,14 +101,22 @@ export const DEFAULT_ANALYSIS_TIMEOUT_SECONDS = 30;
 export const MIN_ANALYSIS_TIMEOUT_SECONDS = 5;
 export const MAX_ANALYSIS_TIMEOUT_SECONDS = 300;
 
-function file(): string {
-  return path.join(dataDir(), 'settings.json');
+/**
+ * `base` permite ao chamador FIXAR a raiz de dados em vez de resolvê-la de novo.
+ *
+ * `dataDir()` deriva de `$HOME`/env a cada chamada. Quem tem vida longa — o `JsonStore` —
+ * resolve a raiz uma vez na construção e a repassa: sem isso, uma troca de `$HOME` no meio
+ * da vida faz a instância ler e ESCREVER no `~/.pleiades` real. Foi assim que uma rodada de
+ * testes gravou `activeWorkspaceId` no `settings.json` do usuário.
+ */
+function file(base = dataDir()): string {
+  return path.join(base, 'settings.json');
 }
 
-export function loadSettings(): HarnessSettings {
+export function loadSettings(base = dataDir()): HarnessSettings {
   let onDisk: HarnessSettings = {};
   try {
-    onDisk = JSON.parse(fs.readFileSync(file(), 'utf8')) as HarnessSettings;
+    onDisk = JSON.parse(fs.readFileSync(file(base), 'utf8')) as HarnessSettings;
   } catch {
     /* first run */
   }
@@ -235,16 +243,15 @@ export function deleteSettingsKeys(keys: (keyof HarnessSettings)[]): HarnessSett
   return current;
 }
 
-export function saveSettings(patch: Partial<HarnessSettings>): HarnessSettings {
-  const dir = dataDir();
-  fs.mkdirSync(dir, { recursive: true });
+export function saveSettings(patch: Partial<HarnessSettings>, base = dataDir()): HarnessSettings {
+  fs.mkdirSync(base, { recursive: true });
   let current: HarnessSettings = {};
   try {
-    current = JSON.parse(fs.readFileSync(file(), 'utf8')) as HarnessSettings;
+    current = JSON.parse(fs.readFileSync(file(base), 'utf8')) as HarnessSettings;
   } catch {
     /* none */
   }
   const next = { ...current, ...patch };
-  fs.writeFileSync(file(), JSON.stringify(next, null, 2), 'utf8');
+  fs.writeFileSync(file(base), JSON.stringify(next, null, 2), 'utf8');
   return next;
 }

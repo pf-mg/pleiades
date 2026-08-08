@@ -58,11 +58,15 @@ import {
   type SendMessageInput,
   type Session,
   type SkillPackage,
+  type ToolPackage,
   type ToolConfigStatus,
   effectiveToolConfig,
   missingToolConfig,
   type SystemStatus,
   type WorkspaceFile,
+  type Workspace,
+  type WorkspaceDeletionCheck,
+  type CreateWorkspaceInput,
   type WorkspaceFileContent,
   describeHost,
   type CertificateInfo,
@@ -614,6 +618,53 @@ export function createBackend(): Backend {
     },
     async saveProjectInstructions(projectId: string, text: string): Promise<void> {
       mockProjectInstructions.set(projectId, text);
+    },
+
+    /* ── Workspaces (F19) ─────────────────────────────────────────────────── */
+    async listWorkspaces(includeArchived = false): Promise<Workspace[]> {
+      return store.listWorkspaces(includeArchived);
+    },
+    async getActiveWorkspace(): Promise<Workspace> {
+      const id = store.activeWorkspaceId();
+      const ws = store.getWorkspace(id);
+      if (!ws) throw new Error('Workspace ativo não encontrado.');
+      return ws;
+    },
+    async setActiveWorkspace(workspaceId: string): Promise<Workspace> {
+      const ws = store.setActiveWorkspace(workspaceId);
+      store.pushAudit('workspace.activate', `Workspace "${ws.name}" ativado.`, 'info');
+      return ws;
+    },
+    async createWorkspace(input: CreateWorkspaceInput): Promise<Workspace> {
+      const { start_from, source_workspace_id, ...rest } = input;
+      if (start_from === 'duplicate') {
+        if (!source_workspace_id) throw new Error('Informe o workspace de origem para duplicar.');
+        return store.duplicateWorkspace(source_workspace_id, rest);
+      }
+      return store.createWorkspace(rest);
+    },
+    async updateWorkspace(id: string, patch: Partial<Workspace>): Promise<Workspace> {
+      return store.updateWorkspace(id, patch);
+    },
+    async setWorkspaceArchived(id: string, archived: boolean): Promise<Workspace> {
+      return store.setWorkspaceArchived(id, archived);
+    },
+    async inspectWorkspaceDeletion(id: string): Promise<WorkspaceDeletionCheck> {
+      return store.inspectWorkspaceDeletion(id);
+    },
+    async deleteWorkspace(id: string): Promise<void> {
+      store.deleteWorkspace(id);
+    },
+    async copySkillPackageToWorkspace(packageId: string, targetWorkspaceId: string): Promise<SkillPackage[]> {
+      store.copySkillPackageToWorkspace(packageId, targetWorkspaceId);
+      return store.listSkillPackages();
+    },
+    async copyToolPackageToWorkspace(packageId: string, targetWorkspaceId: string): Promise<ToolPackage[]> {
+      store.copyToolPackageToWorkspace(packageId, targetWorkspaceId);
+      return store.listToolPackages();
+    },
+    async listPackagePresence(packageId: string, kind: 'skill' | 'tool') {
+      return store.listPackagePresence(packageId, kind);
     },
 
     async listProjects(): Promise<Project[]> {

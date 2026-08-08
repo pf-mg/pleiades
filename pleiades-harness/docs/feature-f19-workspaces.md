@@ -1053,3 +1053,74 @@ carregar a capacidade de outro ambiente.
 Fase 1d (§11): operações de Workspace no `PleiadesClient` — `deleteWorkspace` com a cascata do
 §6.5 (incluindo o diretório de recursos), `createWorkspace` com `minimal`/`duplicate`,
 `inspectWorkspaceDeletion`, e a detecção de identidade entre Workspaces no import (§13.1.1).
+
+---
+
+## 17. Notas de implementação — Fase 1d (2026-08-08)
+
+Entregue: as operações de Workspace, do store até o `PleiadesClient`. Ainda sem UI.
+
+### O que foi feito
+
+| Item do §11 | Onde |
+|---|---|
+| `updateWorkspace`, `setWorkspaceArchived`, `inspectWorkspaceDeletion`, `deleteWorkspace`, `duplicateWorkspace` | `json-store.ts` |
+| Os 11 métodos do §8 no contrato, no `realBackend`, no mock e no cliente IPC | `contracts`, `realBackend.ts`, `shared/backend.ts`, `renderer/client.ts` |
+| Skills/ferramentas por Workspace também no mock (getter/setter sobre `Map`) | `packages/project-store/src/index.ts` |
+| Identidade entre Workspaces na importação de projeto (§13.1.1) | `project-bundle.ts`, `realBackend.ts` |
+| 16 testes de operações | `workspace-operations.test.ts` |
+
+### O incidente: testes escreveram no `~/.pleiades` real
+
+**O que aconteceu.** `activeWorkspaceId()` chamava `loadSettings()`, e `setActiveWorkspace()`
+chamava `saveSettings()` — as duas resolvendo `dataDir()` **na hora da chamada**. Vários testes
+apontam `$HOME` para um diretório temporário só durante a construção do store e o restauram em
+seguida (padrão que já existia, e por bom motivo: garante que o resto do teste não dependa de
+`$HOME`). Resultado: a instância lia e **gravava** no `settings.json` do usuário.
+
+**Como apareceu.** Não pelo teste que exercitava o caminho, e sim pela suíte completa: quatro
+testes passavam isolados e falhavam juntos, de forma não determinística. A causa era estado
+compartilhado — todos os arquivos de teste disputando o mesmo `settings.json` real.
+
+**Estrago e reparo.** A chave `activeWorkspaceId` foi gravada no `settings.json` do usuário e
+foi removida. O diretório `~/.pleiades/workspaces/` foi criado com quatro skills e uma
+ferramenta vindas de *fixtures* (`exemplo`, `kit-skill`, `analise-audio`,
+`pleiades-repo-*`, `converter-audio`). Nenhum recurso real do usuário foi movido ou perdido:
+as skills verdadeiras seguem na raiz legada e o `store.json` continua na versão 1 — a migração
+de verdade ainda não rodou naquela instalação.
+
+**Conserto.** `loadSettings`/`saveSettings` passaram a aceitar a raiz de dados, e o
+`JsonStore` repassa o `dataRoot` fixado na construção.
+
+**A lição, que é a mesma da Fase 1c e agora tem nome.** `dataDir()` resolve `$HOME` a cada
+chamada. Qualquer objeto de vida longa que a consulte tardiamente pode acabar num diretório
+diferente daquele em que nasceu. Na Fase 1c isso apareceu como getter de diretório; aqui, como
+acesso a settings. **Toda leitura ou escrita de disco no `JsonStore` deve derivar de
+`this.dataRoot`, nunca de `dataDir()`.** É invariante da classe, e vale conferir contra ele em
+qualquer código novo que toque disco.
+
+Vale registrar por que passou despercebido duas vezes: nenhum teste falha quando o alvo é o
+diretório *errado mas existente* — ele passa, escrevendo no lugar errado. Só a interferência
+entre arquivos de teste denunciou.
+
+### Duas decisões de desenho
+
+**`updateWorkspace` ignora `builtin`, `archived`, `workspace_id` e `created_at`.** Os dois
+primeiros têm caminhos próprios com invariantes (Default indestrutível, ativo não arquivável);
+deixá-los passar por um patch genérico contornaria as duas. Coberto por teste.
+
+**Duplicar dá identidade nova aos recursos copiados.** Reaproveitar `persona_id`/`template_id`
+ligaria as duas cópias — editar num ambiente mudaria o outro. As personas de sistema não são
+copiadas: têm `workspace_id: null` e já valem em todos.
+
+### Verificação
+
+- `npm run typecheck` limpo.
+- Suíte completa: 631 testes em 48 arquivos (eram 615 em 47).
+- Três execuções seguidas da suíte completa, para confirmar que a não-determinação sumiu.
+- `~/.pleiades/settings.json` conferido após as rodadas: sem chaves estranhas.
+
+### Próximo
+
+Fase 1e (§11): a interface — seletor na Sidebar, limpeza de estado na troca (o item de maior
+risco), aba de gerenciamento e "Copiar para…" na lista de skills/ferramentas.

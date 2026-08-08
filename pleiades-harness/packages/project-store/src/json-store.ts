@@ -38,6 +38,7 @@ import {
   type SecrecyProfile,
   type Session,
   type Workspace,
+  type WorkspaceDeletionCheck,
   WORKSPACE_DEFAULT_ID,
   workspaceSlug,
   type ImportableSkill,
@@ -251,6 +252,14 @@ function modeForProvider(provider: ModelProvider): InferenceMode {
 
 const dedupe = (values: string[]): string[] => [...new Set(values)];
 
+/** Os dois mapas de override, para operações que tratam skill e ferramenta igual. */
+function kindBuckets(state: Persisted): [Record<string, Record<string, unknown>>][] {
+  return [
+    [(state.skillOverrides ??= {}) as Record<string, Record<string, unknown>>],
+    [(state.toolOverrides ??= {}) as Record<string, Record<string, unknown>>],
+  ];
+}
+
 export class JsonStore {
   private file: string;
   /**
@@ -403,7 +412,7 @@ export class JsonStore {
    * usuário, e o seletor mostra onde ele está.
    */
   activeWorkspaceId(): string {
-    const saved = loadSettings().activeWorkspaceId;
+    const saved = loadSettings(this.dataRoot).activeWorkspaceId;
     if (!saved) return WORKSPACE_DEFAULT_ID;
     const ws = (this.state.workspaces ?? []).find((w) => w.workspace_id === saved);
     return ws && !ws.archived ? ws.workspace_id : WORKSPACE_DEFAULT_ID;
@@ -414,7 +423,7 @@ export class JsonStore {
     const ws = (this.state.workspaces ?? []).find((w) => w.workspace_id === id);
     if (!ws) throw new Error('Workspace não encontrado.');
     if (ws.archived) throw new Error('Workspace arquivado: desarquive antes de ativá-lo.');
-    saveSettings({ activeWorkspaceId: id });
+    saveSettings({ activeWorkspaceId: id }, this.dataRoot);
     return structuredClone(ws);
   }
 
@@ -422,15 +431,136 @@ export class JsonStore {
    * Cria um Workspace. A composição do `start_from` (mínimo vs. duplicar) é da Fase 1c —
    * aqui nasce apenas o registro, que é o que o filtro precisa para existir e ser testado.
    */
+  updateWorkspace(id: string, patch: Partial<Workspace>): Workspace {
+    const ws = (this.state.workspaces ?? []).find((w) => w.workspace_id === id);
+    if (!ws) throw new Error('Workspace não encontrado.');
+    // Identidade, `builtin` e `archived` não vêm por patch: o primeiro quebraria referências,
+    // e os outros dois têm caminhos próprios com invariantes (ver `setWorkspaceArchived`).
+    const { workspace_id: _id, builtin: _b, archived: _a, created_at: _c, ...allowed } = patch;
+    if (allowed.name !== undefined) {
+      if (!allowed.name.trim()) throw new Error('Informe um nome para o workspace.');
+      ws.slug = this.uniqueWorkspaceSlug(allowed.name, id);
+    }
+    Object.assign(ws, allowed, { updated_at: iso() });
+    this.persist();
+    return structuredClone(ws);
+  }
+
+  /**
+   * Arquivar é reversível e não destrói nada (§30.1 da arquitetura): o Workspace sai do
+   * seletor e suas rotinas não disparam, mas todo o conteúdo permanece.
+   */
+  setWorkspaceArchived(id: string, archived: boolean): Workspace {
+    const ws = (this.state.workspaces ?? []).find((w) => w.workspace_id === id);
+    if (!ws) throw new Error('Workspace não encontrado.');
+    if (ws.builtin && archived) throw new Error('O workspace Default não pode ser arquivado.');
+    // Arquivar o ativo deixaria o app num ambiente que ele mesmo esconde: a troca vem antes.
+    if (archived && id === this.activeWorkspaceId()) {
+      throw new Error('Este workspace está ativo: troque de workspace antes de arquivá-lo.');
+    }
+    ws.archived = archived;
+    ws.updated_at = iso();
+    this.pushAudit(
+      archived ? 'workspace.archive' : 'workspace.unarchive',
+      `Workspace "${ws.name}" ${archived ? 'arquivado' : 'desarquivado'}.`,
+      'notice',
+    );
+    this.persist();
+    return structuredClone(ws);
+  }
+
+  /**
+   * Vistoria da exclusão — **não escreve nada** (§9.4). Mesma disciplina de
+   * `inspectProjectMove` e do preview de pacote: o usuário vê o estrago antes de autorizá-lo,
+   * com números concretos e a lista do que NÃO será tocado.
+   */
+  inspectWorkspaceDeletion(id: string): WorkspaceDeletionCheck {
+    const ws = (this.state.workspaces ?? []).find((w) => w.workspace_id === id);
+    if (!ws) throw new Error('Workspace não encontrado.');
+
+    const projects = this.state.projects.filter((p) => p.workspace_id === id);
+    const projectIds = new Set(projects.map((p) => p.project_id));
+    const countDirs = (root: string): number => {
+      try {
+        return fs.readdirSync(root, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith('.')).length;
+      } catch {
+        return 0;
+      }
+    };
+    return {
+      workspace_id: id,
+      name: ws.name,
+      projects: projects.length,
+      sessions: this.state.sessions.filter((x) => x.workspace_id === id).length,
+      routines: (this.state.routines ?? []).filter((r) => projectIds.has(r.project_id)).length,
+      batch_runs: (this.state.batchRuns ?? []).filter((r) => projectIds.has(r.project_id)).length,
+      skill_packages: countDirs(embeddedPiSkillsDir(id, this.dataRoot)),
+      tool_packages: countDirs(embeddedPiToolsDir(id, this.dataRoot)),
+      // O que o diálogo precisa afirmar que sobrevive: a pasta do projeto é do usuário.
+      untouched_root_paths: projects.map((p) => p.root_path),
+    };
+  }
+
+  /**
+   * Exclusão em cascata (§6.5). Estende a de `deleteProject` um nível acima.
+   *
+   * NÃO cascateia a auditoria: a trilha sobrevive ao que ela audita — mesma regra do
+   * `deleteProject`, e o próprio `workspace.delete` faz parte dela. Também não toca nas
+   * pastas de projeto no disco (são do usuário) nem nos recursos de outros Workspaces.
+   */
+  deleteWorkspace(id: string): void {
+    const ws = (this.state.workspaces ?? []).find((w) => w.workspace_id === id);
+    if (!ws) throw new Error('Workspace não encontrado.');
+    if (ws.builtin) throw new Error('O workspace Default não pode ser excluído.');
+    if (id === this.activeWorkspaceId()) {
+      throw new Error('Este workspace está ativo: troque de workspace antes de excluí-lo.');
+    }
+
+    const projectIds = new Set(this.state.projects.filter((p) => p.workspace_id === id).map((p) => p.project_id));
+    for (const session of this.state.sessions.filter((x) => x.workspace_id === id)) {
+      delete this.state.messages[session.session_id];
+    }
+    this.state.sessions = this.state.sessions.filter((x) => x.workspace_id !== id);
+    this.state.projects = this.state.projects.filter((p) => p.workspace_id !== id);
+    this.state.personas = (this.state.personas ?? []).filter((p) => p.workspace_id !== id);
+    this.state.promptTemplates = (this.state.promptTemplates ?? []).filter((t) => t.workspace_id !== id);
+    // `project_id` da wiki é anulável (wiki global, F3): sem projeto, não é deste Workspace.
+    this.state.knowledgeBundles = (this.state.knowledgeBundles ?? []).filter(
+      (b) => !(b.project_id && projectIds.has(b.project_id)),
+    );
+    this.state.dataSources = (this.state.dataSources ?? []).filter((d) => !projectIds.has(d.project_id));
+    this.state.routines = (this.state.routines ?? []).filter((r) => !projectIds.has(r.project_id));
+    for (const run of this.state.batchRuns ?? []) {
+      if (projectIds.has(run.project_id)) delete this.state.batchRunItems?.[run.run_id];
+    }
+    this.state.batchRuns = (this.state.batchRuns ?? []).filter((r) => !projectIds.has(r.project_id));
+
+    // Skills e ferramentas do ambiente somem de verdade — é o outro lado da instalação
+    // física do §7.1, e por isso a vistoria conta os pacotes antes de perguntar.
+    fs.rmSync(workspaceResourcesDir(id, this.dataRoot), { recursive: true, force: true });
+    delete (this.state.skillOverrides ?? {})[id];
+    delete (this.state.toolOverrides ?? {})[id];
+
+    this.state.workspaces = (this.state.workspaces ?? []).filter((w) => w.workspace_id !== id);
+    this.pushAudit('workspace.delete', `Workspace "${ws.name}" excluído.`, 'notice');
+    this.persist();
+  }
+
+  private uniqueWorkspaceSlug(name: string, exceptId?: string): string {
+    const list = this.state.workspaces ?? [];
+    const base = workspaceSlug(name);
+    let slug = base;
+    for (let n = 2; list.some((w) => w.slug === slug && w.workspace_id !== exceptId); n++) slug = `${base}-${n}`;
+    return slug;
+  }
+
   createWorkspace(input: { name: string; description?: string; icon?: string; color?: string }): Workspace {
+    if (!input.name.trim()) throw new Error('Informe um nome para o workspace.');
     const now = iso();
     const list = (this.state.workspaces ??= []);
-    const base = workspaceSlug(input.name);
-    let slug = base;
-    for (let n = 2; list.some((w) => w.slug === slug); n++) slug = `${base}-${n}`;
     const ws: Workspace = {
       workspace_id: uid('ws'),
-      slug,
+      slug: this.uniqueWorkspaceSlug(input.name),
       name: input.name,
       description: input.description ?? '',
       icon: input.icon ?? '🗂',
@@ -445,6 +575,73 @@ export class JsonStore {
     this.pushAudit('workspace.create', `Workspace "${ws.name}" criado.`, 'notice');
     this.persist();
     return structuredClone(ws);
+  }
+
+  /**
+   * Composição do §29.2 — copia CONFIGURAÇÃO e RECURSOS LOCAIS da origem, e não seus
+   * projetos, conversas, arquivos, memória ou auditoria. Duplicar um ambiente é reaproveitar
+   * o ferramental; o trabalho feito nele pertence a onde foi feito.
+   *
+   * `minimal` não precisa de código: um Workspace recém-criado já é o piso funcional (§29.1)
+   * — personas de sistema (que valem em todos) e os padrões da instalação.
+   */
+  duplicateWorkspace(sourceId: string, input: { name: string; description?: string; icon?: string; color?: string }): Workspace {
+    const source = (this.state.workspaces ?? []).find((w) => w.workspace_id === sourceId);
+    if (!source) throw new Error('Workspace de origem não encontrado.');
+
+    const created = this.createWorkspace({
+      icon: source.icon,
+      color: source.color,
+      ...input,
+    });
+    created.active_persona_id = source.active_persona_id;
+
+    // Recursos locais: personas e prompts do usuário (as de sistema têm workspace nulo e já
+    // valem em todos — copiá-las criaria duplicatas sem dono).
+    for (const persona of this.state.personas ?? []) {
+      if (persona.workspace_id !== sourceId) continue;
+      (this.state.personas ??= []).push({
+        ...structuredClone(persona),
+        persona_id: uid('psn'),
+        workspace_id: created.workspace_id,
+      });
+    }
+    for (const template of this.state.promptTemplates ?? []) {
+      if (template.workspace_id !== sourceId) continue;
+      (this.state.promptTemplates ??= []).push({
+        ...structuredClone(template),
+        template_id: uid('tpl'),
+        workspace_id: created.workspace_id,
+        usage_count: 0,
+      });
+    }
+
+    // Skills e ferramentas: cópia física, que é o que a instalação por Workspace exige (§7.1).
+    for (const kind of ['skills', 'tools'] as const) {
+      const from =
+        kind === 'skills'
+          ? embeddedPiSkillsDir(sourceId, this.dataRoot)
+          : embeddedPiToolsDir(sourceId, this.dataRoot);
+      const to =
+        kind === 'skills'
+          ? embeddedPiSkillsDir(created.workspace_id, this.dataRoot)
+          : embeddedPiToolsDir(created.workspace_id, this.dataRoot);
+      try {
+        fs.cpSync(from, to, { recursive: true });
+      } catch {
+        /* origem sem recursos daquele tipo */
+      }
+    }
+    const bucket = kindBuckets(this.state);
+    for (const [all] of bucket) {
+      const fromOv = all[sourceId];
+      if (fromOv) all[created.workspace_id] = structuredClone(fromOv);
+    }
+
+    const stored = (this.state.workspaces ?? []).find((w) => w.workspace_id === created.workspace_id)!;
+    stored.active_persona_id = source.active_persona_id;
+    this.persist();
+    return structuredClone(stored);
   }
 
   /* ── isolamento (F19 §6) ─────────────────────────────────────────────────────

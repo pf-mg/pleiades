@@ -3592,6 +3592,31 @@ export interface PleiadesClient {
   getProjectInstructions(projectId: string): Promise<string>;
   saveProjectInstructions(projectId: string, text: string): Promise<void>;
 
+  /* ── Workspaces (F19) ─────────────────────────────────────────────────────
+   * A superfície existente NÃO muda: os métodos abaixo são o acréscimo, e todo o resto
+   * passa a retornar filtrado pelo Workspace ativo (§31 da arquitetura). O ativo é estado
+   * ambiente do processo main — carregar `workspace_id` em ~90 assinaturas custaria a maior
+   * mudança do documento para a mesma garantia.
+   */
+  listWorkspaces(includeArchived?: boolean): Promise<Workspace[]>;
+  getActiveWorkspace(): Promise<Workspace>;
+  /** Troca o ativo. Rejeita id desconhecido ou arquivado. */
+  setActiveWorkspace(workspaceId: string): Promise<Workspace>;
+  createWorkspace(input: CreateWorkspaceInput): Promise<Workspace>;
+  updateWorkspace(id: string, patch: Partial<Workspace>): Promise<Workspace>;
+  /** Arquivar é reversível; rejeita no `Default` e no Workspace ativo. */
+  setWorkspaceArchived(id: string, archived: boolean): Promise<Workspace>;
+  /** Vistoria — não escreve nada. Alimenta o diálogo de confirmação do §9.4. */
+  inspectWorkspaceDeletion(id: string): Promise<WorkspaceDeletionCheck>;
+  /** Destrutivo. Rejeita no `Default` e no Workspace ativo. */
+  deleteWorkspace(id: string): Promise<void>;
+
+  /** F19 §7.5 — leva uma capacidade já instalada a outro ambiente, sem rebaixar ao reinstall. */
+  copySkillPackageToWorkspace(packageId: string, targetWorkspaceId: string): Promise<SkillPackage[]>;
+  copyToolPackageToWorkspace(packageId: string, targetWorkspaceId: string): Promise<ToolPackage[]>;
+  /** Em quais Workspaces a capacidade existe, e em que versão. */
+  listPackagePresence(packageId: string, kind: 'skill' | 'tool'): Promise<{ workspace_id: string; version: string }[]>;
+
   listProjects(): Promise<Project[]>;
   createProject(input: CreateProjectInput): Promise<Project>;
   updateProject(id: string, patch: Partial<Project>): Promise<Project>;
