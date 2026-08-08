@@ -395,6 +395,7 @@ export function Sidebar(): JSX.Element {
                       s={s}
                       active={s.session_id === activeSessionId}
                       onClick={() => selectSession(s.session_id)}
+                      menu={<SessionMenuButton session={s} onDelete={() => setDeletingSession(s)} />}
                     />
                   ))}
                 </div>
@@ -703,7 +704,7 @@ function ProjectMenuButton({
   );
 }
 
-/** Menu flutuante (⋮) da conversa avulsa — mesmo padrão auto-esconde do ProjectMenuButton. */
+/** Menu flutuante (⋮) da conversa (avulsa ou de projeto) — mesmo padrão auto-esconde do ProjectMenuButton. */
 function SessionMenuButton({ session, onDelete }: { session: Session; onDelete: () => void }): JSX.Element {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
