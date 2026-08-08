@@ -10,9 +10,12 @@ aqui ficam só o executor e os dados brutos.
 | A | navegação só — texto anterior a 2026-08-07 (`git show 3e59882`), congelado no script | ~230 |
 | B | A + disciplina de busca textual (§5.3) | ~390 |
 | C | B + catálogo de frontmatter (§5.2.1) — **o que o produto injeta hoje** | ~4.140 |
+| D | catálogo suprimido, aviso ANTERIOR ao conserto — congelado no script (§9.1.1) | ~450 |
+| E | catálogo suprimido, aviso atual — **o que o produto injeta em wiki grande** (§9.1.2) | ~1.100 |
 
-O braço A é congelado de propósito: se ele chamasse `buildOkfNavigationInstructions`,
-deixaria de ser baseline no dia em que a função de produção mudasse.
+Os braços A e D são congelados de propósito: se chamassem as funções de produção,
+deixariam de medir o que mediram no dia em que essas funções mudassem. C e E vêm da
+produção viva — são sempre "o que o app injeta hoje".
 
 ## Rodar
 
@@ -24,7 +27,7 @@ toca na `~/.pi` pessoal).
 npx tsx scripts/spike-f3-navegacao/spike.mts
 ```
 
-Variáveis: `SPIKE_ONLY` (prefixo do id da pergunta), `SPIKE_TIMEOUT` (ms por turno,
+Variáveis: `SPIKE_BRACOS` (padrão `A,B,C`; D e E rodam à parte), `SPIKE_ONLY` (prefixo do id da pergunta), `SPIKE_TIMEOUT` (ms por turno,
 padrão 600.000), `SPIKE_OUT`, `SPIKE_MODEL`.
 
 Reescorar um JSON já gravado, sem rodar modelo nenhum:
@@ -44,6 +47,9 @@ A     |   12.8 |       96 |   9418 |   5/5    |  4/4  |   5/5   |      0
 B     |   13.8 |      147 |  15135 |   4/5    |  3/4  |   3/5   |      1
 C     |    5.2 |       75 |  12830 |   5/5    |  4/4  |   4/5   |      0
 ```
+
+`resultados/2026-08-07-braco-d.json` — 5 turnos do braço D (§9.1.1).
+`resultados/2026-08-07-braco-e.json` — 5 turnos do braço E, pós-conserto (§9.1.2).
 
 Os turnos da pergunta de ausência (`Q4`) vieram de uma segunda passada com teto de 600 s;
 na primeira, um teto de 180 s matou os três braços e a pergunta ficou sem dado.
