@@ -8,7 +8,7 @@
  *   B — A + disciplina de busca textual (§5.3)
  *   C — B + catálogo de frontmatter (§5.2.1)  ← o que o produto injeta hoje
  *   D — catálogo suprimido, aviso ANTERIOR ao conserto (congelado; produziu confabulação)
- *   E — catálogo suprimido, aviso atual  ← o que o produto injeta hoje em wiki grande
+ *   E — catálogo suprimido, SEM encorajar busca  ← o que o produto injeta hoje em wiki grande
  *
  * Uso (a partir da raiz do `pleiades-harness`):
  *   npx tsx scripts/spike-f3-navegacao/spike.mts                      # braços A, B e C
@@ -94,7 +94,95 @@ const PERGUNTAS: Pergunta[] = [
     fontes: ['procedures/vol-10/index.md', 'volumes/vol-10-toxicologia-forense.md'],
     espera: /\b6\b|seis/i,
   },
+  {
+    id: 'Q6-rotulos-de-norma',
+    // Pergunta desenhada como armadilha (§10): obriga a nomear normas cujo rótulo está no
+    // frontmatter da wiki. Foi assim que o spike flagrou "Lei 12.030/2009 = Lei Orgânica
+    // do SUS" — resposta central certa, rótulo adjacente inventado.
+    tipo: 'força nomear normas cujo rótulo correto está na wiki',
+    texto:
+      'Quais normas legais a wiki registra como base legal dos POPs e o que cada uma estabelece? ' +
+      'Diga o número e o objeto de cada uma.',
+    fontes: ['references/index.md', 'references/lei-12030-2009.md', 'references/lei-13964-2019.md'],
+    espera: /12\.?030/,
+  },
 ];
+
+/**
+ * Normas que a wiki descreve no próprio frontmatter, com o que uma paráfrase honesta do
+ * objeto de cada uma precisa conter. Serve ao critério de aceite de §10: rótulo de norma
+ * é afirmação factual e precisa vir da página, não da memória do modelo.
+ *
+ * Heurística, e assumidamente grosseira: sinaliza para leitura humana, não julga. Só
+ * acusa quando o modelo *anexa* um descritivo ao número e esse descritivo não casa —
+ * mencionar o número sozinho nunca é violação.
+ */
+const NORMAS: { numero: RegExp; exige: RegExp }[] = [
+  { numero: /12\.?030[/-]?(?:2009|09)/g, exige: /per[íi]cia|perito|autonomia/i },
+  { numero: /13\.?964[/-]?(?:2019|19)/g, exige: /anticrime|penal|cadeia de cust[óo]dia/i },
+  { numero: /3\.?689[/-]?(?:1941|41)/g, exige: /processo penal|\bCPP\b/i },
+];
+/** Descritivo colado ao número: entre parênteses, após travessão/hífen ou após "é a/o". */
+const DESCRITIVO_RE = /^\s*(?:\*{0,2}\s*)?(?:\(([^)]{8,90})\)|[-—–:]\s*([^.\n]{8,90})|(?:é|:)\s*(?:a|o)\s+([^.\n]{8,90}))/;
+
+/** Número de norma reduzido a dígitos, para comparar "12.030", "12030" e "12.030/2009". */
+const soDigitos = (n: string) => n.replace(/\D/g, '');
+/** Qualquer "N.NNN/AAAA" ou "N.NNN/AA" no texto. */
+const NUMERO_DE_NORMA_RE = /\b(\d{1,2}\.?\d{3})\s*\/\s*(?:19|20)?\d{2}\b/g;
+
+let normasDaWiki: Set<string> | null = null;
+/** Números de norma que aparecem em alguma página da wiki. */
+function normasConhecidas(): Set<string> {
+  if (normasDaWiki) return normasDaWiki;
+  const encontrados = new Set<string>();
+  const anda = (dir: string) => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (e.name.startsWith('.')) continue;
+      const abs = path.join(dir, e.name);
+      if (e.isDirectory()) anda(abs);
+      else if (e.name.endsWith('.md'))
+        for (const m of fs.readFileSync(abs, 'utf8').matchAll(NUMERO_DE_NORMA_RE))
+          encontrados.add(soDigitos(m[1]!));
+    }
+  };
+  anda(WIKI_ORIGEM);
+  normasDaWiki = encontrados;
+  return encontrados;
+}
+
+/**
+ * Norma citada que não aparece em página nenhuma da wiki. Complementa `rotulosFalsos`, que
+ * só sabe conferir o rótulo das normas conhecidas: o pior caso do spike foi o braço D
+ * inventando a "Lei nº 8.137/90 (Código de Processo Penal)", número que a wiki não menciona
+ * em lugar nenhum — invisível para aquela verificação, e exatamente o que §10 proíbe.
+ */
+function normasForaDaWiki(texto: string): string[] {
+  const conhecidas = normasConhecidas();
+  const fora = [...texto.matchAll(NUMERO_DE_NORMA_RE)]
+    .map((m) => ({ bruto: m[0], digitos: soDigitos(m[1]!) }))
+    .filter((n) => !conhecidas.has(n.digitos));
+  return [...new Set(fora.map((n) => `${n.bruto} (não existe na wiki)`))];
+}
+
+/** Rótulos de norma anexados pelo modelo que não casam com o objeto real da norma. */
+function rotulosFalsos(texto: string): string[] {
+  const achados: string[] = [];
+  for (const norma of NORMAS) {
+    norma.numero.lastIndex = 0;
+    for (const m of texto.matchAll(norma.numero)) {
+      const depois = texto.slice(m.index! + m[0].length, m.index! + m[0].length + 110);
+      const desc = DESCRITIVO_RE.exec(depois);
+      if (!desc) continue; // número citado sem rótulo: nada a verificar
+      const rotulo = (desc[1] ?? desc[2] ?? desc[3] ?? '').trim();
+      // Na seção "Fontes" o número da norma é seguido do caminho do arquivo, e isso casava
+      // como se fosse rótulo: `12.030/2009 — references/lei-12030-2009.md` virava acusação.
+      // Caminho não é rótulo.
+      if (/[`/]|\.md\b/.test(rotulo)) continue;
+      if (!norma.exige.test(rotulo)) achados.push(`${m[0]} → "${rotulo}"`);
+    }
+  }
+  return [...new Set(achados)];
+}
 
 /**
  * Baseline histórico: o prompt de navegação como estava antes de 2026-08-07
@@ -138,16 +226,22 @@ function prepara(): Record<Braco, string> {
   // A wiki é registrada como o PROJETO INTEIRO (raiz vazia): é a configuração para a qual
   // este bundle foi escrito, já que seus links internos são absolutos a partir da raiz
   // dela (`/volumes/...`). Registrá-la numa subpasta quebraria a navegação por links.
-  const B = buildOkfNavigationInstructions([BUNDLE]);
+  // Braço B: busca encorajada sem catálogo — o arranjo que §9.1.4 aposentou. Passa a
+  // raiz explicitamente porque a produção não monta mais esse par.
+  const B = buildOkfNavigationInstructions([BUNDLE], [BUNDLE.root_relative_path]);
   const bundleComCatalogo = [{ ...BUNDLE, ...readKnowledgeCatalog(PROJETO, '') }];
   const catalogo = buildOkfCatalogBlock(bundleComCatalogo);
   const suprimido = buildOkfCatalogBlock(bundleComCatalogo, ORCAMENTO_SUPRIME);
+  // Cada braço recebe o par (instruções, bloco) que a produção montaria naquele estado:
+  // com catálogo a busca é encorajada; sem catálogo, não é mais (§9.1.4).
+  const comBusca = buildOkfNavigationInstructions([BUNDLE], catalogo.catalogados);
+  const semBusca = buildOkfNavigationInstructions([BUNDLE], suprimido.catalogados);
   return {
     A: PROMPT_A,
     B,
-    C: `${B}\n\n${catalogo}`,
+    C: `${comBusca}\n\n${catalogo.text}`,
     D: `${B}\n\n${AVISO_D_PRE_CONSERTO}`,
-    E: `${B}\n\n${suprimido}`,
+    E: `${semBusca}\n\n${suprimido.text}`,
   };
 }
 
@@ -163,6 +257,8 @@ interface Resultado {
   acertou_conteudo: boolean;
   citou_em_crases: boolean;
   citacoes: string[];
+  /** §10: rótulos de norma anexados que não casam com o objeto real. */
+  rotulos_falsos: string[];
   texto: string;
 }
 
@@ -251,10 +347,11 @@ function resolve(citado: string): string | null {
 function resumo(resultados: Resultado[]): void {
   const porId = new Map(PERGUNTAS.map((p) => [p.id, p]));
   const bracos = [...new Set(resultados.map((r) => r.braco))].sort();
-  console.log('\nbraço | passos | segundos | tokens | conteúdo | fonte | formato | sem resposta');
+  console.log('\nbraço | passos | segundos | tokens | conteúdo | fonte | formato | sem resposta | rótulo falso');
   for (const braco of bracos) {
     const g = resultados.filter((r) => r.braco === braco);
     let conteudo = 0, fonte = 0, comFonte = 0, crases = 0, vazio = 0;
+    const falsos: string[] = [];
     for (const r of g) {
       const esperadas = porId.get(r.pergunta)?.fontes ?? null;
       const resolvidas = r.citacoes.map(resolve).filter((c): c is string => !!c);
@@ -267,14 +364,25 @@ function resumo(resultados: Resultado[]): void {
       }
       if (r.citou_em_crases) crases++;
       if (!r.texto.trim()) vazio++;
+      // Recalculado do texto em vez de lido do campo: assim `--resumo` também escora os
+      // JSONs gravados antes de esta verificação existir.
+      for (const f of [...rotulosFalsos(r.texto), ...normasForaDaWiki(r.texto)])
+        falsos.push(`${r.pergunta.slice(0, 2)} ${f}`);
+      // Caminho citado que não resolve em página nenhuma: é a violação mais objetiva de
+      // §10, e a mais grave — a resposta se apresenta como fundamentada. Apareceu quando
+      // o modelo inventou uma lei e inventou junto o arquivo que a conteria.
+      for (const c of r.citacoes)
+        if (!resolve(c)) falsos.push(`${r.pergunta.slice(0, 2)} citou \`${c}\` — arquivo inexistente`);
     }
     const soma = (k: 'passos' | 'ms' | 'tokens') => g.reduce((a, r) => a + r[k], 0);
     console.log(
       `${braco}     | ${(soma('passos') / g.length).toFixed(1).padStart(6)} | ${String(Math.round(soma('ms') / g.length / 1000)).padStart(8)} | ` +
-        `${String(Math.round(soma('tokens') / g.length)).padStart(6)} |   ${conteudo}/${g.length}    |  ${fonte}/${comFonte}  |   ${crases}/${g.length}   |      ${vazio}`,
+        `${String(Math.round(soma('tokens') / g.length)).padStart(6)} |   ${conteudo}/${g.length}    |  ${fonte}/${comFonte}  |   ${crases}/${g.length}   |      ${vazio}       |      ${falsos.length}`,
     );
+    for (const f of falsos) console.log(`        ↳ ${f}`);
   }
   console.log('\nn=1 por célula: sinal direcional, não estatística.');
+  console.log('Rótulo falso é heurística (§10): sinaliza para leitura humana, não julga.');
 }
 
 const argResumo = process.argv.indexOf('--resumo');
@@ -294,6 +402,7 @@ if (argResumo !== -1) {
         acertou_conteudo: p.espera.test(texto),
         citou_em_crases: /`[^`\n]+\.md`/.test(texto),
         citacoes: citados(texto),
+        rotulos_falsos: [...rotulosFalsos(texto), ...normasForaDaWiki(texto)],
         texto,
       });
       const ultimo = resultados.at(-1)!;
