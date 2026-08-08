@@ -40,6 +40,8 @@ import {
   type BatchRun,
   type BatchRunItem,
   type SaveRoutineInput,
+  type Workspace,
+  WORKSPACE_DEFAULT_ID,
 } from '@pleiades/contracts';
 
 let idSeq = 0;
@@ -84,6 +86,7 @@ const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
 
 export class ProjectStore {
+  private workspaces: Workspace[] = [];
   private projects: Project[] = [];
   private git = new Map<string, GitProjectState>();
   private files = new Map<string, WorkspaceFile[]>();
@@ -103,7 +106,38 @@ export class ProjectStore {
   private batchRunItems = new Map<string, BatchRunItem[]>();
 
   constructor() {
+    this.ensureDefaultWorkspace();
     this.seed();
+  }
+
+  /* ── workspaces (paridade com o JsonStore — F19) ─────────────────────────── */
+  private ensureDefaultWorkspace(): void {
+    if (this.workspaces.some((w) => w.workspace_id === WORKSPACE_DEFAULT_ID)) return;
+    const now = iso();
+    this.workspaces.unshift({
+      workspace_id: WORKSPACE_DEFAULT_ID,
+      slug: WORKSPACE_DEFAULT_ID,
+      name: 'Default',
+      description: '',
+      icon: '🗂',
+      color: 'slate',
+      builtin: true,
+      archived: false,
+      active_persona_id: null,
+      created_at: now,
+      updated_at: now,
+    });
+  }
+  /** Ver a nota em `JsonStore.activeWorkspaceId` — a Fase 1b troca este método nos dois. */
+  activeWorkspaceId(): string {
+    return WORKSPACE_DEFAULT_ID;
+  }
+  listWorkspaces(includeArchived = false): Workspace[] {
+    const all = structuredClone(this.workspaces);
+    return includeArchived ? all : all.filter((w) => !w.archived);
+  }
+  getWorkspace(id: string): Workspace | undefined {
+    return structuredClone(this.workspaces.find((w) => w.workspace_id === id));
   }
 
   /* ── projects ───────────────────────────────────────────────────────────── */
@@ -120,6 +154,7 @@ export class ProjectStore {
     const inference = inferenceForSecrecy(input.secrecy_profile);
     const project: Project = {
       project_id: uid('proj'),
+      workspace_id: this.activeWorkspaceId(),
       sandbox_id: uid('sb'),
       name: input.name,
       root_path: input.root_path,
@@ -284,6 +319,7 @@ export class ProjectStore {
       session_id: uid('ses'),
       title: input.title ?? (persona ? `Conversa com ${persona.name}` : 'Nova conversa'),
       project_id: input.project_id ?? null,
+      workspace_id: project?.workspace_id ?? this.activeWorkspaceId(),
       sandbox_id: project?.sandbox_id ?? null,
       persona_id: persona?.persona_id ?? null,
       provider,
@@ -693,15 +729,18 @@ export class ProjectStore {
     scope: AuditScope = {},
   ): void {
     const sessionId = scope.session_id ?? null;
-    const projectId =
-      scope.project_id ??
-      (sessionId ? (this.sessions.find((s) => s.session_id === sessionId)?.project_id ?? null) : null);
+    const session = sessionId ? this.sessions.find((s) => s.session_id === sessionId) : undefined;
+    const projectId = scope.project_id ?? session?.project_id ?? null;
+    const workspaceId =
+      session?.workspace_id ??
+      (projectId ? (this.projects.find((p) => p.project_id === projectId)?.workspace_id ?? null) : null);
     this.audit.unshift({
       event_id: uid('aud'),
       kind,
       summary,
       severity,
       timestamp: iso(),
+      workspace_id: workspaceId,
       project_id: projectId,
       session_id: sessionId,
     });
@@ -711,6 +750,7 @@ export class ProjectStore {
   private seed(): void {
     const marola: Project = {
       project_id: 'proj_marola',
+      workspace_id: WORKSPACE_DEFAULT_ID,
       sandbox_id: 'sb_marola',
       name: 'Operação Marola — Análise Documental',
       root_path: '~/Casos/operacao-marola',
@@ -732,6 +772,7 @@ export class ProjectStore {
     };
     const acervo: Project = {
       project_id: 'proj_acervo',
+      workspace_id: WORKSPACE_DEFAULT_ID,
       sandbox_id: 'sb_acervo',
       name: 'Acervo Regulatório — Pareceres',
       root_path: '~/Trabalho/acervo-regulatorio',
@@ -1155,6 +1196,7 @@ export class ProjectStore {
       session_id: uid('ses'),
       title,
       project_id: projectId,
+      workspace_id: project?.workspace_id ?? this.activeWorkspaceId(),
       sandbox_id: project?.sandbox_id ?? null,
       persona_id: null,
       provider,

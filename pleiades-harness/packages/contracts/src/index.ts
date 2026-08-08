@@ -175,6 +175,88 @@ export const ModelEndpoint = z.object({
 export type ModelEndpoint = z.infer<typeof ModelEndpoint>;
 
 /* ────────────────────────────────────────────────────────────────────────────
+ * Workspaces (F19 — docs/feature-f19-workspaces.md)
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+/**
+ * Ambiente de trabalho: agrupa projetos, conversas, personas, prompts e — fisicamente, em
+ * disco — as skills e ferramentas instaladas (F19 §7). Trocar de Workspace troca tudo isso.
+ *
+ * Não confundir com `Project.sandbox_id`, que é a pasta de arquivos de UM projeto. O nome
+ * `workspace_id` designava aquilo até 2026-08-08; ver F19 §1.1.
+ */
+export const Workspace = z.object({
+  workspace_id: z.string(),
+  /** Derivado do nome. Sem uso na Fase 1 — existe para não custar migração depois (§13.3). */
+  slug: z.string(),
+  name: z.string(),
+  description: z.string().default(''),
+  icon: z.string().default('🗂'),
+  color: z.string().default('slate'),
+  /**
+   * Só o `Default`. Não existe campo `deletable`: ele é derivado daqui, porque persistir os
+   * dois abriria a porta para um `Default` com `deletable: true` gravado em disco.
+   */
+  builtin: z.boolean().default(false),
+  /** Arquivado sai do seletor e não dispara rotinas; nada é apagado (§30.1 da arquitetura). */
+  archived: z.boolean().default(false),
+  /** Sugestão inicial de persona ao abrir conversa — não é restrição (§16.1 da arquitetura). */
+  active_persona_id: z.string().nullable().default(null),
+  created_at: z.string(),
+  updated_at: z.string(),
+});
+export type Workspace = z.infer<typeof Workspace>;
+
+/**
+ * Workspace reservado. Toda instalação o possui, ele não pode ser excluído nem arquivado, e
+ * é para onde a migração leva tudo o que existia antes de Workspaces existirem.
+ */
+export const WORKSPACE_DEFAULT_ID = 'default';
+
+export interface CreateWorkspaceInput {
+  name: string;
+  description?: string;
+  icon?: string;
+  color?: string;
+  /**
+   * `minimal` — piso funcional: personas de sistema, padrões da instalação, e nada mais
+   * (§29.1 da arquitetura). `duplicate` copia configuração e recursos locais da origem, mas
+   * não seus projetos e conversas.
+   */
+  start_from: 'minimal' | 'duplicate';
+  source_workspace_id?: string;
+}
+
+/**
+ * Vistoria da exclusão — nada é gravado. Mesma disciplina de `inspectProjectMove` e do
+ * preview de pacote: o usuário vê o estrago antes de autorizá-lo.
+ */
+export interface WorkspaceDeletionCheck {
+  workspace_id: string;
+  name: string;
+  projects: number;
+  sessions: number;
+  routines: number;
+  batch_runs: number;
+  skill_packages: number;
+  tool_packages: number;
+  /** Pastas de projeto que continuam no disco — o diálogo precisa dizer isso (§9.4). */
+  untouched_root_paths: string[];
+}
+
+/** Slug estável a partir do nome; colisões são resolvidas por quem grava. */
+export function workspaceSlug(name: string): string {
+  const base = name
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40);
+  return base || 'workspace';
+}
+
+/* ────────────────────────────────────────────────────────────────────────────
  * Sessions, projects, packages (§14.1–14.4)
  * ──────────────────────────────────────────────────────────────────────────── */
 
@@ -182,6 +264,12 @@ export const Session = z.object({
   session_id: z.string(),
   title: z.string(),
   project_id: z.string().nullable().default(null),
+  /**
+   * Ambiente ao qual a conversa pertence (F19). Obrigatório — inclusive nas avulsas, que
+   * antes eram globais. O `default` do schema existe só para dados anteriores à F19 e para
+   * `.parse` de fixtures; quem cria conversa no store carimba o Workspace ativo.
+   */
+  workspace_id: z.string().default(WORKSPACE_DEFAULT_ID),
   /**
    * Sandbox de arquivos herdado do projeto (null nas avulsas). Chamava-se `workspace_id`
    * até a introdução de Workspaces (docs/workspaces-and-packs.md §1.1), onde aquele nome
@@ -241,6 +329,8 @@ export interface GitCommitResult {
 
 export const Project = z.object({
   project_id: z.string(),
+  /** Ambiente ao qual o projeto pertence (F19). Ver nota em `Session.workspace_id`. */
+  workspace_id: z.string().default(WORKSPACE_DEFAULT_ID),
   /**
    * Identidade do sandbox de arquivos do projeto — 1:1 com ele. Chamava-se `workspace_id`
    * até a introdução de Workspaces (docs/workspaces-and-packs.md §1.1): lá, `workspace_id`
@@ -1189,6 +1279,11 @@ export const AuditEvent = z.object({
    */
   project_id: z.string().nullable().default(null),
   session_id: z.string().nullable().default(null),
+  /**
+   * Workspace do evento (F19). `null` = evento de máquina — mesma semântica que `project_id`
+   * nulo já tinha. O log permanece fisicamente global e append-only; o filtro é de leitura.
+   */
+  workspace_id: z.string().nullable().default(null),
 });
 export type AuditEvent = z.infer<typeof AuditEvent>;
 
@@ -1236,6 +1331,12 @@ export type PersonaColor = (typeof PERSONA_COLORS)[number];
 
 export const Persona = z.object({
   persona_id: z.string(),
+  /**
+   * Ambiente ao qual a persona pertence (F19). `null` = vale em TODOS — é o caso das
+   * personas de sistema (`origin: 'system'`), semeadas a cada startup: N cópias da mesma
+   * persona embutida seria estado duplicado sem dono.
+   */
+  workspace_id: z.string().nullable().default(null),
   name: z.string(),
   description: z.string().default(''),
   /** Identidade visual leve: emoji + cor (sem upload de imagem no MVP). */
@@ -1700,6 +1801,8 @@ export type PromptField = z.infer<typeof PromptField>;
 
 export const PromptTemplate = z.object({
   template_id: z.string(),
+  /** Ambiente ao qual o template pertence (F19). */
+  workspace_id: z.string().default(WORKSPACE_DEFAULT_ID),
   title: z.string(),
   description: z.string().default(''),
   /** Agrupador principal (estilo LeIA Hub); tags complementam. */

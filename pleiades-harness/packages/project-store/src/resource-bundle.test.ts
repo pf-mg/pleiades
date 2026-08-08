@@ -38,6 +38,7 @@ const NOW = '2026-07-25T12:00:00.000Z';
 function persona(overrides: Partial<Persona> = {}): Persona {
   return {
     persona_id: 'psn_1',
+    workspace_id: null,
     name: 'Perito de Áudio',
     description: 'Análise forense de áudio',
     icon: '🎧',
@@ -61,6 +62,7 @@ function persona(overrides: Partial<Persona> = {}): Persona {
 function template(overrides: Partial<PromptTemplate> = {}): PromptTemplate {
   return {
     template_id: 'tpl_1',
+    workspace_id: 'default',
     title: 'Laudo de degravação',
     description: '',
     area: 'Perícia',

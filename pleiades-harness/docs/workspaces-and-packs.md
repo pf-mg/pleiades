@@ -864,30 +864,34 @@ Audit events também carregam `workspace_id`, embora o Audit Log possa permanece
 | `audit` | campo `workspace_id`; log continua global e append-only |
 | skills / tools instaladas | **não** ganham `workspace_id` — são globais em disco (WF-06); o que é por Workspace é a **habilitação** (§17.2) |
 
-## 17.2 Habilitação de skills e tools é por Workspace, a instalação não
+## 17.2 Skills e tools são instaladas por Workspace
 
-Estado atual: skills e tools vivem em `~/.pleiades/pi-home/agent/{skills,tools}`, e
-`enabled` é um booleano **global** em `skillOverrides`/`toolOverrides`. O `piHarness` monta
-os argumentos do Pi (`--skill <dir>`, `--tools <nomes>`) a partir desse booleano.
+> **Revisado em 2026-08-08.** A versão anterior desta seção propunha manter a instalação
+> global e tornar apenas a *habilitação* contextual. A F19 §7.1 escolheu o oposto, e a
+> especificação de implementação é lá.
 
-Isso significa que WF-06 ("ativar um Pack não duplica arquivos físicos") **já é a realidade
-do harness** — nada a fazer ali. O que muda é a natureza do `enabled`:
+Estado atual: skills e tools vivem em `~/.pleiades/pi-home/agent/{skills,tools}`, e `enabled`
+é um booleano **global**.
 
-```text
-antes:  SkillPackage.enabled : boolean global
-depois: enabled(skill, workspace) : boolean por Workspace
-```
+Estado alvo: cada Workspace tem seu próprio par de diretórios sob
+`~/.pleiades/workspaces/<id>/`, e o Workspace ao qual uma skill pertence **é o diretório onde
+ela mora**. Não há mapa de habilitação por Workspace, porque não há o que habilitar: o que
+não está no diretório não existe naquele ambiente.
 
-Impacto real, a ser dimensionado no plano de implementação:
+Isso é viável sem brigar com o runtime porque os dois caminhos de carga do Pi já são
+explícitos por caminho absoluto — `--no-skills` + `--skill <dir>` para skills, e o registro
+por sessão apontado por `PLEIADES_TOOLS_REGISTRY` para ferramentas. O runtime carrega o que
+recebe; não precisa saber que Workspaces existem.
 
-- `setSkillPackageEnabled` / `setToolPackageEnabled` passam a receber o Workspace corrente;
-- `SkillPackage.enabled` / `ToolPackage.enabled` passam a ser campos **derivados do contexto**,
-  não estado do pacote;
-- `piHarness` resolve a lista efetiva a partir do Workspace da sessão, não do estado global;
-- a UI de Skills & Ferramentas passa a exibir habilitação no contexto do Workspace ativo,
-  e o gerenciamento de Workspaces mostra a matriz Pack × Workspace do §5.
+Consequências que este documento precisa absorver:
 
-Este é o item de maior custo da Fase 2 (§36) e não deve ser confundido com "adicionar um campo".
+- **WF-06 revogado** (§32).
+- **§5.1 e §12 deixam de ser pré-requisito de versões divergentes.** Namespaces continuam
+  desejáveis para Pack v2 (evitar colisão entre publicadores), mas não para permitir que o
+  Cyber tenha a versão 1.2 e o Dev a 1.5.
+- **§11 simplifica.** "Workspaces podem manter versões diferentes" passa a ser o
+  comportamento natural, não uma capacidade a construir.
+- **Atualização é por Workspace**, e divergir é previsto — não é estado a corrigir.
 
 ---
 
@@ -1491,10 +1495,16 @@ Packs podem ser ativados em múltiplos Workspaces.
 
 ## WF-06
 
-Ativar um Pack não duplica necessariamente seus arquivos físicos.
+~~Ativar um Pack não duplica necessariamente seus arquivos físicos.~~
 
-> Já é o comportamento do harness: skills e ferramentas vivem num diretório único e
-> compartilhado, e a habilitação é metadado. Nada a construir — apenas a preservar (§17.2).
+> **Revogado em 2026-08-08.** A F19 §7.1 escolheu o desenho oposto: skills e ferramentas são
+> instaladas **fisicamente por Workspace**. O motivo é que o usuário declarou aceitar
+> divergência de versão entre ambientes, e era justamente a exigência contrária que obrigava
+> ao registry versionado com namespaces (§5.1 + §12) — a parte mais cara deste documento.
+> Com a separação física, duas versões são duas pastas.
+>
+> O que WF-06 protegia continua valendo em outra forma: um Pack **baixado** uma vez pode ser
+> copiado entre Workspaces sem novo download (F19 §7.5).
 
 ## WF-07
 
@@ -1564,15 +1574,18 @@ um agente executando em A:
 
 Hoje o renderer carrega listas completas em memória (`projects`, `sessions`, `personas`,
 `templates`, `skills`, `tools`) e filtra na exibição. Se o isolamento fosse implementado
-nessa camada, ele seria puramente cosmético: o main process continuaria servindo tudo, e há
-pelo menos dois consumidores que não passam pelo renderer —
+nessa camada, ele seria puramente cosmético.
 
-- a extensão de ferramentas Pleiades exposta ao agente, que consulta o store diretamente;
-- o bridge de applets, que resolve capabilities no main.
+O renderer **não é o único consumidor do store**. O caminho que alimenta o agente não passa
+por ele: ao montar um turno, o backend do main consulta o store diretamente para resolver
+skills e ferramentas habilitadas, materializa esse conjunto num registro por sessão e só
+então spawna o Pi. A extensão que o Pi carrega lê aquele registro já pronto — ela nunca vê o
+store, e por isso não tem como reintroduzir o filtro que faltou antes.
 
-Ambos continuariam atravessando Workspaces enquanto a UI aparentaria isolamento correto. É
-a pior falha possível: invisível em teste manual e contrária à garantia que o usuário leu na
-tela.
+A consequência é que **a resolução do que o agente enxerga acontece no main, antes de
+qualquer coisa que a UI faça**. Um filtro só no renderer deixaria a tela correta e o agente
+com acesso ao Workspace inteiro — invisível em teste manual e contrário à garantia que o
+usuário leu na tela.
 
 Regra: **`JsonStore`/`ProjectStore` nunca retornam registro de outro Workspace que não o
 ativo.** O renderer recebe dados já isolados e não tem como pedir o contrário.
@@ -1623,25 +1636,35 @@ Este documento reúne trabalhos com uma ordem de grandeza de diferença entre si
 como um bloco único significaria adiar o isolamento por Workspace — que é barato e resolve uma
 necessidade concreta — até que o ecossistema de Packs esteja pronto.
 
+> **Refaseado em 2026-08-08.** A versão anterior deixava skills e ferramentas por Workspace
+> para a Fase 2. Com a decisão do §17.2 (separação física), aquilo ficou mais barato que a
+> alternativa e foi absorvido pela Fase 1 — que é onde o interesse principal do usuário sempre
+> esteve. A especificação de implementação é [`feature-f19-workspaces.md`](feature-f19-workspaces.md).
+
 | Fase | Escopo | Depende de |
 |---|---|---|
-| **0 — Nomenclatura** | §1.1: renomear/remover `Project.workspace_id`, `Session.workspace_id`, `ApprovalScope: 'workspace'` | — |
-| **1 — Workspace** | §3, §4, §16, §17.1, §19.1, §22, §26 (entidades), §29, §30, §31, §34 | Fase 0 |
-| **2 — Capacidades por Workspace** | §17.2, §13, §27, §28 (abas Packs/Capabilities), conhecimento de Workspace | Fase 1 |
-| **3 — Pack v2** | §5.1, §6, §7, §8, §9, §10, §11, §12, §14, §15 | Fase 2 e §12 |
+| **0 — Nomenclatura** ✅ | §1.1: renomear `Project.workspace_id` → `sandbox_id`, `ApprovalScope: 'workspace'` → `'project'` | — |
+| **1 — Workspace** | §3, §4, §16, §17.1, **§17.2**, §19.1, §22, §26 (entidades), §29, §30, §31, §34 | Fase 0 |
+| **2 — Conhecimento de Workspace** | wiki de nível Workspace (F19 §13.5), §13, §28 (abas) | Fase 1 |
+| **3 — Pack v2** | §6, §7, §8, §9, §10, §11, §12, §14, §15 | Fase 1 |
 | **4 — Governança e runtime** | §20, §21, §24, §25 | Fase 3 |
+
+A Fase 0 foi concluída em 2026-08-08. `§5.1` saiu da Fase 3: com a separação física, versões
+divergentes não dependem de caminho de instalação versionado.
 
 ## 36.1 Fase 1 — o que ela entrega sozinha
 
-A Fase 1 é a mais barata das cinco e entrega o isolamento completo sobre os recursos que já
-existem: projetos, conversas, personas, prompts, rotinas, execuções em lote e auditoria
-passam a ser por Workspace, com criação, troca, arquivamento e exclusão pela interface.
+A Fase 1 entrega o isolamento sobre **tudo que já existe**: projetos, conversas, personas,
+prompts, rotinas, execuções em lote, auditoria **e o conjunto de skills e ferramentas** —
+cada Workspace com as suas, em versões que podem divergir. Mais criação, troca, arquivamento
+e exclusão pela interface.
 
-Ela **não** inclui Packs. Skills e ferramentas continuam habilitadas globalmente até a Fase 2.
-Isso é uma limitação declarada, não um descuido: o §2.1 só se cumpre por inteiro na Fase 2.
+Ela **não** inclui Pack v2 (o formato de distribuição) nem a wiki de nível Workspace. A
+segunda é a limitação sentida: bases de conhecimento continuam por projeto, e uma base que
+sirva a todo o Workspace precisa ser registrada projeto a projeto. Está declarada na
+F19 §13.5.
 
-Os critérios do §33 (migração) são atingíveis já na Fase 1. Os do §34 (isolamento) são
-atingíveis na Fase 1 para tudo que não seja skill/tool, e por inteiro na Fase 2.
+Os critérios do §33 (migração) e do §34 (isolamento) são ambos atingíveis já na Fase 1.
 
 ## 36.2 Por que Pack v2 não bloqueia Workspace
 

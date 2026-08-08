@@ -36,6 +36,9 @@ import {
   parsePromptTemplatesExport,
   type SecrecyProfile,
   type Session,
+  type Workspace,
+  WORKSPACE_DEFAULT_ID,
+  workspaceSlug,
   type ImportableSkill,
   type SkillInstallSource,
   type SkillPackage,
@@ -135,7 +138,12 @@ interface ToolOverride {
 }
 
 interface Persisted {
-  version: 1;
+  /**
+   * 1 → 2: introdução de Workspaces (F19). `load` aceita as duas e normaliza a antiga; a
+   * migração em si vive em `normalizePersisted`, como toda a linhagem anterior.
+   */
+  version: 2;
+  workspaces: Workspace[];
   projects: Project[];
   sessions: Session[];
   messages: Record<string, ChatMessage[]>;
@@ -195,7 +203,61 @@ export class JsonStore {
     this.file = path.join(dir, 'store.json');
     this.defaultModel = defaultModel;
     this.state = this.load();
+    this.ensureDefaultWorkspace();
     this.ensureSystemPersonas();
+  }
+
+  /**
+   * Garante o Workspace reservado (F19 §3 da arquitetura). Idempotente; roda a cada startup,
+   * como `ensureSystemPersonas`. Vem ANTES dela porque toda a migração do §5 carimba
+   * `WORKSPACE_DEFAULT_ID`, e um store sem esse registro ficaria com órfãos apontando para
+   * um Workspace que não existe.
+   *
+   * Também reafirma `builtin` e desfaz `archived`: são invariantes do `Default`, e um arquivo
+   * editado à mão ou restaurado de backup não deve conseguir violá-los.
+   */
+  private ensureDefaultWorkspace(): void {
+    const list = (this.state.workspaces ??= []);
+    const existing = list.find((w) => w.workspace_id === WORKSPACE_DEFAULT_ID);
+    if (existing) {
+      existing.builtin = true;
+      existing.archived = false;
+      return;
+    }
+    const now = iso();
+    list.unshift({
+      workspace_id: WORKSPACE_DEFAULT_ID,
+      slug: WORKSPACE_DEFAULT_ID,
+      name: 'Default',
+      description: '',
+      icon: '🗂',
+      color: 'slate',
+      builtin: true,
+      archived: false,
+      active_persona_id: null,
+      created_at: now,
+      updated_at: now,
+    });
+    this.persist();
+  }
+
+  /**
+   * Workspace ativo. Na Fase 1a é sempre o `Default`: o estado ativo de verdade (persistido
+   * em `settings.json`, com fallback quando aponta para Workspace inexistente ou arquivado)
+   * chega na Fase 1b. Existe agora como costura única — todo carimbo de escrita e todo
+   * filtro de leitura passa por aqui, então a Fase 1b troca UM método, não trinta chamadas.
+   */
+  activeWorkspaceId(): string {
+    return WORKSPACE_DEFAULT_ID;
+  }
+
+  /* ── workspaces ─────────────────────────────────────────────────────────── */
+  listWorkspaces(includeArchived = false): Workspace[] {
+    const all = structuredClone(this.state.workspaces ?? []);
+    return includeArchived ? all : all.filter((w) => !w.archived);
+  }
+  getWorkspace(id: string): Workspace | undefined {
+    return structuredClone((this.state.workspaces ?? []).find((w) => w.workspace_id === id));
   }
 
   /** Semeia/atualiza as personas de sistema (F4). Idempotente; roda a cada startup. */
@@ -222,11 +284,14 @@ export class JsonStore {
     try {
       const raw = fs.readFileSync(this.file, 'utf8');
       const parsed = JSON.parse(raw) as Persisted;
-      if (parsed && parsed.version === 1) return normalizePersisted(parsed);
+      // A versão 1 é lida e migrada aqui mesmo; nada de arquivo de migração à parte, porque
+      // o conserto retroativo sempre morou em `normalizePersisted` (ver rename da F19 Fase 0).
+      const version = (parsed as { version?: number } | null)?.version;
+      if (parsed && (version === 1 || version === 2)) return normalizePersisted(parsed, version);
     } catch {
       /* first run / corrupt → fresh */
     }
-    return { version: 1, projects: [], sessions: [], messages: {}, audit: [], skillOverrides: {} };
+    return { version: 2, workspaces: [], projects: [], sessions: [], messages: {}, audit: [], skillOverrides: {} };
   }
 
   /**
@@ -265,6 +330,7 @@ export class JsonStore {
     const inf = inferenceForSecrecy(input.secrecy_profile);
     const project: Project = {
       project_id: uid('proj'),
+      workspace_id: this.activeWorkspaceId(),
       sandbox_id: uid('sb'),
       name: input.name,
       root_path: input.root_path,
@@ -418,6 +484,9 @@ export class JsonStore {
       session_id: uid('ses'),
       title: input.title ?? (persona ? `Conversa com ${persona.name}` : 'Nova conversa'),
       project_id: input.project_id ?? null,
+      // Herda do projeto quando há um; a avulsa recebe o ativo. Nunca aceita workspace do
+      // chamador: seria a porta lateral para escrever fora do boundary (F19 §6.4).
+      workspace_id: project?.workspace_id ?? this.activeWorkspaceId(),
       sandbox_id: project?.sandbox_id ?? null,
       persona_id: persona?.persona_id ?? null,
       provider,
@@ -520,6 +589,9 @@ export class JsonStore {
       ...(existing ?? {}),
       ...input,
       persona_id: existing?.persona_id ?? uid('psn'),
+      // Persona do usuário pertence ao Workspace ativo; a de sistema fica com `null` (vale
+      // em todos) e é semeada por `ensureSystemPersonas`, que não passa por aqui.
+      workspace_id: existing?.workspace_id ?? this.activeWorkspaceId(),
       origin: existing?.origin ?? (input.origin === 'system' ? 'local' : input.origin) ?? 'local',
       last_used_at: existing?.last_used_at ?? null,
       created_at: existing?.created_at ?? iso(),
@@ -617,6 +689,7 @@ export class JsonStore {
       ...(existing ?? {}),
       ...input,
       template_id: existing?.template_id ?? uid('tpl'),
+      workspace_id: existing?.workspace_id ?? this.activeWorkspaceId(),
       origin: existing?.origin ?? input.origin ?? 'local',
       created_at: existing?.created_at ?? iso(),
       updated_at: iso(),
@@ -1303,9 +1376,18 @@ export class JsonStore {
     // avulsa); quando a sessão tem projeto, herda-o, para o filtro não depender da ordem
     // em que o chamador soube das duas coisas.
     const sessionId = scope.session_id ?? null;
-    const projectId =
-      scope.project_id ??
-      (sessionId ? (this.state.sessions.find((s) => s.session_id === sessionId)?.project_id ?? null) : null);
+    const session = sessionId ? this.state.sessions.find((s) => s.session_id === sessionId) : undefined;
+    const projectId = scope.project_id ?? session?.project_id ?? null;
+    /**
+     * Workspace do evento (F19). Resolvido a partir da sessão, senão do projeto; `null` só
+     * quando o evento não pertence a nenhum dos dois — registro de nodo, inventário de
+     * modelos, atualização do runtime. Mesma leitura que `project_id: null` já tinha.
+     */
+    const workspaceId =
+      session?.workspace_id ??
+      (projectId
+        ? (this.state.projects.find((p) => p.project_id === projectId)?.workspace_id ?? null)
+        : null);
     this.state.audit.unshift({
       event_id: uid('aud'),
       kind,
@@ -1314,6 +1396,7 @@ export class JsonStore {
       timestamp: iso(),
       project_id: projectId,
       session_id: sessionId,
+      workspace_id: workspaceId,
     });
     if (this.state.audit.length > 500) this.state.audit.length = 500;
     this.persist();
@@ -1331,24 +1414,67 @@ function renameKey(record: Record<string, unknown>, from: string, to: string): v
   delete record[from];
 }
 
-function normalizePersisted(state: Persisted): Persisted {
+function normalizePersisted(state: Persisted, fromVersion: number): Persisted {
   /**
    * `workspace_id` → `sandbox_id` (docs/workspaces-and-packs.md §1.1). O campo antigo era o
    * sandbox de arquivos do projeto, 1:1 com ele; o nome foi liberado para o Workspace, que
    * AGRUPA projetos. O VALOR é preservado: ele é opaco e nada o exibe, então renomear a
    * chave basta — os ids `ws_*` de instalações antigas convivem com os `sb_*` novos.
    *
-   * Sem isto, um projeto gravado antes desta versão chegaria ao Zod sem `sandbox_id` e
-   * com um `workspace_id` que a próxima migração (Workspaces) leria como se fosse dela.
+   * SÓ RODA NA VERSÃO 1, e o gate é o ponto mais delicado do arquivo. A partir da versão 2
+   * `workspace_id` existe de novo, com o significado NOVO; renomear de novo o devoraria —
+   * o ambiente cairia dentro de `sandbox_id` e o registro voltaria ao `Default` a cada
+   * reabertura do app. Rodar isto incondicionalmente é um bug silencioso de perda de dado,
+   * e foi assim que ele apareceu em teste antes de chegar ao usuário.
    */
+  if (fromVersion < 2) {
+    for (const project of state.projects) {
+      renameKey(project as unknown as Record<string, unknown>, 'workspace_id', 'sandbox_id');
+      // `read_policy: 'workspace'` significava "pode ler a pasta do projeto" (§1.1).
+      if ((project.read_policy as string) === 'workspace') project.read_policy = 'project';
+    }
+    for (const session of state.sessions) {
+      renameKey(session as unknown as Record<string, unknown>, 'workspace_id', 'sandbox_id');
+    }
+  }
+
+  /**
+   * Migração de Workspaces (F19 §5). Roda DEPOIS do rename acima, e a ordem é o ponto: sem
+   * ele, o `workspace_id` legado — que era o sandbox do projeto, 1:1 com ele — seria lido
+   * aqui como se fosse o ambiente, e cada projeto acabaria num Workspace só seu.
+   *
+   * Semanticamente neutra: tudo que existia vai para o `Default`, e o usuário reencontra
+   * exatamente o que tinha (critérios do §12.1). Idempotente — só age no que está ausente.
+   */
+  state.workspaces ??= [];
   for (const project of state.projects) {
-    renameKey(project as unknown as Record<string, unknown>, 'workspace_id', 'sandbox_id');
-    // `read_policy: 'workspace'` significava "pode ler a pasta do projeto" (§1.1).
-    if ((project.read_policy as string) === 'workspace') project.read_policy = 'project';
+    project.workspace_id ??= WORKSPACE_DEFAULT_ID;
   }
   for (const session of state.sessions) {
-    renameKey(session as unknown as Record<string, unknown>, 'workspace_id', 'sandbox_id');
+    // Inclusive as avulsas (`project_id: null`), que antes eram globais por definição.
+    session.workspace_id ??= WORKSPACE_DEFAULT_ID;
   }
+  for (const template of state.promptTemplates ?? []) {
+    template.workspace_id ??= WORKSPACE_DEFAULT_ID;
+  }
+  for (const persona of state.personas ?? []) {
+    // As de sistema valem em todos os Workspaces; as do usuário vão para o Default. Note o
+    // `undefined` explícito: `null` é valor legítimo aqui, então `??=` sozinho não serve
+    // para distinguir "ainda não migrada" de "vale em todos".
+    if (persona.workspace_id === undefined) {
+      persona.workspace_id = persona.origin === 'system' ? null : WORKSPACE_DEFAULT_ID;
+    }
+  }
+  const projectWorkspace = new Map(state.projects.map((p) => [p.project_id, p.workspace_id]));
+  const sessionWorkspace = new Map(state.sessions.map((x) => [x.session_id, x.workspace_id]));
+  for (const event of state.audit) {
+    if (event.workspace_id !== undefined) continue;
+    // Evento de máquina (sem projeto e sem sessão) permanece fora de qualquer Workspace.
+    const viaSession = event.session_id ? sessionWorkspace.get(event.session_id) : undefined;
+    const viaProject = event.project_id ? projectWorkspace.get(event.project_id) : undefined;
+    event.workspace_id = viaSession ?? viaProject ?? null;
+  }
+  state.version = 2;
 
   // Rota/modo `openshift_ai*` gravados antes da remoção da rota fixa do OpenShift AI. As duas
   // funções normalizam para o equivalente institucional atual, preservando a custódia.
