@@ -1,7 +1,7 @@
 /**
  * AssistantsPanel — galeria e editor de personas (F1, RF-016/RF-017).
  *
- * Persona = assistente restrito: instruções de sistema + teto de sigilo + skills +
+ * Persona = assistente restrito: instruções de sistema + teto de sigilo + recursos +
  * quebra-gelos (spec docs/feature-f1-personas.md). "Conversar" cria conversa avulsa já
  * com a persona; em conversas de projeto a persona é escolhida no cabeçalho da thread.
  * Ordenação alfabética + busca (decisão §11.3); export/import JSON (F9 fase 1) espelha
@@ -13,11 +13,14 @@ import {
   PERSONA_COLORS,
   isEndpointAllowed,
   serializePersonas,
+  type KnowledgeBundle,
   type ModelEndpoint,
   type Persona,
+  type Project,
   type SavePersonaInput,
   type SecrecyProfile,
 } from '@pleiades/contracts';
+import { getClient } from '../client';
 import { useApp } from '../store';
 import { SECRECY_LABEL, downloadJson, personaColorVar, relativeTime, slugify } from '../util';
 import { APP_EYEBROW } from '@shared/brand';
@@ -96,8 +99,8 @@ export function AssistantsPanel(): JSX.Element {
             <span className="eyebrow">{APP_EYEBROW}</span>
             <h2>Assistentes</h2>
             <p>
-              Personas são assistentes restritos: instruções próprias, teto de sigilo e skills
-              habilitadas — dentro do perímetro institucional, com trilha de auditoria.
+              Personas são assistentes restritos: instruções próprias, teto de sigilo, skills,
+              ferramentas e bases de conhecimento — com trilha de auditoria.
             </p>
           </div>
           <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
@@ -135,7 +138,7 @@ export function AssistantsPanel(): JSX.Element {
             {personas.length === 0 ? (
               <>
                 Nenhuma persona ainda. Crie com <b>Nova persona</b>: dê instruções, um teto de
-                sigilo e (opcional) skills — e converse com um assistente sob medida.
+                sigilo e recursos opcionais — e converse com um assistente sob medida.
               </>
             ) : (
               'Nenhuma persona corresponde à busca.'
@@ -318,6 +321,12 @@ function PersonaCard({
             {persona.enabled_skill_ids.length > 0 && (
               <span>{persona.enabled_skill_ids.length === 1 ? '1 skill' : `${persona.enabled_skill_ids.length} skills`}</span>
             )}
+            {persona.enabled_tool_ids.length > 0 && (
+              <span>{persona.enabled_tool_ids.length === 1 ? '1 ferramenta' : `${persona.enabled_tool_ids.length} ferramentas`}</span>
+            )}
+            {persona.knowledge_bundle_ids.length > 0 && (
+              <span>{persona.knowledge_bundle_ids.length === 1 ? '1 base' : `${persona.knowledge_bundle_ids.length} bases`}</span>
+            )}
             {persona.starter_questions.length > 0 && <span>{persona.starter_questions.length} quebra-gelo(s)</span>}
             <span>editada {relativeTime(persona.updated_at)}</span>
             {persona.last_used_at && <span>usada {relativeTime(persona.last_used_at)}</span>}
@@ -460,7 +469,7 @@ function PersonaEditorModal({
   onClose: () => void;
 }): JSX.Element {
   useEscapeToClose(onClose);
-  const { savePersona, models, skills } = useApp();
+  const { savePersona, models, skills, tools, projects } = useApp();
   const [name, setName] = useState(draft.name);
   const [description, setDescription] = useState(draft.description ?? '');
   const [icon, setIcon] = useState(draft.icon ?? '🤖');
@@ -470,7 +479,34 @@ function PersonaEditorModal({
   const [startersText, setStartersText] = useState((draft.starter_questions ?? []).join('\n'));
   const [defaultModel, setDefaultModel] = useState(draft.default_model ?? '');
   const [skillIds, setSkillIds] = useState<string[]>(draft.enabled_skill_ids ?? []);
+  const [toolIds, setToolIds] = useState<string[]>(draft.enabled_tool_ids ?? []);
+  const [knowledgeIds, setKnowledgeIds] = useState<string[]>(draft.knowledge_bundle_ids ?? []);
+  const [knowledgeGroups, setKnowledgeGroups] = useState<KnowledgeGroup[] | null>(null);
+  const [knowledgeLoadError, setKnowledgeLoadError] = useState(false);
   const [busy, setBusy] = useState(false);
+
+  const callableTools = useMemo(() => tools.filter((tool) => !!tool.manifest.execution), [tools]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setKnowledgeGroups(null);
+    void Promise.all(
+      projects.map(async (project) => {
+        try {
+          return { project, bundles: await getClient().listKnowledgeBundles(project.project_id), failed: false };
+        } catch {
+          return { project, bundles: [], failed: true };
+        }
+      }),
+    ).then((groups) => {
+      if (cancelled) return;
+      setKnowledgeGroups(groups.filter((group) => group.bundles.length > 0));
+      setKnowledgeLoadError(groups.some((group) => group.failed));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [projects]);
 
   // Modelos elegíveis como padrão: apenas os endpoints dentro do teto de sigilo escolhido.
   // F16: por endpoint, porque a custódia de um provedor OpenAI-compat é declarada nele.
@@ -506,6 +542,8 @@ function PersonaEditorModal({
         default_model: chosen?.model_id ?? null,
         default_provider: chosen?.provider ?? null,
         enabled_skill_ids: skillIds,
+        enabled_tool_ids: toolIds,
+        knowledge_bundle_ids: knowledgeIds,
       });
       onClose();
     } catch (err) {
@@ -517,6 +555,14 @@ function PersonaEditorModal({
 
   const toggleSkill = (id: string): void => {
     setSkillIds((list) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]));
+  };
+
+  const toggleTool = (id: string): void => {
+    setToolIds((list) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]));
+  };
+
+  const toggleKnowledge = (id: string): void => {
+    setKnowledgeIds((list) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]));
   };
 
   return (
@@ -690,6 +736,102 @@ function PersonaEditorModal({
               </span>
             </div>
           )}
+
+          {callableTools.length > 0 && (
+            <div className="form-field">
+              <label>Ferramentas habilitadas com esta persona</label>
+              <div className="stack" style={{ gap: 6 }}>
+                {callableTools.map((tool) => {
+                  const checked = toolIds.includes(tool.tool_package_id);
+                  return (
+                    <label
+                      key={tool.tool_package_id}
+                      title={tool.description || undefined}
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns: '16px 190px 1fr',
+                        gap: 8,
+                        alignItems: 'center',
+                        fontSize: 13,
+                        minWidth: 0,
+                        opacity: tool.enabled ? 1 : 0.58,
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleTool(tool.tool_package_id)}
+                        disabled={readOnly || (!tool.enabled && !checked)}
+                      />
+                      <span className="mono" style={{ fontSize: 12, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                        {tool.title}
+                      </span>
+                      <span style={{ fontSize: 11, color: 'var(--muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>
+                        {tool.enabled ? tool.description : 'Desabilitada globalmente'}
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+              <span style={{ fontSize: 11, color: 'var(--muted)', marginTop: 4 }}>
+                A ferramenta só entra no turno se continuar instalada, habilitada e configurada. Permissões de rede e escrita continuam sujeitas aos gates do harness.
+              </span>
+            </div>
+          )}
+
+          <div className="form-field">
+            <label>Bases de conhecimento OKF</label>
+            {knowledgeGroups === null ? (
+              <span style={{ fontSize: 12, color: 'var(--muted)' }}>Carregando bases registradas…</span>
+            ) : knowledgeGroups.length === 0 ? (
+              <span style={{ fontSize: 12, color: 'var(--muted)' }}>
+                Nenhuma base registrada nos projetos. Registre uma wiki nas configurações de um projeto.
+              </span>
+            ) : (
+              <div className="stack" style={{ gap: 10 }}>
+                {knowledgeGroups.map(({ project, bundles }) => (
+                  <div key={project.project_id} className="card" style={{ padding: 10 }}>
+                    <div style={{ fontSize: 11, fontWeight: 700, marginBottom: 6 }}>{project.name}</div>
+                    <div className="stack" style={{ gap: 6 }}>
+                      {bundles.map((bundle) => (
+                        <label
+                          key={bundle.bundle_id}
+                          title={bundle.root_relative_path || 'Raiz do projeto'}
+                          style={{
+                            display: 'grid',
+                            gridTemplateColumns: '16px 190px 1fr',
+                            gap: 8,
+                            alignItems: 'center',
+                            fontSize: 13,
+                            minWidth: 0,
+                          }}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={knowledgeIds.includes(bundle.bundle_id)}
+                            onChange={() => toggleKnowledge(bundle.bundle_id)}
+                            disabled={readOnly}
+                          />
+                          <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{bundle.name}</span>
+                          <span className="mono" style={{ fontSize: 11, color: 'var(--muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>
+                            {bundle.root_relative_path || '(raiz do projeto)'}
+                          </span>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+            {knowledgeLoadError && (
+              <span style={{ fontSize: 11, color: 'var(--amber-ink)', marginTop: 4 }}>
+                Algumas bases não puderam ser carregadas.
+              </span>
+            )}
+            <span style={{ fontSize: 11, color: 'var(--muted)', marginTop: 4 }}>
+              Sem seleção, a persona herda as wikis padrão do projeto. Com seleção, usa somente as bases marcadas que pertencem ao projeto da conversa.
+            </span>
+          </div>
         </div>
         <div className="modal-foot">
           {readOnly ? (
@@ -710,4 +852,9 @@ function PersonaEditorModal({
       </div>
     </div>
   );
+}
+
+interface KnowledgeGroup {
+  project: Project;
+  bundles: KnowledgeBundle[];
 }

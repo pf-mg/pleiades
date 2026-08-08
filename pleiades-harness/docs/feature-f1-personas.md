@@ -1,8 +1,10 @@
 # F1 — Personas (assistentes restritos)
 
-**Status:** Fases 1–3 implementadas (verificado em auditoria de código, 2026-07-25):
+**Status:** Fases 1–3 implementadas (verificado em auditoria de código, 2026-07-25;
+recursos de persona ampliados em 2026-08-08):
 contrato `Persona` com `secrecy_ceiling`, `enabled_skill_ids`/`enabled_tool_ids` e personas
-`origin: 'system'`; CRUD completo no `PleiadesClient`; view em
+`origin: 'system'`; seleção de skills, ferramentas F7 e wikis OKF de projeto; CRUD completo
+no `PleiadesClient`; view em
 `renderer/components/AssistantsPanel.tsx`. Export/import JSON também entregue (ver F9
 Fase 1). Sem fase obrigatória pendente.
 **Data:** 2026-07-03 (detalhamento: 2026-07-04; status revisado em 2026-07-25)
@@ -38,7 +40,7 @@ Fase 1). Sem fase obrigatória pendente.
 
 ### Não objetivos (nesta feature)
 - Distribuição central de personas via PLEIADES Server (pós-MVP; espelha RF-015).
-- Base de conhecimento da persona (chega com F3 — o contrato já reserva o campo).
+- Base global própria da persona, utilizável fora de projetos (depende dos bundles globais da F3).
 - Multi-agente/orquestração de personas.
 
 ## 3. Contratos (zod, em `packages/contracts`)
@@ -66,7 +68,7 @@ export const Persona = z.object({
   /** Pacotes habilitados quando a persona está ativa (ids de SkillPackage). */
   enabled_skill_ids: z.array(z.string()).default([]),
   enabled_tool_ids: z.array(z.string()).default([]),
-  /** Reservado para F3 (bundles OKF de conhecimento). Vazio no MVP. */
+  /** Bundles OKF usados pela persona; vazio herda as wikis padrão do projeto. */
   knowledge_bundle_ids: z.array(z.string()).default([]),
   origin: z.enum(['local', 'imported']).default('local'),
   /** Última conversa iniciada com a persona — reservado para ordenação "Recentes" (pós-MVP). */
@@ -167,8 +169,9 @@ caso com menos UI; promover se houver demanda).
    botão "Conversar" em cada card.
 2. **Editor de persona:** campos básicos + editor markdown do `system_prompt` (com
    contagem aproximada de tokens), lista de quebra-gelos, seletor de modelo padrão
-   (filtrado pelo teto de sigilo), checklist de skills/ferramentas instaladas, e um
-   painel "Testar" que abre uma conversa descartável com a persona.
+   (filtrado pelo teto de sigilo), checklist de skills/ferramentas instaladas e bases OKF
+   registradas nos projetos, e um painel "Testar" que abre uma conversa descartável com
+   a persona.
 3. **Na conversa:** chip da persona no cabeçalho da thread e badge nas respostas
    (ao lado do selo de caminho de inferência já existente). Quebra-gelos aparecem como
    botões quando a conversa está vazia.
@@ -225,6 +228,10 @@ feature — persona sem teto de sigilo aplicado seria só um CustomGPT local.
   o hash da época.
 - Persona com skill habilitada → skill ativa no turno agêntico; sem a persona, inativa
   (se o projeto não a habilitar).
+- Persona com ferramenta habilitada → ferramenta entra no registro do turno, mantendo
+  configuração, segredos e gates F7.
+- Persona com wikis selecionadas → em conversa de projeto entram somente as bases
+  selecionadas que pertencem àquele projeto; sem seleção, valem as wikis padrão.
 - Exportar/importar persona entre duas máquinas → comportamento idêntico.
 - `preview:web` (mock) exibe galeria e editor.
 
