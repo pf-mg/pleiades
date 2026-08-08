@@ -524,7 +524,16 @@ export function computeSessionConflicts(
 
 /** Superfície de escrita de que a adoção precisa. `JsonStore` a satisfaz. */
 export interface ProjectBundleImportStore {
-  getProject(id: string): Project | undefined;
+  /**
+   * Identidade, e por isso NÃO-FILTRADO por Workspace (F19 §13.1.1).
+   *
+   * `project_id` é único na instalação inteira. Consultado pelo `getProject` normal — que
+   * filtra pelo Workspace ativo —, importar no ambiente B um projeto que vive em A
+   * concluiria "é novo" e adotaria: dois registros com o mesmo id, referenciados por
+   * sessões, rotinas, fontes de dados, wikis, execuções e auditoria. Não dá erro; dá
+   * resultado errado em silêncio, em seis lugares.
+   */
+  findProjectAnyWorkspace(id: string): Project | undefined;
   adoptProject(project: Project): Project;
   adoptSession(session: Session, messages: ChatMessage[]): Session;
   adoptRoutine(routine: Routine): Routine;
@@ -585,7 +594,7 @@ export function importProjectBundle(
   // Projeto já existente + `skip` (o default): preserva a governança local e atualiza só o
   // que é identidade e localização. Sem isto, importar seria uma porta lateral para trocar
   // política de escrita, perfil de sigilo e rota de inferência sem passar por decisão.
-  const existing = store.getProject(data.project.project_id);
+  const existing = store.findProjectAnyWorkspace(data.project.project_id);
   const project =
     existing && (input.projectResolution ?? 'skip') === 'skip'
       ? store.adoptProject({ ...existing, name: data.project.name, root_path: rootPath })

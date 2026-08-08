@@ -106,6 +106,9 @@ import {
   type ToolConfigStatus,
   type ToolPackage,
   type WorkspaceFile,
+  type Workspace,
+  type WorkspaceDeletionCheck,
+  type CreateWorkspaceInput,
   type WorkspaceFileContent,
   effectiveToolConfig,
   missingToolConfig,
@@ -2034,6 +2037,53 @@ export function createRealBackend(): Backend {
       });
     },
 
+    /* ── Workspaces (F19) ─────────────────────────────────────────────────── */
+    async listWorkspaces(includeArchived = false): Promise<Workspace[]> {
+      return store.listWorkspaces(includeArchived);
+    },
+    async getActiveWorkspace(): Promise<Workspace> {
+      const id = store.activeWorkspaceId();
+      const ws = store.getWorkspace(id);
+      if (!ws) throw new Error('Workspace ativo não encontrado.');
+      return ws;
+    },
+    async setActiveWorkspace(workspaceId: string): Promise<Workspace> {
+      const ws = store.setActiveWorkspace(workspaceId);
+      store.pushAudit('workspace.activate', `Workspace "${ws.name}" ativado.`, 'info');
+      return ws;
+    },
+    async createWorkspace(input: CreateWorkspaceInput): Promise<Workspace> {
+      const { start_from, source_workspace_id, ...rest } = input;
+      if (start_from === 'duplicate') {
+        if (!source_workspace_id) throw new Error('Informe o workspace de origem para duplicar.');
+        return store.duplicateWorkspace(source_workspace_id, rest);
+      }
+      return store.createWorkspace(rest);
+    },
+    async updateWorkspace(id: string, patch: Partial<Workspace>): Promise<Workspace> {
+      return store.updateWorkspace(id, patch);
+    },
+    async setWorkspaceArchived(id: string, archived: boolean): Promise<Workspace> {
+      return store.setWorkspaceArchived(id, archived);
+    },
+    async inspectWorkspaceDeletion(id: string): Promise<WorkspaceDeletionCheck> {
+      return store.inspectWorkspaceDeletion(id);
+    },
+    async deleteWorkspace(id: string): Promise<void> {
+      store.deleteWorkspace(id);
+    },
+    async copySkillPackageToWorkspace(packageId: string, targetWorkspaceId: string): Promise<SkillPackage[]> {
+      store.copySkillPackageToWorkspace(packageId, targetWorkspaceId);
+      return store.listSkillPackages();
+    },
+    async copyToolPackageToWorkspace(packageId: string, targetWorkspaceId: string): Promise<ToolPackage[]> {
+      store.copyToolPackageToWorkspace(packageId, targetWorkspaceId);
+      return store.listToolPackages();
+    },
+    async listPackagePresence(packageId: string, kind: 'skill' | 'tool') {
+      return store.listPackagePresence(packageId, kind);
+    },
+
     async listProjects(): Promise<Project[]> {
       return store.listProjects();
     },
@@ -2693,8 +2743,12 @@ export function createRealBackend(): Backend {
       const opened = openProjectBundle(path);
       try {
         const data = readProjectBundle(opened.root);
-        const local = store.getProject(data.manifest.project_id);
+        // Identidade é global, não do Workspace ativo (F19 §13.1.1): um projeto que vive em
+        // outro ambiente TEM de aparecer como conflito, senão a importação o duplica.
+        const local = store.findProjectAnyWorkspace(data.manifest.project_id);
         const projectExists = !!local;
+        const otherWorkspace =
+          local && local.workspace_id !== store.activeWorkspaceId() ? local.workspace_id : null;
         let resourceConflicts: ResourceBundleConflict[] = [];
         if (data.resourcesDir) {
           const manifest = readBundleManifest(data.resourcesDir);
@@ -2706,7 +2760,16 @@ export function createRealBackend(): Backend {
           session_conflicts: computeSessionConflicts(store, data.sessions),
           resource_conflicts: resourceConflicts,
           project_policy_diff: local ? projectPolicyDifferences(local, data.project) : [],
-          warnings: importWarnings(data, projectExists),
+          warnings: [
+            ...importWarnings(data, projectExists),
+            ...(otherWorkspace
+              ? [
+                  `Este projeto pertence ao workspace "${
+                    store.getWorkspace(otherWorkspace)?.name ?? otherWorkspace
+                  }". A importação vai atualizá-lo lá, não criar uma cópia aqui.`,
+                ]
+              : []),
+          ],
         };
       } finally {
         opened.cleanup();

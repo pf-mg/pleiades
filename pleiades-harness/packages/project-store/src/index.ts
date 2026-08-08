@@ -41,6 +41,7 @@ import {
   type BatchRunItem,
   type SaveRoutineInput,
   type Workspace,
+  type WorkspaceDeletionCheck,
   WORKSPACE_DEFAULT_ID,
   workspaceSlug,
 } from '@pleiades/contracts';
@@ -93,8 +94,27 @@ export class ProjectStore {
   private files = new Map<string, WorkspaceFile[]>();
   private sessions: Session[] = [];
   private messages = new Map<string, ChatMessage[]>();
-  private skills: SkillPackage[] = [];
-  private tools: ToolPackage[] = [];
+  /**
+   * Skills e ferramentas POR Workspace (F19 §7.1). No `JsonStore` a separação é física —
+   * um diretório por ambiente; aqui, que é o mock do `preview:web`, são listas separadas.
+   * Getter/setter em vez de campo para os ~18 pontos de uso continuarem escrevendo
+   * `this.skills`, exatamente como os getters de diretório do store real.
+   */
+  private skillsByWorkspace = new Map<string, SkillPackage[]>();
+  private toolsByWorkspace = new Map<string, ToolPackage[]>();
+
+  private get skills(): SkillPackage[] {
+    return this.skillsByWorkspace.get(this.activeWorkspaceId()) ?? [];
+  }
+  private set skills(list: SkillPackage[]) {
+    this.skillsByWorkspace.set(this.activeWorkspaceId(), list);
+  }
+  private get tools(): ToolPackage[] {
+    return this.toolsByWorkspace.get(this.activeWorkspaceId()) ?? [];
+  }
+  private set tools(list: ToolPackage[]) {
+    this.toolsByWorkspace.set(this.activeWorkspaceId(), list);
+  }
   private toolConfigValues: Record<string, Record<string, string | number | boolean>> = {};
   private toolSecretsStore: Record<string, Set<string>> = {};
   private audit: AuditEvent[] = [];
@@ -168,6 +188,129 @@ export class ProjectStore {
     };
     this.workspaces.push(ws);
     return structuredClone(ws);
+  }
+
+  updateWorkspace(id: string, patch: Partial<Workspace>): Workspace {
+    const ws = this.workspaces.find((w) => w.workspace_id === id);
+    if (!ws) throw new Error('Workspace não encontrado.');
+    const { workspace_id: _i, builtin: _b, archived: _a, created_at: _c, ...allowed } = patch;
+    if (allowed.name !== undefined) {
+      if (!allowed.name.trim()) throw new Error('Informe um nome para o workspace.');
+      ws.slug = workspaceSlug(allowed.name);
+    }
+    Object.assign(ws, allowed, { updated_at: iso() });
+    return structuredClone(ws);
+  }
+  setWorkspaceArchived(id: string, archived: boolean): Workspace {
+    const ws = this.workspaces.find((w) => w.workspace_id === id);
+    if (!ws) throw new Error('Workspace não encontrado.');
+    if (ws.builtin && archived) throw new Error('O workspace Default não pode ser arquivado.');
+    if (archived && id === this.activeWorkspaceId()) {
+      throw new Error('Este workspace está ativo: troque de workspace antes de arquivá-lo.');
+    }
+    ws.archived = archived;
+    ws.updated_at = iso();
+    return structuredClone(ws);
+  }
+  inspectWorkspaceDeletion(id: string): WorkspaceDeletionCheck {
+    const ws = this.workspaces.find((w) => w.workspace_id === id);
+    if (!ws) throw new Error('Workspace não encontrado.');
+    const projects = this.projects.filter((p) => p.workspace_id === id);
+    const projectIds = new Set(projects.map((p) => p.project_id));
+    return {
+      workspace_id: id,
+      name: ws.name,
+      projects: projects.length,
+      sessions: this.sessions.filter((x) => x.workspace_id === id).length,
+      routines: this.routines.filter((r) => projectIds.has(r.project_id)).length,
+      batch_runs: this.batchRuns.filter((r) => projectIds.has(r.project_id)).length,
+      skill_packages: (this.skillsByWorkspace.get(id) ?? []).length,
+      tool_packages: (this.toolsByWorkspace.get(id) ?? []).length,
+      untouched_root_paths: projects.map((p) => p.root_path),
+    };
+  }
+  deleteWorkspace(id: string): void {
+    const ws = this.workspaces.find((w) => w.workspace_id === id);
+    if (!ws) throw new Error('Workspace não encontrado.');
+    if (ws.builtin) throw new Error('O workspace Default não pode ser excluído.');
+    if (id === this.activeWorkspaceId()) {
+      throw new Error('Este workspace está ativo: troque de workspace antes de excluí-lo.');
+    }
+    const projectIds = new Set(this.projects.filter((p) => p.workspace_id === id).map((p) => p.project_id));
+    for (const session of this.sessions.filter((x) => x.workspace_id === id)) this.messages.delete(session.session_id);
+    this.sessions = this.sessions.filter((x) => x.workspace_id !== id);
+    this.projects = this.projects.filter((p) => p.workspace_id !== id);
+    this.personas = this.personas.filter((p) => p.workspace_id !== id);
+    this.promptTemplates = this.promptTemplates.filter((t) => t.workspace_id !== id);
+    this.knowledgeBundles = this.knowledgeBundles.filter((b) => !(b.project_id && projectIds.has(b.project_id)));
+    this.dataSources = this.dataSources.filter((d) => !projectIds.has(d.project_id));
+    this.routines = this.routines.filter((r) => !projectIds.has(r.project_id));
+    for (const run of this.batchRuns) if (projectIds.has(run.project_id)) this.batchRunItems.delete(run.run_id);
+    this.batchRuns = this.batchRuns.filter((r) => !projectIds.has(r.project_id));
+    this.skillsByWorkspace.delete(id);
+    this.toolsByWorkspace.delete(id);
+    this.workspaces = this.workspaces.filter((w) => w.workspace_id !== id);
+  }
+  duplicateWorkspace(sourceId: string, input: { name: string; description?: string; icon?: string; color?: string }): Workspace {
+    const source = this.workspaces.find((w) => w.workspace_id === sourceId);
+    if (!source) throw new Error('Workspace de origem não encontrado.');
+    const created = this.createWorkspace({ icon: source.icon, color: source.color, ...input });
+    for (const persona of this.personas.filter((p) => p.workspace_id === sourceId)) {
+      this.personas.push({ ...structuredClone(persona), persona_id: uid('psn'), workspace_id: created.workspace_id });
+    }
+    for (const template of this.promptTemplates.filter((t) => t.workspace_id === sourceId)) {
+      this.promptTemplates.push({
+        ...structuredClone(template),
+        template_id: uid('tpl'),
+        workspace_id: created.workspace_id,
+        usage_count: 0,
+      });
+    }
+    this.skillsByWorkspace.set(created.workspace_id, structuredClone(this.skillsByWorkspace.get(sourceId) ?? []));
+    this.toolsByWorkspace.set(created.workspace_id, structuredClone(this.toolsByWorkspace.get(sourceId) ?? []));
+    const stored = this.workspaces.find((w) => w.workspace_id === created.workspace_id)!;
+    stored.active_persona_id = source.active_persona_id;
+    return structuredClone(stored);
+  }
+  copySkillPackageToWorkspace(packageId: string, targetWorkspaceId: string): void {
+    this.copyPackage(packageId, targetWorkspaceId, 'skill');
+  }
+  copyToolPackageToWorkspace(packageId: string, targetWorkspaceId: string): void {
+    this.copyPackage(packageId, targetWorkspaceId, 'tool');
+  }
+  private copyPackage(packageId: string, targetWorkspaceId: string, kind: 'skill' | 'tool'): void {
+    const label = kind === 'skill' ? 'Pacote' : 'Ferramenta';
+    if (targetWorkspaceId === this.activeWorkspaceId()) throw new Error(`${label} já está neste workspace.`);
+    const target = this.workspaces.find((w) => w.workspace_id === targetWorkspaceId);
+    if (!target) throw new Error('Workspace de destino não encontrado.');
+    if (kind === 'skill') {
+      const pkg = this.skills.find((p) => p.skill_package_id === packageId);
+      if (!pkg) throw new Error(`${label} não encontrado neste workspace.`);
+      const dest = this.skillsByWorkspace.get(targetWorkspaceId) ?? [];
+      if (dest.some((p) => p.skill_package_id === packageId)) {
+        throw new Error(`Já existe "${pkg.name}" no workspace "${target.name}".`);
+      }
+      this.skillsByWorkspace.set(targetWorkspaceId, [...dest, structuredClone(pkg)]);
+    } else {
+      const pkg = this.tools.find((p) => p.tool_package_id === packageId);
+      if (!pkg) throw new Error(`${label} não encontrado neste workspace.`);
+      const dest = this.toolsByWorkspace.get(targetWorkspaceId) ?? [];
+      if (dest.some((p) => p.tool_package_id === packageId)) {
+        throw new Error(`Já existe "${pkg.name}" no workspace "${target.name}".`);
+      }
+      this.toolsByWorkspace.set(targetWorkspaceId, [...dest, structuredClone(pkg)]);
+    }
+  }
+  listPackagePresence(packageId: string, kind: 'skill' | 'tool'): { workspace_id: string; version: string }[] {
+    const out: { workspace_id: string; version: string }[] = [];
+    for (const ws of this.workspaces) {
+      const found =
+        kind === 'skill'
+          ? (this.skillsByWorkspace.get(ws.workspace_id) ?? []).find((p) => p.skill_package_id === packageId)
+          : (this.toolsByWorkspace.get(ws.workspace_id) ?? []).find((p) => p.tool_package_id === packageId);
+      if (found) out.push({ workspace_id: ws.workspace_id, version: found.version });
+    }
+    return out;
   }
 
   /* ── isolamento (paridade com o JsonStore — F19 §6) ─────────────────────── */
