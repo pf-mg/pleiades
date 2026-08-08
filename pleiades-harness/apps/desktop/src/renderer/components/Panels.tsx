@@ -12,6 +12,7 @@ import {
   FolderOpen,
   GitBranch,
   KeyRound,
+  Layers,
   Package,
   Plus,
   Puzzle,
@@ -27,6 +28,7 @@ import {
   X,
 } from 'lucide-react';
 import { ExportBundleModal, ImportBundleModal } from './ResourceBundle';
+import { CopyToWorkspaceButton, WorkspacesTab, WORKSPACES_TAB_DESC } from './Workspaces';
 import { ProvidersSection } from './ProvidersSection';
 import {
   type AppSettings,
@@ -44,7 +46,7 @@ import {
   type PromptInjectionScanResult,
 } from '@pleiades/contracts';
 import { getClient, isElectron } from '../client';
-import { useApp } from '../store';
+import { useApp, type SkillsTab } from '../store';
 import { LoginTerminal } from './LoginTerminal';
 import { ZONE_LABEL, relativeTime } from '../util';
 import { APP_EYEBROW } from '@shared/brand';
@@ -364,9 +366,11 @@ function ServicesTab(): JSX.Element {
  * "Pacote" nesta tela significa só uma coisa: o pacote de recursos do F9. Instalar uma skill
  * é "instalar skill"; por isso a transferência de pacotes ganhou aba própria em vez de botões
  * no cabeçalho, onde era lida como ação da lista visível.
+ *
+ * `workspaces` (F19 §9.4) entra aqui, e não em Configurações, porque é o mesmo assunto das
+ * outras abas: onde as capacidades da instalação moram. A aba corrente vive no store — o
+ * seletor da Sidebar precisa abrir esta tela já nela.
  */
-type SkillsTab = 'skills' | 'ferramentas' | 'pacotes';
-
 const SKILLS_TAB_DESC: Record<SkillsTab, string> = {
   skills:
     'Skills e workflows do Pi embarcado, isolados em ~/.pleiades/pi-home/agent/skills — independentes das skills globais da máquina. Selecionáveis por projeto e por thread.',
@@ -374,11 +378,11 @@ const SKILLS_TAB_DESC: Record<SkillsTab, string> = {
     'Ferramentas com manifesto tool.json (function calling gerenciado pelo harness), isoladas em ~/.pleiades/pi-home/agent/tools. Quem executa é o harness, com permissões, logs e validações.',
   pacotes:
     'Um pacote de recursos leva um conjunto coerente — assistente, prompts, skills e ferramentas — de uma máquina para outra em um único arquivo. Nada aqui altera as skills e ferramentas já instaladas até você concluir uma importação.',
+  workspaces: WORKSPACES_TAB_DESC,
 };
 
 export function SkillsPanel(): JSX.Element {
-  const { skills, tools, refreshSkills, refreshTools } = useApp();
-  const [tab, setTab] = useState<SkillsTab>('skills');
+  const { skills, tools, refreshSkills, refreshTools, skillsTab: tab, setSkillsTab: setTab } = useApp();
   const [installing, setInstalling] = useState(false);
   const [importing, setImporting] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -405,7 +409,7 @@ export function SkillsPanel(): JSX.Element {
       <div className="pv-inner">
         <div className="row-between">
           <PanelHead title="Skills & Ferramentas" desc={SKILLS_TAB_DESC[tab]} />
-          {tab !== 'pacotes' && !installing && !importing && (
+          {tab !== 'pacotes' && tab !== 'workspaces' && !installing && !importing && (
             <div style={{ display: 'flex', gap: 8 }}>
               <button
                 className="btn ghost"
@@ -440,9 +444,14 @@ export function SkillsPanel(): JSX.Element {
           <button data-on={tab === 'pacotes'} onClick={() => switchTab('pacotes')}>
             <Package size={13} /> Pacotes
           </button>
+          <button data-on={tab === 'workspaces'} onClick={() => switchTab('workspaces')}>
+            <Layers size={13} /> Workspaces
+          </button>
         </div>
 
-        {tab === 'pacotes' ? (
+        {tab === 'workspaces' ? (
+          <WorkspacesTab />
+        ) : tab === 'pacotes' ? (
           <BundleTab onExport={() => setBundleExport(true)} onImport={() => setBundleImport(true)} />
         ) : tab === 'skills' ? (
           <div className="stack">
@@ -817,6 +826,13 @@ function ToolCard({ tool }: { tool: ToolPackage }): JSX.Element {
             <FolderOpen size={15} />
           </button>
         )}
+        {/* F19 §7.5 — a instalação é por Workspace; copiar evita reinstalar da origem. */}
+        <CopyToWorkspaceButton
+          packageId={tool.tool_package_id}
+          kind="tool"
+          name={tool.name}
+          version={tool.version}
+        />
         <button
           className="icon-btn danger"
           title="Remover ferramenta"
@@ -1157,6 +1173,13 @@ function SkillCard({ sk }: { sk: SkillPackage }): JSX.Element {
           >
             <RefreshCw size={15} className={busy ? 'spin' : undefined} />
           </button>
+          {/* F19 §7.5 — a instalação é por Workspace; copiar evita reinstalar da origem. */}
+          <CopyToWorkspaceButton
+            packageId={sk.skill_package_id}
+            kind="skill"
+            name={sk.name}
+            version={sk.version}
+          />
           <button
             className="icon-btn danger"
             title="Remover skill"

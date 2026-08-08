@@ -1,7 +1,7 @@
 # F19 — Workspaces (Fase 1: isolamento de ambiente)
 
-**Status:** Proposta de implementação — Fase 0 (rename `workspace_id` → `sandbox_id`)
-concluída em 2026-08-08
+**Status:** Implementado — Fase 1 completa (1a a 1e) em 2026-08-08. As notas de cada
+sub-fase estão nos §§14–18.
 **Data:** 2026-08-08
 **Ordem de implementação:** depende da Fase 0 (concluída); independente de F10–F18
 **Requisitos relacionados:** RF-010 (projetos como pastas), RF-020 (persistência durável),
@@ -1124,3 +1124,131 @@ copiadas: têm `workspace_id: null` e já valem em todos.
 
 Fase 1e (§11): a interface — seletor na Sidebar, limpeza de estado na troca (o item de maior
 risco), aba de gerenciamento e "Copiar para…" na lista de skills/ferramentas.
+
+---
+
+## 18. Notas de implementação — Fase 1e (2026-08-08)
+
+Entregue: a interface. Com ela, a Fase 1 fecha — o conceito existe para o usuário, e não só
+no store.
+
+### O que foi feito
+
+| Item do §11 | Onde |
+|---|---|
+| Seletor na Sidebar (§9.1), com busca a partir de 8, rodapé de criar/gerenciar e atalho | `components/Workspaces.tsx`, `Sidebar.tsx` |
+| `switchWorkspace` — a zeragem do §9.2 | `store.tsx` |
+| Confirmação com turno em andamento (§9.3) | `ConfirmSwitchDialog` em `Workspaces.tsx` |
+| Aba `Workspaces` no painel de Skills & Ferramentas (§9.4) | `WorkspacesTab`, `Panels.tsx` |
+| Modal de criação (`minimal`/`duplicate`) e diálogo de exclusão com vistoria | `NewWorkspaceModal`, `DeleteWorkspaceDialog` |
+| "Copiar para…" com presença por Workspace (§7.5) | `CopyToWorkspaceButton`, nos cards de skill e ferramenta |
+| Estado e ações de Workspace no contexto do renderer | `store.tsx` |
+
+### A zeragem, que é o item de risco — e por que ela ficou fácil
+
+O §9.2 antecipou certo: é o ponto de falha mais provável da fase. O que fez a implementação
+ser curta foi a **ordem**, não a quantidade de código. `switchWorkspace` é uma função só, e
+dentro dela toda a zeragem acontece **antes do primeiro `await` de recarga**:
+
+```
+setActiveWorkspace (backend) → zerar tudo → recarregar as listas → escolher a conversa
+```
+
+Zerar depois de recarregar, ou intercalado, produziria exatamente a janela de estado parcial
+que o documento descreve. Duas armadilhas concretas:
+
+**O `currentMsg` é um `ref`, não estado.** Ele guarda qual mensagem de cada sessão está
+recebendo tokens. Nenhum `setState` o limpa; sem `currentMsg.current = {}` explícito, um
+evento atrasado do ambiente anterior anexaria uma tool call a uma mensagem que a UI não mostra
+mais. Vale a regra geral: **em toda troca de contexto, os `ref`s precisam entrar na lista de
+limpeza junto com o estado** — eles não aparecem quando se lê o componente procurando por
+`useState`.
+
+**`generatingSessions` também é zerado.** O turno continua rodando no backend e a resposta é
+gravada normalmente; o que se zera é o rastro na UI, que pertence ao ambiente anterior. É por
+isso que o §9.3 é uma confirmação, e não um bloqueio: o dado não se perde, a atenção sim.
+
+### Três decisões de desenho
+
+**A aba corrente de "Skills & Ferramentas" migrou para o store.** "Gerenciar workspaces…"
+precisa abrir aquela tela *já* na aba certa, o que faz da aba um destino de navegação, não
+estado interno do painel. `openSkillsTab(tab)` faz as duas coisas.
+
+**O atalho (⌘⇧E / Ctrl+Shift+E) também vive no store, e leva à conversa.** O seletor mora na
+Sidebar, que é desmontada fora da view de conversa — um atalho registrado no componente só
+funcionaria onde ele já está visível, que é justamente onde ele é menos necessário. Com o
+aberto/fechado no store, o atalho troca a view e abre o seletor de qualquer lugar. `W` está
+fora de cogitação (fecha a janela no Electron) e `K` fica reservado para uma eventual paleta
+de comandos.
+
+**"Copiar para…" some quando não há para onde copiar.** Com um único Workspace não arquivado
+o botão não é renderizado: um controle cuja única resposta possível é "não" é ruído em uma
+lista que já tem quatro ações por linha.
+
+### Um bug de CSS que só apareceu no navegador
+
+`.pop-section` — o título de grupo dentro de um popover — nasceu no seletor de modelos, onde
+existe um campo de busca fixo no topo, e por isso gruda em `top: 39px`. Reaproveitado no
+"Copiar para…", que não tem busca, o deslocamento virou uma faixa vazia no topo **e a seção
+cobriu a primeira linha da lista**. Nem o typecheck nem os testes veem isso; a verificação
+visual, sim.
+
+A lição é a mesma que a Fase 1d aprendeu sobre `dataDir()`, em outra camada: **estilo
+compartilhado carrega premissas do lugar onde nasceu.** Reusar uma classe é herdar o contexto
+dela — aqui, "existe um cabeçalho de 39px acima de mim". O conserto foi escopado
+(`.ws-copy-popover .pop-section { position: static }`), e não uma mudança na classe base, que
+continua correta onde a premissa vale.
+
+### O bug que o `preview:web` não podia pegar — e a trava que ficou
+
+**O sintoma.** No Electron o app congelava na tela "Detectando ambiente local…", com
+`method not invokable over IPC: listWorkspaces` no log. No `preview:web`, nada.
+
+**A causa.** `main/index.ts` mantém uma allowlist `INVOKABLE` — a única porta do renderer para
+o backend. Os 11 métodos da Fase 1d entraram no contrato, no `realBackend`, no mock e no
+cliente IPC, mas **não nela**. Como a Fase 1e passou a chamar `listWorkspaces` e
+`getActiveWorkspace` na carga inicial, o `Promise.all` do boot rejeitava e `setReady(true)`
+nunca era alcançado — daí o congelamento, e não uma tela quebrada.
+
+**Por que passou pela Fase 1d inteira.** Porque o `preview:web` chama o mock **direto, sem
+IPC**: a allowlist não existe naquele caminho. Toda a verificação visual das fases anteriores
+rodou ali, onde o método sempre funciona. É um ponto cego estrutural, não descuido: o ambiente
+mais barato de verificar é justamente o que não exercita essa camada.
+
+**Não era o único.** A conferência das duas listas revelou mais dois métodos inalcançáveis no
+Electron desde que nasceram: `updateSkillPackage` (F18 — o botão "Atualizar skill") e
+`estimateProjectBundle` (F17 — a estimativa na exportação). Ambos implementados, testados no
+`preview:web`, e quebrados no app empacotado. O bug da F19 foi o que finalmente denunciou os
+três, porque foi o primeiro a cair no caminho de boot em vez de num botão.
+
+**A trava.** `apps/desktop/src/main/ipcInvokable.test.ts` compara `INVOKABLE` com as chamadas
+`inv('…')` do `renderer/client.ts`, nas duas direções, lendo os dois arquivos como texto
+(`main/index.ts` importa `electron`, que não existe no ambiente de teste). Um terceiro caso
+verifica que os regexes ainda casam — sem ele, uma mudança de grafia deixaria os dois
+primeiros verdes e inúteis, comparando conjuntos vazios.
+
+**A lição.** Uma lista mantida à mão em paralelo a outra lista sempre diverge; a única questão
+é quando se descobre. Quando as duas vivem em camadas com ambientes de verificação diferentes,
+descobre-se tarde — aqui, três features depois. **Toda vez que existir um par de listas que
+precisam concordar, o teste que as compara vale mais do que a disciplina de mantê-las
+sincronizadas**, e custa menos.
+
+### Verificação
+
+- `npm run typecheck` limpo.
+- Suíte completa: 634 testes em 49 arquivos (eram 631 em 48; os 3 novos são os da allowlist).
+- Teste da allowlist conferido contra a própria regressão: removendo `'listWorkspaces'` de
+  `INVOKABLE`, ele falha nomeando o método.
+- `electron-vite build` limpo, com os quatro métodos conferidos no bundle `out/main/index.js`.
+- Verificação visual no `preview:web`, com o mock (que tem paridade de comportamento com o
+  `JsonStore`, F19 §5 do mock): criar workspace com ativação, **troca com a Sidebar e a
+  conversa efetivamente vazias no destino** (a prova visual do §9.2), skills isoladas por
+  ambiente, "Copiar para…" mudando a presença para `já instalada · 1.4.0`, vistoria de
+  exclusão contando a skill copiada, "Arquivar em vez disso", e o atalho vindo da tela de
+  Skills. Temas claro e escuro.
+
+### O que a Fase 1 deixa em aberto
+
+Nada do §11. Continuam fora de escopo, por decisão registrada: mover projeto entre Workspaces
+(§13.1), wiki de nível Workspace (§13.5) e o destino das conversas avulsas de Workspace
+arquivado (§13.2).

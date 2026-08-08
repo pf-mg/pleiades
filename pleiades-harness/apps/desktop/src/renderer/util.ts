@@ -161,6 +161,18 @@ export function personaColorVar(color: string): string {
   return `var(--${known.has(color) ? color : 'violet'})`;
 }
 
+/**
+ * Cores oferecidas a um Workspace (F19). `slate` é o padrão e o primeiro da lista: um
+ * ambiente sem cor escolhida deve parecer neutro, não parecer "roxo por omissão".
+ */
+export const WORKSPACE_COLORS = ['slate', 'violet', 'blue', 'green', 'amber', 'terracotta', 'red'] as const;
+
+/** Cor do Workspace → var do tema. Fora da paleta (e no `slate`), cai no cinza do tema. */
+export function workspaceColorVar(color: string): string {
+  const known = new Set(['violet', 'blue', 'green', 'amber', 'terracotta', 'red']);
+  return known.has(color) ? `var(--${color})` : 'var(--muted)';
+}
+
 /** Nome de arquivo seguro a partir de um título (export JSON de templates/personas). */
 export function slugify(value: string, fallback = 'export'): string {
   return (

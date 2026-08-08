@@ -175,6 +175,61 @@ select {
   min-width: 0;
   box-sizing: border-box;
 }
+/* F19 §9.1 — seletor de Workspace, primeiro item da coluna de navegação. Tem a mesma
+   altura e o mesmo raio do campo de busca logo abaixo: os dois são a "barra de contexto"
+   da sidebar, e desalinhar um do outro faria o seletor parecer um card solto. */
+.ws-switcher {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+}
+.ws-trigger {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 0 8px 0 6px;
+  height: 34px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--raise);
+  color: var(--ink);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color var(--dur) var(--ease), background var(--dur) var(--ease);
+}
+.ws-trigger:hover:not(:disabled) {
+  border-color: var(--line-strong);
+}
+.ws-trigger:disabled {
+  cursor: progress;
+  color: var(--muted);
+}
+.ws-trigger .ws-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Largura da coluna, não os 392px do popover padrão: a sidebar corta o transbordo
+   horizontal, e um popover mais largo que ela ficaria decepado à direita. */
+.popover.ws-popover {
+  left: 0;
+  right: 0;
+  width: auto;
+}
+/* `.pop-section` gruda em `top: 39px` porque nasceu sob o campo de busca do seletor de
+   modelos. Sem esse campo — caso do "Copiar para…" —, o deslocamento vira uma faixa vazia
+   no topo e a seção cobre a primeira linha da lista. Aqui o título é fixo e único: rola junto. */
+.popover.ws-copy-popover .pop-section {
+  position: static;
+}
+
 .search {
   display: flex;
   align-items: center;

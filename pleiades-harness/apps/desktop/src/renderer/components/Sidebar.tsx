@@ -28,6 +28,7 @@ import { NewProjectModal } from './NewProjectModal';
 import { ExportProjectModal, ImportProjectModal } from './ProjectBundle';
 import { EditProjectModal } from './EditProjectModal';
 import { MoveProjectModal } from './MoveProjectModal';
+import { WorkspaceSwitcher } from './Workspaces';
 import { BRAND_NAME } from '@shared/brand';
 
 /**
@@ -250,6 +251,9 @@ export function Sidebar(): JSX.Element {
       </div>
 
       <div className="sidebar-actions">
+        {/* F19 §9.1 — acima da lista de projetos: é onde o usuário já olha para se localizar,
+            e é coerente com a hierarquia Workspace → Projeto → Conversa que a Sidebar desenha. */}
+        <WorkspaceSwitcher />
         <div className="search">
           <Search size={15} />
           <input

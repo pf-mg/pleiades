@@ -38,6 +38,14 @@ registerDocsSchemePrivileges();
 /**
  * Promise-returning surface of the backend exposed over IPC. Streaming is delivered
  * separately via `pleiades:event` (see backend.tapEvents → webContents.send).
+ *
+ * **Esta lista é a única porta do renderer para o backend.** Um método que exista no
+ * `realBackend` e não esteja aqui funciona no `preview:web` — que chama o mock direto, sem
+ * IPC — e falha só no Electron, com `method not invokable over IPC`. Foi assim que
+ * `updateSkillPackage` (F18), `estimateProjectBundle` (F17) e os 11 métodos de Workspace
+ * (F19 Fase 1d) chegaram quebrados ao app empacotado. O teste `ipc-invokable.test.ts`
+ * compara esta lista com as chamadas do `renderer/client.ts` justamente para fechar essa
+ * porta: ao acrescentar um método ao cliente, acrescente-o aqui também.
  */
 const INVOKABLE = [
   'getSystemStatus', 'listModels', 'refreshModels', 'checkPiUpdate', 'applyPiUpdate', 'revertPiUpdate', 'checkResourceUpdates', 'getSettings', 'saveSettings', 'setOpenRouterKey', 'setProviderKey', 'saveServerConfig', 'testServerConnection', 'reconnectServer', 'listProviders', 'saveProvider', 'removeProvider', 'testProvider', 'inspectProviderCertificate', 'resumeProvider', 'getGlobalInstructions', 'saveGlobalInstructions', 'getProjectInstructions', 'saveProjectInstructions', 'listProjects', 'createProject', 'updateProject', 'deleteProject', 'inspectProjectMove', 'moveProject', 'getGitState', 'gitInit', 'gitCommit', 'generateMethodAnnex',
@@ -48,8 +56,11 @@ const INVOKABLE = [
   'listPersonas', 'savePersona', 'deletePersona', 'importPersonas',
   'listPromptTemplates', 'savePromptTemplate', 'deletePromptTemplate', 'markTemplateUsed', 'importPromptTemplates',
   'exportResourceBundle', 'previewResourceBundle', 'importResourceBundle',
-  'exportProjectBundle', 'previewProjectBundle', 'importProjectBundle',
-  'listSkillPackages', 'installSkillPackage',
+  'exportProjectBundle', 'previewProjectBundle', 'importProjectBundle', 'estimateProjectBundle',
+  'listWorkspaces', 'getActiveWorkspace', 'setActiveWorkspace', 'createWorkspace', 'updateWorkspace',
+  'setWorkspaceArchived', 'inspectWorkspaceDeletion', 'deleteWorkspace',
+  'copySkillPackageToWorkspace', 'copyToolPackageToWorkspace', 'listPackagePresence',
+  'listSkillPackages', 'installSkillPackage', 'updateSkillPackage',
   'setSkillPackageEnabled', 'removeSkillPackage', 'listImportableSkills', 'importSkill',
   'listToolPackages', 'installToolPackage', 'setToolPackageEnabled', 'removeToolPackage', 'checkToolRequirements',
   'getToolConfig', 'setToolConfig',
