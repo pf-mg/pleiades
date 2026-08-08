@@ -224,7 +224,18 @@ describe('buildOkfCatalogBlock', () => {
     ]);
     expect(text).toContain('- `docs/wiki/a.md` — A');
     expect(text).toContain('Fora do catálogo por tamanho: **Vault gigante** (raiz do projeto)');
-    expect(text).toContain('não conclua nada sobre elas a partir do catálogo acima');
+    // §9.1.1: sem mapa, busca frustrada empurrou o modelo para a memória paramétrica —
+    // ele confabulou uma lei em vez de declarar que não achou. A regra existe por isso.
+    expect(text).toContain('NUNCA complete a resposta com conhecimento seu');
+    expect(text).toContain('Navegue pelo sumário e pelos links ANTES de buscar');
+  });
+
+  it('sem nenhuma wiki catalogada, o título não anuncia um catálogo inexistente', () => {
+    const text = buildOkfCatalogBlock([
+      { name: 'Vault gigante', root_relative_path: '', over_limit: true, entries: [] },
+    ])!;
+    expect(text).toContain('## Wikis do projeto sem catálogo');
+    expect(text).not.toContain('a partir do catálogo acima');
   });
 
   it('trunca descrição longa mas nunca a lista de páginas', () => {

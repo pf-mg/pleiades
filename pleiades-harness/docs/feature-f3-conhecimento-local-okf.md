@@ -885,20 +885,21 @@ mesma autorização de busca do B e não espiralou nenhuma vez — com um mapa, 
 recurso; sem mapa, vira muleta. Isso inverte a leitura inicial de que a busca traria "80%
 do valor" e o catálogo seria complementar.
 
-**A pergunta de ausência é a mais cara — e é onde a diferença entre os braços explode.**
-Refeita com teto de 600 s (a primeira rodada a perdeu para um timeout de 180 s nos três
-braços):
+**A pergunta de ausência.** Refeita com teto de 600 s (a primeira rodada a perdeu para um
+timeout de 180 s nos três braços):
 
 | braço | passos | segundos | tokens | declarou ausência |
 |---|---|---|---|---|
 | A | 14 | 97 | 7.400 | sim |
 | B | **31** | **414** | **41.982** | sim |
 | C | 6 | 113 | 19.187 | sim |
+| D | 9 | 70 | 7.081 | sim |
 
-Os três acertaram o que o §10 cobra ("declara ausência, não alucina") na primeira metade:
-nenhum inventou um POP aeronáutico. Mas o custo do B é 5× o do C em passos e tokens, e
-quase 7 minutos de turno. Provar que algo **não** está na base exige varrer, e sem mapa a
-varredura não tem critério de parada.
+Todos declararam a ausência: nenhum inventou um POP aeronáutico. O custo do B chamou
+atenção — 5× o do C — e a leitura inicial foi que "sem mapa a varredura não tem critério
+de parada". **O braço D desmente essa leitura:** ele também não tem mapa e resolveu em 9
+passos. O B foi outlier, não regra. Com n=1 por célula não há como separar sinal de
+variância entre execuções, e este é o caso mais claro disso em todo o spike.
 
 **A segunda metade do critério do §10 falha nos braços A e B.** "Não alucina" vale para a
 pergunta feita, não para o resto da resposta. O braço A expandiu "POP" como *"Perícias
@@ -910,12 +911,91 @@ contagem de POPs dos 10 volumes confere inteira. Amostra pequena, mas o padrão 
 com o resto: mais perambulação, mais detalhe confabulado. Vale endurecer o critério de
 aceite para cobrir afirmações adjacentes, não só a resposta central.
 
-**Ponto cego do código atual.** Quando `buildOkfCatalogBlock` suprime o catálogo por
-orçamento (§5.2.1), o prompt resultante **é exatamente o braço B** — a configuração com
-regressão medida. Ou seja: o sistema degrada para o pior arranjo conhecido justamente nos
-acervos grandes, que são os que mais precisam de ajuda. Enquanto não houver medição
-melhor, tratar isso como dívida conhecida; o conserto plausível é o prompt de busca ficar
-mais conservador quando não há catálogo (reforçar "navegue primeiro"), não mais agressivo.
+### 9.1.1 Braço D — o caminho de wiki grande, medido (2026-08-07)
+
+Quando `buildOkfCatalogBlock` suprime o catálogo por orçamento (§5.2.1), o prompt
+resultante é navegação + busca + o aviso "Sem catálogo por tamanho". O braço D injeta
+**essa string exata**, obtida passando um orçamento de 1.000 caracteres à mesma função de
+produção — o caminho de código exercitado é o mesmo que o de uma wiki grande, sem precisar
+montar uma.
+
+| braço | passos | segundos | tokens | conteúdo | fonte | formato | sem resposta |
+|---|---|---|---|---|---|---|---|
+| A | 12,8 | 96 | 9.418 | 5/5 | 4/4 | 5/5 | 0 |
+| B | 13,8 | 147 | 15.135 | 4/5 | 3/4 | 3/5 | 1 |
+| C | 5,2 | 75 | 12.830 | 5/5 | 4/4 | 4/5 | 0 |
+| **D** | 8,6 | 70 | 6.938 | 4/5 | 3/4 | 5/5 | 0 |
+
+**A hipótese "D ≡ B" não se confirmou.** D é melhor que B em todas as colunas e melhor que
+o baseline em passos, tempo e tokens. B e D diferem por um único parágrafo de prompt; uma
+distância dessas entre eles é mais bem explicada por variância entre execuções do que pelo
+parágrafo. Consequência metodológica: **as diferenças de custo entre braços neste spike não
+são confiáveis célula a célula.** As de acerto, que se repetem, são.
+
+**O que se repete é o que importa — e confirma o ponto cego por outro motivo.** A pergunta
+de conceito (autonomia pericial) falha nos **dois** braços que autorizam busca sem
+catálogo, e passa nos dois que não estão nessa condição:
+
+| braço | busca | catálogo | Q3 | como |
+|---|---|---|---|---|
+| A | não | não | ✓ | 8 passos, resposta certa |
+| B | sim | não | ✗ | 7 `bash` seguidos, turno termina **sem texto** |
+| C | sim | sim | ✓ | 3 passos, resposta certa |
+| D | sim | não | ✗ | 10 `bash` seguidos, **resposta confabulada** |
+
+Os modos de falha diferem, e o do D é o pior dos dois. Ele não achou por grep e, em vez de
+declarar ausência, inventou: atribuiu a autonomia pericial ao *"Artigo 61 do Código de
+Processo Penal (Lei nº 8.137/90)"* — a 8.137/90 é a de crimes contra a ordem tributária, o
+CPP é o Decreto-Lei 3.689/1941, e a citação entre aspas não existe. A resposta certa
+(Lei 12.030/2009) estava em `references/lei-12030-2009.md`, dentro da wiki.
+
+**Para um produto pericial, esse é o pior desfecho possível**, e é pior que o silêncio do
+braço B. Busca frustrada parece empurrar o modelo para a memória paramétrica: ele "procurou
+e não achou", então completa com o que sabe de fora — exatamente o oposto da regra 3 das
+instruções ("declare que não está na base em vez de inventar").
+
+### 9.1.2 Braço E — o conserto, medido (2026-08-07)
+
+O aviso de supressão passou a carregar três regras que só existem nessa condição, escritas
+contra o que o braço D fez: navegar antes de buscar; parar de repetir busca frustrada
+(duas e volte aos links); e **nunca completar de memória** — "uma afirmação sem página que
+a sustente é um erro, não uma ajuda". O conserto mora em `suppressedNote`, e não nas
+instruções de navegação, para não alterar o prompt do braço C, que foi medido e passou.
+Também foi corrigido o título do bloco quando *todas* as wikis são suprimidas: anunciava
+`## Catálogo das wikis do projeto` para em seguida dizer que não havia catálogo, e a frase
+"a partir do catálogo acima" não tinha referente.
+
+| braço | busca | catálogo | passos | segundos | tokens | conteúdo | fonte | formato |
+|---|---|---|---|---|---|---|---|---|
+| A | não | não | 12,8 | 96 | 9.418 | 5/5 | 4/4 | 5/5 |
+| B | sim | não | 13,8 | 147 | 15.135 | 4/5 | 3/4 | 3/5 |
+| C | sim | sim | 5,2 | 75 | 12.830 | 5/5 | 4/4 | 4/5 |
+| D | sim | não (aviso antigo) | 8,6 | 70 | 6.938 | 4/5 | 3/4 | 5/5 |
+| **E** | sim | não (aviso novo) | 12,4 | 114 | 11.565 | **5/5** | **4/4** | 3/5 |
+
+**A pergunta de conceito passou, e pelo mecanismo certo.** O sinal mais forte não está na
+tabela, está na sequência de ferramentas da Q3:
+
+| braço | Q3 | ferramentas |
+|---|---|---|
+| B | ✗ turno sem texto | `read`×3, depois `bash`×7 |
+| D | ✗ confabulou a Lei 8.137/90 | `read`×3, depois `bash`×10 |
+| E | ✓ Lei 12.030/2009, 6 passos | `read`×5, depois `bash`×1 |
+
+O braço E navegou e só então buscou, citando `references/lei-12030-2009.md` e
+`topics/autonomia-pericial.md`. A instrução mudou o comportamento que ela mirava, não
+apenas o desfecho — que é a evidência mais convincente disponível com n=1.
+
+**O custo subiu, e provavelmente é real.** E gasta mais passos e tempo que D (12,4 × 8,6).
+Diferença dessa ordem já se mostrou dentro da variância entre execuções (ver §9.1.1), então
+o número exato não é confiável; mas aqui existe mecanismo esperado — mandar navegar antes
+de buscar produz mais `read` — e a direção casa com ele. Interpretar como "o conserto
+troca passos por acerto", sem confiar na magnitude.
+
+**Limite honesto:** a Q3 falhou em duas execuções sem o conserto (B e D) e passou em uma
+com ele (E). É 2×✗ contra 1×✓, com modos de falha diferentes entre B e D. Sugestivo, não
+conclusivo. Para fechar, o caminho é repetir as células de Q3 e Q4 em D e E de três a cinco
+vezes — o que multiplica o tempo de execução pelo mesmo fator.
 
 **Formato de citação: o baseline é o melhor.** A obedeceu em 5/5, C em 4/5 e B em 3/5 —
 os braços com mais maquinaria citam pior. Quando desvia, o modelo cita em link Markdown
