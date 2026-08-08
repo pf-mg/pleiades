@@ -2748,6 +2748,41 @@ export function createRealBackend(): Backend {
         };
       }
     },
+    async updateSkillPackage(packageId, source) {
+      let scan: PromptInjectionScanResult | null = null;
+      const previous = store.listSkillPackages().find((p) => p.skill_package_id === packageId);
+      try {
+        // Mesmo gate da instalação: o SKILL.md novo vai para o contexto do modelo igual
+        // ao da primeira vez, e reprovar aqui deixa a versão antiga no lugar (F8 §7).
+        const { pkg, changed } = store.updateSkillPackage(packageId, source, (dir) => {
+          const label = source?.location ?? previous?.source?.location ?? previous?.name ?? packageId;
+          scan = gatePackageManifest(dir, label, 'Skill');
+        });
+        store.pushAudit(
+          'skill.update',
+          changed
+            ? `Pacote "${pkg.name}" atualizado (${previous?.version ?? '?'} → ${pkg.version}, ${pkg.source?.kind ?? 'origem gravada'})`
+            : `Pacote "${pkg.name}" reinstalado sem mudança de conteúdo (${pkg.version})`,
+          'notice',
+        );
+        return {
+          ok: true,
+          pkg,
+          previous_version: previous?.version,
+          changed,
+          packages: store.listSkillPackages(),
+          scan: scan ?? undefined,
+        };
+      } catch (err) {
+        return {
+          ok: false,
+          error: (err as Error).message,
+          previous_version: previous?.version,
+          packages: store.listSkillPackages(),
+          scan: scan ?? undefined,
+        };
+      }
+    },
     async setSkillPackageEnabled(packageId, enabled) {
       const list = store.setSkillPackageEnabled(packageId, enabled);
       store.pushAudit('skill.toggle', `Pacote ${packageId} ${enabled ? 'habilitado' : 'desabilitado'}`, 'info');

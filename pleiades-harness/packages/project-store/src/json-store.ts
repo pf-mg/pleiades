@@ -111,6 +111,16 @@ interface SkillOverride {
   enabled?: boolean;
   origin?: SkillPackage['origin'];
   installed_at?: string;
+  /**
+   * Origem concreta da instalação (pasta, URL do repo, spec npm). O `origin` acima só
+   * guarda o *tipo*; sem isto não dá para reinstalar por cima na atualização. Ausente
+   * nas skills instaladas antes desta gravação — a UI pede a origem uma vez.
+   */
+  source?: { kind: SkillInstallSource['kind']; location: string };
+  /** SHA-256 do conteúdo na instalação/atualização — usado para dizer "nada mudou". */
+  hash?: string;
+  /** Quando a pasta foi substituída por uma atualização (distinto de `installed_at`). */
+  updated_at?: string;
 }
 
 /** Per-tool metadata the disk scan can't recover (mirror of SkillOverride — F7). */
@@ -657,7 +667,9 @@ export class JsonStore {
       entries = [];
     }
     for (const e of entries) {
-      if (!e.isDirectory() || byName.has(e.name)) continue;
+      // Pastas com ponto na frente são internas da atualização (`.staging-`, `.replacing-`);
+      // nome de skill nunca começa com ponto (ver `sanitizeSkillDirName`).
+      if (!e.isDirectory() || e.name.startsWith('.') || byName.has(e.name)) continue;
       byName.set(e.name, readSkillManifest(path.join(this.skillsDir, e.name), e.name));
     }
     const overrides = this.state.skillOverrides ?? {};
@@ -670,6 +682,9 @@ export class JsonStore {
           enabled: ov.enabled ?? pkg.enabled,
           origin: ov.origin ?? pkg.origin,
           installed_at: ov.installed_at ?? pkg.installed_at,
+          updated_at: ov.updated_at ?? ov.installed_at ?? pkg.updated_at,
+          hash: ov.hash ?? pkg.hash,
+          source: ov.source,
         };
       })
       .sort((a, b) => a.name.localeCompare(b.name));
@@ -710,10 +725,117 @@ export class JsonStore {
     }
 
     const pkg = readSkillManifest(dest, destName);
+    const hash = hashPackageDir(dest);
+    const now = iso();
     const overrides = (this.state.skillOverrides ??= {});
-    overrides[pkg.skill_package_id] = { enabled: true, origin, installed_at: iso() };
+    // A origem concreta fica gravada aqui — é o que torna a atualização um clique só.
+    overrides[pkg.skill_package_id] = {
+      enabled: true,
+      origin,
+      installed_at: now,
+      updated_at: now,
+      hash,
+      source: { kind: source.kind, location },
+    };
     this.persist();
-    return { ...pkg, origin, enabled: true };
+    return { ...pkg, origin, enabled: true, hash, updated_at: now, source: { kind: source.kind, location } };
+  }
+
+  /**
+   * Reinstala uma skill por cima da instalação existente (pasta, Git ou npm).
+   *
+   * Três garantias que a diferenciam de `installSkillPackage`:
+   * — **a pasta não muda de nome**: `sk_<pasta>` é o id referenciado por
+   *   `persona.enabled_skill_ids` e `session.enabled_skill_ids`, então renomear na
+   *   atualização romperia os vínculos. O nome derivado da origem é ignorado de propósito;
+   * — **staging antes da troca**: materializa e valida numa pasta temporária dentro do dir
+   *   gerenciado (mesmo filesystem → rename barato) e só derruba a instalação atual depois
+   *   que a nova passou. Origem quebrada ou rejeitada pela F8 deixa a skill velha intacta;
+   * — **o estado sobrevive**: `enabled` e `installed_at` são preservados; só `updated_at`,
+   *   `hash` e a origem gravada mudam.
+   *
+   * `source` é opcional: sem ele, usa a origem gravada na instalação. Skills instaladas
+   * antes desta gravação não têm nenhuma — aí o chamador precisa informar (a UI pergunta).
+   */
+  updateSkillPackage(
+    packageId: string,
+    source?: SkillInstallSource,
+    validate?: (dir: string) => void,
+  ): { pkg: SkillPackage; changed: boolean } {
+    const current = this.listSkillPackages().find((p) => p.skill_package_id === packageId);
+    if (!current) throw new Error('Pacote não encontrado.');
+
+    const previous = this.state.skillOverrides?.[packageId];
+    const effective: SkillInstallSource | undefined = source ?? previous?.source;
+    if (!effective || !effective.location.trim()) {
+      throw new Error('Esta skill não tem origem registrada; informe de onde atualizar.');
+    }
+    const location = effective.location.trim();
+
+    // A pasta atual precisa estar sob o dir gerenciado — mesma regra da remoção.
+    const target = path.resolve(current.install_path);
+    const root = path.resolve(this.skillsDir);
+    const rel = path.relative(root, target);
+    if (rel === '' || rel.startsWith('..') || path.isAbsolute(rel)) {
+      throw new Error('Pacote fora do diretório gerenciado; atualize manualmente.');
+    }
+    const destName = path.basename(target);
+
+    fs.mkdirSync(this.skillsDir, { recursive: true });
+    const staging = fs.mkdtempSync(path.join(this.skillsDir, '.staging-'));
+    const previousHash = previous?.hash ?? '';
+    let hash: string;
+    try {
+      materializeInstallSource({ kind: effective.kind, location }, staging);
+      if (!hasSkillManifest(staging)) {
+        throw new Error('A origem não contém um SKILL.md (nem um package.json legado).');
+      }
+      validate?.(staging);
+      hash = hashPackageDir(staging);
+      // Troca em dois passos: a instalação atual sai de cena antes do rename, e só é
+      // apagada quando a nova já está no lugar. Se o rename final falhar, ela volta.
+      const backup = path.join(this.skillsDir, `.replacing-${destName}-${Date.now()}`);
+      fs.renameSync(target, backup);
+      try {
+        fs.renameSync(staging, target);
+      } catch (err) {
+        fs.renameSync(backup, target);
+        throw err;
+      }
+      fs.rmSync(backup, { recursive: true, force: true });
+    } catch (err) {
+      fs.rmSync(staging, { recursive: true, force: true });
+      throw err instanceof PackageRejected ? err : new Error(installErrorMessage(effective.kind, err));
+    }
+
+    const origin: SkillPackage['origin'] =
+      effective.kind === 'folder' ? 'local' : effective.kind === 'git' ? 'repository' : 'manual';
+    const pkg = readSkillManifest(target, destName);
+    const now = iso();
+    const overrides = (this.state.skillOverrides ??= {});
+    overrides[packageId] = {
+      ...previous,
+      enabled: previous?.enabled ?? true,
+      origin,
+      installed_at: previous?.installed_at ?? now,
+      updated_at: now,
+      hash,
+      source: { kind: effective.kind, location },
+    };
+    this.persist();
+    return {
+      pkg: {
+        ...pkg,
+        origin,
+        enabled: overrides[packageId].enabled ?? true,
+        installed_at: overrides[packageId].installed_at ?? now,
+        updated_at: now,
+        hash,
+        source: { kind: effective.kind, location },
+      },
+      // Sem hash anterior (instalação antiga) não dá para afirmar que nada mudou.
+      changed: previousHash === '' || previousHash !== hash,
+    };
   }
 
   setSkillPackageEnabled(packageId: string, enabled: boolean): SkillPackage[] {
@@ -1227,6 +1349,15 @@ function normalizePersisted(state: Persisted): Persisted {
   return state;
 }
 
+/**
+ * Uma pasta é uma skill instalável quando traz o manifesto que `readSkillManifest` lê:
+ * SKILL.md (modelo Pi/agents) ou, no legado, package.json. Sem isso a "atualização"
+ * colocaria no lugar uma pasta que a listagem mostraria como versão 0.0.0 sem descrição.
+ */
+function hasSkillManifest(dir: string): boolean {
+  return fs.existsSync(path.join(dir, 'SKILL.md')) || fs.existsSync(path.join(dir, 'package.json'));
+}
+
 function readSkillManifest(dir: string, name: string): SkillPackage {
   let version = '0.0.0';
   let declared: string[] = [];
@@ -1338,6 +1469,70 @@ function readSkillFrontmatter(file: string): { name?: string; description?: stri
   return out;
 }
 
+export interface GitLocation {
+  /** URL clonável. */
+  url: string;
+  /** Pasta dentro do repositório que É o pacote, ou null para o repositório inteiro. */
+  subpath: string | null;
+  /** Branch/tag a clonar, quando a origem disser qual; null usa o branch padrão. */
+  ref: string | null;
+}
+
+/** Normaliza a subpasta e recusa o que sairia do clone. */
+function normalizeSubpath(raw: string): string | null {
+  const cleaned = raw.trim().replace(/^[/\\]+|[/\\]+$/g, '');
+  if (!cleaned) return null;
+  if (path.isAbsolute(cleaned) || /(^|[/\\])\.\.([/\\]|$)/.test(cleaned)) {
+    throw new Error('A subpasta precisa ser um caminho relativo dentro do repositório.');
+  }
+  return cleaned.replace(/\\/g, '/');
+}
+
+/**
+ * URL de navegação do GitHub/GitLab — `…/org/repo/tree/<ref>/<pasta>` (GitLab intercala
+ * `/-/`). É o que se copia da barra de endereços ao olhar a pasta da skill, então aceitar
+ * isso evita o erro mais provável: colar a URL da página e o git tentar cloná-la inteira.
+ *
+ * Ref com barra (`feature/x`) é ambíguo com o caminho e não dá para desfazer sem consultar
+ * o servidor: o primeiro segmento vale como ref. Nesses casos use a forma `url#subpasta`.
+ */
+function parseWebTreeUrl(location: string): GitLocation | null {
+  const withoutQuery = location.split('?')[0] ?? location;
+  const m = /^(https?:\/\/[^/]+\/[^/]+\/[^/]+?)(?:\.git)?\/(?:-\/)?(tree|blob)\/([^/]+)(?:\/(.*))?$/.exec(
+    withoutQuery,
+  );
+  const base = m?.[1];
+  const ref = m?.[3];
+  if (!base || !ref) return null;
+
+  if (m?.[2] === 'blob') {
+    throw new Error('Essa URL aponta para um arquivo. Informe a pasta da skill (…/tree/<branch>/<pasta>).');
+  }
+  const rest = m?.[4];
+  return { url: `${base}.git`, subpath: rest ? normalizeSubpath(rest) : null, ref: decodeURIComponent(ref) };
+}
+
+/**
+ * Origem Git em duas formas:
+ * — `https://host/org/repo.git#.pi/skills/impeccable` (explícita);
+ * — `https://github.com/org/repo/tree/main/skills/x` (a URL da pasta no navegador).
+ *
+ * Sem subpasta, o pacote é o repositório inteiro (comportamento original). A subpasta é
+ * resolvida DENTRO do clone: caminho absoluto ou com `..` é recusado aqui, antes de virar
+ * um `cpSync` que leria fora do diretório clonado.
+ */
+export function parseGitLocation(location: string): GitLocation {
+  const trimmed = location.trim();
+  const hash = trimmed.indexOf('#');
+  if (hash >= 0) {
+    const url = trimmed.slice(0, hash).trim();
+    if (!url) throw new Error('Informe a URL do repositório antes de "#".');
+    // A forma explícita vence: quem escreveu `#` já disse o que quer.
+    return { url, subpath: normalizeSubpath(trimmed.slice(hash + 1)), ref: null };
+  }
+  return parseWebTreeUrl(trimmed) ?? { url: trimmed, subpath: null, ref: null };
+}
+
 /**
  * Materializa a origem (pasta local, clone Git raso ou tarball npm) dentro de `dest`,
  * que deve existir vazio ou não existir. Compartilhada por skills e ferramentas.
@@ -1355,11 +1550,39 @@ function materializeInstallSource(source: SkillInstallSource, dest: string): voi
     if (!stat.isDirectory()) throw new Error('A origem precisa ser uma pasta.');
     fs.cpSync(src, dest, { recursive: true });
   } else if (source.kind === 'git') {
-    execFileSync('git', ['clone', '--depth', '1', location, dest], {
-      stdio: 'pipe',
-      timeout: 120_000,
-    });
-    fs.rmSync(path.join(dest, '.git'), { recursive: true, force: true });
+    const { url, subpath, ref } = parseGitLocation(location);
+    // `--branch` aceita branch ou tag; sem ref, vale o branch padrão do repositório.
+    const cloneArgs = ['clone', '--depth', '1', ...(ref ? ['--branch', ref] : [])];
+    if (!subpath) {
+      execFileSync('git', [...cloneArgs, url, dest], {
+        stdio: 'pipe',
+        timeout: 120_000,
+      });
+      fs.rmSync(path.join(dest, '.git'), { recursive: true, force: true });
+      return;
+    }
+    // Repo que hospeda várias skills (`.pi/skills/<nome>`, `skills/<nome>`): clona fora do
+    // dir gerenciado e promove só a subpasta — instalar o repo inteiro deixaria o SKILL.md
+    // enterrado, e a listagem cairia no package.json da raiz (que é de outro artefato).
+    const clone = fs.mkdtempSync(path.join(os.tmpdir(), 'pleiades-clone-'));
+    try {
+      execFileSync('git', [...cloneArgs, url, clone], {
+        stdio: 'pipe',
+        timeout: 120_000,
+      });
+      const src = path.join(clone, subpath);
+      let stat: fs.Stats;
+      try {
+        stat = fs.statSync(src);
+      } catch {
+        throw new Error(`A subpasta "${subpath}" não existe no repositório.`);
+      }
+      if (!stat.isDirectory()) throw new Error(`"${subpath}" não é uma pasta no repositório.`);
+      fs.cpSync(src, dest, { recursive: true });
+      fs.rmSync(path.join(dest, '.git'), { recursive: true, force: true });
+    } finally {
+      fs.rmSync(clone, { recursive: true, force: true });
+    }
   } else {
     // npm: pack the package into a tarball, then extract its contents into dest.
     fs.mkdirSync(dest, { recursive: true });
@@ -1421,7 +1644,11 @@ function skillDirNameFor(source: SkillInstallSource): string {
   const loc = source.location.trim();
   if (source.kind === 'folder') return path.basename(loc.replace(/[/\\]+$/, ''));
   if (source.kind === 'git') {
-    const last = loc.replace(/[/\\]+$/, '').split(/[/\\]/).pop() ?? 'skill';
+    // Com subpasta, o nome do pacote é o da subpasta (`…/impeccable.git#.pi/skills/craft`
+    // instala "craft", não "impeccable"): é o diretório que vira a skill.
+    const { url, subpath } = parseGitLocation(loc);
+    const from = subpath ?? url;
+    const last = from.replace(/[/\\]+$/, '').split(/[/\\]/).pop() ?? 'skill';
     return last.replace(/\.git$/i, '');
   }
   // npm spec: drop a trailing @version (but keep a leading scope's @).
