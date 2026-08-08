@@ -13,6 +13,8 @@ declare global {
   interface Window {
     pleiades?: PleiadesBridge;
   }
+  /** Versão do app, injetada no build do renderer pelos dois configs do Vite (F18). */
+  const __APP_VERSION__: string;
 }
 
 /**
@@ -42,6 +44,7 @@ function ipcClient(bridge: PleiadesBridge): PleiadesClient {
     checkPiUpdate: () => inv('checkPiUpdate'),
     applyPiUpdate: (version) => inv('applyPiUpdate', version),
     revertPiUpdate: () => inv('revertPiUpdate'),
+    checkResourceUpdates: () => inv('checkResourceUpdates'),
     getSettings: () => inv('getSettings'),
     saveSettings: (patch) => inv('saveSettings', patch),
     setOpenRouterKey: (key) => inv('setOpenRouterKey', key),

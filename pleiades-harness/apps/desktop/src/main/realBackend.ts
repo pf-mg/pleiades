@@ -91,6 +91,7 @@ import {
   sha256Hex,
   type SendMessageInput,
   type PiRuntimeUpdateInfo,
+  type ResourceUpdatesReport,
   type Session,
   type SkillPackage,
   type CertificateInfo,
@@ -189,6 +190,7 @@ import { pruneToolApprovals } from './toolApprovals';
 import { dataToolsDir, describeFile, refreshView, registerView } from './analysisEngine';
 import { configuredProviderKeys, isOpenRouterKeyConfigured, isProviderKeyConfigured, setProviderKey } from './piRuntime';
 import { applyPiUpdate as applyPiRuntimeUpdate, checkPiUpdate as checkPiRuntimeUpdate, revertPiUpdate as revertPiRuntimeUpdate } from './piUpdater';
+import { buildUpdatesReport } from './resourceUpdates';
 import { deleteToolSecrets, setToolSecrets, toolSecretsSet } from './toolSecrets';
 import { closeGovernedApplet, openGovernedApplet, setAppletAudit, setAppletInfer } from './appletHost';
 import { notifyRoutine, shouldNotifyRun } from './routineNotifications';
@@ -1801,6 +1803,15 @@ export function createRealBackend(): Backend {
         throw err;
       }
     },
+    /**
+     * F18 — leitura pura: consulta metadados (registro npm, `ls-remote`, hash local) e não
+     * toca em disco nem gera `AuditEvent`. Auditar cada verificação encheria a trilha de
+     * ruído; quem audita são as atualizações de fato (`skill.update`, `pi.update`).
+     */
+    async checkResourceUpdates(): Promise<ResourceUpdatesReport> {
+      return buildUpdatesReport(store.listSkillPackages(), checkPiRuntimeUpdate);
+    },
+
     async revertPiUpdate(): Promise<PiRuntimeUpdateInfo> {
       const info = await revertPiRuntimeUpdate();
       pi.refreshRuntime();

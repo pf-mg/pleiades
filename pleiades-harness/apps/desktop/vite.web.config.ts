@@ -1,7 +1,10 @@
+import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+
+const { version } = createRequire(import.meta.url)('./package.json') as { version: string };
 
 /**
  * Browser-preview build of the renderer (no Electron). With no `window.pleiades` bridge
@@ -14,6 +17,8 @@ const pkg = (name: string) => resolve(dir, `../../packages/${name}/src/index.ts`
 export default defineConfig({
   root: resolve(dir, 'src/renderer'),
   plugins: [react()],
+  // F18 — a aba Atualizações mostra a versão instalada do app (que não se atualiza sozinho).
+  define: { __APP_VERSION__: JSON.stringify(version) },
   resolve: {
     alias: {
       '@pleiades/contracts': pkg('contracts'),

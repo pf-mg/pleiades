@@ -22,6 +22,7 @@ diataxis: "reference"
 * **Configurações → Provedores de modelos**: lista, formulário, teste, estados, avisos de custódia e fluxo de certificado suspenso;
 * aviso operacional temporário no início do turno do Pi (API e diretório), separado do conteúdo da mensagem e ausente da cópia/exportação;
 * página **Skills & Ferramentas**: instalação por pasta/Git/npm (Git aceita subpasta, por `#subpasta` ou pela URL da pasta no GitHub/GitLab), importação de `~/.agents/skills`, atualização por card (reinstalação por cima, com confirmação), estado global e pacotes de recursos;
+* **Configurações → Atualizações**: verificação sob demanda (nada roda em segundo plano) do runtime Pi e das skills, os cinco estados possíveis de uma linha (atualização disponível, em dia, origem fixada, sem origem, não verificada), atualização individual e em lote — e o registro explícito do que **não** é atualizável ali: ferramentas, pacotes de recursos e o próprio app;
 * galeria de applets, leitor de wiki, linha do tempo de auditoria, onboarding.
 
 ## O que não pertence a esta página
