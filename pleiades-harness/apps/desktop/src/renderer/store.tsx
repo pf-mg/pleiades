@@ -14,6 +14,7 @@ import type {
   ChatMessage,
   DataArtifact,
   CreateProjectInput,
+  CreateWorkspaceInput,
   DiffProposal,
   FileMention,
   ImageAttachment,
@@ -38,11 +39,20 @@ import type {
   ToolInstallResult,
   ToolPackage,
   ToolRequirementsResult,
+  Workspace,
+  WorkspaceDeletionCheck,
 } from '@pleiades/contracts';
 import { getClient } from './client';
 
 // 'nodo' agrega serviços, inventário de modelos e trilha de atividade em abas de uma tela só.
 export type View = 'conversa' | 'assistentes' | 'prompts' | 'rotinas' | 'nodo' | 'skills' | 'config';
+
+/**
+ * Abas da tela "Skills & Ferramentas". Vive no store, e não em `Panels.tsx`, porque o seletor
+ * de Workspace da Sidebar precisa abrir a tela JÁ na aba `workspaces` ("Gerenciar workspaces…",
+ * F19 §9.4) — a aba é destino de navegação, não estado interno do painel.
+ */
+export type SkillsTab = 'skills' | 'ferramentas' | 'pacotes' | 'workspaces';
 
 /** Texto (+ menções) que um template pediu para inserir na composer da conversa ativa. */
 export interface ComposerInsert {
@@ -92,8 +102,22 @@ interface AppState {
   /** F5 fase 3: sugestão proativa de handoff quando o contexto passa de 90% (dispensável). */
   suggestHandoff: boolean;
   view: View;
+  /** Aba corrente de "Skills & Ferramentas" — ver `SkillsTab`. */
+  skillsTab: SkillsTab;
   status: SystemStatus | null;
   models: ModelEndpoint[];
+  /** F19 — todos os Workspaces, inclusive arquivados (a aba de gestão precisa deles). */
+  workspaces: Workspace[];
+  /** O Workspace ativo. `null` só antes do primeiro carregamento. */
+  activeWorkspace: Workspace | null;
+  /** Troca de Workspace em andamento: o seletor trava e a tela mostra que está recarregando. */
+  switchingWorkspace: boolean;
+  /**
+   * Seletor de Workspace aberto. Mora no store, e não no componente, porque o atalho de
+   * troca rápida (§9.1) vale em qualquer view — e a Sidebar, onde o seletor vive, é
+   * desmontada fora da conversa. Abrir pelo atalho também traz o usuário de volta a ela.
+   */
+  workspacePickerOpen: boolean;
   projects: Project[];
   sessions: Session[];
   skills: SkillPackage[];
@@ -130,6 +154,9 @@ interface AppState {
   setSessionStepsOverride(sessionId: string, v: 'show' | 'hide' | null): void;
   setSuggestHandoff(v: boolean): void;
   setView(v: View): void;
+  setSkillsTab(t: SkillsTab): void;
+  /** Abre "Skills & Ferramentas" já na aba pedida (ex.: "Gerenciar workspaces…"). */
+  openSkillsTab(t: SkillsTab): void;
   finishOnboarding(): void;
   selectSession(id: string): void;
   newSession(projectId?: string | null): Promise<void>;
@@ -164,6 +191,32 @@ interface AppState {
   refreshProjects(): Promise<void>;
   /** Recarrega os pacotes de ferramentas instalados (ex.: arquivos copiados manualmente na pasta). */
   refreshTools(): Promise<void>;
+
+  /* ── Workspaces (F19) ───────────────────────────────────────────────────── */
+  /** Recarrega a lista de Workspaces e o ativo, sem tocar no resto do estado. */
+  refreshWorkspaces(): Promise<void>;
+  /**
+   * Troca o Workspace ativo (§9.2). Zera TODO o estado por sessão antes de recarregar as
+   * listas — sobreviver à troca significaria mostrar dados do ambiente anterior dentro do
+   * novo. Quem chama é responsável por confirmar com o usuário se há turno em andamento (§9.3).
+   */
+  switchWorkspace(workspaceId: string): Promise<void>;
+  setWorkspacePickerOpen(open: boolean): void;
+  createWorkspace(input: CreateWorkspaceInput): Promise<Workspace>;
+  updateWorkspace(id: string, patch: Partial<Workspace>): Promise<Workspace>;
+  setWorkspaceArchived(id: string, archived: boolean): Promise<Workspace>;
+  /** Vistoria da exclusão — não escreve nada. Alimenta o diálogo do §9.4. */
+  inspectWorkspaceDeletion(id: string): Promise<WorkspaceDeletionCheck>;
+  deleteWorkspace(id: string): Promise<void>;
+  /** §7.5 — leva uma capacidade instalada a outro ambiente, sem reinstalar da origem. */
+  copySkillToWorkspace(packageId: string, targetWorkspaceId: string): Promise<void>;
+  copyToolToWorkspace(packageId: string, targetWorkspaceId: string): Promise<void>;
+  /** Em quais Workspaces a capacidade existe, e em que versão. */
+  listPackagePresence(
+    packageId: string,
+    kind: 'skill' | 'tool',
+  ): Promise<{ workspace_id: string; version: string }[]>;
+
   installSkill(source: SkillInstallSource): Promise<SkillInstallResult>;
   /** Reinstala por cima, mantendo a pasta. `source` omitido usa a origem gravada. */
   updateSkill(packageId: string, source?: SkillInstallSource): Promise<SkillUpdateResult>;
@@ -270,9 +323,14 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
   });
   const [suggestHandoff, setSuggestHandoffState] = useState<boolean>(ls.get('pleiades.suggest_handoff') !== '0');
   const [view, setView] = useState<View>('conversa');
+  const [skillsTab, setSkillsTab] = useState<SkillsTab>('skills');
 
   const [status, setStatus] = useState<SystemStatus | null>(null);
   const [models, setModels] = useState<ModelEndpoint[]>([]);
+  const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
+  const [activeWorkspace, setActiveWorkspaceState] = useState<Workspace | null>(null);
+  const [switchingWorkspace, setSwitchingWorkspace] = useState(false);
+  const [workspacePickerOpen, setWorkspacePickerOpen] = useState(false);
   const [projects, setProjects] = useState<Project[]>([]);
   const [sessions, setSessions] = useState<Session[]>([]);
   const [skills, setSkills] = useState<SkillPackage[]>([]);
@@ -332,11 +390,29 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
     ls.set('pleiades.onboarded', '1');
   }, []);
 
+  const openSkillsTab = useCallback((t: SkillsTab) => {
+    setSkillsTab(t);
+    setView('skills');
+  }, []);
+
+  // Troca rápida de Workspace (§9.1). Cmd/Ctrl+Shift+E: `W` fecharia a janela no Electron e
+  // `K` já é convenção de paleta de comandos, que este app não tem — mas pode vir a ter.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key.toLowerCase() !== 'e' || !e.shiftKey || !(e.metaKey || e.ctrlKey)) return;
+      e.preventDefault();
+      setView('conversa');
+      setWorkspacePickerOpen(true);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
   // Initial load.
   useEffect(() => {
     let alive = true;
     void (async () => {
-      const [st, md, pj, se, sk, tl, au, tpl, ps] = await Promise.all([
+      const [st, md, pj, se, sk, tl, au, tpl, ps, ws, aws] = await Promise.all([
         client.getSystemStatus(),
         client.listModels(),
         client.listProjects(),
@@ -346,10 +422,14 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
         client.listAuditEvents(),
         client.listPromptTemplates(),
         client.listPersonas(),
+        client.listWorkspaces(true),
+        client.getActiveWorkspace(),
       ]);
       if (!alive) return;
       setStatus(st);
       setModels(md);
+      setWorkspaces(ws);
+      setActiveWorkspaceState(aws);
       setProjects(pj);
       setSessions(se);
       setSkills(sk);
@@ -815,6 +895,143 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
     setAudit(await client.listAuditEvents());
   }, [client]);
 
+  /* ── Workspaces (F19) ─────────────────────────────────────────────────────
+   * `listWorkspaces(true)` sempre: a aba de gestão precisa dos arquivados, e o seletor
+   * filtra na exibição. Uma lista só evita duas fontes de verdade divergindo. */
+  const refreshWorkspaces = useCallback(async () => {
+    const [list, active] = await Promise.all([client.listWorkspaces(true), client.getActiveWorkspace()]);
+    setWorkspaces(list);
+    setActiveWorkspaceState(active);
+  }, [client]);
+
+  /**
+   * A troca é UMA operação: ativar → zerar → recarregar → escolher conversa. Estado parcial
+   * no meio disso é o bug difícil que o §9.2 antecipa, então a zeragem acontece toda junta,
+   * antes de qualquer `await` de recarga.
+   */
+  const switchWorkspace = useCallback(
+    async (workspaceId: string) => {
+      if (workspaceId === activeWorkspace?.workspace_id) return;
+      setSwitchingWorkspace(true);
+      try {
+        const ws = await client.setActiveWorkspace(workspaceId);
+
+        // Tudo o que é por sessão morre aqui — inclusive o rastro de qual mensagem estava
+        // recebendo tokens, que é um ref e não seria limpo por re-render.
+        currentMsg.current = {};
+        setActiveSessionId(null);
+        setMessages({});
+        setToolCalls({});
+        setArtifacts({});
+        setPerms({});
+        setDiffs({});
+        setGeneratingSessions(new Set());
+        setPendingInsert(null);
+        setTemplateDraft(null);
+        setPendingDeepLink(null);
+        setWikiDoc(null);
+        setActiveWorkspaceState(ws);
+
+        const [pj, se, sk, tl, au, tpl, ps, list] = await Promise.all([
+          client.listProjects(),
+          client.listSessions(),
+          client.listSkillPackages(),
+          client.listToolPackages(),
+          client.listAuditEvents(),
+          client.listPromptTemplates(),
+          client.listPersonas(),
+          client.listWorkspaces(true),
+        ]);
+        setProjects(pj);
+        setSessions(se);
+        setSkills(sk);
+        setTools(tl);
+        setAudit(au);
+        setTemplates(tpl);
+        setPersonas(ps);
+        setWorkspaces(list);
+
+        // Restaura a conversa: a mais recente do novo ambiente, como no boot.
+        const first = se[0]?.session_id ?? null;
+        setActiveSessionId(first);
+        if (first) {
+          const msgs = await client.getMessages(first);
+          setArtifacts((prev) => ({ ...prev, ...collectArtifacts(msgs) }));
+          setMessages((m) => ({ ...m, [first]: msgs.map(toUi) }));
+        }
+      } finally {
+        setSwitchingWorkspace(false);
+      }
+    },
+    [activeWorkspace?.workspace_id, client],
+  );
+
+  const createWorkspace = useCallback(
+    async (input: CreateWorkspaceInput): Promise<Workspace> => {
+      const ws = await client.createWorkspace(input);
+      setWorkspaces(await client.listWorkspaces(true));
+      void reloadAudit();
+      return ws;
+    },
+    [client, reloadAudit],
+  );
+
+  const updateWorkspace = useCallback(
+    async (id: string, patch: Partial<Workspace>): Promise<Workspace> => {
+      const ws = await client.updateWorkspace(id, patch);
+      setWorkspaces((list) => list.map((w) => (w.workspace_id === id ? ws : w)));
+      setActiveWorkspaceState((cur) => (cur?.workspace_id === id ? ws : cur));
+      return ws;
+    },
+    [client],
+  );
+
+  const setWorkspaceArchived = useCallback(
+    async (id: string, archived: boolean): Promise<Workspace> => {
+      const ws = await client.setWorkspaceArchived(id, archived);
+      setWorkspaces((list) => list.map((w) => (w.workspace_id === id ? ws : w)));
+      void reloadAudit();
+      return ws;
+    },
+    [client, reloadAudit],
+  );
+
+  const inspectWorkspaceDeletion = useCallback(
+    (id: string) => client.inspectWorkspaceDeletion(id),
+    [client],
+  );
+
+  const deleteWorkspace = useCallback(
+    async (id: string) => {
+      await client.deleteWorkspace(id);
+      setWorkspaces((list) => list.filter((w) => w.workspace_id !== id));
+      void reloadAudit();
+    },
+    [client, reloadAudit],
+  );
+
+  const copySkillToWorkspace = useCallback(
+    async (packageId: string, targetWorkspaceId: string) => {
+      // A cópia é para OUTRO ambiente: a lista visível (a do ativo) não muda.
+      await client.copySkillPackageToWorkspace(packageId, targetWorkspaceId);
+      void reloadAudit();
+    },
+    [client, reloadAudit],
+  );
+
+  const copyToolToWorkspace = useCallback(
+    async (packageId: string, targetWorkspaceId: string) => {
+      await client.copyToolPackageToWorkspace(packageId, targetWorkspaceId);
+      void reloadAudit();
+    },
+    [client, reloadAudit],
+  );
+
+  const listPackagePresence = useCallback(
+    (packageId: string, kind: 'skill' | 'tool') => client.listPackagePresence(packageId, kind),
+    [client],
+  );
+
   const installSkill = useCallback(
     async (source: SkillInstallSource): Promise<SkillInstallResult> => {
       const result = await client.installSkillPackage(source);
@@ -1034,8 +1251,13 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
     stepsOverrides,
     suggestHandoff,
     view,
+    skillsTab,
     status,
     models,
+    workspaces,
+    activeWorkspace,
+    switchingWorkspace,
+    workspacePickerOpen,
     projects,
     sessions,
     skills,
@@ -1061,6 +1283,8 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
     setSessionStepsOverride,
     setSuggestHandoff,
     setView,
+    setSkillsTab,
+    openSkillsTab,
     finishOnboarding,
     selectSession,
     newSession,
@@ -1085,6 +1309,17 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
     refreshTools,
     refreshResources,
     refreshProjects,
+    refreshWorkspaces,
+    switchWorkspace,
+    setWorkspacePickerOpen,
+    createWorkspace,
+    updateWorkspace,
+    setWorkspaceArchived,
+    inspectWorkspaceDeletion,
+    deleteWorkspace,
+    copySkillToWorkspace,
+    copyToolToWorkspace,
+    listPackagePresence,
     installSkill,
     updateSkill,
     setSkillEnabled,

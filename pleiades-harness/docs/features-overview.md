@@ -55,7 +55,7 @@ Prioridade (P0–P3) é assunto do `TODOS.md`; este mapa não a repete.
 | F16 | **Provedores OpenAI-compat** com zona de confiança | Entregue (fases 1–5) | Verificação contra servidor real de intranet (depende de endpoint do usuário) | [feature-f16-provedores-openai-compat.md](feature-f16-provedores-openai-compat.md) |
 | F17 | **Export/import de projeto** (o caso inteiro) | Entregue (fases 0–3) | Oferta de `.gitignore` ao importar em repo; fase 4 opcional (hash na auditoria) | [feature-f17-exportacao-importacao-de-projeto.md](feature-f17-exportacao-importacao-de-projeto.md) |
 | F18 | **Atualizações de recursos** (runtime Pi, skills) | Parcial (fases 0–1) | Fase 2: `updateToolPackage` preservando config e segredos; decidir cache do relatório entre sessões | [feature-f18-atualizacoes.md](feature-f18-atualizacoes.md) |
-| F19 | **Workspaces** (isolamento de ambiente) | Parcial (Fase 0 — rename `workspace_id` → `sandbox_id`) | Fases 1a–1d: entidade, migração, isolamento no store, UI de troca/gestão | [feature-f19-workspaces.md](feature-f19-workspaces.md), [workspaces-and-packs.md](workspaces-and-packs.md) (arquitetura), [cyber-workspace.md](cyber-workspace.md) (caso de uso) |
+| F19 | **Workspaces** (isolamento de ambiente) | Entregue (Fase 0 e Fases 1a–1e) | Fase 2 (§13): mover projeto entre Workspaces, wiki de nível Workspace, conversas avulsas de Workspace arquivado | [feature-f19-workspaces.md](feature-f19-workspaces.md), [workspaces-and-packs.md](workspaces-and-packs.md) (arquitetura), [cyber-workspace.md](cyber-workspace.md) (caso de uso) |
 
 A **F14 está reservada** ao visualizador de arquivos e ainda não tem documento — o buraco na
 numeração é deliberado, não um extravio. A reserva está registrada na F13 §13 e repetida no
