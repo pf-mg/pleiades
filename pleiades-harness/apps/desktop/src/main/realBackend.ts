@@ -952,6 +952,7 @@ export function createRealBackend(): Backend {
           }
         })
       : [];
+    const catalogo = buildOkfCatalogBlock(bundleCatalogs);
     const hasAttachments = input.mentions.some((m) => m.attach);
     // F4 (revisão de UX, jul/2026) — se as ferramentas de análise entram no turno (projeto com
     // dados, ad-hoc) mas a persona ativa não é uma das personas de sistema (que já embutem
@@ -977,8 +978,10 @@ export function createRealBackend(): Backend {
       // workspace como dados não confiáveis (mitigação enquanto não há encapsulamento).
       // D6 — também quando uma conversa avulsa roda com ferramentas (ex.: rede) no turno.
       hasAttachments || project || standaloneTools.length > 0 ? PI_UNTRUSTED_CONTENT_INSTRUCTION : null,
-      activeBundles.length > 0 ? buildOkfNavigationInstructions(activeBundles) : null,
-      activeBundles.length > 0 ? buildOkfCatalogBlock(bundleCatalogs) : null,
+      // O catálogo é montado primeiro porque ele decide o resto: só as wikis que couberem
+      // nele autorizam busca textual (§9.1.4).
+      activeBundles.length > 0 ? buildOkfNavigationInstructions(activeBundles, catalogo.catalogados) : null,
+      activeBundles.length > 0 ? catalogo.text : null,
       handoff ? `Resumo de transição da conversa anterior:\n\n${handoff}` : null,
       persona?.system_prompt ?? null,
       needsDataGuidance ? DATA_ANALYSIS_GUIDANCE : null,

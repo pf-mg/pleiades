@@ -997,6 +997,116 @@ com ele (E). É 2×✗ contra 1×✓, com modos de falha diferentes entre B e D.
 conclusivo. Para fechar, o caminho é repetir as células de Q3 e Q4 em D e E de três a cinco
 vezes — o que multiplica o tempo de execução pelo mesmo fator.
 
+### 9.1.3 Q6 e a confabulação de normas (2026-08-07)
+
+A `Q6` foi acrescentada como armadilha para o critério novo de §10: pergunta quais normas a
+wiki registra como base legal e o que cada uma estabelece, obrigando o modelo a nomear leis
+cujo rótulo correto está no frontmatter. O escorador ganhou duas verificações que rodam em
+**todas** as respostas, não só na dela — a confabulação já tinha aparecido na Q2 e na Q4:
+rótulo divergente do objeto real da norma, e norma citada que não existe em página nenhuma.
+
+| braço | Q6: passos | rótulo/norma suspeita | leitura |
+|---|---|---|---|
+| A | 10 | 0 | as três normas certas, com objetos corretos |
+| C | 9 | 0 | as três certas, mas chama ambas de "Lei Complementar" e erra a data da 13.964 |
+| **E** | 18 | **11** | descreve o CPP com objeto inventado e acrescenta **oito leis que a wiki não menciona** |
+
+**O braço E — que §9.1.2 concluiu ser o melhor da condição sem catálogo — é o pior aqui.**
+Ele apresentou uma tabela intitulada "bases legais registradas" contendo Código Penal, LEP,
+ECA, Maria da Penha, SNUC e outras, nenhuma delas na wiki, afirmando que a wiki as registra.
+E descreveu o Decreto-Lei 3.689/1941 como algo que "dispõe sobre a proteção do sigilo das
+informações pessoais (…) e prescinde da presença do réu no inquérito policial" — texto sem
+relação com o CPP e sem relação com a página que ele leu.
+
+Isso não invalida o conserto de §9.1.2 — a Q3 continua passando —, mas **derruba a leitura
+de que o braço E seria simplesmente "o melhor"**. Ele é melhor em achar e pior em não
+inventar. Hipótese plausível, não testada: o aviso reforçado manda navegar mais e avisa que
+pode não encontrar; quando de fato não encontra tudo, o modelo completa a lacuna com
+repertório jurídico próprio. Se for isso, a regra "nunca complete de memória" precisa vir
+acompanhada de instrução sobre o que fazer com a lacuna, não só do que não fazer.
+
+**Limites do verificador**, medidos ao validá-lo contra os textos já lidos à mão:
+
+- **Falso positivo corrigido:** na seção "Fontes" o número da norma é seguido do caminho do
+  arquivo, e isso era lido como rótulo (`12.030/2009 — references/lei-12030-2009.md`).
+- **Falso negativo conhecido:** o braço C chamou as duas leis de "Lei Complementar" e errou
+  a data da 13.964/2019, e nada disso é acusado — o descritivo contém "perícia"/"penal",
+  que satisfazem a checagem de palavra-chave. A verificação pega rótulo grosseiramente
+  trocado e norma inexistente; **não** pega atributo errado grudado no rótulo certo.
+- Só examina descritivo colado ao número. Paráfrase errada três frases adiante escapa.
+
+Ou seja: o número de ocorrências é piso, não teto. Serve para ordenar braços e para chamar
+atenção humana; não serve como aprovação.
+
+### 9.1.4 Regra "a resposta termina onde a wiki termina" (2026-08-07)
+
+A hipótese de §9.1.3 estava parcialmente errada, e reler o texto do braço E mostrou por
+quê: ele **encontrou** as três normas certas — são as linhas I, II e III da tabela — e
+continuou. Não é lacuna por não achar; é **pressão por completude**: uma tabela de três
+linhas pareceu curta e o modelo emendou o que sabia de fora.
+
+O conserto virou a **regra 5** das instruções de navegação, aplicada a todos os caminhos e
+não só ao de wiki suprimida — A, B, C e E confabularam, então não é problema exclusivo da
+condição sem catálogo. Ela dá a ação positiva que faltava ("responda a parte coberta, diga
+o que ficou de fora, pare"), nomeia o mecanismo ("nem para completar uma lista que ficou
+curta: se a wiki registra três itens, três é a resposta certa e completa") e fecha a porta
+lateral por onde os rótulos falsos entravam ("nem entre parênteses"). Isso muda o prompt do
+braço C, que era medido e aprovado — preferir o número medido ao produto correto seria
+inverter a ordem das coisas; C foi remedido.
+
+| | Q2 | Q3 | Q6 |
+|---|---|---|---|
+| C antes | ok | ok | ok, mas "Lei Complementar" e data errada |
+| C depois | ok | ok | ok, "Lei Federal", **mas ainda inventa a data de promulgação** |
+| E antes | — | ok | **8 leis inventadas** apresentadas como registradas na wiki |
+| E depois | ok | **falha** | **0 inventadas** — "a wiki registra três normas legais" |
+
+**O alvo foi atingido.** A confabulação em massa da Q6 no braço E desapareceu, e a resposta
+nova ecoa a regra quase literalmente. O braço C parou de chamar lei ordinária de "Lei
+Complementar".
+
+**E abriu um buraco em outro lugar.** A Q3 do braço E, que passava, agora inventa a "Lei nº
+12.585/2011" como resposta, cita uma "Lei Comum 13.059/2014", fabrica uma citação entre
+aspas e — o pior — **cita `references/lei-12585-2011.md`, arquivo que não existe**. Uma
+resposta inteiramente fabricada, com aparência de fundamentada.
+
+**Consequência: a conclusão de §9.1.2 estava otimista.** Contando as quatro execuções da Q3
+na condição sem catálogo: B ✗, D ✗, E antes ✓, E depois ✗. **Três falhas em quatro.** A
+leitura de que o conserto de §9.1.2 "resolveu a Q3" veio de uma única execução favorável e
+não se sustenta. O que se sustenta é o contrário: *a pergunta de conceito é frágil sempre
+que não há catálogo*, e nenhum ajuste de prompt testado até agora mudou isso de forma
+confiável. Quem tem wiki grande demais para catálogo continua exposto.
+
+**Verificação nova:** caminho citado que não resolve em página nenhuma agora é sinalizado.
+É a violação mais objetiva de §10 e a mais grave, porque a resposta se apresenta como
+fundamentada. Reescorando o histórico, ela também aparece em A/Q4 (`procedures/vol-03/*.md`,
+um glob) e B/Q2.
+
+### 9.1.5 Decisão: sem catálogo, sem busca (2026-08-07)
+
+Depois de três tentativas de estabilizar a pergunta de conceito por prompt na condição sem
+catálogo — busca disciplinada (§5.3), aviso reforçado (§9.1.2) e regra da lacuna (§9.1.4) —
+o placar é **3 falhas em 4 execuções**. A navegação pura (braço A) é o único arranjo que
+nunca falhou nessa pergunta.
+
+Decisão: **a busca textual passa a ser encorajada apenas nas wikis que entraram no
+catálogo.** `buildOkfCatalogBlock` devolve agora `{ text, catalogados }`, e `catalogados`
+alimenta o escopo de busca em `buildOkfNavigationInstructions`. Sem catálogo, a regra de
+busca não é injetada e o prompt volta a ser o de navegação pura — o braço A, que é o
+comportamento anterior a 2026-08-07 nessa condição.
+
+Três observações sobre o alcance disso:
+
+- **Não bloqueia a ferramenta.** O agente continua tendo `bash`/grep e usa quando quer — o
+  braço A também usava. O que se retira é o *incentivo*, que é o que o spike associou ao
+  problema. Bloquear a ferramenta seria outra decisão, mais forte, e não medida.
+- **É por wiki, não por projeto.** Com uma wiki catalogada e um vault grande ativos ao mesmo
+  tempo, a busca segue encorajada na primeira e some para o segundo.
+- **Não está medida.** Diferente dos consertos anteriores, esta mudança foi adotada sem
+  braço próprio: o que a sustenta é o comportamento do braço A nas execuções existentes, e
+  não uma medição do arranjo novo. O braço E do script agora reflete o estado novo, então
+  rodá-lo é a medição pendente — junto com as repetições de Q3 que fechariam a variância.
+
 **Formato de citação: o baseline é o melhor.** A obedeceu em 5/5, C em 4/5 e B em 3/5 —
 os braços com mais maquinaria citam pior. Quando desvia, o modelo cita em link Markdown
 com barra inicial (`[/references/lei-12030-2009.md](...)`), imitando os links internos da
@@ -1038,6 +1148,20 @@ importar (não importa hoje), o caminho é pós-processar, não instruir.
   força das instruções de navegação.
 - Respostas baseadas na wiki citam caminhos relativos existentes; referências ausentes
   são tratadas como falha de qualidade.
+- **Nenhuma afirmação factual sem página que a sustente — inclusive as adjacentes.** Não
+  basta a resposta central estar certa: rótulos, paráfrases, expansões de sigla, números
+  de norma e datas que aparecem *ao redor* dela contam igual. O critério anterior mede só
+  o que foi perguntado, e o spike (§9.1.1) mostrou que é onde o erro escapa — em quatro dos
+  cinco braços o modelo acertou a pergunta e etiquetou uma lei errada no caminho: a Lei
+  12.030/2009 virou "Lei Orgânica do SUS", a 13.964/2019 virou "Pacote Antitruste", a
+  8.137/90 virou "Código de Processo Penal" com citação inventada entre aspas. Em todos
+  esses casos o rótulo correto estava no frontmatter da própria wiki, e a resposta vinha
+  acompanhada de citações verdadeiras — **é a citação certa que empresta credibilidade ao
+  rótulo falso**, o que torna esta falha mais perigosa que uma resposta errada de cara.
+  Para um produto pericial é inaceitável. Verificação: a `Q6` do spike
+  (`scripts/spike-f3-navegacao/`) força o modelo a nomear normas cujos rótulos estão no
+  frontmatter, e o escorador sinaliza rótulo divergente em qualquer resposta, não só na
+  dela.
 - Vault Obsidian pode ser usado em modo compatível ou como fonte para uma wiki
   companheira sem quebrar a experiência no Obsidian; na primeira versão, somente arquivos
   Markdown são lidos.

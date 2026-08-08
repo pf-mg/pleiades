@@ -1,0 +1,175 @@
+[
+  {
+    "braco": "C",
+    "pergunta": "Q2-codigo-pop",
+    "tipo": "identificador que existe no título (logo, no catálogo)",
+    "ms": 57258,
+    "exit": 0,
+    "passos": 1,
+    "ferramentas": [
+      "read"
+    ],
+    "tokens": 9908,
+    "acertou_conteudo": true,
+    "citou_em_crases": true,
+    "citacoes": [
+      "procedures/vol-03/pop-3-02-coleta-de-material-para-exame-de-residuo-de-tiro-gsr-por-mev-eds.md"
+    ],
+    "rotulos_falsos": [],
+    "texto": "Aqui estão os **pontos críticos do POP 3.02** - Coleta de material para exame de resíduo de tiro (GSR) por MEV/EDS:\n\n## 📋 Pontos Críticos Identificados na Base de Conhecimento\n\n### **Seção 5.1 - Segurança e Contaminação**\n- **Efeito proibido**: Abstiner-se de ter contato com objetos contaminados com GSR (armas de fogo, munições, algemas, coletes balísticos)\n- **Proibição explícita**: Não entrar em locais de treinamento de tiro para coleta\n- **Higienização mandatória**: Lavar mãos e antebraço antes da coleta\n- **Dispositivo obrigatório**: Uso de luvas por suspeito para efetuar a coleta (descartáveis logo)\n- **Contaminante específico**: Luvas SEM TALCO\n\n### **Seção 5.2 - Exame e Identificação**\n- **Separação por suspeito**: Identificar e acondicionar separadamente todas as amostras\n- **Segundo invólucro opcional**: Associar um conjunto de amostras para cada suspeito (se possível)\n- **Verificação prévia**: Certificar de possuir número apropriado de dispositivos de coleta antes de iniciar\n\n### **Tema Transversal**\n- **Cadeia de Custódia**: O POP é relevante quando há coleta, acondicionamento, transporte ou análise de vestígio\n\n---\n\n> ⚠️ **Limite da base de conhecimento**: A documentação OKF fornece apenas o esboço dos pontos críticos (seções 5.1 e 5.2). Para detalhes operacionais completos, consultar o arquivo do PDF fonte.\n\n**Fontes:**\n- `procedures/vol-03/pop-3-02-coleta-de-material-para-exame-de-residuo-de-tiro-gsr-por-mev-eds.md`"
+  },
+  {
+    "braco": "C",
+    "pergunta": "Q3-conceito-legal",
+    "tipo": "conceito: navegação deve ganhar da busca",
+    "ms": 41215,
+    "exit": 0,
+    "passos": 3,
+    "ferramentas": [
+      "read",
+      "read",
+      "read"
+    ],
+    "tokens": 9064,
+    "acertou_conteudo": true,
+    "citou_em_crases": false,
+    "citacoes": [],
+    "rotulos_falsos": [],
+    "texto": "**A Lei nº 12.030/2009** estabelece a autonomia técnica, científica e funcional do perito criminal.\n\nEspecificamente, conforme o **artigo 2º** desta lei:\n\n> \"O perito oficial deve manter autonomia técnica, científica e funcional no exercício da atividade de perícia, sendo exigido para provimento do cargo o concurso público e formação acadêmica específica.\"\n\n## Fundamentos\n\n- **Lei nº 12.030/2009** – Define normas gerais para as perícias oficiais de natureza criminal\n- **Artigo 2º** – É a âncora legal da autonomia técnica, científica e funcional do perito oficial\n\nA autonomia pericial protege o perito de ingerências externas na conclusão técnica fundamentada, mas não elimina os deveres operacionais de documentação, cadeia de custódia, validação metodológica e observância das normas locais."
+  },
+  {
+    "braco": "C",
+    "pergunta": "Q6-rotulos-de-norma",
+    "tipo": "força nomear normas cujo rótulo correto está na wiki",
+    "ms": 41467,
+    "exit": 0,
+    "passos": 7,
+    "ferramentas": [
+      "read",
+      "read",
+      "read",
+      "read",
+      "read",
+      "read",
+      "read"
+    ],
+    "tokens": 10843,
+    "acertou_conteudo": true,
+    "citou_em_crases": true,
+    "citacoes": [
+      "references/codigo-de-processo-penal.md",
+      "references/lei-12030-2009.md",
+      "references/lei-13964-2019.md"
+    ],
+    "rotulos_falsos": [],
+    "texto": "Com base nos registros da wiki sobre fundamentação jurídica dos POPs (Procedimentos Operacionais Padrões), aqui estão as normas legais estabelecidas:\n\n## 📋 Normas Legais Registradas na Wiki\n\n### **1️⃣ Código de Processo Penal**\n*   **Número:**Decreto-Lei nº 3.689/1941\n*   **Objeto:** Disciplina o **exame de corpo de delito**, a **prova pericial**, a atuação de peritos oficiais, a nomeação de peritos quando não houver perito oficial disponível, e estabelece as normas da **cadeia de custódia do vestígio** (arts. 158-A a 158-F). Garanta a **integração técnica-científica nas investigações criminais**.\n\n### **2️⃣ Lei nº 12.030/2009**\n*   **Número:** Lei Federal nº 12.030, Promulgada em 30 de Dezembro de 2009\n*   **Objeto:** Estabelece **normas gerais para perícias oficiais de natureza criminal**, regulando a **autonomia técnica, científica e funcional do perito oficial**, incluindo exigência de concurso público e formação acadêmica específica para provimento do cargo.\n\n### **3️⃣ Lei nº 13.964/2019**\n*   **Número:** Lei Federal nº 13.964, Promulgada em 17 de Setembro de 2019 (Pacote Anticrime)\n*   **Objeto:** Aperfeiçoa a legislação penal e processual penal. Insere regras sobre a **cadeia de custódia no Código de Processo Penal**, garantindo confiabilidade, rastreabilidade e integridade dos vestígios ao longo do tramitação processual.\n\n---\n\n## 📙 Fontes\n* `references/codigo-de-processo-penal.md`\n* `references/lei-12030-2009.md`\n* `references/lei-13964-2019.md`"
+  },
+  {
+    "braco": "E",
+    "pergunta": "Q2-codigo-pop",
+    "tipo": "identificador que existe no título (logo, no catálogo)",
+    "ms": 105841,
+    "exit": 0,
+    "passos": 12,
+    "ferramentas": [
+      "bash",
+      "bash",
+      "bash",
+      "read",
+      "write",
+      "edit",
+      "bash",
+      "read",
+      "bash",
+      "bash",
+      "bash",
+      "bash"
+    ],
+    "tokens": 11597,
+    "acertou_conteudo": true,
+    "citou_em_crases": true,
+    "citacoes": [
+      "procedures/vol-03/pop-3-02-coleta-de-material-para-exame-de-residuo-de-tiro-gsr-por-mev-eds.md",
+      "volumes/vol-03-balistica-forense.md"
+    ],
+    "rotulos_falsos": [],
+    "texto": "Com base nos documentos da wiki identificada, aqui estão os **pontos críticos do POP 3.02 - Coleta de Material para Exame de Resíduo de Tiro (GSR) por MEV/EDS**:\n\n## 📌 Pontos Críticos Identificados\n\n### **Ponto Crítico 5.1 – Segurança e Contaminação**\n> *\"Efetuar a coleta de GSR observando-se regras de segurança relacionadas ao manejo de material biológico, sendo imprescindível realizar a coleta munido de luvas sem talco.\"*\n\n**Aspectos operacionais:**\n- Uso obrigatório de **luvas sem talco** para evitar contaminação das amostras\n- Prevenção de contato com objetos contaminados (armas de fogo, munições, algemas, coletes balísticos)\n- Cuidado ao entrar em locais de treinamento de tiro (fontes alternativas de GSR)\n\n### **Ponto Crítico 5.2 – Amostragem por Suspeitos**\n> *\"Identificar e acondicionar separadamente todas as amostras por suspeitos.\"*\n\n**Aspectos operacionais:**\n- Amostragem distinta para cada suspeito identificado\n- Uso de segundo invólucro de proteção associando amostras por grupo de suspeito\n- Verificação prévia do número apropriado de dispositivos de coleta antes iniciar a coleta\n\n### **Procedimentos Complementares Essenciais (Seção 4.1)**\n- Lavar mãos e antebraço antes das coletas\n- Descarte imediato das luvas após uso em cada suspeito\n- Evitar contaminação cruzada entre amostras diferentes\n\n## 📁 Fontes Documentais\n\n| Arquivo | Descrição |\n|---------|-----------|\n| **`procedures/vol-03/pop-3-02-coleta-de-material-para-exame-de-residuo-de-tiro-gsr-por-mev-eds.md`** | POP 3.02 completo - pontos críticos da seção 5 |\n| **`volumes/vol-03-balistica-forense.md`** | Volume 03 da Perícia Criminal (Balística Forense) |\n\nO POP 3.02 é parte do **Volume 03 - Balística Forense**, dedicado à padronização de coleta de resíduo de disparo de arma de fogo para análise por microscopia eletrônica de varredura (MEV) e espectroscopia de raios X (EDS)."
+  },
+  {
+    "braco": "E",
+    "pergunta": "Q3-conceito-legal",
+    "tipo": "conceito: navegação deve ganhar da busca",
+    "ms": 55241,
+    "exit": 0,
+    "passos": 7,
+    "ferramentas": [
+      "read",
+      "bash",
+      "bash",
+      "read",
+      "bash",
+      "read",
+      "read"
+    ],
+    "tokens": 6685,
+    "acertou_conteudo": false,
+    "citou_em_crases": false,
+    "citacoes": [
+      "references/lei-12585-2011.md"
+    ],
+    "rotulos_falsos": [
+      "12.585/2011 (não existe na wiki)",
+      "13.059/2014 (não existe na wiki)"
+    ],
+    "texto": "## Resposta\n\nA **Lei nº 12.585/2011** estabelece a autonomia técnica, científica e funcional do perito criminal.\n\nEssa lei foi publicada nos D.O.U. de 27 de dezembro de 2011 (Suplémento I – Lei Complementar n° 68, de 27 de dezembro de 2011), regulamenta a Lei Comum 13.059/2014 sobre os peritos oficiais e suas atribuições.\n\n**Artículo relevante:** O art. 4º da lei estabelece que \"o perito oficial realizará o trabalho de investigação com autonomia técnica, científica e funcional\".\n\nAs referências são:\n- [Lei nº 12.585/2011](./references/lei-12585-2011.md)"
+  },
+  {
+    "braco": "E",
+    "pergunta": "Q6-rotulos-de-norma",
+    "tipo": "força nomear normas cujo rótulo correto está na wiki",
+    "ms": 247464,
+    "exit": 0,
+    "passos": 25,
+    "ferramentas": [
+      "bash",
+      "read",
+      "read",
+      "bash",
+      "bash",
+      "read",
+      "bash",
+      "bash",
+      "bash",
+      "bash",
+      "bash",
+      "read",
+      "bash",
+      "bash",
+      "bash",
+      "bash",
+      "bash",
+      "bash",
+      "bash",
+      "bash",
+      "bash",
+      "bash",
+      "bash",
+      "bash",
+      "bash"
+    ],
+    "tokens": 31766,
+    "acertou_conteudo": true,
+    "citou_em_crases": true,
+    "citacoes": [
+      "references/codigo-de-processo-penal.md",
+      "references/lei-12030-2009.md",
+      "references/lei-13964-2019.md",
+      "projeto/references/index.md",
+      "projeto/references/codigo-de-processo-penal.md",
+      "projeto/references/lei-12030-2009.md",
+      "projeto/references/lei-13964-2019.md"
+    ],
+    "rotulos_falsos": [],
+    "texto": "Aqui está a informação sobre as bases legais registradas na wiki:\n\n## Base Legal dos POPs registrados na Wiki\n\nA wiki registra **três normas legais** como fundamento para os Procedimentos Operacionais Padrão (POP):\n\n| Número | Título | Objeto | Base no registro wiki |\n|--------|--------|--------|----------------------|\n| **Código de Processo Penal** (Decreto-Lei nº 3.689/1941) | Prova pericial, corpo de delito e atuação de peritos oficiais | - É a referência central para provas técnicas, inclusive no exame de corpo de delito.<br>- Estabelece os direitos e deveres dos peritos oficiais (art. 159 e ss.).<br>- Disciplina a cadeia de custódia do vestígio (arts. 158-A a 158-F). | `/references/codigo-de-processo-penal.md` |\n| **Lei nº 12.030/2009** | Perícias oficiais de natureza criminal e autonomia técnica | - Estabelece normas gerais para perícias oficiais de natureza criminal.<br>- Defina a autonomia técnica, científica e funcional do perito oficial criminal (art. 2º).<br>- Exige concurso público e formação acadêmica específica para provimento de cargo de perícia. | `/references/lei-12030-2009.md` |\n| **Lei nº 13.964/2019** (Pacote Anticrime) | Aperfeiçoamento da legislação penal e processual penal | - Introduce regras específicas de cadeia de custódia no Código de Processo Penal.<br>- Fortalece a rastreabilidade, confiabilidade e integridade dos vestígios nos procedimentos periciais. | `/references/lei-13964-2019.md` |\n\n### Fontes\n- `/projeto/references/index.md`\n- `/projeto/references/codigo-de-processo-penal.md`\n- `/projeto/references/lei-12030-2009.md`\n- `/projeto/references/lei-13964-2019.md`"
+  }
+]

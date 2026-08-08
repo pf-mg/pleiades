@@ -11,7 +11,7 @@ aqui ficam só o executor e os dados brutos.
 | B | A + disciplina de busca textual (§5.3) | ~390 |
 | C | B + catálogo de frontmatter (§5.2.1) — **o que o produto injeta hoje** | ~4.140 |
 | D | catálogo suprimido, aviso ANTERIOR ao conserto — congelado no script (§9.1.1) | ~450 |
-| E | catálogo suprimido, aviso atual — **o que o produto injeta em wiki grande** (§9.1.2) | ~1.100 |
+| E | catálogo suprimido, SEM encorajar busca — **o que o produto injeta em wiki grande** (§9.1.5) | ~1.100 |
 
 Os braços A e D são congelados de propósito: se chamassem as funções de produção,
 deixariam de medir o que mediram no dia em que essas funções mudassem. C e E vêm da
@@ -50,6 +50,11 @@ C     |    5.2 |       75 |  12830 |   5/5    |  4/4  |   4/5   |      0
 
 `resultados/2026-08-07-braco-d.json` — 5 turnos do braço D (§9.1.1).
 `resultados/2026-08-07-braco-e.json` — 5 turnos do braço E, pós-conserto (§9.1.2).
+`resultados/2026-08-07-q6.json` — Q6 em A, C e E (§9.1.3).
+`resultados/2026-08-07-regra-lacuna.json` — C e E em Q2/Q3/Q6 após a regra 5 (§9.1.4).
+
+**Medição pendente:** o braço E mudou em §9.1.5 (deixou de encorajar busca) e ainda não foi
+rodado nesse estado. Os JSONs de E são anteriores à mudança.
 
 Os turnos da pergunta de ausência (`Q4`) vieram de uma segunda passada com teto de 600 s;
 na primeira, um teto de 180 s matou os três braços e a pergunta ficou sem dado.
@@ -68,5 +73,9 @@ na primeira, um teto de 180 s matou os três braços e a pergunta ficou sem dado
    tanto por `procedures/vol-10/index.md` quanto por `volumes/vol-10-toxicologia-forense.md`.
 5. **Formato de citação medido à parte do acerto.** O prompt pede crases e o modelo entrega
    link Markdown; medir só as crases zera a métrica por diferença de forma, não de conteúdo.
-6. **`exit: null` é turno morto, não resultado.** O executor marca TIMEOUT na saída; linha
+6. **O verificador de normas é piso, não teto.** Ele pega rótulo grosseiramente trocado e
+   norma inexistente; não pega atributo errado grudado no rótulo certo (o braço C chamou
+   duas leis ordinárias de "Lei Complementar" e passou limpo). Contagem baixa não é
+   aprovação — §9.1.3.
+7. **`exit: null` é turno morto, não resultado.** O executor marca TIMEOUT na saída; linha
    com `exit: null` não deve entrar em média nenhuma.
