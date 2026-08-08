@@ -478,9 +478,35 @@ export class ProjectStore {
       declared_permissions: [],
       installed_at: iso(),
       updated_at: iso(),
+      source: { kind: source.kind, location: loc },
     };
     this.skills = [...this.skills, pkg].sort((a, b) => a.name.localeCompare(b.name));
     return structuredClone(pkg);
+  }
+  /**
+   * Reinstalação por cima — no store de memória não há pasta para materializar, então isto
+   * só exercita o contrato: grava a origem informada, carimba `updated_at` e mantém o
+   * `enabled`. Como nenhum conteúdo é buscado, `changed` é sempre false: o preview no
+   * navegador diz honestamente que nada mudou.
+   */
+  updateSkillPackage(
+    packageId: string,
+    source?: SkillInstallSource,
+  ): { pkg: SkillPackage; changed: boolean } {
+    const current = this.skills.find((s) => s.skill_package_id === packageId);
+    if (!current) throw new Error('Pacote não encontrado.');
+    const effective = source ?? current.source;
+    if (!effective || !effective.location.trim()) {
+      throw new Error('Esta skill não tem origem registrada; informe de onde atualizar.');
+    }
+    const updated: SkillPackage = {
+      ...current,
+      origin: effective.kind === 'folder' ? 'local' : effective.kind === 'git' ? 'repository' : 'manual',
+      source: { kind: effective.kind, location: effective.location.trim() },
+      updated_at: iso(),
+    };
+    this.skills = this.skills.map((s) => (s.skill_package_id === packageId ? updated : s));
+    return { pkg: structuredClone(updated), changed: false };
   }
   setSkillPackageEnabled(packageId: string, enabled: boolean): SkillPackage[] {
     this.skills = this.skills.map((s) =>

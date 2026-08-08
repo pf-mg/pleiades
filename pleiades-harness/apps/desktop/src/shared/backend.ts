@@ -928,6 +928,27 @@ export function createBackend(): Backend {
         return { ok: false, error: (err as Error).message, packages: store.listSkillPackages() };
       }
     },
+    async updateSkillPackage(packageId, source) {
+      const previous = store.listSkillPackages().find((p) => p.skill_package_id === packageId);
+      try {
+        const { pkg, changed } = store.updateSkillPackage(packageId, source);
+        store.pushAudit(
+          'skill.update',
+          changed
+            ? `Pacote "${pkg.name}" atualizado (${previous?.version ?? '?'} → ${pkg.version})`
+            : `Pacote "${pkg.name}" reinstalado sem mudança de conteúdo (${pkg.version})`,
+          'notice',
+        );
+        return { ok: true, pkg, previous_version: previous?.version, changed, packages: store.listSkillPackages() };
+      } catch (err) {
+        return {
+          ok: false,
+          error: (err as Error).message,
+          previous_version: previous?.version,
+          packages: store.listSkillPackages(),
+        };
+      }
+    },
     async setSkillPackageEnabled(packageId, enabled) {
       const list = store.setSkillPackageEnabled(packageId, enabled);
       store.pushAudit('skill.toggle', `Pacote ${packageId} ${enabled ? 'habilitado' : 'desabilitado'}`, 'info');
