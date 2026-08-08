@@ -19,7 +19,7 @@ audiencia: "autor-de-recursos"
 
 * criar a pasta do pacote com `tool.json` e `run.py` mínimos;
 * declarar um parâmetro no JSON Schema e lê-lo no script;
-* instalar o pacote pela aba Recursos → Instalar pacote…;
+* instalar o pacote pela aba Recursos → Instalar ferramenta…;
 * pedir algo em linguagem natural e ver o assistente escolher a ferramenta;
 * aprovar o permission gate e ler o resultado na conversa;
 * quebrar a ferramenta de propósito e ver como o erro aparece.

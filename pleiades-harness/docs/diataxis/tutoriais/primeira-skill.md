@@ -29,7 +29,7 @@ docs/examples/skills/resumo-decisao/
 
 1. No rail lateral, abra **Skills**.
 2. Confirme que a página **Skills & Ferramentas** está na aba **Skills**.
-3. Clique em **Instalar pacote…** e escolha **Pasta local**.
+3. Clique em **Instalar skill…** e escolha **Pasta local**.
 4. Selecione `docs/examples/skills/resumo-decisao/`.
 5. Clique em **Instalar**.
 

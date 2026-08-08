@@ -4,7 +4,7 @@ Skill mínima usada pelo tutorial
 [`Sua primeira skill`](../../../diataxis/tutoriais/primeira-skill.md).
 
 Ela contém apenas `SKILL.md`: não executa scripts e não requer configuração. Instale a
-pasta pela página **Skills & Ferramentas → Skills → Instalar pacote…** e habilite-a na aba
+pasta pela página **Skills & Ferramentas → Skills → Instalar skill…** e habilite-a na aba
 **Recursos** de uma conversa vinculada a projeto.
 
 Pedido de teste:

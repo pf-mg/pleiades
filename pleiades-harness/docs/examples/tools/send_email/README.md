@@ -36,7 +36,7 @@ a ferramenta não é oferecida ao modelo e o card mostra "requer configuração"
 
 1. Abra a view **Skills & Ferramentas**.
 2. Entre na aba **Ferramentas**.
-3. Clique em **Instalar pacote...**.
+3. Clique em **Instalar ferramenta...**.
 4. Selecione a pasta `send_email`.
 
 ## Exemplo de uso

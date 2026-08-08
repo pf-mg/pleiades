@@ -25,7 +25,7 @@ Saída: `{ model_text, artifact }` — resumo (até 50 linhas) para o modelo e a
 `data_table` completo (`valor`, `valor_limpo`, `tipo`, `valido`, `detalhe`) para a UI/F4.
 Limite: 10.000 valores por chamada.
 
-Instalação: view "Skills & Ferramentas" → aba Ferramentas → "Instalar pacote…" →
+Instalação: view "Skills & Ferramentas" → aba Ferramentas → "Instalar ferramenta…" →
 pasta local → apontar para este diretório.
 
 Requisitos: `node` no PATH. Testes: `npx vitest run docs/examples/tools/validar_identificadores`.

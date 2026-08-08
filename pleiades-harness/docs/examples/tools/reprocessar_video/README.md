@@ -15,7 +15,7 @@ Usa timeout de 1 h (`timeout_seconds: 3600`) — reencode de vídeos longos é d
 
 ## Instalação
 
-View "Skills & Ferramentas" → aba Ferramentas → "Instalar pacote…" →
+View "Skills & Ferramentas" → aba Ferramentas → "Instalar ferramenta…" →
 pasta local → apontar para este diretório.
 
 ## Requisitos

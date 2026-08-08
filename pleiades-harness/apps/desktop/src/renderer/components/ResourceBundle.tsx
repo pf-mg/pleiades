@@ -2,9 +2,10 @@
  * Pacote de recursos — telas de exportar e importar (F9 fases 2–4).
  * Spec: `docs/feature-f9-exportacao-importacao-de-recursos.md` §5.
  *
- * Ponto de entrada: cabeçalho de "Skills & Ferramentas" (a página que já é o hub de
+ * Ponto de entrada: aba "Pacotes" de "Skills & Ferramentas" (a página que já é o hub de
  * recursos). A spec admitia Rail ou menu "Compartilhar"; ficou aqui para não acrescentar
- * um ícone de navegação permanente a uma ação ocasional.
+ * um ícone de navegação permanente a uma ação ocasional. Os botões viviam no cabeçalho,
+ * mas ali eram lidos como ações da lista visível — daí a aba própria.
  */
 import { useMemo, useState } from 'react';
 import {
