@@ -62,7 +62,9 @@ beforeEach(() => {
   process.env.HOME = home;
   store = new JsonStore();
   process.env.HOME = ORIGINAL_HOME;
-  skillsDir = join(home, '.pleiades', 'pi-home', 'agent', 'skills');
+  // F19 §7.2 — skills passaram a ser instaladas por Workspace; sem Workspace escolhido,
+  // o alvo é o `Default`.
+  skillsDir = join(home, '.pleiades', 'workspaces', 'default', 'skills');
 });
 
 afterEach(() => {

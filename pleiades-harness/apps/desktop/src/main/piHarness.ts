@@ -612,7 +612,8 @@ export interface PiPersonaContext {
   skillDirs: string[];
 }
 
-function piArgs(
+/** Exportada para teste: é aqui que o isolamento de skills chega ao runtime (F19 §7.3). */
+export function piArgs(
   session: Session,
   input: SendMessageInput,
   projectScoped: boolean,
@@ -628,29 +629,37 @@ function piArgs(
   if (hasExistingPiSession(sessionDir)) {
     args.push('--continue');
   }
+  const skillDirs = persona?.skillDirs ?? [];
   if (!projectScoped) {
     // Conversa avulsa: sem AGENTS.md/CLAUDE.md e sem as tools nativas do Pi (bash/write/edit) —
     // só a allowlist com as ferramentas F7 habilitadas na sessão e `read` quando há skills
     // (o modelo lê o SKILL.md do disco). Sem nada habilitado, mantém o corte antigo.
     args.push('--no-context-files');
-    const skillCount = persona?.skillDirs.length ?? 0;
-    const allow = [...(skillCount > 0 ? ['read'] : []), ...standaloneToolNames];
+    const allow = [...(skillDirs.length > 0 ? ['read'] : []), ...standaloneToolNames];
     if (allow.length === 0) args.push('--no-tools');
     else args.push('--tools', allow.join(','));
-    // Skills só por opt-in explícito (persona/sessão) — nunca por descoberta do disco.
-    if (skillCount === 0) args.push('--no-skills');
   }
-  if (persona) {
+  if (persona?.prompt) {
     // O system prompt do Pi é reconstruído a cada execução, então a flag precisa ir em
     // TODO turno (inclusive com --continue) — stateless, nada gravado em disco (F1 §4.1).
-    if (persona.prompt) args.push('--append-system-prompt', persona.prompt);
-    if (persona.skillDirs.length > 0) {
-      // Com persona ativa valem só as skills dela: desliga a descoberta e carrega as
-      // pastas explicitamente (--skill é aditivo mesmo com --no-skills).
-      args.push('--no-skills');
-      for (const dir of persona.skillDirs) args.push('--skill', dir);
-    }
+    args.push('--append-system-prompt', persona.prompt);
   }
+  /**
+   * Skills SEMPRE explícitas (F19 §7.3) — `--no-skills` desliga a descoberta automática e
+   * cada pasta entra por `--skill`, que é aditivo mesmo assim.
+   *
+   * Antes, uma conversa DE PROJETO sem persona não recebia `--no-skills`, e o Pi varria
+   * `<PI_CODING_AGENT_DIR>/skills` sozinho. Com skills instaladas por Workspace, aquela
+   * varredura é o único caminho capaz de carregar a skill de outro ambiente — e é a razão
+   * de esta ser a única mudança de runtime da fase.
+   *
+   * Efeito colateral deliberado: o carregamento passa a ser opt-in também em projeto. A
+   * conversa nasce semeada com `default_skill_ids` do projeto e as da persona, então o
+   * caminho normal não muda; o que some é a skill que nunca foi habilitada em lugar nenhum
+   * e entrava só porque estava no disco.
+   */
+  args.push('--no-skills');
+  for (const dir of skillDirs) args.push('--skill', dir);
 
   const model = modelForPi(session);
   if (model) args.push('--model', model);

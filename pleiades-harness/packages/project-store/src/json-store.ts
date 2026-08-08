@@ -98,16 +98,69 @@ export class PackageRejected extends Error {
   }
 }
 
-export function embeddedPiSkillsDir(): string {
-  return path.join(dataDir(), 'pi-home', 'agent', 'skills');
+/**
+ * Raiz dos recursos de um Workspace: `~/.pleiades/workspaces/<id>/` (F19 §7.2).
+ *
+ * Skills e ferramentas são instaladas **fisicamente por Workspace**, e é o diretório que
+ * define a que ambiente elas pertencem — não um campo. Duas versões da mesma capacidade em
+ * Workspaces diferentes são duas pastas, e é isso que torna a divergência de versão livre
+ * (§7.1), dispensando o registry versionado que a arquitetura original exigia.
+ *
+ * O `PI_CODING_AGENT_DIR` NÃO é particionado: é onde vive o `auth.json` do Pi, e um por
+ * Workspace faria o usuário reautenticar em cada ambiente.
+ */
+export function workspaceResourcesDir(workspaceId: string, base = dataDir()): string {
+  return path.join(base, 'workspaces', workspaceId);
+}
+
+export function embeddedPiSkillsDir(workspaceId: string, base = dataDir()): string {
+  return path.join(workspaceResourcesDir(workspaceId, base), 'skills');
+}
+
+/** Irmão de `skills/`; cada subpasta é uma ferramenta instalada com seu `tool.json` (F7). */
+export function embeddedPiToolsDir(workspaceId: string, base = dataDir()): string {
+  return path.join(workspaceResourcesDir(workspaceId, base), 'tools');
 }
 
 /**
- * Isolated tools dir of the embedded Pi: `<PI_CODING_AGENT_DIR>/tools` (F7).
- * Sibling of `skills/`; each subdir is an installed tool package with a `tool.json`.
+ * Raízes anteriores à F19, quando skills e ferramentas eram globais. Existem apenas para a
+ * migração do §7.6 — que **move** o conteúdo para o `Default`. Mover, e não copiar: uma
+ * árvore órfã aqui continuaria sendo encontrada pela descoberta automática do Pi, que é
+ * exatamente o vazamento entre Workspaces que o §7.3 fecha.
  */
-export function embeddedPiToolsDir(): string {
-  return path.join(dataDir(), 'pi-home', 'agent', 'tools');
+export function legacyPiSkillsDir(base = dataDir()): string {
+  return path.join(base, 'pi-home', 'agent', 'skills');
+}
+export function legacyPiToolsDir(base = dataDir()): string {
+  return path.join(base, 'pi-home', 'agent', 'tools');
+}
+
+/**
+ * O caminho está dentro de uma pasta gerenciada de skills/ferramentas de ALGUM Workspace?
+ *
+ * Usado pelo gate de "abrir pasta no gerenciador de arquivos" do main. Mora aqui, e não lá,
+ * porque é o layout do §7.2 que decide — e o layout é conhecimento deste módulo. Antes da
+ * F19 o gate comparava com duas constantes globais; com a partição, seriam N, e uma lista
+ * montada no chamador envelheceria a cada Workspace criado.
+ *
+ * Aceita `<data>/workspaces/<qualquer>/{skills,tools}/…` e as raízes legadas, que ainda
+ * podem existir quando a migração do §7.6 não conseguiu mover tudo.
+ */
+export function isManagedResourcePath(target: string): boolean {
+  const resolved = path.resolve(target);
+  const inside = (root: string): boolean => {
+    const rel = path.relative(path.resolve(root), resolved);
+    return !!rel && !rel.startsWith('..') && !path.isAbsolute(rel);
+  };
+  if (inside(legacyPiSkillsDir()) || inside(legacyPiToolsDir())) return true;
+
+  const root = path.join(dataDir(), 'workspaces');
+  const rel = path.relative(path.resolve(root), resolved);
+  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return false;
+  // `<workspace>/<skills|tools>/<pacote>[/…]` — exige o pacote, para o gate não liberar a
+  // própria pasta `skills/` nem a raiz do Workspace.
+  const parts = rel.split(path.sep);
+  return parts.length >= 3 && (parts[1] === 'skills' || parts[1] === 'tools');
 }
 
 /** Per-package metadata the disk scan can't recover (enable state, install origin). */
@@ -140,17 +193,28 @@ interface ToolOverride {
 
 interface Persisted {
   /**
-   * 1 → 2: introdução de Workspaces (F19). `load` aceita as duas e normaliza a antiga; a
-   * migração em si vive em `normalizePersisted`, como toda a linhagem anterior.
+   * 1 → 2: introdução de Workspaces (F19 Fase 1a).
+   * 2 → 3: overrides de skill/ferramenta aninhados por Workspace (Fase 1c).
+   *
+   * `load` aceita todas e normaliza as antigas; a migração vive em `normalizePersisted`,
+   * como toda a linhagem anterior.
    */
-  version: 2;
+  version: 3;
   workspaces: Workspace[];
   projects: Project[];
   sessions: Session[];
   messages: Record<string, ChatMessage[]>;
   audit: AuditEvent[];
-  skillOverrides?: Record<string, SkillOverride>;
-  toolOverrides?: Record<string, ToolOverride>;
+  /**
+   * Aninhados por Workspace: `overrides[workspace_id][package_id]`.
+   *
+   * O id de um pacote deriva do nome da pasta (`sk_<pasta>`) e, com instalação por Workspace
+   * (F19 §7.4), é único DENTRO do Workspace — `sk_impeccable` no Cyber e no Dev são a mesma
+   * capacidade em versões possivelmente diferentes. Num mapa plano os dois compartilhariam
+   * estado de habilitação, hash e origem: desabilitar num ambiente desabilitaria no outro.
+   */
+  skillOverrides?: Record<string, Record<string, SkillOverride>>;
+  toolOverrides?: Record<string, Record<string, ToolOverride>>;
   promptTemplates?: PromptTemplate[];
   personas?: Persona[];
   dataSources?: DataSource[];
@@ -189,23 +253,110 @@ const dedupe = (values: string[]): string[] => [...new Set(values)];
 
 export class JsonStore {
   private file: string;
-  private skillsDir: string;
-  private toolsDir: string;
+  /**
+   * Raiz de dados FIXADA na construção. `dataDir()` deriva de `$HOME`/env, e resolver de
+   * novo a cada acesso faria a instância seguir uma troca de `$HOME` no meio da vida — que
+   * é o que os testes fazem, e nesse caso a instância passaria a escrever no `~/.pleiades`
+   * real do usuário. O que varia por Workspace é o SEGMENTO, não a raiz.
+   */
+  private readonly dataRoot: string;
   private state: Persisted;
   private defaultModel: string;
 
   constructor(defaultModel = '') {
     const dir = dataDir();
     fs.mkdirSync(dir, { recursive: true });
-    this.skillsDir = embeddedPiSkillsDir();
-    fs.mkdirSync(this.skillsDir, { recursive: true });
-    this.toolsDir = embeddedPiToolsDir();
-    fs.mkdirSync(this.toolsDir, { recursive: true });
+    this.dataRoot = dir;
     this.file = path.join(dir, 'store.json');
     this.defaultModel = defaultModel;
     this.state = this.load();
     this.ensureDefaultWorkspace();
+    this.migrateLegacyResourceDirs();
     this.ensureSystemPersonas();
+  }
+
+  /**
+   * Diretórios de recursos do Workspace ATIVO (F19 §7.2).
+   *
+   * Eram campos fixados no construtor; viraram getters porque o alvo agora depende do
+   * ambiente ativo, que muda em tempo de execução. Todos os ~15 pontos de uso continuam
+   * escrevendo `this.skillsDir` — a troca de campo por getter é o que fez a partição caber
+   * sem reescrever instalação, atualização e remoção.
+   */
+  /**
+   * Overrides do Workspace ativo. Todo acesso a `state.skillOverrides` passa por aqui — o
+   * mapa aninhado nunca é indexado direto, para não haver um segundo lugar decidindo a que
+   * ambiente um override pertence.
+   */
+  private skillOv(): Record<string, SkillOverride> {
+    const all = (this.state.skillOverrides ??= {});
+    return (all[this.activeWorkspaceId()] ??= {});
+  }
+  private toolOv(): Record<string, ToolOverride> {
+    const all = (this.state.toolOverrides ??= {});
+    return (all[this.activeWorkspaceId()] ??= {});
+  }
+
+  private get skillsDir(): string {
+    const dir = embeddedPiSkillsDir(this.activeWorkspaceId(), this.dataRoot);
+    fs.mkdirSync(dir, { recursive: true });
+    return dir;
+  }
+  private get toolsDir(): string {
+    const dir = embeddedPiToolsDir(this.activeWorkspaceId(), this.dataRoot);
+    fs.mkdirSync(dir, { recursive: true });
+    return dir;
+  }
+
+  /**
+   * Migração do §7.6: leva o que estava nas raízes globais para o `Default`.
+   *
+   * Move pasta a pasta, e não a árvore inteira, para que uma falha isolada (arquivo em uso,
+   * permissão) custe uma skill e não a migração. O que falhar fica onde está e é tentado de
+   * novo no próximo startup — nunca aborta o boot, porque ficar sem app é pior que ficar com
+   * uma skill no lugar antigo.
+   *
+   * Idempotente: sem as raízes antigas, não faz nada.
+   */
+  private migrateLegacyResourceDirs(): void {
+    const moves: [string, string][] = [
+      [legacyPiSkillsDir(this.dataRoot), embeddedPiSkillsDir(WORKSPACE_DEFAULT_ID, this.dataRoot)],
+      [legacyPiToolsDir(this.dataRoot), embeddedPiToolsDir(WORKSPACE_DEFAULT_ID, this.dataRoot)],
+    ];
+    for (const [from, to] of moves) {
+      let entries: fs.Dirent[];
+      try {
+        entries = fs.readdirSync(from, { withFileTypes: true });
+      } catch {
+        continue; // raiz antiga não existe — instalação nova ou já migrada
+      }
+      fs.mkdirSync(to, { recursive: true });
+      let moved = 0;
+      for (const entry of entries) {
+        if (!entry.isDirectory()) continue;
+        const dest = path.join(to, entry.name);
+        if (fs.existsSync(dest)) continue; // já migrada; a do destino é a boa
+        try {
+          fs.renameSync(path.join(from, entry.name), dest);
+          moved++;
+        } catch {
+          /* fica onde está; nova tentativa no próximo startup */
+        }
+      }
+      // Só remove a raiz antiga quando ela ficou vazia — sobrou algo, sobrou por um motivo.
+      try {
+        if (fs.readdirSync(from).length === 0) fs.rmdirSync(from);
+      } catch {
+        /* best-effort */
+      }
+      if (moved > 0) {
+        this.pushAudit(
+          'workspace.resources.migrate',
+          `${moved} ${moved === 1 ? 'pacote movido' : 'pacotes movidos'} para o workspace Default.`,
+          'notice',
+        );
+      }
+    }
   }
 
   /**
@@ -382,11 +533,13 @@ export class JsonStore {
       // A versão 1 é lida e migrada aqui mesmo; nada de arquivo de migração à parte, porque
       // o conserto retroativo sempre morou em `normalizePersisted` (ver rename da F19 Fase 0).
       const version = (parsed as { version?: number } | null)?.version;
-      if (parsed && (version === 1 || version === 2)) return normalizePersisted(parsed, version);
+      if (parsed && typeof version === 'number' && version >= 1 && version <= 3) {
+        return normalizePersisted(parsed, version);
+      }
     } catch {
       /* first run / corrupt → fresh */
     }
-    return { version: 2, workspaces: [], projects: [], sessions: [], messages: {}, audit: [], skillOverrides: {} };
+    return { version: 3, workspaces: [], projects: [], sessions: [], messages: {}, audit: [], skillOverrides: {} };
   }
 
   /**
@@ -848,7 +1001,7 @@ export class JsonStore {
       if (!e.isDirectory() || e.name.startsWith('.') || byName.has(e.name)) continue;
       byName.set(e.name, readSkillManifest(path.join(this.skillsDir, e.name), e.name));
     }
-    const overrides = this.state.skillOverrides ?? {};
+    const overrides = this.skillOv();
     return [...byName.values()]
       .map((pkg) => {
         const ov = overrides[pkg.skill_package_id];
@@ -904,7 +1057,7 @@ export class JsonStore {
     const pkg = readSkillManifest(dest, destName);
     const hash = hashPackageDir(dest);
     const now = iso();
-    const overrides = (this.state.skillOverrides ??= {});
+    const overrides = this.skillOv();
     // A origem concreta fica gravada aqui — é o que torna a atualização um clique só.
     const recordedSource: SkillInstallSource = { kind: source.kind, location, ...(commit ? { commit } : {}) };
     overrides[pkg.skill_package_id] = {
@@ -954,7 +1107,7 @@ export class JsonStore {
     const current = this.listSkillPackages().find((p) => p.skill_package_id === packageId);
     if (!current) throw new Error('Pacote não encontrado.');
 
-    const previous = this.state.skillOverrides?.[packageId];
+    const previous = this.skillOv()[packageId];
     const effective: SkillInstallSource | undefined = source ?? previous?.source;
     if (!effective || !effective.location.trim()) {
       throw new Error('Esta skill não tem origem registrada; informe de onde atualizar.');
@@ -1002,7 +1155,7 @@ export class JsonStore {
       effective.kind === 'folder' ? 'local' : effective.kind === 'git' ? 'repository' : 'manual';
     const pkg = readSkillManifest(target, destName);
     const now = iso();
-    const overrides = (this.state.skillOverrides ??= {});
+    const overrides = this.skillOv();
     // A origem é reescrita inteira, e não mesclada: o commit gravado tem de descrever o que
     // está instalado *agora*. Manter o commit anterior quando a origem nova não deu nenhum
     // (mudou para pasta/npm, ou o `git` falhou) faria a verificação mentir depois.
@@ -1037,10 +1190,101 @@ export class JsonStore {
   }
 
   setSkillPackageEnabled(packageId: string, enabled: boolean): SkillPackage[] {
-    const overrides = (this.state.skillOverrides ??= {});
+    const overrides = this.skillOv();
     overrides[packageId] = { ...overrides[packageId], enabled };
     this.persist();
     return this.listSkillPackages();
+  }
+
+  /**
+   * Leva uma skill já instalada para outro Workspace, copiando a pasta (F19 §7.5).
+   *
+   * Existe porque instalar age só no Workspace ativo — o caso comum é uma capacidade
+   * específica de um assunto, e perguntar "em quais ambientes?" a cada instalação
+   * penalizaria o comum para atender o raro. Copiar daqui evita rebaixar o caso raro a
+   * "reinstale da origem", que nem sempre é possível (pasta temporária, repo privado).
+   *
+   * Não sobrescreve: existindo lá, o chamador decide — é onde a divergência de versão fica
+   * visível em vez de silenciosa.
+   */
+  copySkillPackageToWorkspace(packageId: string, targetWorkspaceId: string): void {
+    this.copyPackageToWorkspace(packageId, targetWorkspaceId, 'skill');
+  }
+  copyToolPackageToWorkspace(packageId: string, targetWorkspaceId: string): void {
+    this.copyPackageToWorkspace(packageId, targetWorkspaceId, 'tool');
+  }
+
+  private copyPackageToWorkspace(packageId: string, targetWorkspaceId: string, kind: 'skill' | 'tool'): void {
+    const label = kind === 'skill' ? 'Pacote' : 'Ferramenta';
+    if (targetWorkspaceId === this.activeWorkspaceId()) {
+      throw new Error(`${label} já está neste workspace.`);
+    }
+    const target = (this.state.workspaces ?? []).find((w) => w.workspace_id === targetWorkspaceId);
+    if (!target) throw new Error('Workspace de destino não encontrado.');
+
+    const pkg =
+      kind === 'skill'
+        ? this.listSkillPackages().find((p) => p.skill_package_id === packageId)
+        : this.listToolPackages().find((p) => p.tool_package_id === packageId);
+    if (!pkg) throw new Error(`${label} não encontrado neste workspace.`);
+
+    const destRoot =
+      kind === 'skill'
+        ? embeddedPiSkillsDir(targetWorkspaceId, this.dataRoot)
+        : embeddedPiToolsDir(targetWorkspaceId, this.dataRoot);
+    const folder = path.basename(pkg.install_path);
+    const dest = path.join(destRoot, folder);
+    if (fs.existsSync(dest)) {
+      throw new Error(`Já existe "${folder}" no workspace "${target.name}".`);
+    }
+    fs.mkdirSync(destRoot, { recursive: true });
+    fs.cpSync(pkg.install_path, dest, { recursive: true });
+
+    // O estado de habilitação e a origem gravada acompanham a cópia: chegar desabilitada, ou
+    // sem origem, obrigaria o usuário a reconfigurar o que ele acabou de mandar copiar.
+    const bucket = kind === 'skill' ? (this.state.skillOverrides ??= {}) : (this.state.toolOverrides ??= {});
+    const source = (bucket[this.activeWorkspaceId()] ?? {})[packageId];
+    if (source) ((bucket[targetWorkspaceId] ??= {}) as Record<string, unknown>)[packageId] = structuredClone(source);
+
+    this.pushAudit(
+      kind === 'skill' ? 'skill.copy' : 'tool.copy',
+      `"${pkg.name}" copiado para o workspace "${target.name}".`,
+      'notice',
+    );
+    this.persist();
+  }
+
+  /**
+   * Em quais Workspaces esta capacidade existe, e em que versão (F19 §7.5).
+   *
+   * Lê o disco de cada Workspace em vez do store, porque a instalação É o diretório: um
+   * índice paralelo poderia divergir do que está lá.
+   */
+  listPackagePresence(packageId: string, kind: 'skill' | 'tool'): { workspace_id: string; version: string }[] {
+    const out: { workspace_id: string; version: string }[] = [];
+    for (const ws of this.state.workspaces ?? []) {
+      const root =
+        kind === 'skill'
+          ? embeddedPiSkillsDir(ws.workspace_id, this.dataRoot)
+          : embeddedPiToolsDir(ws.workspace_id, this.dataRoot);
+      let entries: fs.Dirent[];
+      try {
+        entries = fs.readdirSync(root, { withFileTypes: true });
+      } catch {
+        continue;
+      }
+      for (const entry of entries) {
+        if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
+        const dir = path.join(root, entry.name);
+        const pkg =
+          kind === 'skill' ? readSkillManifest(dir, entry.name) : readToolPackage(dir, entry.name);
+        const id = kind === 'skill'
+          ? (pkg as SkillPackage | null)?.skill_package_id
+          : (pkg as ToolPackage | null)?.tool_package_id;
+        if (id === packageId && pkg) out.push({ workspace_id: ws.workspace_id, version: pkg.version });
+      }
+    }
+    return out;
   }
 
   removeSkillPackage(packageId: string): SkillPackage[] {
@@ -1054,7 +1298,7 @@ export class JsonStore {
     if (!managed) throw new Error('Pacote fora do diretório gerenciado; remova manualmente.');
 
     fs.rmSync(target, { recursive: true, force: true });
-    if (this.state.skillOverrides) delete this.state.skillOverrides[packageId];
+    delete this.skillOv()[packageId];
     this.persist();
     return this.listSkillPackages();
   }
@@ -1102,7 +1346,7 @@ export class JsonStore {
     fs.cpSync(src, dest, { recursive: true });
     const pkg = readSkillManifest(dest, safe);
     const now = iso();
-    const overrides = (this.state.skillOverrides ??= {});
+    const overrides = this.skillOv();
     // A pasta de origem é estável (`~/.agents/skills/<nome>`) e é onde o instalador da
     // skill grava as versões novas, então vale como origem gravada: reimportar depois é
     // um clique no botão de atualizar, sem ter que reinformar de onde veio.
@@ -1162,7 +1406,7 @@ export class JsonStore {
     }
 
     const pkg = readSkillManifest(dest, safe);
-    const overrides = (this.state.skillOverrides ??= {});
+    const overrides = this.skillOv();
     overrides[pkg.skill_package_id] = { enabled: true, origin: 'local', installed_at: iso() };
     this.persist();
     return { ...pkg, origin: 'local', enabled: true };
@@ -1177,7 +1421,7 @@ export class JsonStore {
     } catch {
       entries = [];
     }
-    const overrides = this.state.toolOverrides ?? {};
+    const overrides = this.toolOv();
     return entries
       .filter((e) => e.isDirectory())
       .map((e) => {
@@ -1235,14 +1479,14 @@ export class JsonStore {
       source.kind === 'folder' ? 'local' : source.kind === 'git' ? 'repository' : 'manual';
     const hash = hashPackageDir(dest);
     const pkg = readToolPackage(dest, destName);
-    const overrides = (this.state.toolOverrides ??= {});
+    const overrides = this.toolOv();
     overrides[pkg.tool_package_id] = { enabled: true, origin, installed_at: iso(), hash };
     this.persist();
     return { ...pkg, origin, enabled: true, hash };
   }
 
   setToolPackageEnabled(toolId: string, enabled: boolean): ToolPackage[] {
-    const overrides = (this.state.toolOverrides ??= {});
+    const overrides = this.toolOv();
     overrides[toolId] = { ...overrides[toolId], enabled };
     this.persist();
     return this.listToolPackages();
@@ -1259,7 +1503,7 @@ export class JsonStore {
     if (!managed) throw new Error('Ferramenta fora do diretório gerenciado; remova manualmente.');
 
     fs.rmSync(target, { recursive: true, force: true });
-    if (this.state.toolOverrides) delete this.state.toolOverrides[toolId];
+    delete this.toolOv()[toolId];
     this.persist();
     return this.listToolPackages();
   }
@@ -1312,7 +1556,7 @@ export class JsonStore {
 
     const hash = hashPackageDir(dest);
     const pkg = readToolPackage(dest, safe);
-    const overrides = (this.state.toolOverrides ??= {});
+    const overrides = this.toolOv();
     overrides[pkg.tool_package_id] = { enabled: true, origin: 'local', installed_at: iso(), hash };
     this.persist();
     return { ...pkg, origin: 'local', enabled: true, hash };
@@ -1320,12 +1564,12 @@ export class JsonStore {
 
   /** Valores de configuração não-secretos gravados para a ferramenta (sem defaults). */
   getToolConfigValues(toolId: string): Record<string, string | number | boolean> {
-    return { ...(this.state.toolOverrides?.[toolId]?.config ?? {}) };
+    return { ...(this.toolOv()[toolId]?.config ?? {}) };
   }
 
   /** Grava valores de configuração não-secretos (merge por campo; segredos ficam no main). */
   setToolConfigValues(toolId: string, values: Record<string, string | number | boolean>): void {
-    const overrides = (this.state.toolOverrides ??= {});
+    const overrides = this.toolOv();
     overrides[toolId] = { ...overrides[toolId], config: { ...overrides[toolId]?.config, ...values } };
     this.persist();
   }
@@ -1582,7 +1826,22 @@ function normalizePersisted(state: Persisted, fromVersion: number): Persisted {
     const viaProject = event.project_id ? projectWorkspace.get(event.project_id) : undefined;
     event.workspace_id = viaSession ?? viaProject ?? null;
   }
-  state.version = 2;
+
+  /**
+   * 2 → 3: overrides planos (`[package_id]`) viram aninhados (`[workspace_id][package_id]`).
+   * Tudo o que existia pertencia ao ambiente único de antes, logo vai para o `Default`.
+   *
+   * A detecção é pelo NÚMERO DE VERSÃO, não pelo formato: um `SkillOverride` e um mapa de
+   * overrides são ambos objetos, e adivinhar qual é qual erraria em algum caso de borda.
+   */
+  if (fromVersion < 3) {
+    const nest = <T,>(flat: Record<string, T> | undefined): Record<string, Record<string, T>> =>
+      flat && Object.keys(flat).length > 0 ? { [WORKSPACE_DEFAULT_ID]: flat } : {};
+    state.skillOverrides = nest(state.skillOverrides as unknown as Record<string, SkillOverride> | undefined);
+    state.toolOverrides = nest(state.toolOverrides as unknown as Record<string, ToolOverride> | undefined);
+  }
+
+  state.version = 3;
 
   // Rota/modo `openshift_ai*` gravados antes da remoção da rota fixa do OpenShift AI. As duas
   // funções normalizam para o equivalente institucional atual, preservando a custódia.
