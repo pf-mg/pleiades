@@ -281,6 +281,8 @@ export function createRealBackend(): Backend {
   };
 
   let models: ModelEndpoint[] = [];
+  let modelInventoryReady = false;
+  let modelInventoryInFlight: Promise<ModelEndpoint[]> | null = null;
   let serverKicked = false;
   // Turno em andamento por sessão — cada rota de inferência registra como pará-lo (matar o
   // subprocesso Pi, abortar o request do Ollama/Server), e stopGeneration() só invoca.
@@ -426,16 +428,32 @@ export function createRealBackend(): Backend {
     for (const l of listeners) l(event);
   }
 
-  async function ensureModels(): Promise<ModelEndpoint[]> {
+  async function ensureModels(force = false): Promise<ModelEndpoint[]> {
+    // O inventário é infraestrutura de seleção/configuração, não pré-condição para criar
+    // uma conversa. Provedores remotos têm timeout próprio e um único indisponível não pode
+    // impor esse timeout a cada clique em "Nova conversa". A carga inicial aquece o cache;
+    // alterações de provedor e o botão de atualização usam `force` abaixo.
+    if (!force && modelInventoryReady) return models;
+    if (modelInventoryInFlight) return modelInventoryInFlight;
+
     // Cada origem falha de forma independente (F16 §7) — Ollama parado não esconde os
     // provedores configurados, e um provedor pendurado não atrasa os demais nem o Ollama.
-    const [viaOllama, viaProviders] = await Promise.all([
-      ollama.listModels().catch(() => [] as ModelEndpoint[]),
-      providers.listModels().catch(() => [] as ModelEndpoint[]),
-    ]);
-    models = [...viaOllama, ...viaProviders];
-    if (models[0]) store.setDefaultModel(models[0].model_id);
-    return models;
+    modelInventoryInFlight = (async () => {
+      const [viaOllama, viaProviders] = await Promise.all([
+        ollama.listModels().catch(() => [] as ModelEndpoint[]),
+        providers.listModels().catch(() => [] as ModelEndpoint[]),
+      ]);
+      models = [...viaOllama, ...viaProviders];
+      modelInventoryReady = true;
+      if (models[0]) store.setDefaultModel(models[0].model_id);
+      return models;
+    })();
+
+    try {
+      return await modelInventoryInFlight;
+    } finally {
+      modelInventoryInFlight = null;
+    }
   }
 
   /**
@@ -1770,7 +1788,7 @@ export function createRealBackend(): Backend {
     async refreshModels(): Promise<ModelEndpoint[]> {
       store.pushAudit('model.inventory', 'Inventário atualizado', 'info');
       await ensureServer();
-      const local = await ensureModels();
+      const local = await ensureModels(true);
       await server.refreshCatalog();
       if (server.isConfigured()) {
         const count = server.serverModels().length;
@@ -1924,12 +1942,12 @@ export function createRealBackend(): Backend {
         },
         apiKey,
       );
-      await ensureModels();
+      await ensureModels(true);
       return providers.list().map(toProviderView);
     },
     async removeProvider(providerId: string): Promise<OpenAiProviderView[]> {
       providers.remove(providerId);
-      await ensureModels();
+      await ensureModels(true);
       return providers.list().map(toProviderView);
     },
     async testProvider(input: OpenAiProviderInput, apiKey: string | null): Promise<{ ok: boolean; detail: string }> {
@@ -1954,7 +1972,7 @@ export function createRealBackend(): Backend {
     },
     async resumeProvider(providerId: string, tlsCertPem: string | null, tlsFingerprint: string | null): Promise<OpenAiProviderView[]> {
       providers.resume(providerId, tlsCertPem, tlsFingerprint);
-      await ensureModels();
+      await ensureModels(true);
       return providers.list().map(toProviderView);
     },
     async reconnectServer(): Promise<void> {

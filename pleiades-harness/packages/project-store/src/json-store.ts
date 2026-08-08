@@ -288,7 +288,8 @@ export class JsonStore {
     this.pushAudit('project.create', `Projeto "${project.name}" adicionado (${input.secrecy_profile})`, 'notice', {
       project_id: project.project_id,
     });
-    this.persist();
+    // `pushAudit` já persiste o estado completo, inclusive o projeto inserido acima.
+    // Persistir de novo duplicaria JSON.stringify + escrita atômica do store inteiro.
     return structuredClone(project);
   }
   updateProject(id: string, patch: Partial<Project>): Project {
