@@ -2,7 +2,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { createKnowledgeSkeleton, inspectKnowledgeDir, listFolderFileNames } from './fs-workspace';
+import {
+  createKnowledgeSkeleton,
+  inspectKnowledgeDir,
+  listFolderFileNames,
+  readKnowledgeCatalog,
+} from './fs-workspace';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pleiades-batch-'));
 afterAll(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -114,5 +119,60 @@ describe('inspectKnowledgeDir (validação mínima de wiki OKF — F3 D6)', () =
     fs.writeFileSync(path.join(root, 'docs', 'wiki-br', 'inicio.md'), '# Editado');
     expect(createKnowledgeSkeleton(root, 'docs/wiki-br', 'Wiki BR', 'inicio.md')).toBe('inicio.md');
     expect(fs.readFileSync(path.join(root, 'docs', 'wiki-br', 'inicio.md'), 'utf8')).toBe('# Editado');
+  });
+});
+
+describe('readKnowledgeCatalog (catálogo de frontmatter, F3 §5.2)', () => {
+  const catRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'pleiades-catalogo-'));
+  afterAll(() => fs.rmSync(catRoot, { recursive: true, force: true }));
+
+  it('extrai title/description/tags e devolve caminho relativo ao projeto', () => {
+    const dir = path.join(catRoot, 'docs', 'wiki');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, 'index.md'),
+      '---\ntype: "Index"\ntitle: "Sumário da wiki"\ndescription: "Ponto de entrada"\ntags: [okf, indice]\n---\n# Sumário\n',
+    );
+    fs.mkdirSync(path.join(dir, 'normas'));
+    fs.writeFileSync(path.join(dir, 'normas', 'lei-x.md'), '---\ntype: Norma\n---\n# Lei X do Ar\n');
+    fs.writeFileSync(path.join(dir, 'nota-solta.md'), 'sem frontmatter e sem heading');
+
+    const { entries, over_limit } = readKnowledgeCatalog(catRoot, 'docs/wiki');
+    expect(over_limit).toBe(false);
+    expect(entries.map((e) => e.relative_path)).toEqual([
+      'docs/wiki/index.md',
+      'docs/wiki/normas/lei-x.md',
+      'docs/wiki/nota-solta.md',
+    ]);
+    expect(entries[0]).toMatchObject({
+      title: 'Sumário da wiki',
+      description: 'Ponto de entrada',
+      tags: ['okf', 'indice'],
+    });
+    // Sem `title`, o heading; sem heading, o nome do arquivo — vaults Obsidian dependem disso.
+    expect(entries[1]!.title).toBe('Lei X do Ar');
+    expect(entries[2]!.title).toBe('nota-solta');
+  });
+
+  it('acima do teto, suprime o catálogo inteiro em vez de truncar', () => {
+    const dir = path.join(catRoot, 'vault');
+    fs.mkdirSync(dir, { recursive: true });
+    for (let i = 0; i < 10; i++) fs.writeFileSync(path.join(dir, `nota-${i}.md`), `# Nota ${i}`);
+    expect(readKnowledgeCatalog(catRoot, 'vault', 4)).toEqual({ entries: [], over_limit: true });
+    expect(readKnowledgeCatalog(catRoot, 'vault', 50).entries).toHaveLength(10);
+  });
+
+  it('ignora não-Markdown, ocultos e pastas do IGNORE', () => {
+    const dir = path.join(catRoot, 'misto');
+    fs.mkdirSync(path.join(dir, 'node_modules'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'node_modules', 'pkg.md'), '# nao');
+    fs.writeFileSync(path.join(dir, '.oculta.md'), '# nao');
+    fs.writeFileSync(path.join(dir, 'planilha.csv'), 'a,b');
+    fs.writeFileSync(path.join(dir, 'boa.md'), '# Boa');
+    expect(readKnowledgeCatalog(catRoot, 'misto').entries.map((e) => e.relative_path)).toEqual(['misto/boa.md']);
+  });
+
+  it('recusa pasta fora do workspace sem lançar', () => {
+    expect(readKnowledgeCatalog(catRoot, '../fora')).toEqual({ entries: [], over_limit: false });
   });
 });

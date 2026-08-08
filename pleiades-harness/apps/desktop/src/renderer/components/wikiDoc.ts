@@ -2,7 +2,14 @@
  * F3 — lógica pura do leitor de wiki: resolução de links entre páginas, frontmatter e
  * wikilinks. Separada do componente para ser testável sem DOM (o `WikiReader.tsx`
  * arrasta react-markdown, katex e o cliente IPC).
+ *
+ * O parse de frontmatter mora em `@pleiades/contracts`: o catálogo OKF (§5.2) lê os mesmos
+ * campos no main process, e dois parsers do mesmo formato divergiriam. Reexportado aqui
+ * para quem já importava daqui.
  */
+import { frontmatterScalar, parseFrontmatterTags, stripFrontmatter } from '@pleiades/contracts';
+
+export { stripFrontmatter };
 
 export interface WikiPage {
   relative_path: string;
@@ -88,8 +95,6 @@ export function resolveDocHref(currentRelativePath: string, href: string): strin
   return /\.[A-Za-z0-9]+$/.test(relative) ? relative : `${relative}.md`;
 }
 
-const FRONTMATTER_RE = /^---\r?\n([\s\S]*?)\r?\n---[ \t]*\r?\n?/;
-const FRONTMATTER_FIELD_RE = /^([A-Za-z_][\w-]*)[ \t]*:[ \t]*(.*)$/;
 const FIRST_HEADING_RE = /^#[ \t]+(.+)$/m;
 
 export function buildWikiPage(relativePath: string, text: string, truncated: boolean): WikiPage {
@@ -97,44 +102,12 @@ export function buildWikiPage(relativePath: string, text: string, truncated: boo
   const heading = FIRST_HEADING_RE.exec(body)?.[1]?.trim();
   return {
     relative_path: relativePath,
-    title: fields.get('title') || heading || baseName(relativePath),
-    tags: parseTags(fields.get('tags')),
+    title: frontmatterScalar(fields.get('title')) || heading || baseName(relativePath),
+    tags: parseFrontmatterTags(fields.get('tags')),
     body: expandWikiLinks(body),
     truncated,
     error: null,
   };
-}
-
-/**
- * Separa o frontmatter YAML do corpo. Sem isso, o `---` viraria uma linha horizontal
- * seguida de `title: …` solto no texto. O parse é proposital de superfície: só chaves
- * de topo com valor escalar, que é o que o leitor exibe (título e tags).
- */
-export function stripFrontmatter(text: string): { body: string; fields: Map<string, string> } {
-  const match = FRONTMATTER_RE.exec(text);
-  if (!match) return { body: text, fields: new Map() };
-
-  const fields = new Map<string, string>();
-  for (const line of (match[1] ?? '').split(/\r?\n/)) {
-    const field = FRONTMATTER_FIELD_RE.exec(line);
-    if (field) fields.set(field[1]!.toLowerCase(), field[2]!.trim());
-  }
-  return { body: text.slice(match[0].length), fields };
-}
-
-function parseTags(raw: string | undefined): string[] {
-  if (!raw) return [];
-  return raw
-    .replace(/^\[|\]$/g, '')
-    .split(',')
-    .map((t) =>
-      t
-        .trim()
-        .replace(/^["']|["']$/g, '')
-        .replace(/^#/, ''),
-    )
-    .filter(Boolean)
-    .slice(0, 8);
 }
 
 const WIKILINK_RE = /\[\[([^\]|#]+?)(?:#[^\]|]*)?(?:\|([^\]]+?))?\]\]/g;
