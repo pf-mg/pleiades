@@ -987,3 +987,69 @@ inexistente devolve `false`: registro órfão não deve reaparecer em ambiente n
 
 Fase 1c (§11): skills e ferramentas por Workspace — diretórios particionados, `piArgs` sempre
 explícito, `copy*ToWorkspace`. É o objetivo 4 do §2, o motivo da feature.
+
+---
+
+## 16. Notas de implementação — Fase 1c (2026-08-08)
+
+Entregue o objetivo 4 do §2 — **o motivo pelo qual a feature existe**. Skills e ferramentas
+são instaladas, listadas, atualizadas e carregadas por Workspace. Ainda sem UI.
+
+### O que foi feito
+
+| Item do §11 | Onde |
+|---|---|
+| `workspaceResourcesDir`, `embeddedPiSkillsDir(ws)`, `embeddedPiToolsDir(ws)` | `json-store.ts` |
+| `legacyPiSkillsDir/ToolsDir` + `migrateLegacyResourceDirs` (§7.6) | idem |
+| Overrides aninhados por Workspace, `version: 3` | idem |
+| `copySkillPackageToWorkspace`, `copyToolPackageToWorkspace`, `listPackagePresence` (§7.5) | idem |
+| `isManagedResourcePath` — o gate de "abrir pasta" segue a partição | idem + `main/index.ts` |
+| `piArgs` sempre explícito (§7.3) | `main/piHarness.ts` |
+| 13 testes de recursos + 6 de `piArgs` | `workspace-resources.test.ts`, `piHarness.skills.test.ts` |
+
+### Três problemas que o typecheck e os testes encontraram
+
+**1. O getter reavaliava `dataDir()`.** `skillsDir`/`toolsDir` eram campos fixados no
+construtor; virei-os getters para acompanhar o Workspace ativo. Só que `dataDir()` deriva de
+`$HOME`, e os testes restauram `$HOME` depois de construir o store — **a instância passaria a
+escrever no `~/.pleiades` real do usuário**. Conserto: `dataRoot` fixado na construção; o que
+varia por Workspace é o segmento, não a raiz.
+
+**2. Overrides eram um mapa plano.** `skillOverrides[package_id]`, com ids derivados do nome
+da pasta e portanto iguais entre Workspaces (§7.4). Duas cópias de `impeccable` compartilhariam
+habilitação, hash e origem — desabilitar no Cyber desabilitaria no Dev. Conserto: aninhar por
+Workspace (`version: 3`), com todo acesso passando por `skillOv()`/`toolOv()`, para não haver
+um segundo lugar decidindo a que ambiente um override pertence.
+
+**3. A migração 2 → 3 detecta por número de versão, não por formato.** Um `SkillOverride` e um
+mapa de overrides são ambos objetos; adivinhar qual é qual erraria em algum caso de borda.
+
+### Mudança de comportamento a comunicar
+
+**Skills passam a ser opt-in também em conversa de projeto.** Antes, uma conversa de projeto
+sem persona não recebia `--no-skills` e o Pi varria o disco sozinho, carregando qualquer skill
+instalada. Agora todas as pastas entram explicitamente.
+
+O caminho normal não muda — a conversa nasce semeada com `default_skill_ids` do projeto e as da
+persona. O que some é a skill que nunca foi habilitada em lugar nenhum e entrava só por estar
+no disco. Com instalação por Workspace, aquela varredura era justamente o caminho capaz de
+carregar a capacidade de outro ambiente.
+
+### Verificação
+
+- `npm run typecheck` limpo.
+- Suíte completa: 615 testes em 47 arquivos (eram 596 em 45).
+- Checagem por mutação:
+
+| Mutação | Testes derrubados |
+|---|---|
+| `skillsDir` volta a ser global | 9 |
+| overrides voltam a ser planos | 1 |
+| migração das raízes legadas desligada | 3 |
+| `--no-skills` removido | 4 |
+
+### Próximo
+
+Fase 1d (§11): operações de Workspace no `PleiadesClient` — `deleteWorkspace` com a cascata do
+§6.5 (incluindo o diretório de recursos), `createWorkspace` com `minimal`/`duplicate`,
+`inspectWorkspaceDeletion`, e a detecção de identidade entre Workspaces no import (§13.1.1).

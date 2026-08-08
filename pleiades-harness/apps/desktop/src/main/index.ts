@@ -6,7 +6,7 @@ import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import type { HarnessEvent } from '@pleiades/contracts';
 import type { OpenDialogOptions } from 'electron';
 import type { Backend } from '@shared/backend';
-import { embeddedPiSkillsDir, embeddedPiToolsDir } from '@pleiades/project-store/json-store';
+import { isManagedResourcePath } from '@pleiades/project-store/json-store';
 import { createRealBackend } from './realBackend';
 import { registerPiLoginTerminalIpc } from './piLoginTerminal';
 import { registerAppletSchemePrivileges, registerAppletSpike } from './appletHost';
@@ -210,11 +210,9 @@ function registerIpc(backend: Backend): void {
         throw new Error('caminho inválido');
       }
       const target = resolve(installPath);
-      const managed = [embeddedPiSkillsDir(), embeddedPiToolsDir()].some((dir) => {
-        const rel = relative(resolve(dir), target);
-        return !!rel && !rel.startsWith('..') && !isAbsolute(rel);
-      });
-      if (!managed) {
+      // F19 §7.2: as pastas gerenciadas passaram a ser por Workspace, então o gate consulta
+      // o layout em vez de comparar com duas constantes globais que já não existem.
+      if (!isManagedResourcePath(target)) {
         throw new Error('caminho fora das pastas gerenciadas');
       }
       if (!existsSync(target)) {

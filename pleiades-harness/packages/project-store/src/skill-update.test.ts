@@ -49,7 +49,9 @@ let skillsDir: string;
 beforeEach(() => {
   home = tempDir('pleiades-home-');
   store = newStore(home);
-  skillsDir = join(home, '.pleiades', 'pi-home', 'agent', 'skills');
+  // F19 §7.2 — skills passaram a ser instaladas por Workspace; sem Workspace escolhido,
+  // o alvo é o `Default`.
+  skillsDir = join(home, '.pleiades', 'workspaces', 'default', 'skills');
 });
 
 afterEach(() => {

@@ -233,11 +233,27 @@ describe('F19 §5 — migração para Workspaces', () => {
 
   /* ── versão e idempotência ────────────────────────────────────────────────── */
 
-  it('sobe a versão persistida para 2', () => {
+  it('sobe a versão persistida para a corrente', () => {
     writeV1({ projects: [project()], sessions: [] });
     new JsonStore();
 
-    expect(readRaw().version).toBe(2);
+    // 1 → 2 (Workspaces) → 3 (overrides aninhados por Workspace, Fase 1c).
+    expect(readRaw().version).toBe(3);
+  });
+
+  it('aninha por Workspace os overrides de skill/ferramenta que eram planos', () => {
+    writeV1({
+      projects: [],
+      sessions: [],
+      skillOverrides: { sk_exemplo: { enabled: false, origin: 'manual' } },
+      toolOverrides: { tool_x: { enabled: true, origin: 'manual' } },
+    });
+    new JsonStore();
+
+    const raw = readRaw();
+    // Tudo o que existia pertencia ao ambiente único de antes.
+    expect(raw.skillOverrides).toEqual({ default: { sk_exemplo: { enabled: false, origin: 'manual' } } });
+    expect(raw.toolOverrides).toEqual({ default: { tool_x: { enabled: true, origin: 'manual' } } });
   });
 
   it('é idempotente — reabrir um store já migrado não muda nada', () => {

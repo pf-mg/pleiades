@@ -135,7 +135,7 @@ describe('§1.1 — rename workspace_id → sandbox_id', () => {
 
     const raw = fs.readFileSync(path.join(tmp, 'store.json'), 'utf8');
     const persisted = JSON.parse(raw) as { version: number; projects: { workspace_id: string; sandbox_id: string }[] };
-    expect(persisted.version).toBe(2);
+    expect(persisted.version).toBe(3);
     expect(persisted.projects[0]!.sandbox_id).toBe('ws_valor_preservado');
     expect(persisted.projects[0]!.workspace_id).toBe(WORKSPACE_DEFAULT_ID);
   });
