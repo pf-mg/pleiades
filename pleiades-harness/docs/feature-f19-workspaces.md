@@ -57,7 +57,7 @@ instalação única.
    separada, versões podendo divergir entre ambientes.
 5. **Isolamento aplicado no store**, não na UI — um único ponto de verdade (§6).
 6. Interface para trocar, criar, renomear, duplicar, arquivar e excluir Workspace (§9).
-7. Conversas avulsas particionadas por Workspace no disco (§5.3).
+7. Conversas avulsas pertencendo a um Workspace como qualquer outra (§5.3).
 
 O objetivo 4 é o **motivo pelo qual esta feature existe**, e não uma consequência dela: o
 interesse declarado do usuário (2026-08-08) é isolar conjuntos de skills, ferramentas e
@@ -223,24 +223,36 @@ garante que nenhum `workspace_id` legado seja confundido com este.
 4. Auditoria: eventos com project_id ou session_id → 'default'
               eventos de máquina                   → null
 
-5. Sessões avulsas: mover o diretório de sandbox (§5.3).
+(Sessões avulsas não exigem movimentação em disco — ver §5.3.)
 ```
 
-### 5.3 Sandbox das conversas avulsas
+### 5.3 Sandbox das conversas avulsas — revisado (2026-08-08)
 
-Hoje: `~/.pleiades/pi-standalone/<session_id>/` — global, e portanto compartilhado entre
-Workspaces, o que viola o critério "não recupera arquivos de B".
+**A versão anterior desta seção estava errada, e a correção economiza a parte mais arriscada
+da migração.**
 
-Depois: `~/.pleiades/standalone/<workspace_id>/<session_id>/`.
+Ela afirmava que as conversas avulsas compartilham uma árvore global e que isso viola o
+critério "não recupera arquivos de B" do §34. A leitura do código desmente:
 
-A migração move as pastas existentes para a partição do `default`. Os `session_id` e os
-caminhos **relativos** dos anexos já referenciados nas mensagens são preservados — só a raiz
-muda, e ela é rederivada, nunca lida de mensagem antiga.
+- o cwd de uma avulsa **já é isolado por sessão** — `standaloneSessionDir(session_id)` em
+  `piHarness.ts:700`, e esse diretório é também o `workspace_root` do registro de ferramentas;
+- o shim **recusa caminho fora dessa raiz** (`pleiadesToolsExtension.ts:234`, *"Caminho fora
+  do workspace bloqueado"*).
 
-**Se a movimentação falhar** (arquivo em uso, permissão), a migração não pode abortar o
-startup inteiro. Registra o erro na auditoria, mantém a pasta antiga no lugar e a sessão
-continua apontando para ela via um fallback que consulta os dois caminhos. Perder o acesso
-aos anexos de conversas antigas é pior que uma partição imperfeita.
+Ou seja: o isolamento entre conversas avulsas já existe, e como toda conversa pertence a um
+só Workspace, o isolamento entre Workspaces vem junto. Não há vazamento a fechar.
+
+**O que restava justificar a partição era a exclusão em cascata** (§6.5): apagar o Workspace
+precisa apagar os sandboxes das avulsas dele. Mas isso se resolve por enumeração — as sessões
+do Workspace são conhecidas, e apagar o diretório de cada uma é direto.
+
+**Decisão: não particionar.** Mover diretórios de sessão em disco tem risco real (arquivo em
+uso, permissão, migração parcial) e o benefício seria estético. A cascata do §6.5 enumera.
+
+O único resquício global é `standaloneLegacyRoot()`, usado como *fallback de leitura* de
+imagens coladas antes do cwd por sessão (`realBackend.ts:366`). É caminho de leitura por
+caminho relativo conhecido, não diretório exposto ao agente, e some sozinho conforme as
+conversas antigas forem sendo apagadas.
 
 ### 5.4 Idempotência
 
@@ -317,9 +329,9 @@ Estende a cascata que `deleteProject` já implementa (`json-store.ts:359`), um n
 ```text
 deleteWorkspace(id)
   → para cada projeto do workspace: a cascata de deleteProject
-  → sessões avulsas do workspace + suas mensagens
+  → sessões avulsas do workspace + suas mensagens + o sandbox de cada uma
+    (enumerado a partir das sessões — ver §5.3)
   → personas e prompts locais do workspace
-  → a partição de sandbox em ~/.pleiades/standalone/<id>/
   → o registro do workspace
 
   → o diretório de recursos em ~/.pleiades/workspaces/<id>/ (skills e tools do §7)
@@ -462,8 +474,10 @@ Mover, não copiar: é o mesmo sistema de arquivos, a operação é barata, e co
 árvore órfã que o Pi ainda encontraria por descoberta automática — exatamente o vazamento que
 o §7.3 fecha.
 
-Falha ao mover **não pode abortar o startup**. Mesmo tratamento do §5.3: registra na auditoria,
-mantém a origem, e o Workspace `default` resolve os dois caminhos até o próximo startup.
+Falha ao mover **não pode abortar o startup**: registra na auditoria, mantém a origem, e o
+`Default` resolve os dois caminhos até o próximo startup. Diferente do caso das avulsas
+(§5.3), aqui a movimentação é necessária — deixar a árvore antiga no lugar reabre a descoberta
+automática do Pi, que é justamente o vazamento que o §7.3 fecha.
 
 ---
 
@@ -618,8 +632,7 @@ Verificável sem interface: o app segue funcionando idêntico, com tudo no `Defa
 8. Pares internos **não-filtrados** para checagem de identidade (§13.1.1), comentados como
    tal — é o que impede o import de duplicar `project_id` entre Workspaces.
 9. Carimbo nas escritas (§6.4).
-10. Partição do sandbox das avulsas (§5.3).
-11. Testes de isolamento do §12.2.
+10. Testes de isolamento do §12.2.
 
 ### Fase 1c — skills e ferramentas por Workspace
 
@@ -909,3 +922,68 @@ Duas lições registradas para as fases seguintes:
 
 Fase 1b (§11): `activeWorkspaceId` lendo de `settings.json`, filtro nos `list*`/`get*` do
 §6.3, pares internos não-filtrados do §13.1.1, e partição do sandbox das avulsas.
+
+---
+
+## 15. Notas de implementação — Fase 1b (2026-08-08)
+
+Entregue: o isolamento. Ainda sem UI — a troca de Workspace só acontece por chamada de store.
+
+### O que foi feito
+
+| Item do §11 | Onde |
+|---|---|
+| `activeWorkspaceId` lendo de `settings.json`, com queda para o `Default` | `json-store.ts`, `settings.ts` |
+| `setActiveWorkspace`, `createWorkspace` (registro; composição é 1c) | `json-store.ts` |
+| Filtro em `listProjects`/`getProject`/`listSessions`/`getSession`/`listPersonas`/`getPersona`/`listPromptTemplates`/`listRoutines`/`getRoutine`/`listBatchRuns`/`getBatchRun`/`listAuditEvents`/`getMessages` | idem |
+| Pares não-filtrados `find*AnyWorkspace` (§13.1.1) | idem |
+| Paridade completa no mock do `preview:web` | `packages/project-store/src/index.ts` |
+| 16 testes de isolamento | `packages/project-store/src/workspace-isolation.test.ts` |
+
+### Uma premissa da spec que estava errada
+
+O §5.3 afirmava que as conversas avulsas compartilham uma árvore global e que isso viola o
+critério "não recupera arquivos de B". **Falso.** O cwd de uma avulsa já é isolado por sessão
+(`piHarness.ts:700`), esse diretório é o `workspace_root` do registro de ferramentas, e o shim
+recusa caminho fora dele (`pleiadesToolsExtension.ts:234`). Como toda conversa pertence a um
+só Workspace, o isolamento entre ambientes vem junto.
+
+O que restava justificar a partição era a cascata de exclusão — e isso se resolve enumerando
+as sessões do Workspace, que já são conhecidas.
+
+**Decisão: não particionar.** Mover diretórios de sessão tem risco real (arquivo em uso,
+permissão, migração parcial) e o ganho seria estético. Item 10 do plano removido; §5.3
+reescrito com a leitura correta do código.
+
+Vale o registro porque foi o segundo caso, nesta feature, de uma afirmação plausível que o
+código desmentiu — o primeiro foi a extensão de ferramentas "consultando o store", que na
+verdade lê um registro por sessão. Em ambos, a conclusão arquitetural sobreviveu; o
+argumento é que estava errado.
+
+### Duas escolhas de desenho
+
+**`null` significa "vale em todos".** Personas de sistema e eventos de máquina de auditoria
+não pertencem a Workspace nenhum, e `inActiveWorkspace(null) === true` os torna visíveis em
+todos os ambientes sem N cópias. É o mesmo sentido que `project_id: null` já tinha no log.
+
+**Rotinas e execuções em lote filtram via projeto**, por `projectInActiveWorkspace`. Projeto
+inexistente devolve `false`: registro órfão não deve reaparecer em ambiente nenhum.
+
+### Verificação
+
+- `npm run typecheck` limpo.
+- Suíte completa: 595 testes em 45 arquivos (eram 579 em 44).
+- Checagem por mutação, um ponto de cada vez, para provar que os testes mordem:
+
+| Mutação | Testes derrubados |
+|---|---|
+| `inActiveWorkspace` sempre `true` | 8 |
+| `getProject` sem filtro | 2 |
+| `getSession` sem filtro | 1 |
+| `getMessages` sem filtro | 1 |
+| queda para o `Default` removida | 2 |
+
+### Próximo
+
+Fase 1c (§11): skills e ferramentas por Workspace — diretórios particionados, `piArgs` sempre
+explícito, `copy*ToWorkspace`. É o objetivo 4 do §2, o motivo da feature.

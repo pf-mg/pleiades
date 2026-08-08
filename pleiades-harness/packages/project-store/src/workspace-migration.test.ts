@@ -265,9 +265,12 @@ describe('F19 §5 — migração para Workspaces', () => {
     raw.version = 2;
     fs.writeFileSync(storeFile(), JSON.stringify(raw), 'utf8');
 
+    // Consultado pelo acessor NÃO-filtrado de propósito: o alvo aqui é a migração, não o
+    // isolamento — com o Default ativo, `listProjects` esconde `cyber`, e esconder é o
+    // comportamento certo (§6.3). O isolamento tem seus próprios testes.
     const store = new JsonStore();
-    expect(store.listProjects()[0]!.workspace_id).toBe('cyber');
-    expect(store.listSessions()[0]!.workspace_id).toBe('cyber');
+    expect(store.findProjectAnyWorkspace('proj_1')!.workspace_id).toBe('cyber');
+    expect(store.findSessionAnyWorkspace('ses_1')!.workspace_id).toBe('cyber');
   });
 
   /* ── slug ─────────────────────────────────────────────────────────────────── */

@@ -65,6 +65,13 @@ export interface HarnessSettings {
   analysisTimeoutSeconds?: number;
   /** F8 — modo global da checagem contra prompt injection (UI-editable). */
   promptInjectionMode?: PromptInjectionMode;
+  /**
+   * F19 — Workspace ativo. Mora aqui, e não no `store.json`, porque é preferência de sessão
+   * de trabalho — "onde eu estava" —, não conteúdo do usuário. Um id inexistente ou
+   * arquivado cai para o `Default` no startup, sem erro: é o caminho que um store restaurado
+   * de backup percorre.
+   */
+  activeWorkspaceId?: string;
 }
 
 /** F8 — default recomendado: bloquear achados de alto risco. */
