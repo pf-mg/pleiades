@@ -12,6 +12,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { WORKSPACE_DEFAULT_ID } from '@pleiades/contracts';
 import { JsonStore } from './json-store';
 
 describe('§1.1 — rename workspace_id → sandbox_id', () => {
@@ -89,9 +90,12 @@ describe('§1.1 — rename workspace_id → sandbox_id', () => {
     expect(project.sandbox_id).toBe('ws_valor_preservado');
     expect(session.sandbox_id).toBe('ws_valor_preservado');
 
-    // A chave antiga não pode sobreviver — é ela que a migração de Workspaces leria errado.
-    expect(project).not.toHaveProperty('workspace_id');
-    expect(session).not.toHaveProperty('workspace_id');
+    // `workspace_id` volta a existir na F19, com OUTRO significado: o ambiente. O que este
+    // teste protege é justamente que o valor legado NÃO vazou para ele — se tivesse vazado,
+    // cada projeto antigo teria acabado num Workspace só seu, em vez de no Default.
+    expect(project.workspace_id).toBe(WORKSPACE_DEFAULT_ID);
+    expect(session.workspace_id).toBe(WORKSPACE_DEFAULT_ID);
+    expect(project.workspace_id).not.toBe(project.sandbox_id);
   });
 
   it("converte read_policy 'workspace' em 'project'", () => {
@@ -118,7 +122,9 @@ describe('§1.1 — rename workspace_id → sandbox_id', () => {
 
     const project = new JsonStore().listProjects()[0]!;
     expect(project.sandbox_id).toBe('sb_correto');
-    expect(project).not.toHaveProperty('workspace_id');
+    // O `workspace_id` legado do fixture era um sandbox: não pode ter sido adotado como
+    // ambiente nem ter sobrescrito o `sandbox_id` já correto.
+    expect(project.workspace_id).toBe(WORKSPACE_DEFAULT_ID);
   });
 
   it('grava o formato novo de volta em disco', () => {
@@ -128,7 +134,9 @@ describe('§1.1 — rename workspace_id → sandbox_id', () => {
     new JsonStore();
 
     const raw = fs.readFileSync(path.join(tmp, 'store.json'), 'utf8');
-    expect(raw).not.toContain('workspace_id');
-    expect(raw).toContain('sandbox_id');
+    const persisted = JSON.parse(raw) as { version: number; projects: { workspace_id: string; sandbox_id: string }[] };
+    expect(persisted.version).toBe(2);
+    expect(persisted.projects[0]!.sandbox_id).toBe('ws_valor_preservado');
+    expect(persisted.projects[0]!.workspace_id).toBe(WORKSPACE_DEFAULT_ID);
   });
 });
