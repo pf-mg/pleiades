@@ -42,6 +42,7 @@ import {
   type SaveRoutineInput,
   type Workspace,
   WORKSPACE_DEFAULT_ID,
+  workspaceSlug,
 } from '@pleiades/contracts';
 
 let idSeq = 0;
@@ -128,9 +129,71 @@ export class ProjectStore {
       updated_at: now,
     });
   }
-  /** Ver a nota em `JsonStore.activeWorkspaceId` — a Fase 1b troca este método nos dois. */
+  /**
+   * Workspace ativo. No mock vive em memória — o `preview:web` não tem `settings.json` —,
+   * mas o COMPORTAMENTO é o mesmo do `JsonStore`, inclusive a queda para o `Default` quando
+   * o ativo some ou é arquivado. É essa paridade que faz a revisão de design no navegador
+   * exercitar o isolamento real, e não uma imitação dele (mesma disciplina da F17 Fase 0).
+   */
+  private activeWorkspace: string = WORKSPACE_DEFAULT_ID;
+
   activeWorkspaceId(): string {
-    return WORKSPACE_DEFAULT_ID;
+    const ws = this.workspaces.find((w) => w.workspace_id === this.activeWorkspace);
+    return ws && !ws.archived ? ws.workspace_id : WORKSPACE_DEFAULT_ID;
+  }
+  setActiveWorkspace(id: string): Workspace {
+    const ws = this.workspaces.find((w) => w.workspace_id === id);
+    if (!ws) throw new Error('Workspace não encontrado.');
+    if (ws.archived) throw new Error('Workspace arquivado: desarquive antes de ativá-lo.');
+    this.activeWorkspace = id;
+    return structuredClone(ws);
+  }
+  createWorkspace(input: { name: string; description?: string; icon?: string; color?: string }): Workspace {
+    const now = iso();
+    const base = workspaceSlug(input.name);
+    let slug = base;
+    for (let n = 2; this.workspaces.some((w) => w.slug === slug); n++) slug = `${base}-${n}`;
+    const ws: Workspace = {
+      workspace_id: uid('ws'),
+      slug,
+      name: input.name,
+      description: input.description ?? '',
+      icon: input.icon ?? '🗂',
+      color: input.color ?? 'slate',
+      builtin: false,
+      archived: false,
+      active_persona_id: null,
+      created_at: now,
+      updated_at: now,
+    };
+    this.workspaces.push(ws);
+    return structuredClone(ws);
+  }
+
+  /* ── isolamento (paridade com o JsonStore — F19 §6) ─────────────────────── */
+  private inActiveWorkspace(workspaceId: string | null | undefined): boolean {
+    return workspaceId == null || workspaceId === this.activeWorkspaceId();
+  }
+  private projectInActiveWorkspace(projectId: string): boolean {
+    const project = this.projects.find((p) => p.project_id === projectId);
+    return !!project && this.inActiveWorkspace(project.workspace_id);
+  }
+
+  /** Pares não-filtrados para identidade (§13.1.1). NÃO EXPOR no PleiadesClient. */
+  findProjectAnyWorkspace(id: string): Project | undefined {
+    return structuredClone(this.projects.find((p) => p.project_id === id));
+  }
+  findSessionAnyWorkspace(id: string): Session | undefined {
+    return structuredClone(this.sessions.find((x) => x.session_id === id));
+  }
+  findPersonaAnyWorkspace(id: string): Persona | undefined {
+    return structuredClone(this.personas.find((p) => p.persona_id === id));
+  }
+  findPromptTemplateAnyWorkspace(id: string): PromptTemplate | undefined {
+    return structuredClone(this.promptTemplates.find((t) => t.template_id === id));
+  }
+  findRoutineAnyWorkspace(id: string): Routine | undefined {
+    return structuredClone(this.routines.find((r) => r.routine_id === id));
   }
   listWorkspaces(includeArchived = false): Workspace[] {
     const all = structuredClone(this.workspaces);
@@ -142,10 +205,10 @@ export class ProjectStore {
 
   /* ── projects ───────────────────────────────────────────────────────────── */
   listProjects(): Project[] {
-    return structuredClone(this.projects);
+    return structuredClone(this.projects.filter((p) => this.inActiveWorkspace(p.workspace_id)));
   }
   getProject(id: string): Project | undefined {
-    return this.projects.find((p) => p.project_id === id);
+    return this.projects.find((p) => p.project_id === id && this.inActiveWorkspace(p.workspace_id));
   }
   getGitState(projectId: string): GitProjectState | null {
     return this.git.get(projectId) ?? null;
@@ -279,12 +342,12 @@ export class ProjectStore {
 
   /* ── sessions ───────────────────────────────────────────────────────────── */
   listSessions(): Session[] {
-    return structuredClone(this.sessions).sort(
+    return structuredClone(this.sessions.filter((x) => this.inActiveWorkspace(x.workspace_id))).sort(
       (a, b) => Date.parse(b.last_activity_at) - Date.parse(a.last_activity_at),
     );
   }
   getSession(id: string): Session | null {
-    return this.sessions.find((s) => s.session_id === id) ?? null;
+    return this.sessions.find((s) => s.session_id === id && this.inActiveWorkspace(s.workspace_id)) ?? null;
   }
   createSession(input: Partial<Session> & { title?: string }): Session {
     const now = iso();
@@ -383,6 +446,8 @@ export class ProjectStore {
 
   /* ── messages ───────────────────────────────────────────────────────────── */
   getMessages(sessionId: string): ChatMessage[] {
+    const session = this.sessions.find((x) => x.session_id === sessionId);
+    if (session && !this.inActiveWorkspace(session.workspace_id)) return [];
     return structuredClone(this.messages.get(sessionId) ?? []);
   }
   appendMessage(msg: ChatMessage): void {
@@ -403,10 +468,12 @@ export class ProjectStore {
 
   /* ── personas (F1 — assistentes restritos) ─────────────────────────────────── */
   listPersonas(): Persona[] {
-    return structuredClone(this.personas).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+    return structuredClone(this.personas.filter((p) => this.inActiveWorkspace(p.workspace_id))).sort((a, b) =>
+      a.name.localeCompare(b.name, 'pt-BR'),
+    );
   }
   getPersona(id: string): Persona | undefined {
-    return this.personas.find((p) => p.persona_id === id);
+    return this.personas.find((p) => p.persona_id === id && this.inActiveWorkspace(p.workspace_id));
   }
   savePersona(input: SavePersonaInput): Persona {
     if (!input.name.trim()) throw new Error('Informe um nome para a persona.');
@@ -444,7 +511,7 @@ export class ProjectStore {
 
   /* ── prompt templates (F2 — biblioteca de prompts) ─────────────────────────── */
   listPromptTemplates(): PromptTemplate[] {
-    return structuredClone(this.promptTemplates).sort(
+    return structuredClone(this.promptTemplates.filter((t) => this.inActiveWorkspace(t.workspace_id))).sort(
       (a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at),
     );
   }
@@ -642,12 +709,12 @@ export class ProjectStore {
 
   /* ── rotinas em batch (F6 — mock em memória, mesma superfície do JsonStore) ── */
   listRoutines(): Routine[] {
-    return structuredClone(this.routines).sort(
+    return structuredClone(this.routines.filter((r) => this.projectInActiveWorkspace(r.project_id))).sort(
       (a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at),
     );
   }
   getRoutine(id: string): Routine | undefined {
-    return this.routines.find((r) => r.routine_id === id);
+    return this.routines.find((r) => r.routine_id === id && this.projectInActiveWorkspace(r.project_id));
   }
   saveRoutine(input: SaveRoutineInput, inferenceRoute: Routine['inference_route']): Routine {
     if (!input.name.trim()) throw new Error('Informe um nome para a rotina.');
@@ -673,12 +740,14 @@ export class ProjectStore {
     if (r) r.last_run_at = iso();
   }
   listBatchRuns(): BatchRun[] {
-    return structuredClone(this.batchRuns).sort(
+    return structuredClone(this.batchRuns.filter((r) => this.projectInActiveWorkspace(r.project_id))).sort(
       (a, b) => Date.parse(b.created_at) - Date.parse(a.created_at),
     );
   }
   getBatchRun(runId: string): BatchRun | null {
-    return structuredClone(this.batchRuns.find((r) => r.run_id === runId) ?? null);
+    return structuredClone(
+      this.batchRuns.find((r) => r.run_id === runId && this.projectInActiveWorkspace(r.project_id)) ?? null,
+    );
   }
   createBatchRun(run: BatchRun, items: BatchRunItem[]): BatchRun {
     this.batchRuns.unshift(run);
@@ -712,7 +781,7 @@ export class ProjectStore {
 
   /** Paridade com o `JsonStore` (F17 Fase 0) — o `preview:web` filtra igual ao app real. */
   listAuditEvents(scope?: { project_id?: string }): AuditEvent[] {
-    const all = structuredClone(this.audit).sort(
+    const all = structuredClone(this.audit.filter((e) => this.inActiveWorkspace(e.workspace_id))).sort(
       (a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp),
     );
     const projectId = scope?.project_id;

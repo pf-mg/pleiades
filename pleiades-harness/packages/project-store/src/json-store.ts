@@ -12,6 +12,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { loadSettings, saveSettings } from './settings';
 import {
   type AuditEvent,
   type AuditScope,
@@ -242,13 +243,107 @@ export class JsonStore {
   }
 
   /**
-   * Workspace ativo. Na Fase 1a é sempre o `Default`: o estado ativo de verdade (persistido
-   * em `settings.json`, com fallback quando aponta para Workspace inexistente ou arquivado)
-   * chega na Fase 1b. Existe agora como costura única — todo carimbo de escrita e todo
-   * filtro de leitura passa por aqui, então a Fase 1b troca UM método, não trinta chamadas.
+   * Workspace ativo (F19 §6.2). Costura única: todo carimbo de escrita e todo filtro de
+   * leitura passa por aqui.
+   *
+   * Lido de `settings.json`, com queda para o `Default` quando aponta para um Workspace
+   * inexistente ou arquivado — é o caminho de um store restaurado de backup, e falhar ali
+   * deixaria o app sem ambiente nenhum. A queda é silenciosa de propósito: não é erro do
+   * usuário, e o seletor mostra onde ele está.
    */
   activeWorkspaceId(): string {
-    return WORKSPACE_DEFAULT_ID;
+    const saved = loadSettings().activeWorkspaceId;
+    if (!saved) return WORKSPACE_DEFAULT_ID;
+    const ws = (this.state.workspaces ?? []).find((w) => w.workspace_id === saved);
+    return ws && !ws.archived ? ws.workspace_id : WORKSPACE_DEFAULT_ID;
+  }
+
+  /** Troca o ativo. Rejeita id desconhecido ou arquivado — a UI nunca deve chegar aqui. */
+  setActiveWorkspace(id: string): Workspace {
+    const ws = (this.state.workspaces ?? []).find((w) => w.workspace_id === id);
+    if (!ws) throw new Error('Workspace não encontrado.');
+    if (ws.archived) throw new Error('Workspace arquivado: desarquive antes de ativá-lo.');
+    saveSettings({ activeWorkspaceId: id });
+    return structuredClone(ws);
+  }
+
+  /**
+   * Cria um Workspace. A composição do `start_from` (mínimo vs. duplicar) é da Fase 1c —
+   * aqui nasce apenas o registro, que é o que o filtro precisa para existir e ser testado.
+   */
+  createWorkspace(input: { name: string; description?: string; icon?: string; color?: string }): Workspace {
+    const now = iso();
+    const list = (this.state.workspaces ??= []);
+    const base = workspaceSlug(input.name);
+    let slug = base;
+    for (let n = 2; list.some((w) => w.slug === slug); n++) slug = `${base}-${n}`;
+    const ws: Workspace = {
+      workspace_id: uid('ws'),
+      slug,
+      name: input.name,
+      description: input.description ?? '',
+      icon: input.icon ?? '🗂',
+      color: input.color ?? 'slate',
+      builtin: false,
+      archived: false,
+      active_persona_id: null,
+      created_at: now,
+      updated_at: now,
+    };
+    list.push(ws);
+    this.pushAudit('workspace.create', `Workspace "${ws.name}" criado.`, 'notice');
+    this.persist();
+    return structuredClone(ws);
+  }
+
+  /* ── isolamento (F19 §6) ─────────────────────────────────────────────────────
+   * Os predicados abaixo são o ÚNICO ponto onde o boundary é aplicado. Ver §6.1: o
+   * renderer não é o único consumidor do store — o backend do main resolve aqui o que o
+   * agente vai enxergar, antes de spawnar o Pi. Filtrar na UI deixaria a tela certa e o
+   * agente com o Workspace inteiro.
+   */
+
+  /** `null` no registro = vale em todos (personas de sistema, eventos de máquina). */
+  private inActiveWorkspace(workspaceId: string | null | undefined): boolean {
+    return workspaceId == null || workspaceId === this.activeWorkspaceId();
+  }
+
+  /**
+   * Herança via projeto (§3.2): rotinas e execuções em lote não guardam Workspace próprio,
+   * porque `project_id` é obrigatório nelas e um campo repetido poderia divergir do projeto.
+   * Projeto inexistente → fora: registro órfão não deve reaparecer em ambiente nenhum.
+   */
+  private projectInActiveWorkspace(projectId: string): boolean {
+    const project = this.state.projects.find((p) => p.project_id === projectId);
+    return !!project && this.inActiveWorkspace(project.workspace_id);
+  }
+
+  /**
+   * Pares NÃO-FILTRADOS, para checagem de identidade e integridade referencial (§13.1.1).
+   *
+   * NÃO EXPOR no `PleiadesClient`. Existem porque `project_id`, `session_id`, `persona_id`,
+   * `template_id` e `routine_id` são únicos na INSTALAÇÃO, não por Workspace: a importação
+   * de projeto (F17) precisa descobrir que um id já existe *em outro* Workspace, senão
+   * conclui "é novo" e adota — dois registros com o mesmo id, referenciados por sessões,
+   * rotinas, fontes de dados, wikis e auditoria.
+   *
+   * Se você veio até aqui para "consertar" um filtro que parece estar escondendo algo: o
+   * filtro está certo. Use estes apenas para responder "existe em algum lugar?".
+   */
+  findProjectAnyWorkspace(id: string): Project | undefined {
+    return structuredClone(this.state.projects.find((p) => p.project_id === id));
+  }
+  findSessionAnyWorkspace(id: string): Session | undefined {
+    return structuredClone(this.state.sessions.find((x) => x.session_id === id));
+  }
+  findPersonaAnyWorkspace(id: string): Persona | undefined {
+    return structuredClone((this.state.personas ?? []).find((p) => p.persona_id === id));
+  }
+  findPromptTemplateAnyWorkspace(id: string): PromptTemplate | undefined {
+    return structuredClone((this.state.promptTemplates ?? []).find((t) => t.template_id === id));
+  }
+  findRoutineAnyWorkspace(id: string): Routine | undefined {
+    return structuredClone((this.state.routines ?? []).find((r) => r.routine_id === id));
   }
 
   /* ── workspaces ─────────────────────────────────────────────────────────── */
@@ -321,10 +416,11 @@ export class JsonStore {
 
   /* ── projects ───────────────────────────────────────────────────────────── */
   listProjects(): Project[] {
-    return structuredClone(this.state.projects);
+    return structuredClone(this.state.projects.filter((p) => this.inActiveWorkspace(p.workspace_id)));
   }
+  /** Filtrado: id de outro Workspace devolve `undefined`. Para identidade, ver `findProjectAnyWorkspace`. */
   getProject(id: string): Project | undefined {
-    return this.state.projects.find((p) => p.project_id === id);
+    return this.state.projects.find((p) => p.project_id === id && this.inActiveWorkspace(p.workspace_id));
   }
   createProject(input: CreateProjectInput): Project {
     const inf = inferenceForSecrecy(input.secrecy_profile);
@@ -441,12 +537,12 @@ export class JsonStore {
 
   /* ── sessions ───────────────────────────────────────────────────────────── */
   listSessions(): Session[] {
-    return structuredClone(this.state.sessions).sort(
+    return structuredClone(this.state.sessions.filter((x) => this.inActiveWorkspace(x.workspace_id))).sort(
       (a, b) => Date.parse(b.last_activity_at) - Date.parse(a.last_activity_at),
     );
   }
   getSession(id: string): Session | null {
-    return this.state.sessions.find((s) => s.session_id === id) ?? null;
+    return this.state.sessions.find((s) => s.session_id === id && this.inActiveWorkspace(s.workspace_id)) ?? null;
   }
   createSession(input: Partial<Session> & { title?: string }): Session {
     const now = iso();
@@ -549,7 +645,10 @@ export class JsonStore {
   }
 
   /* ── messages ───────────────────────────────────────────────────────────── */
+  /** Filtrado pela sessão: mensagem é conteúdo de conversa, e conversa pertence a um Workspace. */
   getMessages(sessionId: string): ChatMessage[] {
+    const session = this.state.sessions.find((x) => x.session_id === sessionId);
+    if (session && !this.inActiveWorkspace(session.workspace_id)) return [];
     return structuredClone(this.state.messages[sessionId] ?? []);
   }
   appendMessage(msg: ChatMessage): void {
@@ -572,10 +671,13 @@ export class JsonStore {
 
   /* ── personas (F1 — assistentes restritos) ─────────────────────────────────── */
   listPersonas(): Persona[] {
-    return structuredClone(this.state.personas ?? []).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+    // `workspace_id: null` = persona de sistema, visível em todos os Workspaces.
+    return structuredClone((this.state.personas ?? []).filter((p) => this.inActiveWorkspace(p.workspace_id))).sort(
+      (a, b) => a.name.localeCompare(b.name, 'pt-BR'),
+    );
   }
   getPersona(id: string): Persona | undefined {
-    return (this.state.personas ?? []).find((p) => p.persona_id === id);
+    return (this.state.personas ?? []).find((p) => p.persona_id === id && this.inActiveWorkspace(p.workspace_id));
   }
   savePersona(input: SavePersonaInput): Persona {
     if (!input.name.trim()) throw new Error('Informe um nome para a persona.');
@@ -675,7 +777,7 @@ export class JsonStore {
 
   /* ── prompt templates (F2 — biblioteca de prompts) ─────────────────────────── */
   listPromptTemplates(): PromptTemplate[] {
-    return structuredClone(this.state.promptTemplates ?? []).sort(
+    return structuredClone((this.state.promptTemplates ?? []).filter((t) => this.inActiveWorkspace(t.workspace_id))).sort(
       (a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at),
     );
   }
@@ -1273,12 +1375,12 @@ export class JsonStore {
 
   /* ── rotinas em batch (F6) ──────────────────────────────────────────────────── */
   listRoutines(): Routine[] {
-    return structuredClone(this.state.routines ?? []).sort(
+    return structuredClone((this.state.routines ?? []).filter((r) => this.projectInActiveWorkspace(r.project_id))).sort(
       (a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at),
     );
   }
   getRoutine(id: string): Routine | undefined {
-    return (this.state.routines ?? []).find((r) => r.routine_id === id);
+    return (this.state.routines ?? []).find((r) => r.routine_id === id && this.projectInActiveWorkspace(r.project_id));
   }
   saveRoutine(input: SaveRoutineInput, inferenceRoute: Routine['inference_route']): Routine {
     if (!input.name.trim()) throw new Error('Informe um nome para a rotina.');
@@ -1311,12 +1413,14 @@ export class JsonStore {
   }
 
   listBatchRuns(): BatchRun[] {
-    return structuredClone(this.state.batchRuns ?? []).sort(
+    return structuredClone((this.state.batchRuns ?? []).filter((r) => this.projectInActiveWorkspace(r.project_id))).sort(
       (a, b) => Date.parse(b.created_at) - Date.parse(a.created_at),
     );
   }
   getBatchRun(runId: string): BatchRun | null {
-    return structuredClone((this.state.batchRuns ?? []).find((r) => r.run_id === runId) ?? null);
+    return structuredClone(
+      (this.state.batchRuns ?? []).find((r) => r.run_id === runId && this.projectInActiveWorkspace(r.project_id)) ?? null,
+    );
   }
   createBatchRun(run: BatchRun, items: BatchRunItem[]): BatchRun {
     (this.state.batchRuns ??= []).unshift(run);
@@ -1358,7 +1462,11 @@ export class JsonStore {
    * o que aconteceu nas conversas dele. Sem filtro, devolve tudo (comportamento anterior).
    */
   listAuditEvents(scope?: { project_id?: string }): AuditEvent[] {
-    const all = structuredClone(this.state.audit).sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp));
+    // O log é fisicamente global e append-only (§17 da arquitetura); o Workspace filtra a
+    // LEITURA. Eventos de máquina (`workspace_id: null`) aparecem em todos.
+    const all = structuredClone(this.state.audit.filter((e) => this.inActiveWorkspace(e.workspace_id))).sort(
+      (a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp),
+    );
     const projectId = scope?.project_id;
     if (!projectId) return all;
     const sessionIds = new Set(
