@@ -247,7 +247,6 @@ export function Sidebar(): JSX.Element {
       <div className="sidebar-head drag">
         <span className="kicker eyebrow no-drag">{BRAND_NAME}</span>
         <h1 className="no-drag">PLEIADES</h1>
-        <p className="sub no-drag">Conversa, projetos e harness agentico</p>
       </div>
 
       <div className="sidebar-actions">
