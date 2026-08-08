@@ -182,7 +182,12 @@ export const Session = z.object({
   session_id: z.string(),
   title: z.string(),
   project_id: z.string().nullable().default(null),
-  workspace_id: z.string().nullable().default(null),
+  /**
+   * Sandbox de arquivos herdado do projeto (null nas avulsas). Chamava-se `workspace_id`
+   * até a introdução de Workspaces (docs/workspaces-and-packs.md §1.1), onde aquele nome
+   * passou a designar o ambiente que agrupa projetos — outro conceito, outra cardinalidade.
+   */
+  sandbox_id: z.string().nullable().default(null),
   /** Persona ativa (F1). Escolhida antes da primeira mensagem; travada depois. */
   persona_id: z.string().nullable().default(null),
   provider: ModelProvider,
@@ -236,7 +241,13 @@ export interface GitCommitResult {
 
 export const Project = z.object({
   project_id: z.string(),
-  workspace_id: z.string(),
+  /**
+   * Identidade do sandbox de arquivos do projeto — 1:1 com ele. Chamava-se `workspace_id`
+   * até a introdução de Workspaces (docs/workspaces-and-packs.md §1.1): lá, `workspace_id`
+   * passa a ser o ambiente que AGRUPA projetos, e manter o nome aqui faria a migração
+   * gravar por cima de um campo com significado diferente.
+   */
+  sandbox_id: z.string(),
   name: z.string(),
   root_path: z.string(),
   default_provider: ModelProvider,
@@ -246,7 +257,8 @@ export const Project = z.object({
   default_workflow_ids: z.array(z.string()).default([]),
   default_skill_ids: z.array(z.string()).default([]),
   default_tool_ids: z.array(z.string()).default([]),
-  read_policy: z.enum(['workspace', 'denied']).default('workspace'),
+  /** `project` = pode ler a pasta-raiz do projeto. Chamava-se `workspace` (§1.1). */
+  read_policy: z.enum(['project', 'denied']).default('project'),
   write_policy: z.enum(['approval', 'auto', 'denied']).default('approval'),
   command_policy: z.enum(['approval', 'safe_auto', 'denied']).default('approval'),
   network_policy: z.enum(['blocked', 'allowlist']).default('blocked'),
@@ -853,7 +865,13 @@ export const PermissionRequest = z.object({
 });
 export type PermissionRequest = z.infer<typeof PermissionRequest>;
 
-export const ApprovalScope = z.enum(['once', 'session', 'rule', 'workspace']);
+/**
+ * `project` — vale para todo o projeto. Chamava-se `workspace` até a introdução de
+ * Workspaces (docs/workspaces-and-packs.md §1.1): mantido o nome, o escopo passaria a ser
+ * lido como "vale para o Workspace inteiro", que é estritamente mais amplo. Ambiguidade em
+ * escopo de aprovação é ampliação silenciosa de permissão.
+ */
+export const ApprovalScope = z.enum(['once', 'session', 'rule', 'project']);
 export type ApprovalScope = z.infer<typeof ApprovalScope>;
 
 /* ────────────────────────────────────────────────────────────────────────────

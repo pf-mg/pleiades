@@ -288,7 +288,9 @@ const SCOPES: { id: ApprovalScope; label: string }[] = [
   { id: 'once', label: 'Uma vez' },
   { id: 'session', label: 'Sessão' },
   { id: 'rule', label: 'Regra' },
-  { id: 'workspace', label: 'Workspace' },
+  // Rotulado "Projeto", e não "Workspace": o escopo sempre valeu pela pasta do projeto, e
+  // com a chegada de Workspaces o rótulo antigo prometeria abrangência maior que a real.
+  { id: 'project', label: 'Projeto' },
 ];
 
 export function PermissionCard({
