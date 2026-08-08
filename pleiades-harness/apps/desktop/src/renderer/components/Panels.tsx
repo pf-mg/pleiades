@@ -14,6 +14,7 @@ import {
   KeyRound,
   Package,
   Plus,
+  Puzzle,
   RefreshCw,
   Server,
   Settings2,
@@ -358,16 +359,33 @@ function ServicesTab(): JSX.Element {
 }
 
 /* ── Skills & Ferramentas ────────────────────────────────────────────────── */
+
+/**
+ * "Pacote" nesta tela significa só uma coisa: o pacote de recursos do F9. Instalar uma skill
+ * é "instalar skill"; por isso a transferência de pacotes ganhou aba própria em vez de botões
+ * no cabeçalho, onde era lida como ação da lista visível.
+ */
+type SkillsTab = 'skills' | 'ferramentas' | 'pacotes';
+
+const SKILLS_TAB_DESC: Record<SkillsTab, string> = {
+  skills:
+    'Skills e workflows do Pi embarcado, isolados em ~/.pleiades/pi-home/agent/skills — independentes das skills globais da máquina. Selecionáveis por projeto e por thread.',
+  ferramentas:
+    'Ferramentas com manifesto tool.json (function calling gerenciado pelo harness), isoladas em ~/.pleiades/pi-home/agent/tools. Quem executa é o harness, com permissões, logs e validações.',
+  pacotes:
+    'Um pacote de recursos leva um conjunto coerente — assistente, prompts, skills e ferramentas — de uma máquina para outra em um único arquivo. Nada aqui altera as skills e ferramentas já instaladas até você concluir uma importação.',
+};
+
 export function SkillsPanel(): JSX.Element {
   const { skills, tools, refreshSkills, refreshTools } = useApp();
-  const [tab, setTab] = useState<'skills' | 'ferramentas'>('skills');
+  const [tab, setTab] = useState<SkillsTab>('skills');
   const [installing, setInstalling] = useState(false);
   const [importing, setImporting] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [bundleExport, setBundleExport] = useState(false);
   const [bundleImport, setBundleImport] = useState(false);
 
-  const switchTab = (next: 'skills' | 'ferramentas'): void => {
+  const switchTab = (next: SkillsTab): void => {
     setTab(next);
     setInstalling(false);
     setImporting(false);
@@ -386,15 +404,8 @@ export function SkillsPanel(): JSX.Element {
     <div className="panel-view">
       <div className="pv-inner">
         <div className="row-between">
-          <PanelHead
-            title="Skills & Ferramentas"
-            desc={
-              tab === 'skills'
-                ? 'Skills e workflows do Pi embarcado, isolados em ~/.pleiades/pi-home/agent/skills — independentes das skills globais da máquina. Selecionáveis por projeto e por thread.'
-                : 'Ferramentas com manifesto tool.json (function calling gerenciado pelo harness), isoladas em ~/.pleiades/pi-home/agent/tools. Quem executa é o harness, com permissões, logs e validações.'
-            }
-          />
-          {!installing && !importing && (
+          <PanelHead title="Skills & Ferramentas" desc={SKILLS_TAB_DESC[tab]} />
+          {tab !== 'pacotes' && !installing && !importing && (
             <div style={{ display: 'flex', gap: 8 }}>
               <button
                 className="btn ghost"
@@ -410,41 +421,30 @@ export function SkillsPanel(): JSX.Element {
                 </button>
               )}
               <button className="btn ghost" onClick={() => setInstalling(true)}>
-                <Plus size={15} /> {tab === 'skills' ? 'Instalar pacote…' : 'Instalar ferramenta…'}
+                <Plus size={15} /> {tab === 'skills' ? 'Instalar skill…' : 'Instalar ferramenta…'}
               </button>
             </div>
           )}
         </div>
 
-        {/* F9 — pacote de recursos: um kit com assistentes, prompts, skills e ferramentas. */}
-        <div className="row-between" style={{ gap: 8, flexWrap: 'wrap', margin: '2px 0 12px' }}>
-          <span style={{ color: 'var(--faint)', fontSize: 12, display: 'flex', gap: 6, alignItems: 'center' }}>
-            <Package size={14} style={{ flexShrink: 0 }} /> Pacote de recursos — leve um conjunto
-            coerente (assistente + prompts + skills + ferramentas) para outra máquina.
-          </span>
-          <div style={{ display: 'flex', gap: 8 }}>
-            <button className="btn ghost" onClick={() => setBundleImport(true)}>
-              <Upload size={15} /> Importar pacote…
-            </button>
-            <button className="btn ghost" onClick={() => setBundleExport(true)}>
-              <Download size={15} /> Exportar pacote…
-            </button>
-          </div>
-        </div>
-
         {bundleExport && <ExportBundleModal onClose={() => setBundleExport(false)} />}
         {bundleImport && <ImportBundleModal onClose={() => setBundleImport(false)} />}
 
-        <div className="seg" style={{ marginBottom: 12, width: 'fit-content' }}>
+        <div className="seg" style={{ margin: '2px 0 12px', width: 'fit-content' }}>
           <button data-on={tab === 'skills'} onClick={() => switchTab('skills')}>
-            <Package size={13} /> Skills
+            <Puzzle size={13} /> Skills
           </button>
           <button data-on={tab === 'ferramentas'} onClick={() => switchTab('ferramentas')}>
             <Wrench size={13} /> Ferramentas
           </button>
+          <button data-on={tab === 'pacotes'} onClick={() => switchTab('pacotes')}>
+            <Package size={13} /> Pacotes
+          </button>
         </div>
 
-        {tab === 'skills' ? (
+        {tab === 'pacotes' ? (
+          <BundleTab onExport={() => setBundleExport(true)} onImport={() => setBundleImport(true)} />
+        ) : tab === 'skills' ? (
           <div className="stack">
             {installing && <InstallPackageForm onClose={() => setInstalling(false)} />}
             {importing && <ImportSkillsForm onClose={() => setImporting(false)} />}
@@ -453,7 +453,7 @@ export function SkillsPanel(): JSX.Element {
             ))}
             {skills.length === 0 && !installing && (
               <div className="card" style={{ textAlign: 'center', color: 'var(--muted)', fontSize: 13 }}>
-                Nenhum pacote instalado. Use <b>Instalar pacote…</b> para adicionar uma skill de uma pasta
+                Nenhuma skill instalada. Use <b>Instalar skill…</b> para adicionar uma skill de uma pasta
                 local, repositório Git ou pacote npm.
               </div>
             )}
@@ -482,6 +482,55 @@ export function SkillsPanel(): JSX.Element {
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+/**
+ * F9 — transferência de pacotes de recursos. Os fluxos em si continuam nos modais de
+ * `ResourceBundle`; a aba só os apresenta, com espaço para explicar o que cada um faz.
+ */
+function BundleTab({ onExport, onImport }: { onExport: () => void; onImport: () => void }): JSX.Element {
+  return (
+    <div className="stack">
+      <div className="card">
+        <div className="row-between" style={{ alignItems: 'flex-start' }}>
+          <div>
+            <h3 className="eyebrow" style={{ margin: '0 0 6px' }}>
+              Exportar pacote
+            </h3>
+            <p style={{ margin: 0, color: 'var(--muted)', fontSize: 13, maxWidth: '60ch' }}>
+              Escolha o assistente, os prompts, as skills e as ferramentas que devem viajar juntos e gere
+              um único arquivo. Nada é removido daqui.
+            </p>
+          </div>
+          <button className="btn ghost" onClick={onExport} style={{ flexShrink: 0 }}>
+            <Download size={15} /> Exportar pacote…
+          </button>
+        </div>
+      </div>
+
+      <div className="card">
+        <div className="row-between" style={{ alignItems: 'flex-start' }}>
+          <div>
+            <h3 className="eyebrow" style={{ margin: '0 0 6px' }}>
+              Importar pacote
+            </h3>
+            <p style={{ margin: 0, color: 'var(--muted)', fontSize: 13, maxWidth: '60ch' }}>
+              Abra um pacote gerado em outra máquina. Você revisa o conteúdo e resolve os conflitos antes
+              de confirmar — só então as skills e ferramentas desta máquina mudam.
+            </p>
+          </div>
+          <button className="btn ghost" onClick={onImport} style={{ flexShrink: 0 }}>
+            <Upload size={15} /> Importar pacote…
+          </button>
+        </div>
+      </div>
+
+      <p style={{ color: 'var(--faint)', fontSize: 12, display: 'flex', gap: 6 }}>
+        <ShieldCheck size={14} style={{ flexShrink: 0 }} /> Um pacote carrega recursos de outra máquina:
+        vale a mesma cautela de instalar uma skill de origem desconhecida. Revise o conteúdo na importação.
+      </p>
     </div>
   );
 }
@@ -810,7 +859,7 @@ function ManifestScanWarning({
       <ShieldAlert size={14} style={{ flexShrink: 0, marginTop: 1 }} />
       <span>
         {verb}, mas o manifesto tem sinais de <b>prompt injection</b> (risco {scan.risk}).
-        O texto de um manifesto chega ao modelo — revise a origem antes de habilitar o pacote.
+        O texto de um manifesto chega ao modelo — revise a origem antes de habilitar o recurso.
         {scan.findings.length > 0 && (
           <> Achados: {scan.findings.map((f) => f.category).join(', ')}.</>
         )}
@@ -1036,7 +1085,7 @@ function SkillCard({ sk }: { sk: SkillPackage }): JSX.Element {
   };
 
   const remove = async (): Promise<void> => {
-    if (!window.confirm(`Remover o pacote "${sk.name}"? A pasta instalada será apagada.`)) return;
+    if (!window.confirm(`Remover a skill "${sk.name}"? A pasta instalada será apagada.`)) return;
     setBusy(true);
     try {
       await removeSkill(sk.skill_package_id);
@@ -1110,7 +1159,7 @@ function SkillCard({ sk }: { sk: SkillPackage }): JSX.Element {
           </button>
           <button
             className="icon-btn danger"
-            title="Remover pacote"
+            title="Remover skill"
             aria-label={`Remover ${sk.name}`}
             onClick={() => void remove()}
             disabled={busy}
@@ -1359,7 +1408,7 @@ function InstallPackageForm({ onClose }: { onClose: () => void }): JSX.Element {
 
   const install = async (): Promise<void> => {
     if (!location.trim()) {
-      setError('Informe a origem do pacote.');
+      setError('Informe a origem da skill.');
       return;
     }
     setBusy(true);
@@ -1367,7 +1416,7 @@ function InstallPackageForm({ onClose }: { onClose: () => void }): JSX.Element {
     try {
       const result = await installSkill({ kind, location: location.trim() });
       if (!result.ok) {
-        setError(result.error ?? 'Falha ao instalar o pacote.');
+        setError(result.error ?? 'Falha ao instalar a skill.');
       } else if (result.scan && (result.scan.risk === 'medium' || result.scan.risk === 'high')) {
         setScanWarning(result.scan);
       } else {
@@ -1384,7 +1433,7 @@ function InstallPackageForm({ onClose }: { onClose: () => void }): JSX.Element {
     <div className="card raise install-form">
       <div className="row-between" style={{ alignItems: 'center' }}>
         <h3 className="eyebrow" style={{ margin: 0 }}>
-          Instalar pacote no Pi
+          Instalar skill no Pi
         </h3>
         <button className="icon-btn" title="Cancelar" aria-label="Cancelar" onClick={onClose} disabled={busy}>
           <X size={15} />

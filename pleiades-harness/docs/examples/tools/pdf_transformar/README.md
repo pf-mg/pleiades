@@ -29,7 +29,7 @@ maior que a entrada (copia a original e avisa).
 
 ## Instalação
 
-View "Skills & Ferramentas" → aba Ferramentas → "Instalar pacote…" →
+View "Skills & Ferramentas" → aba Ferramentas → "Instalar ferramenta…" →
 pasta local → apontar para este diretório.
 
 ## Requisitos

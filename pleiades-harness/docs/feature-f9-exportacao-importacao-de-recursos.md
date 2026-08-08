@@ -161,7 +161,8 @@ de dados paralelo, é orquestração sobre o que já existe.
 
 1. **Personas:** view "Personas" ganha os mesmos botões Exportar/Importar que Prompts já tem (F2 §5), mesmo
    comportamento (seleção → export JSON; import valida e mostra origem).
-2. **Exportar pacote de recursos…** (ação nova, acessível do Rail ou de um menu "Compartilhar"): seletor com 4
+2. **Exportar pacote de recursos…** (aba "Pacotes" em "Skills & Ferramentas"; a spec admitia Rail ou menu
+   "Compartilhar", mas os botões no cabeçalho eram lidos como ação da lista visível): seletor com 4
    seções (Personas / Prompts / Skills / Ferramentas), checkboxes por item, campo livre "Rótulo do pacote"
    (→ `generated_by`), botão "Salvar como…".
 3. **Importar pacote de recursos…**: escolher pasta/arquivo → tela de preview listando os itens do manifesto

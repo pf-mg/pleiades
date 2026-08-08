@@ -521,7 +521,7 @@ F14 não reinventar a superfície.
 
 ## 15. Critérios de aceite
 
-- Instalar pacote com face applet por pasta → card aparece na aba Applets do projeto;
+- Instalar skill com face applet por pasta → card aparece na aba Applets do projeto;
   abrir → HTML renderiza com tema herdado; `context.get()` reflete capabilities corretas.
 - No applet aberto: `fetch('https://...')` e `fetch('http://127.0.0.1:...')` falham;
   `require`/`process` indefinidos; `pleiades-applet://../../` e equivalentes → erro.

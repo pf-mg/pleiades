@@ -231,7 +231,7 @@ echo '{"arguments":{"operacao":"compactar","entrada":"laudo.pdf","perfil":"agres
   e `ghostscript` (`gs`, só como fallback de `compactar`) — `brew install poppler
   ghostscript`.
 - Instalação no harness: View "Skills & Ferramentas" → aba Ferramentas →
-  "Instalar pacote…" → pasta local.
+  "Instalar ferramenta…" → pasta local.
 
 ## 10. Plano de implementação
 

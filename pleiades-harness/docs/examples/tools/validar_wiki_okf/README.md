@@ -12,7 +12,7 @@ comandos externos.
 
 1. Abra a view **Skills & Ferramentas**.
 2. Entre na aba **Ferramentas**.
-3. Clique em **Instalar pacote...**.
+3. Clique em **Instalar ferramenta...**.
 4. Selecione a pasta `validar_wiki_okf`.
 
 ## Exemplo de uso

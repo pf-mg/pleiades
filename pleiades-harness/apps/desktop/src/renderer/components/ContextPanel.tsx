@@ -669,7 +669,7 @@ function SkillsSection({ project, filter = '' }: { project?: Project; filter?: s
       )}
       {skills.length === 0 && (
         <p style={{ color: 'var(--faint)', fontSize: 11.5, lineHeight: 1.5 }}>
-          Nenhum pacote instalado. Instale em <b>Skills</b> (painel lateral) para usá-los aqui.
+          Nenhuma skill instalada. Instale em <b>Skills</b> (painel lateral) para usá-las aqui.
         </p>
       )}
       {skills.length > 0 && visible.length === 0 && (

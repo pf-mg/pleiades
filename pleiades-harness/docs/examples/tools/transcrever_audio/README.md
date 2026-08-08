@@ -4,7 +4,7 @@ Transcreve áudio ou vídeo do workspace produzindo **legenda com marcação de 
 (SRT, VTT, JSON ou texto puro). O modelo Whisper roda **localmente**: nenhum áudio sai
 da máquina, e depois do primeiro uso a ferramenta funciona offline.
 
-Instalação: view "Skills & Ferramentas" → aba Ferramentas → "Instalar pacote…" →
+Instalação: view "Skills & Ferramentas" → aba Ferramentas → "Instalar ferramenta…" →
 pasta local → apontar para este diretório.
 
 ## Requisitos
