@@ -120,7 +120,7 @@ export class ProjectStore {
     const inference = inferenceForSecrecy(input.secrecy_profile);
     const project: Project = {
       project_id: uid('proj'),
-      workspace_id: uid('ws'),
+      sandbox_id: uid('sb'),
       name: input.name,
       root_path: input.root_path,
       default_provider: inference.provider,
@@ -130,7 +130,7 @@ export class ProjectStore {
       default_workflow_ids: [],
       default_skill_ids: [],
       default_tool_ids: [],
-      read_policy: 'workspace',
+      read_policy: 'project',
       write_policy: input.permission_profile === 'free_read' ? 'approval' : 'approval',
       command_policy: input.permission_profile === 'trusted_workspace' ? 'safe_auto' : 'approval',
       network_policy: 'blocked',
@@ -284,7 +284,7 @@ export class ProjectStore {
       session_id: uid('ses'),
       title: input.title ?? (persona ? `Conversa com ${persona.name}` : 'Nova conversa'),
       project_id: input.project_id ?? null,
-      workspace_id: project?.workspace_id ?? null,
+      sandbox_id: project?.sandbox_id ?? null,
       persona_id: persona?.persona_id ?? null,
       provider,
       model,
@@ -711,7 +711,7 @@ export class ProjectStore {
   private seed(): void {
     const marola: Project = {
       project_id: 'proj_marola',
-      workspace_id: 'ws_marola',
+      sandbox_id: 'sb_marola',
       name: 'Operação Marola — Análise Documental',
       root_path: '~/Casos/operacao-marola',
       default_provider: 'local',
@@ -721,7 +721,7 @@ export class ProjectStore {
       default_workflow_ids: ['sk_redator'],
       default_skill_ids: ['sk_entidades'],
       default_tool_ids: ['tool_hash_arquivo'],
-      read_policy: 'workspace',
+      read_policy: 'project',
       write_policy: 'approval',
       command_policy: 'safe_auto',
       network_policy: 'blocked',
@@ -732,7 +732,7 @@ export class ProjectStore {
     };
     const acervo: Project = {
       project_id: 'proj_acervo',
-      workspace_id: 'ws_acervo',
+      sandbox_id: 'sb_acervo',
       name: 'Acervo Regulatório — Pareceres',
       root_path: '~/Trabalho/acervo-regulatorio',
       default_provider: 'pleiades_server',
@@ -742,7 +742,7 @@ export class ProjectStore {
       default_workflow_ids: [],
       default_skill_ids: ['sk_entidades'],
       default_tool_ids: [],
-      read_policy: 'workspace',
+      read_policy: 'project',
       write_policy: 'approval',
       command_policy: 'approval',
       network_policy: 'blocked',
@@ -1155,7 +1155,7 @@ export class ProjectStore {
       session_id: uid('ses'),
       title,
       project_id: projectId,
-      workspace_id: project?.workspace_id ?? null,
+      sandbox_id: project?.sandbox_id ?? null,
       persona_id: null,
       provider,
       model,

@@ -265,7 +265,7 @@ export class JsonStore {
     const inf = inferenceForSecrecy(input.secrecy_profile);
     const project: Project = {
       project_id: uid('proj'),
-      workspace_id: uid('ws'),
+      sandbox_id: uid('sb'),
       name: input.name,
       root_path: input.root_path,
       default_provider: inf.provider,
@@ -275,7 +275,7 @@ export class JsonStore {
       default_workflow_ids: [],
       default_skill_ids: [],
       default_tool_ids: [],
-      read_policy: 'workspace',
+      read_policy: 'project',
       write_policy: 'approval',
       command_policy: input.permission_profile === 'trusted_workspace' ? 'safe_auto' : 'approval',
       network_policy: 'blocked',
@@ -418,7 +418,7 @@ export class JsonStore {
       session_id: uid('ses'),
       title: input.title ?? (persona ? `Conversa com ${persona.name}` : 'Nova conversa'),
       project_id: input.project_id ?? null,
-      workspace_id: project?.workspace_id ?? null,
+      sandbox_id: project?.sandbox_id ?? null,
       persona_id: persona?.persona_id ?? null,
       provider,
       model,
@@ -1320,7 +1320,36 @@ export class JsonStore {
   }
 }
 
+/**
+ * Renomeia uma chave preservando o valor, quando o registro ainda está no nome antigo.
+ * Só age se o nome novo ainda não existir — reexecutar é inofensivo.
+ */
+function renameKey(record: Record<string, unknown>, from: string, to: string): void {
+  if (record[to] === undefined && record[from] !== undefined) {
+    record[to] = record[from];
+  }
+  delete record[from];
+}
+
 function normalizePersisted(state: Persisted): Persisted {
+  /**
+   * `workspace_id` → `sandbox_id` (docs/workspaces-and-packs.md §1.1). O campo antigo era o
+   * sandbox de arquivos do projeto, 1:1 com ele; o nome foi liberado para o Workspace, que
+   * AGRUPA projetos. O VALOR é preservado: ele é opaco e nada o exibe, então renomear a
+   * chave basta — os ids `ws_*` de instalações antigas convivem com os `sb_*` novos.
+   *
+   * Sem isto, um projeto gravado antes desta versão chegaria ao Zod sem `sandbox_id` e
+   * com um `workspace_id` que a próxima migração (Workspaces) leria como se fosse dela.
+   */
+  for (const project of state.projects) {
+    renameKey(project as unknown as Record<string, unknown>, 'workspace_id', 'sandbox_id');
+    // `read_policy: 'workspace'` significava "pode ler a pasta do projeto" (§1.1).
+    if ((project.read_policy as string) === 'workspace') project.read_policy = 'project';
+  }
+  for (const session of state.sessions) {
+    renameKey(session as unknown as Record<string, unknown>, 'workspace_id', 'sandbox_id');
+  }
+
   // Rota/modo `openshift_ai*` gravados antes da remoção da rota fixa do OpenShift AI. As duas
   // funções normalizam para o equivalente institucional atual, preservando a custódia.
   for (const project of state.projects) {
