@@ -125,7 +125,10 @@ que **não** é onde o Pi embarcado lê. Corrigido (implementado):
 - `listSkillPackages()` varre **apenas** o dir isolado → nada da máquina aparece nem roda.
 - Importação explícita (decisão do usuário): `listImportableSkills()` mostra o que existe em
   `~/.agents/skills` e `importSkill(name)` copia para o dir isolado. UI: botão
-  “Importar da máquina…” em `SkillsPanel` (`Panels.tsx`).
+  “Importar da máquina…” em `SkillsPanel` (`Panels.tsx`). A cópia grava
+  `~/.agents/skills/<nome>` como origem, então reimportar depois (quando o instalador da
+  skill regrava lá) é o botão **Atualizar** do card — o isolamento continua igual, porque
+  a reimportação é a mesma decisão explícita, repetida.
 - Verificado por teste de FS com `HOME` temporário: skill global não vaza para a lista
   instalada; aparece como importável; após importar, vai para o dir isolado.
 

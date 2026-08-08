@@ -57,6 +57,39 @@ afterEach(() => {
   for (const dir of roots.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
+/**
+ * `agentsSkillsDir()` resolve `~/.agents/skills` a cada chamada, então a importação
+ * precisa rodar com o HOME temporário — senão leria o diretório real da máquina.
+ */
+function withTempHome<T>(fn: () => T): T {
+  process.env.HOME = home;
+  try {
+    return fn();
+  } finally {
+    process.env.HOME = ORIGINAL_HOME;
+  }
+}
+
+describe('importSkill (skills globais da máquina)', () => {
+  it('grava a pasta de origem, então atualizar depois é um clique', () => {
+    const global = join(home, '.agents', 'skills', 'graphify');
+    sourceSkill(global, '1.0.0');
+
+    withTempHome(() => store.importSkill('graphify'));
+
+    const imported = store.listSkillPackages().find((s) => s.skill_package_id === 'sk_graphify');
+    expect(imported?.source).toEqual({ kind: 'folder', location: global });
+
+    // O instalador da skill grava a versão nova no mesmo lugar; o botão reimporta dali.
+    sourceSkill(global, '2.0.0');
+    const { pkg, changed } = store.updateSkillPackage('sk_graphify');
+
+    expect(changed).toBe(true);
+    expect(pkg.version).toBe('2.0.0');
+    expect(readFileSync(join(skillsDir, 'graphify', 'SKILL.md'), 'utf8')).toContain('Corpo v2.0.0');
+  });
+});
+
 describe('updateSkillPackage', () => {
   it('grava a origem na instalação e reinstala por cima sem pedir nada', () => {
     const src = sourceSkill(join(tempDir(), 'exemplo'), '1.0.0');
