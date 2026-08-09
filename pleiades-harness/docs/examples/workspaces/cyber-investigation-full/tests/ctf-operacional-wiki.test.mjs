@@ -6,7 +6,7 @@ import { buildOkfCatalogBlock } from '../../../../../packages/contracts/src/inde
 import { readKnowledgeCatalog } from '../../../../../packages/project-store/src/fs-workspace.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const WIKI = resolve(HERE, '../workspace-knowledge/ctf-operacional');
+const WIKI = resolve(HERE, '../bundle/knowledge/ctf-operacional');
 
 function markdownFiles(dir) {
   return readdirSync(dir, { withFileTypes: true })

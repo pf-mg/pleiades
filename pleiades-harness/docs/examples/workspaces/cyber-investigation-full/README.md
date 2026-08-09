@@ -24,10 +24,9 @@ em cache e ativadas apenas no Workspace corrente.
 2. Abra **Skills & Ferramentas → Pacotes → Importar pacote**.
 3. Escolha a pasta [`bundle`](bundle).
 4. Confira no preview versões, licenças, plataforma, tamanho e downloads.
-5. Clique em **Importar**. Esse clique autoriza os downloads exibidos.
+5. Clique em **Importar**. Esse clique autoriza os downloads exibidos. A wiki do ambiente
+   entra junto, registrada no Workspace ativo.
 6. Crie um projeto usando uma cópia de [`project-template`](project-template).
-7. Para conhecimento compartilhado entre todos os projetos, instale a wiki conforme
-   [`workspace-knowledge/README.md`](workspace-knowledge/README.md).
 
 CyberChef e YARA-X não precisam estar instalados no sistema. O Pack inclui tanto a interface
 visual oficial quanto o runtime Node headless verificado. Na primeira importação a máquina
@@ -53,17 +52,25 @@ como **não suportadas** no preview e bloqueiam o import antes de baixar qualque
 
 ## Base operacional de Workspace
 
-A pasta [`workspace-knowledge/ctf-operacional`](workspace-knowledge/ctf-operacional) é uma
-LLM Wiki/OKF de exemplo para conhecimento que vale para todos os casos do ambiente. Ela fica
-fora de `bundle/` de propósito: a F19 Fase 2 gerencia wikis no nível do Workspace, enquanto
-a distribuição automática de wiki via Pack v2 pertence a uma fase posterior.
+A pasta [`bundle/knowledge/ctf-operacional`](bundle/knowledge/ctf-operacional) é uma LLM
+Wiki/OKF para conhecimento que vale para todos os casos do ambiente. Ela viaja **dentro do
+bundle** (F19 Fase 3) e é registrada no Workspace ativo durante o import, junto das skills e
+ferramentas que a consomem — normativos e procedimentos chegam pela mesma porta que as
+capacidades, sem uma segunda instalação manual.
+
+Como todo texto de terceiro que alcança o modelo, o sumário da wiki passa pela checagem de
+prompt injection antes de ser registrado, igual ao manifesto de uma skill.
 
 O conteúdo foi derivado dos **padrões de investigação** presentes nas anotações do INTERPOL
 DSC7 — camadas de encoding e cifra, metadados, esteganografia, arquivos protegidos, áudio,
 logs, PCAP, web/OSINT e blockchain. Respostas, senhas, carteiras e flags reais não foram
-copiadas. O [roteiro de validação](workspace-knowledge/ctf-operacional/testes/roteiro-validacao-f19.md)
+copiadas. O [roteiro de validação](bundle/knowledge/ctf-operacional/testes/roteiro-validacao-f19.md)
 permite conferir compartilhamento entre projetos, isolamento entre Workspaces, catálogo,
 links, citações e disciplina contra invenção.
+
+Teste rápido: crie dois projetos no mesmo Workspace e pergunte nos dois “qual é o
+procedimento quando a extensão de um arquivo diverge dos magic bytes?”, exigindo citação
+das fontes. A resposta deve ser a mesma, e vir da wiki.
 
 ## Segurança e limites
 

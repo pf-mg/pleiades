@@ -14,6 +14,7 @@
  *   prompt_templates.json    PromptTemplateExport (só se houver templates)
  *   skills/<pasta>/          cópia integral do install_path
  *   tools/<pasta>/           idem
+ *   knowledge/<pasta>/       wiki OKF do Workspace (F19 Fase 3)
  */
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -45,6 +46,7 @@ import { buildZip, extractZip, normalizeZipPath, readZip, zipEntriesFromDir, typ
 
 export const BUNDLE_SKILLS_DIR = 'skills';
 export const BUNDLE_TOOLS_DIR = 'tools';
+export const BUNDLE_KNOWLEDGE_DIR = 'knowledge';
 export const BUNDLE_PERSONAS_FILE = 'personas.json';
 export const BUNDLE_TEMPLATES_FILE = 'prompt_templates.json';
 
@@ -59,11 +61,29 @@ export interface BundlePackageSource {
   content_hash: string;
 }
 
+/**
+ * Uma wiki OKF do Workspace selecionada para exportação. Não é `BundlePackageSource`
+ * porque o que identifica uma wiki no destino é a pasta + o sumário, não uma versão.
+ */
+export interface BundleKnowledgeSource {
+  id: string;
+  name: string;
+  /** Raiz absoluta da wiki no disco. */
+  dir: string;
+  /** Nome da pasta desejado no destino; default = `path.basename(dir)`. */
+  dir_name?: string;
+  entry_file: string;
+  doc_count: number;
+  content_hash: string;
+}
+
 export interface BundleExportInput {
   personas: Persona[];
   templates: PromptTemplate[];
   skills: BundlePackageSource[];
   tools: BundlePackageSource[];
+  /** Wikis do Workspace ativo. Vazio na maioria dos pacotes. */
+  knowledge?: BundleKnowledgeSource[];
   /** Rótulo livre → `generated_by` do manifesto. */
   label: string;
   /** ISO 8601 — injetado para deixar o teste determinístico. */
@@ -73,6 +93,14 @@ export interface BundleExportInput {
 /** `true` quando o caminho de destino/origem deve ser tratado como zip. */
 export function isZipPath(p: string): boolean {
   return p.toLowerCase().endsWith('.zip');
+}
+
+function knowledgeSources(input: BundleExportInput): BundleKnowledgeSource[] {
+  return input.knowledge ?? [];
+}
+
+function knowledgeDirName(k: BundleKnowledgeSource): string {
+  return k.dir_name?.trim() || path.basename(k.dir);
 }
 
 function manifestFor(input: BundleExportInput): ResourceBundleManifest {
@@ -102,6 +130,15 @@ function manifestFor(input: BundleExportInput): ResourceBundleManifest {
       name: t.name,
       version: t.version,
       content_hash: t.content_hash,
+    })),
+    ...knowledgeSources(input).map((k) => ({
+      type: 'knowledge_bundle' as const,
+      id: k.id,
+      name: k.name,
+      content_hash: k.content_hash,
+      entry_file: k.entry_file,
+      doc_count: k.doc_count,
+      dir_name: knowledgeDirName(k),
     })),
   ];
 
@@ -139,6 +176,10 @@ function packageDirs(input: BundleExportInput): { prefix: string; dir: string }[
   return [
     ...input.skills.map((s) => ({ prefix: `${BUNDLE_SKILLS_DIR}/${path.basename(s.dir)}`, dir: s.dir })),
     ...input.tools.map((t) => ({ prefix: `${BUNDLE_TOOLS_DIR}/${path.basename(t.dir)}`, dir: t.dir })),
+    ...knowledgeSources(input).map((k) => ({
+      prefix: `${BUNDLE_KNOWLEDGE_DIR}/${knowledgeDirName(k)}`,
+      dir: k.dir,
+    })),
   ];
 }
 
@@ -242,10 +283,18 @@ export function readBundleManifest(root: string): ResourceBundleManifest {
   return parsed.data;
 }
 
+/** Subpasta do bundle por tipo baseado em pasta. */
+const BUNDLE_DIR_BY_TYPE = {
+  skill_package: BUNDLE_SKILLS_DIR,
+  tool_package: BUNDLE_TOOLS_DIR,
+  knowledge_bundle: BUNDLE_KNOWLEDGE_DIR,
+} as const;
+
+export type BundleDirItemType = keyof typeof BUNDLE_DIR_BY_TYPE;
+
 /** Caminho da pasta de um pacote dentro do bundle, validado contra travessia. */
-export function bundlePackageDir(root: string, type: 'skill_package' | 'tool_package', dirName: string): string {
-  const sub = type === 'skill_package' ? BUNDLE_SKILLS_DIR : BUNDLE_TOOLS_DIR;
-  const rel = normalizeZipPath(`${sub}/${dirName}`);
+export function bundlePackageDir(root: string, type: BundleDirItemType, dirName: string): string {
+  const rel = normalizeZipPath(`${BUNDLE_DIR_BY_TYPE[type]}/${dirName}`);
   const target = path.resolve(root, rel);
   const check = path.relative(path.resolve(root), target);
   if (check === '' || check.startsWith('..') || path.isAbsolute(check)) {
@@ -262,6 +311,13 @@ export function bundlePackageDir(root: string, type: 'skill_package' | 'tool_pac
 export function packageDirNameFromId(item: ResourceBundleManifestItem): string {
   if (item.type === 'skill_package') return item.id.replace(/^sk_/, '');
   if (item.type === 'tool_package') return item.id.replace(/^tool_/, '');
+  // Wiki: o id (`kb_…`) é gerado na máquina de origem e não diz nada sobre a pasta, então
+  // o nome vem explícito do manifesto. Sem ele, não há como localizar a pasta no bundle.
+  if (item.type === 'knowledge_bundle') {
+    const dirName = item.dir_name?.trim();
+    if (!dirName) throw new Error(`A wiki "${item.name}" está no manifesto sem "dir_name".`);
+    return dirName;
+  }
   throw new Error(`Item do tipo ${item.type} não é um pacote baseado em pasta.`);
 }
 
@@ -339,6 +395,29 @@ export interface BundleResourceStore {
     destName: string,
     options?: { overwrite?: boolean; validate?: (dir: string) => void },
   ): unknown;
+
+  /* ── wikis do Workspace (F19 Fase 3) ──────────────────────────────────────
+   * Opcionais: um store que não as implementa continua importando bundles sem
+   * wiki. Um bundle COM wiki contra esse store falha só naquele item, com
+   * mensagem explícita, em vez de instalar pela metade.
+   */
+  listWorkspaceKnowledge?(): { bundle_id: string; name: string; root_path: string }[];
+  knowledgeDirNames?(): string[];
+  /**
+   * Copia a pasta para a raiz de conhecimento do Workspace ativo e registra a wiki
+   * pelo mesmo caminho de `registerKnowledgeBundle` — mesma validação de sumário OKF,
+   * mesma contagem de páginas. Estar num bundle não pula nenhuma etapa.
+   */
+  installWorkspaceKnowledgeFromDir?(
+    srcDir: string,
+    destName: string,
+    options: {
+      name: string;
+      entry_file?: string;
+      overwrite?: boolean;
+      validate?: (dir: string) => void;
+    },
+  ): unknown;
 }
 
 /** Índice do que já existe localmente, para o cálculo de conflito do preview. */
@@ -364,6 +443,11 @@ export function localResourceIndex(store: BundleResourceStore): LocalResourceInd
       name: t.name,
       content_hash: t.hash || hashPackageDir(t.install_path),
     })),
+    knowledge_bundle: (store.listWorkspaceKnowledge?.() ?? []).map((k) => ({
+      id: k.bundle_id,
+      name: k.name,
+      content_hash: hashPackageDir(k.root_path),
+    })),
   };
 }
 
@@ -385,11 +469,7 @@ interface ImportCache {
  * Validador opcional rodado com o pacote já materializado e **antes** de ser efetivado.
  * Lançar aqui desfaz a instalação daquele item (F8 — checagem do manifesto).
  */
-export type BundlePackageValidator = (
-  dir: string,
-  label: string,
-  type: 'skill_package' | 'tool_package',
-) => void;
+export type BundlePackageValidator = (dir: string, label: string, type: BundleDirItemType) => void;
 
 export function importBundleItem(
   store: BundleResourceStore,
@@ -449,6 +529,23 @@ export function importBundleItem(
   const srcDir = bundlePackageDir(root, item.type, dirName);
   if (!fs.existsSync(srcDir)) {
     throw new Error(`O pacote "${item.name}" está no manifesto mas não no arquivo (${dirName}).`);
+  }
+
+  if (item.type === 'knowledge_bundle') {
+    if (!store.installWorkspaceKnowledgeFromDir) {
+      throw new Error(
+        `Esta versão não instala wikis vindas de pacote; a wiki "${item.name}" foi ignorada.`,
+      );
+    }
+    const taken = new Set(store.knowledgeDirNames?.() ?? []);
+    const dest = resolution === 'duplicate' ? nextAvailableDirName(dirName, (n) => taken.has(n)) : dirName;
+    store.installWorkspaceKnowledgeFromDir(srcDir, dest, {
+      name: resolution === 'duplicate' ? `${item.name} (importado)` : item.name,
+      entry_file: item.entry_file,
+      overwrite: resolution === 'overwrite',
+      validate: validatePackage && ((dir) => validatePackage(dir, item.name, 'knowledge_bundle')),
+    });
+    return true;
   }
 
   if (item.type === 'skill_package') {

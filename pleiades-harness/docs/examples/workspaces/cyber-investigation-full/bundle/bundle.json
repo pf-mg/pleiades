@@ -15,6 +15,7 @@
     { "type": "tool_package", "id": "tool_cyber-ioc-full", "name": "cyber_ioc", "version": "1.0.0", "content_hash": "eb314e523d477d36071de2c0f2525975d4a05e5225242b0ac6452aca5fe417d3" },
     { "type": "tool_package", "id": "tool_cyber-timeline", "name": "cyber_timeline", "version": "1.0.0", "content_hash": "451545e8d52efb4c24e65ccba349a18d5bb02ba31d374ab88c6cca1e8668453c" },
     { "type": "tool_package", "id": "tool_yara-x-scan", "name": "yara_x_scan", "version": "1.0.0", "content_hash": "916536747b4ad703f7dbb80c386750e03c501bd073e88cae12fdd38a27ab806a" },
-    { "type": "tool_package", "id": "tool_cyberchef-offline", "name": "cyberchef_offline", "version": "11.3.0-pleiades.3", "content_hash": "f6ba31fa3ccbb816fab38f067ec728ab3d98359e75cf7762d99ad173c622c9a2" }
+    { "type": "tool_package", "id": "tool_cyberchef-offline", "name": "cyberchef_offline", "version": "11.3.0-pleiades.3", "content_hash": "f6ba31fa3ccbb816fab38f067ec728ab3d98359e75cf7762d99ad173c622c9a2" },
+    { "type": "knowledge_bundle", "id": "kb_ctf_operacional_v1", "name": "Operações Cyber — CTF", "dir_name": "ctf-operacional", "entry_file": "index.md", "doc_count": 29, "content_hash": "808d218aa9a7254443fce9cf9a11a045f57463cdb6176d0fec97af528d36827d" }
   ]
 }

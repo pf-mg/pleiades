@@ -92,6 +92,49 @@ export function collectPackageManifestText(dir: string): string | null {
   return text.trim() ? text : null;
 }
 
+/** Candidatos de sumário quando o manifesto do bundle não diz qual é (mesma lista do OKF). */
+const KNOWLEDGE_ENTRY_FALLBACKS = ['index.md', 'README.md', 'Home.md', 'sumario.md'];
+
+/**
+ * F19 Fase 3 — texto de uma wiki vinda de pacote que alcança o modelo **na porta de
+ * entrada**: o sumário OKF. Ele é o arquivo que o agente lê primeiro para navegar a wiki,
+ * então é por ele que uma instrução hostil entraria sem o usuário ter aberto nada.
+ *
+ * As páginas internas não são escaneadas aqui de propósito: uma wiki tem centenas delas, o
+ * custo seria proibitivo na instalação, e cada página lida em um turno já passa pela
+ * checagem da F8 no ponto de leitura (`knowledge_bundle` é fonte reconhecida lá).
+ */
+export function collectKnowledgeEntryText(dir: string, entryFile?: string): string | null {
+  const candidates = entryFile?.trim() ? [entryFile.trim()] : KNOWLEDGE_ENTRY_FALLBACKS;
+  for (const name of candidates) {
+    const text = readTextIfPresent(join(dir, name));
+    if (text?.trim()) return text;
+  }
+  return null;
+}
+
+/**
+ * Escaneia o sumário de uma wiki já materializada em `dir`, antes de registrá-la.
+ * Devolve `null` quando a política está desligada ou não há sumário legível.
+ */
+export function scanKnowledgeBundle(
+  dir: string,
+  entryFile: string | undefined,
+  label: string,
+  mode: PromptInjectionMode,
+): PromptInjectionScanResult | null {
+  if (mode === 'off') return null;
+  const text = collectKnowledgeEntryText(dir, entryFile);
+  if (!text) return null;
+  return scanPromptInjection({
+    sourceKind: 'knowledge_bundle',
+    sourceLabel: label,
+    text,
+    mode,
+    mandatory: false,
+  });
+}
+
 /**
  * Escaneia o manifesto de um pacote já materializado em `dir`.
  * Devolve `null` quando a política está desligada ou não há texto a checar.
