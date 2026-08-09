@@ -2,9 +2,12 @@ name: CyberChef Node runtime
 
 on:
   workflow_dispatch:
+  push:
+    tags:
+      - cyberchef-node-runtime-v*
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-and-verify:
@@ -34,3 +37,14 @@ jobs:
             pleiades-harness/dist/cyberchef-node-runtime-11.3.0-pleiades.1.tar.gz.json
           if-no-files-found: error
           retention-days: 14
+      - name: Publish immutable release asset
+        if: startsWith(github.ref, 'refs/tags/cyberchef-node-runtime-v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          gh release create "$GITHUB_REF_NAME"
+          dist/cyberchef-node-runtime-11.3.0-pleiades.1.tar.gz
+          dist/cyberchef-node-runtime-11.3.0-pleiades.1.tar.gz.json
+          --verify-tag
+          --title "CyberChef Node runtime 11.3.0-pleiades.1"
+          --notes "Runtime Node oficial do CyberChef 11.3.0 para o Pack v2 do PLEIADES. Construído com Node 24.12.0, npm lockfile, install scripts desativados, smoke test de 502 operações e verificação completa pelo extrator/ativador do Pack v2. Consulte o sidecar JSON para SHA-256 e tamanho."
