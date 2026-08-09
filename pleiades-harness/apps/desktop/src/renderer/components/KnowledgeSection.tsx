@@ -147,7 +147,7 @@ export function KnowledgeSection({
   const remove = async (bundle: KnowledgeBundle): Promise<void> => {
     const ok = window.confirm(
       `Remover a wiki "${bundle.name}" ${isWorkspace ? 'do workspace' : 'do projeto'}? ` +
-        `Os arquivos em ${knowledgeRootLabel(bundle.root_relative_path)} não serão apagados.`,
+        `Os arquivos em ${knowledgeRootLabel(bundle.root_relative_path, isWorkspace ? 'workspace' : 'project')} não serão apagados.`,
     );
     if (!ok) return;
     await getClient().removeKnowledgeBundle(bundle.bundle_id);
@@ -230,8 +230,8 @@ export function KnowledgeSection({
               </button>
             </span>
           </div>
-          <div className="mono kb-card-path" title={knowledgeRootLabel(b.root_relative_path)}>
-            {knowledgeRootLabel(b.root_relative_path)}
+          <div className="mono kb-card-path" title={knowledgeRootLabel(b.root_relative_path, isWorkspace ? 'workspace' : 'project')}>
+            {knowledgeRootLabel(b.root_relative_path, isWorkspace ? 'workspace' : 'project')}
           </div>
           <div className="kb-card-meta">
             <span>{b.doc_count} {b.doc_count === 1 ? 'página' : 'páginas'}</span>

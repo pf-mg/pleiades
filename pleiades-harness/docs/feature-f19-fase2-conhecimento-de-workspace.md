@@ -35,7 +35,8 @@ alguém lembrar.
 ### Objetivos
 
 1. Uma wiki pode pertencer ao **Workspace**, e não a um projeto.
-2. Todo turno de projeto resolve wikis em **dois níveis**: as do projeto e as do Workspace.
+2. Todo turno resolve o conhecimento do Workspace; turnos de projeto compõem **dois níveis**
+   (projeto + Workspace) e conversas avulsas usam o nível do Workspace.
 3. O "salvar aprendizado" (F3 fase 2) pode promover uma página ao nível do Workspace.
 4. A wiki de Workspace segue o ciclo de vida do Workspace — duplicar, arquivar e excluir.
 
@@ -174,6 +175,20 @@ Três lugares seguem esse caminho e precisam mudar junto:
 
 O bloco 📚 Fontes continua mostrando caminho legível (`wiki-do-ambiente/ioc/taxonomia.md`), não
 o absoluto: o absoluto é endereço para o agente, não citação para o usuário.
+
+### 5.3 Conversas avulsas
+
+Uma conversa avulsa pertence ao Workspace como qualquer sessão. Por isso, as wikis do ambiente
+com `default_active: true` entram também nesses turnos. O Pi continua sem `bash`, `write` e
+`edit`: recebe somente `read`, necessário para navegar os caminhos absolutos do catálogo. Se a
+rota não puder executar o Pi, o app deve informar que a base não foi acessada, nunca responder
+silenciosamente sem o conhecimento anunciado pela interface.
+
+O catálogo serve apenas para localizar páginas. Quando houver uma wiki ativa, uma resposta só
+pode ser publicada depois de ao menos uma chamada `read` concluída dentro de uma das raízes
+registradas. Se o primeiro ciclo ignorar a leitura, o harness repete uma vez com instrução
+corretiva e os caminhos absolutos dos sumários. Se a segunda tentativa também não ler, o texto
+do modelo é descartado e a falha fica registrada em auditoria (`knowledge.read.missing`).
 
 ## 6. Salvar aprendizado — decidido
 

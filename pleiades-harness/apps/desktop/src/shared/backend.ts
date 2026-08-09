@@ -1188,7 +1188,7 @@ export function createBackend(): Backend {
           })();
       // rel vazio = raiz do dono inteira como wiki (mesma regra do backend real).
       const rel = normalizeRelativeFolder(input.root_relative_path);
-      const label = knowledgeRootLabel(rel);
+      const label = knowledgeRootLabel(rel, owner.kind === 'workspace' ? 'workspace' : 'project');
       if (owner.siblings.some((b) => b.root_relative_path === rel)) {
         throw new Error(`A pasta "${label}" já está registrada como wiki ${owner.possessive}.`);
       }

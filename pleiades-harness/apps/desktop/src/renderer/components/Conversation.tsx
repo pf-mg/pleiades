@@ -3,7 +3,8 @@ import { AlertTriangle, Bot, ChevronDown, ClipboardCopy, Eye, EyeOff, Folder, Fo
 import {
   effectiveAllowedZones,
   isEndpointAllowed,
-  resolvePersonaKnowledgeBundles,
+  isWorkspaceKnowledgeBundle,
+  resolveTurnKnowledgeBundles,
   SYSTEM_TOOL_IDS,
   SYSTEM_PERSONA_ANALISTA_ID,
   SYSTEM_PERSONA_ANALISTA_PUBLICOS_ID,
@@ -140,12 +141,16 @@ export function Conversation(): JSX.Element {
   useEffect(() => {
     let alive = true;
     setKnowledgeBundles([]);
-    if (!project) return () => { alive = false; };
-    void getClient().listKnowledgeBundles(project.project_id)
-      .then((bundles) => { if (alive) setKnowledgeBundles(bundles); })
+    const projectBundles = project
+      ? getClient().listKnowledgeBundles(project.project_id)
+      : Promise.resolve([] as KnowledgeBundle[]);
+    void Promise.all([projectBundles, getClient().listWorkspaceKnowledgeBundles()])
+      .then(([fromProject, fromWorkspace]) => {
+        if (alive) setKnowledgeBundles([...fromProject, ...fromWorkspace]);
+      })
       .catch(() => { if (alive) setKnowledgeBundles([]); });
     return () => { alive = false; };
-  }, [project?.project_id]);
+  }, [project?.project_id, session?.workspace_id]);
 
   useEffect(() => {
     let alive = true;
@@ -191,13 +196,15 @@ export function Conversation(): JSX.Element {
       else activeTools += 1;
     }
 
-    const activeKnowledge = project
-      ? resolvePersonaKnowledgeBundles(knowledgeBundles, activePersona?.knowledge_bundle_ids)
-      : [];
+    const activeKnowledge = resolveTurnKnowledgeBundles(
+      knowledgeBundles.filter((bundle) => !isWorkspaceKnowledgeBundle(bundle)),
+      knowledgeBundles.filter(isWorkspaceKnowledgeBundle),
+      activePersona?.knowledge_bundle_ids,
+    ).activeBundles;
     if (activePersona && activePersona.knowledge_bundle_ids.length > 0) {
       const available = new Set(knowledgeBundles.map((bundle) => bundle.bundle_id));
       for (const id of activePersona.knowledge_bundle_ids) {
-        if (!available.has(id)) issues.push(`Base indisponível neste projeto: ${id}`);
+        if (!available.has(id)) issues.push(`Base indisponível nesta conversa: ${id}`);
       }
     }
     return { activeSkills, activeTools, activeKnowledge: activeKnowledge.length, issues };
