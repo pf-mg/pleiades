@@ -121,7 +121,7 @@ export function EditProjectModal({
               Pastas Markdown que o assistente consulta nas conversas deste projeto. Registrar e remover
               aplicam na hora, independentemente do botão Salvar.
             </p>
-            <KnowledgeSection project={project} />
+            <KnowledgeSection owner={{ kind: 'project', project }} />
           </div>
         </div>
         <div className="modal-foot">
