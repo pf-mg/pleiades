@@ -5,10 +5,14 @@ import { getClient } from '../client';
 import { useEscapeToClose } from './common';
 
 /**
- * F13 — galeria de applets do projeto (docs/feature-aba-recursos.md §4.2).
+ * F13 — galeria de applets da conversa (docs/feature-aba-recursos.md §4.2).
  * Abre em overlay pelo launcher da barra da conversa; clicar num card habilitado abre
  * o applet numa sessão de uso governada (janela sandboxed, Fase 1). A gestão
  * (habilitar/desabilitar) continua na aba Recursos e em Skills & Ferramentas.
+ *
+ * Em conversa avulsa não há projeto (`project` null): o applet abre no escopo da própria
+ * sessão — sandbox de arquivos no diretório da conversa e nenhuma ferramenta além da
+ * própria face tool do pacote.
  */
 export function AppletGalleryOverlay({
   project,
@@ -16,7 +20,7 @@ export function AppletGalleryOverlay({
   applets,
   onClose,
 }: {
-  project: Project;
+  project: Project | null;
   session: Session | null;
   applets: AppletSummary[];
   onClose: () => void;
@@ -31,7 +35,11 @@ export function AppletGalleryOverlay({
     setBusyId(applet.tool_package_id);
     setError(null);
     try {
-      await getClient().openApplet(project.project_id, applet.tool_package_id);
+      await getClient().openApplet(
+        project?.project_id ?? null,
+        applet.tool_package_id,
+        session?.session_id ?? null,
+      );
       onClose();
     } catch (err) {
       setError((err as Error).message);
@@ -46,11 +54,12 @@ export function AppletGalleryOverlay({
         <div className="modal-head" style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
           <div style={{ flex: 1 }}>
             <h3 style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-              <LayoutGrid size={17} /> Applets de {project.name}
+              <LayoutGrid size={17} /> {project ? `Applets de ${project.name}` : 'Applets'}
             </h3>
             <p>
-              Mini-aplicações governadas: arquivos, IA e ferramentas passam pelos mesmos gates e
-              auditoria do restante do projeto.
+              {project
+                ? 'Mini-aplicações governadas: arquivos, IA e ferramentas passam pelos mesmos gates e auditoria do restante do projeto.'
+                : 'Mini-aplicações governadas. Nesta conversa avulsa o applet enxerga apenas o diretório da própria conversa, com os mesmos gates e auditoria.'}
             </p>
           </div>
           <button className="icon-btn" aria-label="Fechar" onClick={onClose}>

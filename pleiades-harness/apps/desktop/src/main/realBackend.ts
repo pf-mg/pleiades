@@ -628,6 +628,42 @@ export function createRealBackend(): Backend {
     });
   }
 
+  /**
+   * F13 — applets em conversa avulsa. O host de applets é escrito em cima de um `Project`
+   * (sandbox de arquivos, perfil de sigilo, rota de inferência, interseção de ferramentas).
+   * A avulsa não tem projeto, mas tem o equivalente de todos esses elementos: o diretório
+   * por sessão (mesmo sandbox que as ferramentas F7 já usam), o perfil mais restritivo e
+   * nenhuma ferramenta por padrão — o applet só pode chamar a própria face tool. Este
+   * projeto sintético existe apenas em memória: não é gravado no store nem aparece na UI.
+   */
+  function standaloneAppletProject(sessionId: string | null): Project | null {
+    if (!sessionId) return null;
+    const session = store.getSession(sessionId);
+    if (!session || session.project_id) return null;
+    return {
+      project_id: `standalone:${session.session_id}`,
+      workspace_id: session.workspace_id,
+      sandbox_id: `standalone:${session.session_id}`,
+      name: session.title || 'Conversa avulsa',
+      root_path: standaloneSessionDir(session.session_id),
+      default_provider: session.provider,
+      default_model: session.model,
+      secrecy_profile: 'local_strict',
+      default_inference_policy: 'local_only',
+      default_workflow_ids: [],
+      default_skill_ids: [],
+      default_tool_ids: [],
+      read_policy: 'project',
+      write_policy: 'approval',
+      command_policy: 'approval',
+      network_policy: 'blocked',
+      git_policy: 'off',
+      permission_profile: 'conservative',
+      allowed_tools: [],
+      archived: false,
+    };
+  }
+
   /** Estado de configuração para a UI (valores de secret nunca saem do main). */
   function toolConfigStatus(toolId: string): ToolConfigStatus {
     const pkg = store.listToolPackages().find((p) => p.tool_package_id === toolId);
@@ -3435,7 +3471,7 @@ export function createRealBackend(): Backend {
     },
 
     /* ── F13 — applets governados (galeria + sessão de uso) ─────────────────── */
-    async listApplets(projectId: string): Promise<AppletSummary[]> {
+    async listApplets(projectId: string | null): Promise<AppletSummary[]> {
       const session = null; // habilitação por thread é aplicada na UI (session em mãos do renderer)
       void session;
       void projectId;
@@ -3456,9 +3492,13 @@ export function createRealBackend(): Backend {
           disabled_reason: pkg.enabled ? null : 'desabilitado em Skills & Ferramentas',
         }));
     },
-    async openApplet(projectId: string, appletId: string): Promise<AppletSessionInfo> {
-      const project = store.getProject(projectId);
-      if (!project) throw new Error('Projeto não encontrado.');
+    async openApplet(
+      projectId: string | null,
+      appletId: string,
+      sessionId?: string | null,
+    ): Promise<AppletSessionInfo> {
+      const project = projectId ? store.getProject(projectId) : standaloneAppletProject(sessionId ?? null);
+      if (!project) throw new Error(projectId ? 'Projeto não encontrado.' : 'Conversa não encontrada.');
       const pkg = store.listToolPackages().find((p) => p.tool_package_id === appletId);
       if (!pkg?.manifest.applet) throw new Error('Applet não encontrado.');
       if (!pkg.enabled) throw new Error('Applet desabilitado em Skills & Ferramentas.');
@@ -3471,7 +3511,7 @@ export function createRealBackend(): Backend {
             `Applet ${pkg.name} NÃO aberto: conteúdo no disco difere do instalado ` +
               `(sha256 ${pkg.hash.slice(0, 12)} → ${current.slice(0, 12)})`,
             'warning',
-            { project_id: projectId },
+            { project_id: projectId, session_id: sessionId ?? null },
           );
           throw new Error(
             'O conteúdo deste applet mudou no disco desde a instalação (hash divergente). ' +
