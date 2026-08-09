@@ -1341,6 +1341,19 @@ export class ProjectStore {
         doc_count: 4,
         registered_at: iso(-3 * DAY),
       }),
+      // F19 Fase 2 — uma wiki de NÍVEL WORKSPACE no seed, para o `preview:web` exercitar o
+      // caminho de dois níveis (seletor agrupado do "salvar aprendizado", catálogo do turno).
+      // Sem ela, a revisão de design só veria o caso de um nível, que é o que já existia.
+      KnowledgeBundle.parse({
+        bundle_id: 'kb_ws_procedimentos',
+        project_id: null,
+        workspace_id: WORKSPACE_DEFAULT_ID,
+        name: 'Procedimentos do ambiente',
+        root_path: '~/.pleiades/workspaces/default/knowledge/procedimentos',
+        root_relative_path: 'procedimentos',
+        doc_count: 3,
+        registered_at: iso(-6 * DAY),
+      }),
     ];
 
     // F4 — uma fonte de dados de exemplo para exercitar a aba "Dados" e os artefatos na :5181.

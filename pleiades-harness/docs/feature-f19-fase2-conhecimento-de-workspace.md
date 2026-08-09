@@ -442,3 +442,73 @@ Fase 2c (§10): `readKnowledgeFile(bundleId, …)` e o `WikiReader` ancorado no 
 dois níveis no "salvar aprendizado", com auditoria. A ambiguidade a resolver lá está registrada:
 `bundle_sources` é uma lista plana de strings, e o leitor resolve o dono procurando o bundle
 cujo `root_relative_path` casa com o primeiro segmento — projeto primeiro, pela ordem do §5.1.
+
+---
+
+## 15. Notas de implementação — Fase 2c (2026-08-09)
+
+Entregue: leitura ancorada no bundle e "salvar aprendizado" nos dois níveis. Falta só a
+interface de registro (2d) — hoje uma wiki de ambiente precisa ser criada pelo store.
+
+### O que foi feito
+
+| Item do §10 | Onde |
+|---|---|
+| `readKnowledgeFile(bundleId, …)` no contrato, real, mock, cliente e allowlist | 5 arquivos |
+| `resolveBundleWriteRoot` — raiz e alcance de um bundle já registrado | `realBackend.ts` |
+| `propose`/`save` escrevendo na raiz do dono | `realBackend.ts` |
+| `WikiDocRef.bundleId`, leitor roteando por bundle | `store.tsx`, `WikiReader.tsx` |
+| Seletor agrupado + aviso ao escolher o ambiente | `Message.tsx` |
+| Wiki de ambiente no seed do mock | `project-store/src/index.ts` |
+| 6 testes de roteamento | `workspaceKnowledgeRouting.test.ts` |
+
+### A premissa que esta fase quebrou
+
+A F3 inteira foi escrita sobre uma frase implícita: **"caminho relativo resolve contra
+`project.root_path`"**. Ela aparecia em `propose`, em `save`, no log da wiki, no leitor e na
+checagem de dono (`bundle.project_id !== project.project_id`).
+
+Uma wiki cuja raiz não é a pasta do projeto invalida a frase em todos esses pontos de uma vez.
+O conserto foi o mesmo remédio da 2a: **um resolvedor**, `resolveBundleWriteRoot`, que responde
+"qual a raiz deste bundle, e ele é alcançável daqui?" — e todos os pontos passaram a perguntar
+a ele em vez de assumir.
+
+Vale notar que a checagem de dono virou uma **regra de alcance**, e ela é assimétrica de
+propósito: uma conversa de projeto alcança as wikis do próprio projeto e as do Workspace ativo,
+mas nunca as de outro projeto nem as de outro Workspace. É o §6 — o projeto está dentro do
+Workspace, então escrever no nível de cima é ir do específico para o geral, dentro do mesmo
+ambiente.
+
+### Dois efeitos colaterais que precisaram de decisão
+
+**Commit automático.** `git_policy: 'auto_on_approval'` commitava o projeto após salvar um
+aprendizado. Salvando na wiki do ambiente isso ficaria errado nos dois sentidos: a pasta de
+conhecimento não é árvore versionada, e o commit varreria mudanças alheias do caso que
+estivessem pendentes. O commit passou a acontecer só no nível do projeto.
+
+**Auditoria.** O `workspace_id` do evento já era carimbado pelo store desde a Fase 1; o que
+faltava era a mensagem distinguir o destino. Uma página salva no caso afeta um caso; uma no
+ambiente afeta todos os projetos daquele Workspace, **inclusive os futuros** — e a trilha
+precisa deixar isso legível a quem for auditar depois.
+
+### O seed do mock ganhou uma wiki de ambiente
+
+Sem ela o `preview:web` só exercitaria o caminho de um nível, que é o que já existia — a
+revisão de design não veria nada da fase. É a mesma disciplina de paridade da Fase 1: o
+ambiente barato de verificar precisa exercitar o comportamento real, não uma imitação dele.
+
+### Verificação
+
+- `npm run typecheck` limpo.
+- Suíte completa: 682 testes em 55 arquivos (eram 673; 6 novos aqui).
+- Visual no `preview:web`: o seletor de destino mostra os dois grupos ("Wikis deste projeto" /
+  "Wikis do ambiente — valem para todos os projetos"), e escolher o nível do ambiente acende o
+  aviso de que a página passa a valer para todos os projetos, inclusive os futuros. Console
+  limpo.
+
+### Próximo
+
+Fase 2d (§10): a interface de registro — `KnowledgeSection` parametrizado pelo dono, na aba
+`Workspaces`; seção de wikis do ambiente no painel `Recursos`; e a linha da pasta de
+conhecimento na vistoria de exclusão (§7), que hoje é contada pelo store mas não aparece no
+diálogo.
