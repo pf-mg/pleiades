@@ -18,7 +18,10 @@
     "test": "vitest run",
     "lint": "echo \"(lint not configured in MVP scaffold)\"",
     "docs:serve": "node scripts/docs.mjs serve",
-    "docs:build": "node scripts/docs.mjs build"
+    "docs:build": "node scripts/docs.mjs build",
+    "cyberchef:runtime:build": "node scripts/cyberchef-runtime/build.mjs",
+    "cyberchef:runtime:verify-pack": "tsx scripts/cyberchef-runtime/verify-pack.mts",
+    "cyberchef:runtime:audit": "npm audit --omit=dev --prefix scripts/cyberchef-runtime"
   },
   "engines": {
     "node": ">=20"
