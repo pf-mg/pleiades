@@ -148,7 +148,7 @@ function ipcClient(bridge: PleiadesBridge): PleiadesClient {
     proposeKnowledgePageUpdate: (input) => inv('proposeKnowledgePageUpdate', input),
     saveKnowledgePageUpdate: (input) => inv('saveKnowledgePageUpdate', input),
     listApplets: (projectId) => inv('listApplets', projectId),
-    openApplet: (projectId, appletId) => inv('openApplet', projectId, appletId),
+    openApplet: (projectId, appletId, sessionId) => inv('openApplet', projectId, appletId, sessionId ?? null),
     closeApplet: (sessionToken) => inv('closeApplet', sessionToken),
     listAuditEvents: () => inv('listAuditEvents'),
     resolvePermission: (rid, d, scope) => inv('resolvePermission', rid, d, scope),

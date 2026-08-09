@@ -101,14 +101,16 @@ export function Conversation(): JSX.Element {
     showRenameDialog || confirmDiscard || confirmDelete,
   );
 
-  // F13 — applets do projeto: alimenta o launcher (visível só quando há ≥ 1 instalado).
+  // F13 — applets: alimenta o launcher (visível só quando há ≥ 1 instalado). A lista de
+  // pacotes com face applet é global, então vale também para conversa avulsa — lá o
+  // sandbox do applet é o diretório da própria sessão (ver `standaloneAppletProject`).
   useEffect(() => {
     setApplets([]);
     setShowApplets(false);
-    if (!project) return;
+    if (!session) return;
     let alive = true;
     void getClient()
-      .listApplets(project.project_id)
+      .listApplets(project?.project_id ?? null)
       .then((list) => {
         if (alive) setApplets(list);
       })
@@ -117,7 +119,7 @@ export function Conversation(): JSX.Element {
       alive = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [project?.project_id]);
+  }, [project?.project_id, session?.session_id]);
 
   const list = activeSessionId ? messages[activeSessionId] ?? [] : [];
 
@@ -449,11 +451,11 @@ export function Conversation(): JSX.Element {
                     </span>
                   </div>
                   <div className="convo-actions no-drag">
-                {project && applets.length > 0 && (
+                {applets.length > 0 && (
                   <button
                     className="icon-btn"
-                    data-tip="Applets do projeto"
-                    aria-label="Applets do projeto"
+                    data-tip={project ? 'Applets do projeto' : 'Applets'}
+                    aria-label={project ? 'Applets do projeto' : 'Applets'}
                     onClick={() => setShowApplets(true)}
                   >
                     <LayoutGrid size={16} />
@@ -605,9 +607,9 @@ export function Conversation(): JSX.Element {
 
       {showHandoff && <HandoffModal onClose={() => setShowHandoff(false)} />}
 
-      {showApplets && project && (
+      {showApplets && (
         <AppletGalleryOverlay
-          project={project}
+          project={project ?? null}
           session={session}
           applets={applets}
           onClose={() => setShowApplets(false)}

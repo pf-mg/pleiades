@@ -3976,10 +3976,18 @@ export interface PleiadesClient {
   /** Grava exatamente o texto revisado pelo usuário, após boundary e scan de injeção. */
   saveKnowledgePageUpdate(input: SaveKnowledgePageUpdateInput): Promise<SaveKnowledgePageUpdateResult>;
 
-  /** Applets governados (F13) — pacotes com face applet, para a galeria do projeto. */
-  listApplets(projectId: string): Promise<AppletSummary[]>;
-  /** Abre o applet numa sessão de uso (valida habilitação, resolve capabilities). */
-  openApplet(projectId: string, appletId: string): Promise<AppletSessionInfo>;
+  /**
+   * Applets governados (F13) — pacotes com face applet, para a galeria da conversa.
+   * `projectId` null = conversa avulsa (a lista é global; a habilitação por thread é
+   * aplicada na UI).
+   */
+  listApplets(projectId: string | null): Promise<AppletSummary[]>;
+  /**
+   * Abre o applet numa sessão de uso (valida habilitação, resolve capabilities).
+   * Em conversa avulsa, `projectId` é null e `sessionId` identifica a conversa — o
+   * sandbox de arquivos do applet passa a ser o diretório daquela sessão.
+   */
+  openApplet(projectId: string | null, appletId: string, sessionId?: string | null): Promise<AppletSessionInfo>;
   /** Encerra a sessão de uso (revoga aprovações "até fechar"). */
   closeApplet(sessionToken: string): Promise<void>;
 
