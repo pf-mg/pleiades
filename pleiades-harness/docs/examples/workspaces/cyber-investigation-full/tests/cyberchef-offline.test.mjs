@@ -53,6 +53,30 @@ describe('cyberchef_offline headless recipe adapter', () => {
       .toEqual(['array', 'object']);
   });
 
+  it('liga a ferramenta ao runtime Node oficial verificado do Pack v2', () => {
+    const manifest = JSON.parse(readFileSync(
+      new URL('../bundle/tools/cyberchef-offline/tool.json', import.meta.url),
+      'utf8',
+    ));
+    const pack = JSON.parse(readFileSync(new URL('../bundle/pack.json', import.meta.url), 'utf8'));
+    expect(manifest.requirements.managed_dependencies).toContainEqual({
+      id: 'cyberchef-node',
+      executable: 'node_entry',
+      env: 'CYBERCHEF_NODE_ENTRY',
+    });
+    expect(pack.dependencies).toContainEqual(expect.objectContaining({
+      id: 'cyberchef-node',
+      version: '11.3.0-pleiades.1',
+      required: true,
+      artifacts: {
+        any: expect.objectContaining({
+          sha256: 'a454e492cb0c8eb9b4591e3ee0f47c5492999389fae00ce32547db84e3aaba98',
+          size_bytes: 73619739,
+        }),
+      },
+    }));
+  });
+
   it('entrega a saída ao Pi sem criar um pseudoartefato de dados', async () => {
     const previousEntry = process.env.CYBERCHEF_ENTRY;
     process.env.CYBERCHEF_ENTRY = new URL(

@@ -39,10 +39,16 @@ carrega a entrada resolvida e confirma que as 502 operações são catalogadas e
 
 ## Publicação
 
-O artefato deve ser anexado a uma GitHub Release imutável. Somente depois de a URL pública
-existir, copie `url`, `sha256` e `size_bytes` do sidecar para o `pack.json` de
-`cyber-investigation-full` e adicione a entrada gerenciada `node_entry` ao manifesto da
-ferramenta. Isso evita que um bundle publicado prometa um download ainda inexistente.
+Os binários públicos ficam no repositório dedicado
+[`agnoldo/pleiades-runtime-artifacts`](https://github.com/agnoldo/pleiades-runtime-artifacts),
+separados do código-fonte privado. A versão atual está na Release
+[`cyberchef-node-runtime-v11.3.0-pleiades.1`](https://github.com/agnoldo/pleiades-runtime-artifacts/releases/tag/cyberchef-node-runtime-v11.3.0-pleiades.1),
+e `url`, `sha256` e `size_bytes` estão fixados no `pack.json` de
+`cyber-investigation-full` junto da entrada gerenciada `node_entry`.
+
+Não substitua um anexo existente: o Pack trata URL, tamanho e SHA-256 como identidade de
+conteúdo. Qualquer reconstrução alterada deve receber uma nova versão PLEIADES e uma nova
+Release, mesmo que a versão upstream do CyberChef continue a mesma.
 
 Não faça upload de uma construção que não tenha passado pelo verificador do Pack v2. Alterar
 lockfile, patches, poda, versão do Node ou formato do arquivo exige uma nova versão PLEIADES
