@@ -3135,7 +3135,7 @@ export function knowledgeBundleOwner(
   throw new Error(`Wiki ${bundle.bundle_id} não tem dono (nem projeto nem workspace).`);
 }
 
-/** `true` quando a wiki é do ambiente, e não de um caso — usado por UI e ordenação. */
+/** `true` quando a wiki é do ambiente, e não de um caso — decide raiz, rótulo e ordenação. */
 export function isWorkspaceKnowledgeBundle(
   bundle: Pick<KnowledgeBundle, 'project_id' | 'workspace_id'>,
 ): boolean {
@@ -3353,6 +3353,21 @@ export interface OkfCatalogEntry {
 export interface OkfBundleCatalog {
   name: string;
   root_relative_path: string;
+  /**
+   * Nível do bundle (F19 Fase 2 §5.1). Ausente = `project`, que preserva o comportamento
+   * da F3 sem tocar em nenhum chamador antigo.
+   *
+   * Só serve a UMA decisão, e ela é do §5.1: quando o orçamento estoura, o catálogo do
+   * ambiente cai antes do catálogo do caso. Uma wiki de ambiente fora do catálogo é perda
+   * de contexto; uma wiki do caso fora dele é resposta errada sobre o caso.
+   */
+  scope?: 'project' | 'workspace';
+  /**
+   * Prefixo de **endereço** das páginas — o que o agente usa para abrir o arquivo, não o
+   * que o usuário lê. Vazio nas wikis de projeto, cujos caminhos já resolvem a partir do
+   * `cwd` do Pi; a raiz absoluta nas de Workspace, que estão fora dele (§5.2).
+   */
+  address_prefix?: string;
   entries: OkfCatalogEntry[];
   /**
    * Bundle acima do teto de páginas. O catálogo dele é suprimido **inteiro**, e não
@@ -3387,21 +3402,24 @@ const CATALOG_DESCRIPTION_CHARS = 180;
  */
 const CATALOG_CHAR_BUDGET = 20000;
 
-function catalogLine(e: OkfCatalogEntry, withDescription: boolean): string {
+function catalogLine(e: OkfCatalogEntry, withDescription: boolean, addressPrefix = ''): string {
   const desc =
     withDescription && e.description
       ? ` — ${e.description.length > CATALOG_DESCRIPTION_CHARS ? `${e.description.slice(0, CATALOG_DESCRIPTION_CHARS).trimEnd()}…` : e.description}`
       : '';
   const tags = e.tags.length > 0 ? ` [${e.tags.join(', ')}]` : '';
-  return `- \`${e.relative_path}\` — ${e.title}${desc}${tags}`;
+  const address = addressPrefix ? `${addressPrefix.replace(/\/+$/, '')}/${e.relative_path}` : e.relative_path;
+  return `- \`${address}\` — ${e.title}${desc}${tags}`;
 }
 
 function catalogSections(catalogs: OkfBundleCatalog[], withDescriptions: boolean): string {
   return catalogs
     .map(
       (c) =>
-        `### ${c.name} (${knowledgeRootLabel(c.root_relative_path)})\n\n` +
-        c.entries.map((e) => catalogLine(e, withDescriptions)).join('\n'),
+        // O rótulo do ambiente é explícito: sem ele o agente não distingue conhecimento do
+        // caso de conhecimento geral, e a resposta some com a diferença que o usuário precisa.
+        `### ${c.name} (${knowledgeRootLabel(c.root_relative_path)}${c.scope === 'workspace' ? ' · wiki do ambiente' : ''})\n\n` +
+        c.entries.map((e) => catalogLine(e, withDescriptions, c.address_prefix)).join('\n'),
     )
     .join('\n\n');
 }
@@ -3453,25 +3471,43 @@ export function buildOkfCatalogBlock(
   if (listed.length === 0 && skipped.length === 0) return { text: null, catalogados: [] };
   const catalogados = listed.map((c) => c.root_relative_path);
 
+  const hasWorkspace = listed.some((c) => c.scope === 'workspace');
   const header =
-    `## Catálogo das wikis do projeto\n\n` +
+    `## Catálogo das wikis${hasWorkspace ? ' do projeto e do ambiente' : ' do projeto'}\n\n` +
     `Mapa das páginas (caminho — título${'{DESC}'} [tags]), extraído do frontmatter. Use-o para ` +
     `escolher por onde entrar sem varrer a wiki.\n\n` +
     `Duas regras sobre este catálogo:\n` +
     `- Ele é COMPLETO para as wikis listadas abaixo: se uma página não aparece aqui, ela não existe nessas wikis.\n` +
     `- Estar no catálogo NÃO é ter lido: título e descrição não sustentam uma resposta. Abra a página e leia antes de afirmar ou citar.\n\n`;
 
-  for (const withDescriptions of [true, false]) {
-    if (listed.length === 0) break;
-    const note = withDescriptions
-      ? ''
-      : `\n(Descrições omitidas por tamanho — a ausência aqui não significa que a página não tenha uma.)\n`;
-    const text =
-      header.replace('{DESC}', withDescriptions ? ' — descrição' : '') +
-      note +
-      catalogSections(listed, withDescriptions) +
-      suppressedNote(skipped, true);
-    if (text.length <= budget) return { text, catalogados };
+  /**
+   * Degradação em três degraus (F19 Fase 2 §5.1). Os dois primeiros já existiam — tirar as
+   * descrições de todas as páginas antes de tirar qualquer página. O terceiro é novo, e só
+   * existe porque agora há dois níveis: antes de declarar "sem catálogo" para todo mundo,
+   * sacrifica-se o catálogo do AMBIENTE e preserva-se o do CASO.
+   *
+   * A ordem é a do §5.1 e não é simetria: perder a wiki do ambiente custa contexto geral;
+   * perder a do caso custa uma resposta errada sobre o caso em questão.
+   */
+  const attempts: OkfBundleCatalog[][] = [listed];
+  if (hasWorkspace) attempts.push(listed.filter((c) => c.scope !== 'workspace'));
+
+  for (const subset of attempts) {
+    if (subset.length === 0) continue;
+    // O que saiu por orçamento entra no aviso de "sem catálogo" junto com o que saiu por tamanho:
+    // para o agente as duas situações são a mesma — aquela wiki não tem mapa neste turno.
+    const dropped = listed.filter((c) => !subset.includes(c));
+    for (const withDescriptions of [true, false]) {
+      const note = withDescriptions
+        ? ''
+        : `\n(Descrições omitidas por tamanho — a ausência aqui não significa que a página não tenha uma.)\n`;
+      const text =
+        header.replace('{DESC}', withDescriptions ? ' — descrição' : '') +
+        note +
+        catalogSections(subset, withDescriptions) +
+        suppressedNote([...dropped, ...skipped], true);
+      if (text.length <= budget) return { text, catalogados: subset.map((c) => c.root_relative_path) };
+    }
   }
 
   // Nem a lista nua coube: todo mundo vira "sem catálogo", que é honesto e não engana.

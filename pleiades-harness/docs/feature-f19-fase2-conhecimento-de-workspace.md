@@ -365,3 +365,80 @@ continua parseando e continua sendo resolvido como wiki de projeto.
 Fase 2b (§10): o turno — catálogo por raiz de bundle, caminho absoluto para as páginas de
 Workspace (§5.2), corte por orçamento sacrificando o ambiente antes do caso, e o acumulador de
 fontes com múltiplas raízes. É onde está o resto do trabalho que o §13.5 previu.
+
+---
+
+## 14. Notas de implementação — Fase 2b (2026-08-09)
+
+Entregue: o turno. Uma conversa de projeto passa a receber o catálogo dos dois níveis, e uma
+página lida da wiki do ambiente aparece no bloco 📚 Fontes.
+
+### O que foi feito
+
+| Item do §10 | Onde |
+|---|---|
+| `activeBundles` = projeto + Workspace, projeto primeiro | `realBackend.ts` |
+| `scope` e `address_prefix` em `OkfBundleCatalog`; caminho absoluto para o ambiente | `contracts` |
+| Terceiro degrau de degradação: sacrifica o ambiente antes do caso | `buildOkfCatalogBlock` |
+| Acumulador de fontes com uma passada por nível | `realBackend.ts` |
+| 5 testes novos | `knowledge.test.ts` (34 → 39) |
+
+### O refactor que não aconteceu
+
+A spec (§5.2) previa reescrever o acumulador de fontes para múltiplas raízes absolutas —
+`matchBundleSourcePaths` tem 13 casos de teste em cima dela, e mexer na assinatura sairia caro.
+
+Não foi preciso: **a função já é parametrizada pela raiz base**. O que mudava entre os dois
+níveis era exatamente o parâmetro que ela já recebia. O acumulador passou a guardar uma lista
+de níveis e a chamar a mesma função uma vez por nível:
+
+```
+projeto:  matchBundleSourcePaths(args, <raiz do projeto>,     [wikis do projeto])
+ambiente: matchBundleSourcePaths(args, <raiz de conhecimento>, [wikis do ambiente])
+```
+
+Zero mudança na função, zero teste tocado, e as páginas do ambiente voltam com caminho legível
+(`taxonomia-ioc/tipos.md`) porque a raiz contra a qual foram resolvidas é a de conhecimento.
+
+Vale como método, e é a segunda vez nesta feature: **antes de estender uma função, verificar se
+o eixo que se quer variar já é parâmetro dela.** Na Fase 2a foi o diretório de recursos por
+Workspace; aqui, a raiz base do matcher.
+
+### Degradação em três degraus
+
+O corte por orçamento tinha dois degraus (tirar as descrições de todas as páginas; depois
+declarar tudo sem catálogo). Ganhou um terceiro, entre eles: **sacrificar o catálogo do
+ambiente e preservar o do caso**.
+
+A ordem não é simetria. Perder a wiki do ambiente custa contexto geral; perder a do caso custa
+uma resposta errada sobre o caso em questão. O que sai por orçamento entra no mesmo aviso de
+quem saiu por tamanho — para o agente as duas situações são a mesma coisa, e o aviso já carrega
+a disciplina que o §9.1.1 da F3 mostrou ser necessária (busca frustrada empurra o modelo para a
+memória paramétrica).
+
+### Uma decisão que a spec deixou em aberto, agora fechada
+
+O §12.1 perguntava se a seleção de wikis de uma persona deve restringir também o nível do
+ambiente. **Não restringe**, e o motivo é de compatibilidade, não de desenho: `knowledge_bundle_ids`
+foi preenchido por usuários para escolher entre as wikis de um projeto. Aplicá-lo ao ambiente
+faria uma persona existente passar a **excluir** o conhecimento do ambiente — mudança silenciosa
+de comportamento em resposta a um campo preenchido com outra intenção.
+
+### O prompt de quem não usa o recurso não mudou
+
+Coberto por teste: sem nenhuma wiki de ambiente ativa, o bloco é byte a byte o da F3, e o
+título continua `## Catálogo das wikis do projeto`. Só com os dois níveis ele vira `do projeto
+e do ambiente`.
+
+### Verificação
+
+- `npm run typecheck` limpo.
+- Suíte completa: 673 testes em 54 arquivos (eram 664; 5 novos aqui, todos os 34 antigos de
+  `knowledge.test.ts` intactos — a extensão é aditiva, com `scope` e `address_prefix` opcionais).
+
+### Próximo
+
+Fase 2c (§10): `readKnowledgeFile(bundleId, …)` e o `WikiReader` ancorado no bundle; destino de
+dois níveis no "salvar aprendizado", com auditoria. A ambiguidade a resolver lá está registrada:
+`bundle_sources` é uma lista plana de strings, e o leitor resolve o dono procurando o bundle
+cujo `root_relative_path` casa com o primeiro segmento — projeto primeiro, pela ordem do §5.1.

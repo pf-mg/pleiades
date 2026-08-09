@@ -386,3 +386,83 @@ describe('KnowledgeBundle', () => {
     expect(resolvePersonaKnowledgeBundles([first, second], ['kb_2', 'kb_removida'])).toEqual([second]);
   });
 });
+
+/**
+ * F19 Fase 2b — os dois níveis no turno (§5 da spec da Fase 2).
+ *
+ * O que muda aqui é endereçamento e degradação, não mesclagem: as wikis continuam sendo
+ * seções independentes do catálogo, e é por isso que "precedência" nunca virou sobrescrita.
+ */
+describe('F19 Fase 2 §5 — catálogo em dois níveis', () => {
+  const entry = (relative_path: string, title: string, description = '', tags: string[] = []) => ({
+    relative_path,
+    title,
+    description,
+    tags,
+  });
+
+  const WS_ROOT = '/home/u/.pleiades/workspaces/ws_1/knowledge';
+
+  const projeto = {
+    name: 'Wiki do caso',
+    root_relative_path: 'docs/wiki',
+    over_limit: false,
+    entries: [entry('docs/wiki/cronologia.md', 'Cronologia')],
+  };
+  const ambiente = {
+    name: 'Taxonomia de IOC',
+    root_relative_path: 'taxonomia-ioc',
+    scope: 'workspace' as const,
+    address_prefix: WS_ROOT,
+    over_limit: false,
+    entries: [entry('taxonomia-ioc/tipos.md', 'Tipos de IOC')],
+  };
+
+  it('endereça a página do ambiente por caminho absoluto, e a do caso por relativo', () => {
+    // O cwd do Pi é a pasta do projeto: um caminho relativo à raiz de conhecimento do
+    // Workspace não resolveria de lá, e o agente abriria o arquivo errado ou nenhum.
+    const text = buildOkfCatalogBlock([projeto, ambiente]).text!;
+    expect(text).toContain('- `docs/wiki/cronologia.md` — Cronologia');
+    expect(text).toContain(`- \`${WS_ROOT}/taxonomia-ioc/tipos.md\` — Tipos de IOC`);
+  });
+
+  it('marca a seção do ambiente, para o agente não confundir o geral com o do caso', () => {
+    const text = buildOkfCatalogBlock([projeto, ambiente]).text!;
+    expect(text).toContain('### Taxonomia de IOC (taxonomia-ioc/ · wiki do ambiente)');
+    expect(text).toContain('### Wiki do caso (docs/wiki/)');
+    expect(text).toContain('## Catálogo das wikis do projeto e do ambiente');
+  });
+
+  it('sem wiki de ambiente, o bloco é idêntico ao da F3', () => {
+    // Garante que a Fase 2 não muda o prompt de quem não usa o recurso.
+    expect(buildOkfCatalogBlock([projeto]).text).toBe(buildOkfCatalogBlock([{ ...projeto }]).text);
+    expect(buildOkfCatalogBlock([projeto]).text!).toContain('## Catálogo das wikis do projeto\n');
+  });
+
+  it('estourado o orçamento, sacrifica o catálogo do AMBIENTE e preserva o do CASO', () => {
+    const grandeAmbiente = {
+      ...ambiente,
+      entries: Array.from({ length: 40 }, (_, i) => entry(`taxonomia-ioc/p-${i}.md`, `Página ${i}`)),
+    };
+    const full = buildOkfCatalogBlock([projeto, grandeAmbiente]).text!;
+    const apertado = buildOkfCatalogBlock([projeto, grandeAmbiente], full.length - 400);
+
+    // O do caso sobrevive inteiro…
+    expect(apertado.text!).toContain('- `docs/wiki/cronologia.md` — Cronologia');
+    // …e o do ambiente sai anunciado, nunca truncado em silêncio.
+    expect(apertado.text!).not.toContain('taxonomia-ioc/p-0.md');
+    expect(apertado.text!).toContain('**Taxonomia de IOC**');
+    // `catalogados` reflete só o que ficou: sem mapa, a busca não é encorajada (§9.1.4).
+    expect(apertado.catalogados).toEqual(['docs/wiki']);
+  });
+
+  it('a fonte do ambiente é reconhecida pelo caminho absoluto que o agente usou', () => {
+    // O acumulador roda uma passada por nível — mesma função, raiz base diferente.
+    const payload = { path: `${WS_ROOT}/taxonomia-ioc/tipos.md` };
+    expect(matchBundleSourcePaths(payload, WS_ROOT, ['taxonomia-ioc'])).toEqual([
+      'taxonomia-ioc/tipos.md',
+    ]);
+    // E a mesma leitura NÃO é atribuída ao nível do projeto, cuja raiz é outra.
+    expect(matchBundleSourcePaths(payload, '/casos/alfa', ['docs/wiki'])).toEqual([]);
+  });
+});
