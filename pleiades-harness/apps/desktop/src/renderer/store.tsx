@@ -73,6 +73,15 @@ export interface WikiDocRef {
   projectId: string;
   rootPath: string;
   relativePath: string;
+  /**
+   * Bundle dono da página (F19 Fase 2c). Quando presente, o leitor lê por
+   * `readKnowledgeFile`, que resolve contra a raiz do dono — é o que permite abrir uma
+   * página da wiki do ambiente, que está fora da pasta do projeto.
+   *
+   * Ausente = comportamento da F3: leitura ancorada no projeto. Mantido porque a maioria
+   * dos pontos que abrem o leitor (menções, árvore de arquivos) não fala em bundles.
+   */
+  bundleId?: string;
 }
 
 export interface ToolCallView {

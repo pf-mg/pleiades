@@ -4071,6 +4071,11 @@ export interface PleiadesClient {
    * Fase 1: o Workspace ativo é estado ambiente do processo main, não argumento.
    */
   listWorkspaceKnowledgeBundles(): Promise<KnowledgeBundle[]>;
+  /**
+   * Lê uma página ancorada no BUNDLE, e não no projeto (F19 Fase 2c) — serve aos dois
+   * níveis, e é o que permite ao leitor de wiki abrir uma página do ambiente.
+   */
+  readKnowledgeFile(bundleId: string, relativePath: string): Promise<WorkspaceFileContent>;
   /** Valida (pasta no workspace + index.md presente, D6) e registra a wiki. */
   registerKnowledgeBundle(input: RegisterKnowledgeBundleInput): Promise<KnowledgeBundle>;
   /** Remove o registro (os arquivos da wiki não são tocados). */

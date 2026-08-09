@@ -1134,6 +1134,22 @@ export function createBackend(): Backend {
     async listWorkspaceKnowledgeBundles(): Promise<KnowledgeBundle[]> {
       return store.listWorkspaceKnowledgeBundles();
     },
+    /**
+     * F19 Fase 2c — leitura roteada pelo BUNDLE. O mock não tem disco (o conteúdo é a mesma
+     * página sintética do `readWorkspaceFile`), então o que a paridade exercita aqui é o
+     * roteamento: que o leitor chame ancorado no dono certo, e que uma wiki de outro
+     * Workspace seja recusada em vez de servida.
+     */
+    async readKnowledgeFile(bundleId: string, relativePath: string): Promise<WorkspaceFileContent> {
+      const bundle = store.getKnowledgeBundle(bundleId);
+      if (!bundle) {
+        return { relative_path: relativePath, ok: false, text: '', truncated: false, reason: 'Wiki não encontrada.' };
+      }
+      if (!bundle.project_id && bundle.workspace_id !== store.activeWorkspaceId()) {
+        return { relative_path: relativePath, ok: false, text: '', truncated: false, reason: 'Esta wiki pertence a outro workspace.' };
+      }
+      return this.readWorkspaceFile(bundle.project_id ?? '', relativePath);
+    },
     async registerKnowledgeBundle(input: RegisterKnowledgeBundleInput): Promise<KnowledgeBundle> {
       // Mesma resolução de dono do backend real (F19 Fase 2 §4) — o mock só troca a árvore
       // de arquivos por uma em memória, e é essa paridade que faz o preview exercitar o

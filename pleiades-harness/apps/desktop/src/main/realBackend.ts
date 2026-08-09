@@ -386,6 +386,31 @@ export function createRealBackend(): Backend {
   }
 
   /**
+   * F19 Fase 2c — raiz de disco de um bundle **já registrado**, e a checagem de que ele é
+   * alcançável a partir deste projeto.
+   *
+   * Irmão de `resolveKnowledgeOwner` (que resolve o dono de um bundle a ser criado). A regra
+   * de alcance é a do §6 da spec da Fase 2: uma conversa de projeto alcança as wikis do
+   * próprio projeto **e** as do Workspace ativo — o projeto está dentro do Workspace, então
+   * escrever no nível de cima é ir do específico para o geral, dentro do mesmo ambiente.
+   */
+  function resolveBundleWriteRoot(
+    bundle: KnowledgeBundle,
+    project: Project,
+  ): { root: string; isWorkspaceLevel: boolean } {
+    if (isWorkspaceKnowledgeBundle(bundle)) {
+      if (bundle.workspace_id !== store.activeWorkspaceId()) {
+        throw new Error('Esta wiki pertence a outro workspace.');
+      }
+      return { root: workspaceKnowledgeDir(store.activeWorkspaceId(), dataDir()), isWorkspaceLevel: true };
+    }
+    if (bundle.project_id !== project.project_id) {
+      throw new Error('Esta wiki pertence a outro projeto.');
+    }
+    return { root: project.root_path, isWorkspaceLevel: false };
+  }
+
+  /**
    * Vistoria da mudança de pasta com o que só o backend sabe: quais casos já ocupam pastas
    * nesta máquina, e o que está rodando agora. O cwd do Pi é resolvido a cada turno, então
    * turnos futuros pegam a pasta nova sozinhos — o que não pode acontecer é mover o chão
@@ -3197,6 +3222,29 @@ export function createRealBackend(): Backend {
     async listWorkspaceKnowledgeBundles(): Promise<KnowledgeBundle[]> {
       return store.listWorkspaceKnowledgeBundles();
     },
+    /**
+     * F19 Fase 2c — leitura ancorada no BUNDLE. `readWorkspaceFile` resolve contra a raiz do
+     * projeto, o que deixa de servir quando a wiki é do ambiente. Aqui a raiz sai do dono do
+     * bundle, e o caminho é sempre relativo a ela — o leitor não precisa saber de qual nível
+     * a página veio.
+     */
+    async readKnowledgeFile(bundleId: string, relativePath: string): Promise<WorkspaceFileContent> {
+      const bundle = store.getKnowledgeBundle(bundleId);
+      if (!bundle) {
+        return { relative_path: relativePath, ok: false, text: '', truncated: false, reason: 'Wiki não encontrada.' };
+      }
+      if (isWorkspaceKnowledgeBundle(bundle)) {
+        if (bundle.workspace_id !== store.activeWorkspaceId()) {
+          return { relative_path: relativePath, ok: false, text: '', truncated: false, reason: 'Esta wiki pertence a outro workspace.' };
+        }
+        return readMention(workspaceKnowledgeDir(store.activeWorkspaceId(), dataDir()), relativePath);
+      }
+      const project = bundle.project_id ? store.getProject(bundle.project_id) : null;
+      if (!project) {
+        return { relative_path: relativePath, ok: false, text: '', truncated: false, reason: 'Projeto da wiki não encontrado.' };
+      }
+      return readMention(project.root_path, relativePath);
+    },
     async registerKnowledgeBundle(input: RegisterKnowledgeBundleInput): Promise<KnowledgeBundle> {
       /**
        * Os dois níveis compartilham TODO o resto do registro — validação de sumário,
@@ -3264,9 +3312,8 @@ export function createRealBackend(): Backend {
     async proposeKnowledgePageUpdate(input): Promise<KnowledgePageProposal> {
       const project = store.getProject(input.project_id);
       const bundle = store.getKnowledgeBundle(input.bundle_id);
-      if (!project || !bundle || bundle.project_id !== project.project_id) {
-        throw new Error('Projeto ou base de conhecimento não encontrado.');
-      }
+      if (!project || !bundle) throw new Error('Projeto ou base de conhecimento não encontrado.');
+      const { root: bundleRoot } = resolveBundleWriteRoot(bundle, project);
       const wanted = new Set(input.source_message_ids);
       const sourceMessages = store.listSessions()
         .filter((session) => session.project_id === project.project_id)
@@ -3282,7 +3329,7 @@ export function createRealBackend(): Backend {
       const date = new Date().toISOString();
       const target = input.target_relative_path?.trim() || `notes/${date.slice(0, 10)}-${knowledgeSlug(title)}.md`;
       const fullRelativePath = knowledgePagePath(bundle, target);
-      const existing = readMention(project.root_path, fullRelativePath);
+      const existing = readMention(bundleRoot, fullRelativePath);
       const existingMarkdown = existing.ok ? existing.text : '';
       if (input.mode === 'append_section' && !existing.ok) {
         throw new Error('A página indicada não existe nessa base. Confira o caminho relativo.');
@@ -3307,12 +3354,11 @@ export function createRealBackend(): Backend {
     async saveKnowledgePageUpdate(input): Promise<SaveKnowledgePageUpdateResult> {
       const project = store.getProject(input.project_id);
       const bundle = store.getKnowledgeBundle(input.bundle_id);
-      if (!project || !bundle || bundle.project_id !== project.project_id) {
-        throw new Error('Projeto ou base de conhecimento não encontrado.');
-      }
+      if (!project || !bundle) throw new Error('Projeto ou base de conhecimento não encontrado.');
+      const { root: bundleRoot, isWorkspaceLevel } = resolveBundleWriteRoot(bundle, project);
       if (!input.markdown.trim()) throw new Error('O Markdown revisado não pode ficar vazio.');
       const fullRelativePath = knowledgePagePath(bundle, input.target_relative_path);
-      const existing = readMention(project.root_path, fullRelativePath);
+      const existing = readMention(bundleRoot, fullRelativePath);
       if (input.mode === 'create_page' && existing.ok) {
         throw new Error('Já existe uma página nesse caminho. Escolha outro caminho ou use “Acrescentar seção”.');
       }
@@ -3354,21 +3400,32 @@ export function createRealBackend(): Backend {
       const finalMarkdown = input.mode === 'append_section'
         ? `${existing.text.trimEnd()}\n\n${input.markdown.trim()}\n`
         : input.markdown;
-      writeWorkspaceFile(project.root_path, fullRelativePath, finalMarkdown);
+      writeWorkspaceFile(bundleRoot, fullRelativePath, finalMarkdown);
 
       const logRelativePath = bundle.root_relative_path ? `${bundle.root_relative_path}/log.md` : 'log.md';
-      if (workspaceFileExists(project.root_path, logRelativePath)) {
-        const log = readMention(project.root_path, logRelativePath);
+      if (workspaceFileExists(bundleRoot, logRelativePath)) {
+        const log = readMention(bundleRoot, logRelativePath);
         if (log.ok && !log.truncated) {
           const entry = `- ${new Date().toISOString()} — aprendizado salvo em \`${fullRelativePath}\` a partir da conversa PLEIADES.`;
-          writeWorkspaceFile(project.root_path, logRelativePath, `${log.text.trimEnd()}\n${entry}\n`);
+          writeWorkspaceFile(bundleRoot, logRelativePath, `${log.text.trimEnd()}\n${entry}\n`);
         }
       }
-      store.pushAudit('knowledge.save', `Aprendizado revisado pelo usuário salvo em ${fullRelativePath}`, scan?.risk === 'medium' || scan?.risk === 'high' ? 'warning' : 'notice', {
-        project_id: project.project_id,
-        session_id: sourceSession?.session_id ?? null,
-      });
-      if (project.git_policy === 'auto_on_approval') {
+      // F19 Fase 2 §6 — promover um aprendizado ao ambiente inteiro é um ato deliberado, e a
+      // trilha precisa distinguir os dois destinos: uma página no caso afeta um caso; uma
+      // página no ambiente afeta todos os projetos daquele Workspace, inclusive os futuros.
+      // O `workspace_id` do evento já é carimbado pelo store (§6.4 da Fase 1); o que falta é
+      // a mensagem dizer em que nível a escrita caiu.
+      store.pushAudit(
+        'knowledge.save',
+        `Aprendizado revisado pelo usuário salvo em ${fullRelativePath}` +
+          (isWorkspaceLevel ? ` (wiki do ambiente "${bundle.name}" — vale para todos os projetos deste workspace)` : ''),
+        scan?.risk === 'medium' || scan?.risk === 'high' ? 'warning' : 'notice',
+        { project_id: project.project_id, session_id: sourceSession?.session_id ?? null },
+      );
+      // O commit automático é do repositório DO PROJETO. A wiki do ambiente mora em
+      // `~/.pleiades/workspaces/<id>/knowledge/`, que não é árvore versionada — commitar o
+      // projeto aqui geraria um commit vazio, ou pior, varreria mudanças alheias do caso.
+      if (!isWorkspaceLevel && project.git_policy === 'auto_on_approval') {
         try {
           await commitProjectTree(project, `pleiades: salvar aprendizado em ${input.target_relative_path}`);
         } catch (err) {

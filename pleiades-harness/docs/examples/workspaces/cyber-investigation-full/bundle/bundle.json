@@ -2,9 +2,9 @@
   "format": "pleiades-resource-bundle",
   "version": 1,
   "generated_at": "2026-08-09T00:00:00.000Z",
-  "generated_by": "PLEIADES Cyber Investigation Full v1.2",
+  "generated_by": "PLEIADES Cyber Investigation Full v1.3",
   "items": [
-    { "type": "persona", "id": "psn_cyber_investigator_full_v1", "name": "Cyber Investigator Full", "content_hash": "c1db212ad21253342ca8a5e2863c8d2409f34588789c3fbb3ca0531f18bb90e5" },
+    { "type": "persona", "id": "psn_cyber_investigator_full_v1", "name": "Cyber Investigator Full", "content_hash": "181563e063ddcd5a36e2d23125b663bd1e6d0bd04fe4ea201b4e9ba502f9bbd4" },
     { "type": "skill_package", "id": "sk_evidence-intake", "name": "evidence-intake", "version": "1.0.0", "content_hash": "72ac780e5dd307855db45c898f45049858d6da44de6593d7fb93463b754e8a95" },
     { "type": "skill_package", "id": "sk_static-malware-triage", "name": "static-malware-triage", "version": "1.0.0", "content_hash": "c9e755b7f6330383a046d72ae7ae4772ee5645c2bb1d1560470726c95a717cf2" },
     { "type": "skill_package", "id": "sk_yara-hunting", "name": "yara-hunting", "version": "1.0.0", "content_hash": "15a00675a7dbcc06e7ee29516ad326b71646f5725999e70379d90837cfe7a5ea" },
@@ -15,6 +15,6 @@
     { "type": "tool_package", "id": "tool_cyber-ioc-full", "name": "cyber_ioc", "version": "1.0.0", "content_hash": "eb314e523d477d36071de2c0f2525975d4a05e5225242b0ac6452aca5fe417d3" },
     { "type": "tool_package", "id": "tool_cyber-timeline", "name": "cyber_timeline", "version": "1.0.0", "content_hash": "451545e8d52efb4c24e65ccba349a18d5bb02ba31d374ab88c6cca1e8668453c" },
     { "type": "tool_package", "id": "tool_yara-x-scan", "name": "yara_x_scan", "version": "1.0.0", "content_hash": "916536747b4ad703f7dbb80c386750e03c501bd073e88cae12fdd38a27ab806a" },
-    { "type": "tool_package", "id": "tool_cyberchef-offline", "name": "cyberchef_offline", "version": "11.3.0", "content_hash": "286ada42a5c42f2199dbd9b7e57b464bdb2d6ff4dd70e006197f5f3286feca6e" }
+    { "type": "tool_package", "id": "tool_cyberchef-offline", "name": "cyberchef_offline", "version": "11.3.0-pleiades.2", "content_hash": "27328ccf82d92c3c45415761bff2e4053718f63c6967b210506791a025105337" }
   ]
 }

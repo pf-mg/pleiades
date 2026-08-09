@@ -144,6 +144,7 @@ function ipcClient(bridge: PleiadesBridge): PleiadesClient {
     describeDataFile: (projectId, relativePath) => inv('describeDataFile', projectId, relativePath),
     listKnowledgeBundles: (projectId) => inv('listKnowledgeBundles', projectId),
     listWorkspaceKnowledgeBundles: () => inv('listWorkspaceKnowledgeBundles'),
+    readKnowledgeFile: (bundleId, relativePath) => inv('readKnowledgeFile', bundleId, relativePath),
     registerKnowledgeBundle: (input) => inv('registerKnowledgeBundle', input),
     removeKnowledgeBundle: (bundleId) => inv('removeKnowledgeBundle', bundleId),
     proposeKnowledgePageUpdate: (input) => inv('proposeKnowledgePageUpdate', input),
