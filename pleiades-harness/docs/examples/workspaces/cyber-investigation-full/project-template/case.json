@@ -1,0 +1,10 @@
+{
+  "case_id": "CASE-YYYY-NNN",
+  "title": "Novo caso cyber",
+  "status": "intake",
+  "timezone": null,
+  "handling": "local_strict",
+  "created_at": null,
+  "custodians": [],
+  "notes": "Preencha fatos conhecidos; use null para o que ainda não foi determinado."
+}

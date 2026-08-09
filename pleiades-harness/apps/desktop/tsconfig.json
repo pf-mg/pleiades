@@ -19,6 +19,7 @@
       "@pleiades/project-store/tool-requirements": ["../../packages/project-store/src/tool-requirements.ts"],
       "@pleiades/project-store/system-tools": ["../../packages/project-store/src/system-tools.ts"],
       "@pleiades/project-store/resource-bundle": ["../../packages/project-store/src/resource-bundle.ts"],
+      "@pleiades/project-store/managed-dependencies": ["../../packages/project-store/src/managed-dependencies.ts"],
       "@pleiades/project-store/project-bundle": ["../../packages/project-store/src/project-bundle.ts"],
       "@pleiades/project-store/project-move": ["../../packages/project-store/src/project-move.ts"],
       "@pleiades/contracts": ["../../packages/contracts/src/index.ts"],

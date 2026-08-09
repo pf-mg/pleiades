@@ -116,7 +116,7 @@ import {
 import { OllamaClient, type ChatTurn } from '@pleiades/core/ollama';
 import { OpenAiCompatClient, validateZoneDeclaration } from '@pleiades/core/openai-compat';
 import { ProviderRegistry } from './providerRegistry';
-import { JsonStore, PackageRejected, hashPackageDir } from '@pleiades/project-store/json-store';
+import { JsonStore, PackageRejected, dataDir, hashPackageDir } from '@pleiades/project-store/json-store';
 import {
   createKnowledgeSkeleton,
   inspectKnowledgeDir,
@@ -182,6 +182,7 @@ import {
   saveSettings,
 } from '@pleiades/project-store/settings';
 import { checkToolRequirements } from '@pleiades/project-store/tool-requirements';
+import { ManagedDependencyManager } from '@pleiades/project-store/managed-dependencies';
 import { systemToolRegistryEntries } from '@pleiades/project-store/system-tools';
 import type { Backend } from '@shared/backend';
 import {
@@ -278,6 +279,7 @@ function sanitizeAttachmentName(name: string): string {
 
 export function createRealBackend(): Backend {
   const store = new JsonStore();
+  const managedDependencies = new ManagedDependencyManager(dataDir());
   const ollama = new OllamaClient(process.env.OLLAMA_URL || 'http://127.0.0.1:11434');
   const bootSettings = loadSettings();
   // F16 — provedores OpenAI-compat configurados (o LM Studio migra para cá no 1º boot).
@@ -611,7 +613,19 @@ export function createRealBackend(): Backend {
         );
     // Config F7: o cofre de segredos vive no main — o store consulta via callback para
     // excluir do turno ferramentas com config required faltante.
-    return store.resolveSessionTools(session, systemEntries, toolSecretsSet);
+    return store.resolveSessionTools(session, systemEntries, toolSecretsSet, (manifest) => {
+      const environment: Record<string, string> = {};
+      for (const requirement of manifest.requirements.managed_dependencies ?? []) {
+        const resolved = managedDependencies.resolveExecutable(
+          store.activeWorkspaceId(),
+          requirement.id,
+          requirement.executable,
+        );
+        if (!resolved) return null;
+        environment[requirement.env] = resolved;
+      }
+      return environment;
+    });
   }
 
   /** Estado de configuração para a UI (valores de secret nunca saem do main). */
@@ -2628,7 +2642,11 @@ export function createRealBackend(): Backend {
       const opened = openResourceBundle(path);
       try {
         const manifest = readBundleManifest(opened.root);
-        return { manifest, conflicts: computeBundleConflicts(manifest, localResourceIndex(store)) };
+        return {
+          manifest,
+          conflicts: computeBundleConflicts(manifest, localResourceIndex(store)),
+          pack: managedDependencies.preview(opened.root),
+        };
       } finally {
         opened.cleanup();
       }
@@ -2847,11 +2865,19 @@ export function createRealBackend(): Backend {
       const opened = openResourceBundle(path);
       try {
         const manifest = readBundleManifest(opened.root);
+        // Este método só é chamado depois do clique final na UI: é o consentimento
+        // explícito para os downloads exibidos no preview. Falha antes de importar
+        // recursos se hash/plataforma/dependência obrigatória não conferir.
+        const installedDependencies = await managedDependencies.installAndActivate(
+          opened.root,
+          store.activeWorkspaceId(),
+        );
         // Cada skill/ferramenta do bundle passa pela mesma checagem de manifesto da
         // instalação avulsa — receber num arquivo não abranda o gate (F9 §7).
         const result = importBundleItems(store, opened.root, manifest, resolutions, (dir, label, type) => {
           gatePackageManifest(dir, label, type === 'skill_package' ? 'Skill' : 'Ferramenta');
         });
+        result.managed_dependencies = installedDependencies;
         store.pushAudit(
           'bundle.import',
           `Pacote de recursos importado de ${path}${manifest.generated_by ? ` ("${manifest.generated_by}")` : ''}: ` +
@@ -2979,7 +3005,9 @@ export function createRealBackend(): Backend {
     async checkToolRequirements(toolId) {
       const pkg = store.listToolPackages().find((p) => p.tool_package_id === toolId);
       if (!pkg) return { ok: false, issues: ['Ferramenta não encontrada.'] };
-      return checkToolRequirements(pkg.manifest, augmentedPath());
+      return checkToolRequirements(pkg.manifest, augmentedPath(), (dependencyId, executable) =>
+        managedDependencies.resolveExecutable(store.activeWorkspaceId(), dependencyId, executable),
+      );
     },
     async getToolConfig(toolId) {
       return toolConfigStatus(toolId);
@@ -3481,7 +3509,11 @@ export function createRealBackend(): Backend {
             (project.default_tool_ids.includes(t.tool_package_id) ||
               (t.tool_package_id === pkg.tool_package_id && !!t.manifest.execution)),
         );
-      return openGovernedApplet(pkg, project, available);
+      return openGovernedApplet(pkg, project, available, (dependencyId, executable) => {
+        const entry = managedDependencies.resolveExecutable(store.activeWorkspaceId(), dependencyId, executable);
+        const root = managedDependencies.resolveDependencyRoot(store.activeWorkspaceId(), dependencyId);
+        return entry && root ? { entry, root } : null;
+      });
     },
     async closeApplet(sessionToken: string): Promise<void> {
       closeGovernedApplet(sessionToken);

@@ -51,4 +51,11 @@ describe('checkToolRequirements', () => {
   it('manifesto sem requisitos passa direto', () => {
     expect(checkToolRequirements(manifest([]), fakeBin)).toEqual({ ok: true, issues: [] });
   });
+
+  it('diagnostica e resolve dependência gerenciada sem consultar o PATH', () => {
+    const value = manifest([]);
+    value.requirements.managed_dependencies = [{ id: 'yara-x', executable: 'yr', env: 'YARA_X_BIN' }];
+    expect(checkToolRequirements(value, fakeBin).issues[0]).toContain('yara-x.yr');
+    expect(checkToolRequirements(value, fakeBin, () => '/cache/yr')).toEqual({ ok: true, issues: [] });
+  });
 });

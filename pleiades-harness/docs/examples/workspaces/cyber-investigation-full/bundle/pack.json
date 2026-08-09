@@ -1,0 +1,68 @@
+{
+  "format": "pleiades-managed-pack",
+  "version": 2,
+  "id": "cyber-investigation-full",
+  "name": "Cyber Investigation Full",
+  "package_version": "1.0.0",
+  "dependencies": [
+    {
+      "id": "cyberchef",
+      "title": "CyberChef Offline",
+      "version": "11.3.0",
+      "license": "Apache-2.0",
+      "required": true,
+      "artifacts": {
+        "any": {
+          "url": "https://github.com/gchq/CyberChef/releases/download/v11.3.0/CyberChef_d24ba1afce2e3a080308b5df7db033332fe94a1a.zip",
+          "sha256": "98ba94991dc3ed5f58a42f2c5d3a61d11e741c74bd438cca9f7e4be3fdbd9e56",
+          "format": "zip",
+          "size_bytes": 76473155
+        }
+      },
+      "executables": {
+        "web": "CyberChef_v11.3.0.html"
+      }
+    },
+    {
+      "id": "yara-x",
+      "title": "YARA-X",
+      "version": "1.19.0",
+      "license": "BSD-3-Clause",
+      "required": true,
+      "artifacts": {
+        "darwin-arm64": {
+          "url": "https://github.com/VirusTotal/yara-x/releases/download/v1.19.0/yara-x-v1.19.0-aarch64-apple-darwin.tar.gz",
+          "sha256": "b6e62d6388412a86655340513ccfd7ac9ea5e98868e870dd4a4c029909ebf87b",
+          "format": "tar_gz",
+          "size_bytes": 8295457
+        },
+        "darwin-x64": {
+          "url": "https://github.com/VirusTotal/yara-x/releases/download/v1.19.0/yara-x-v1.19.0-x86_64-apple-darwin.tar.gz",
+          "sha256": "2c9b9778890d2e2bb10faf0ce21087e6cf012793ba90bb611cdc0b06e18b44e8",
+          "format": "tar_gz",
+          "size_bytes": 9288216
+        },
+        "linux-arm64": {
+          "url": "https://github.com/VirusTotal/yara-x/releases/download/v1.19.0/yara-x-v1.19.0-aarch64-unknown-linux-gnu.tar.gz",
+          "sha256": "20443fc16081c68f7a2ca070feb84ae33a89c7dc726851bf050690e55937db77",
+          "format": "tar_gz",
+          "size_bytes": 8915871
+        },
+        "linux-x64": {
+          "url": "https://github.com/VirusTotal/yara-x/releases/download/v1.19.0/yara-x-v1.19.0-x86_64-unknown-linux-gnu.tar.gz",
+          "sha256": "a97d78189e3548797ac45b7b4a5fd8975783861875c594f772ec9b8bb5fa4d72",
+          "format": "tar_gz",
+          "size_bytes": 10096970
+        },
+        "win32-x64": {
+          "url": "https://github.com/VirusTotal/yara-x/releases/download/v1.19.0/yara-x-v1.19.0-x86_64-pc-windows-msvc.zip",
+          "sha256": "a68d3fcc9cb846a92a1233a6581ee21e777cd5c404d00eebf0628b25900c4f0d",
+          "format": "zip",
+          "size_bytes": 8562663,
+          "executables": { "yr": "yr.exe" }
+        }
+      },
+      "executables": { "yr": "yr" }
+    }
+  ]
+}

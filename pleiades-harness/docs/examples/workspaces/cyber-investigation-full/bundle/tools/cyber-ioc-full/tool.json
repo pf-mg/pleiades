@@ -1,0 +1,17 @@
+{
+  "name": "cyber_ioc",
+  "title": "Cyber — IOCs offline",
+  "description": "Extrai, normaliza, defangueia ou refangueia IPv4, domínio, URL, e-mail e hashes sem rede.",
+  "version": "1.0.0",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "operation": { "type": "string", "enum": ["extract", "defang", "refang"] },
+      "text": { "type": "string" }
+    },
+    "required": ["operation", "text"]
+  },
+  "execution": { "kind": "subprocess", "runtime": "embedded_node", "command": ["run.mjs"], "timeout_seconds": 60, "output": "json", "path_arguments": [] },
+  "permissions": { "filesystem": "none", "network": false, "runs_external_binary": false },
+  "requirements": { "binaries": [], "python_packages": [] }
+}

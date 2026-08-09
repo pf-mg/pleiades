@@ -515,5 +515,13 @@ export function importBundleItems(
     }
   }
 
-  return { imported, skipped, errors, missing_references: missingBundleReferences(store, cache) };
+  return {
+    imported,
+    skipped,
+    errors,
+    missing_references: missingBundleReferences(store, cache),
+    // O instalador Pack v2 (main process) preenche este campo. A camada F9 continua
+    // deliberadamente alheia a rede e a binários gerenciados.
+    managed_dependencies: [],
+  };
 }

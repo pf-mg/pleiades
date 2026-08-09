@@ -90,6 +90,11 @@ describe('round-trip buildZip/readZip', () => {
   it('rejeita um arquivo que não é zip', () => {
     expect(() => readZip(Buffer.from('isto não é um zip'))).toThrow('não é um .zip válido');
   });
+
+  it('aplica limite ao tamanho expandido antes de inflar o conteúdo', () => {
+    const zip = buildZip([{ path: 'grande.txt', data: Buffer.alloc(4096, 65) }]);
+    expect(() => readZip(zip, { maxUncompressedBytes: 1024 })).toThrow('conteúdo expandido');
+  });
 });
 
 describe('zipEntriesFromDir', () => {

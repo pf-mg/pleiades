@@ -1,0 +1,35 @@
+{
+  "name": "yara_x_scan",
+  "title": "YARA-X — Varredura local",
+  "description": "Varre arquivo ou pasta do workspace com YARA-X oficial. Usa regras fornecidas pelo usuário ou o conjunto inicial do pacote.",
+  "version": "1.0.0",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "alvo": { "type": "string", "description": "Arquivo ou pasta relativa ao workspace" },
+      "regras": { "type": "string", "description": "Arquivo/pasta de regras relativa ao workspace; omita para as regras iniciais do pacote" },
+      "mostrar_strings": { "type": "boolean", "description": "Inclui strings correspondentes, limitadas pelo YARA-X" }
+    },
+    "required": ["alvo"]
+  },
+  "execution": {
+    "kind": "subprocess",
+    "runtime": "embedded_node",
+    "command": ["run.mjs"],
+    "timeout_seconds": 300,
+    "output": "json",
+    "path_arguments": ["alvo", "regras"]
+  },
+  "permissions": {
+    "filesystem": "workspace_read",
+    "network": false,
+    "runs_external_binary": true
+  },
+  "requirements": {
+    "binaries": [],
+    "python_packages": [],
+    "managed_dependencies": [
+      { "id": "yara-x", "executable": "yr", "env": "YARA_X_BIN" }
+    ]
+  }
+}

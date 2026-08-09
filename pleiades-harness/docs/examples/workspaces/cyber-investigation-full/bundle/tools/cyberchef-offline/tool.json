@@ -1,0 +1,25 @@
+{
+  "name": "cyberchef_offline",
+  "title": "CyberChef Offline",
+  "description": "Abre o CyberChef oficial em um applet local sandboxed, sem acesso à rede.",
+  "version": "11.3.0",
+  "applet": {
+    "entry": "applet/fallback.html",
+    "managed_entry": { "dependency_id": "cyberchef", "executable": "web" },
+    "display": { "icon": "🧑‍🍳", "category": "Cyber Investigation" },
+    "uses_tools": [],
+    "storage_quota_kb": 256
+  },
+  "permissions": {
+    "filesystem": "none",
+    "network": false,
+    "runs_external_binary": false
+  },
+  "requirements": {
+    "binaries": [],
+    "python_packages": [],
+    "managed_dependencies": [
+      { "id": "cyberchef", "executable": "web", "env": "CYBERCHEF_ENTRY" }
+    ]
+  }
+}

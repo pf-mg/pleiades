@@ -1,4 +1,4 @@
-// pleiades-shim-version: 4
+// pleiades-shim-version: 5
 /**
  * Extensão-shim do PLEIADES para o Pi embarcado (F7 — feature-f7-ferramentas.md §3).
  *
@@ -18,6 +18,7 @@ import { isAbsolute, join, relative, resolve } from 'node:path';
 
 interface ShimExecution {
   kind: string;
+  runtime?: 'path' | 'embedded_node';
   command: string[];
   timeout_seconds: number;
   output: 'json' | 'text';
@@ -40,6 +41,8 @@ interface ShimRegistryEntry {
   tool_dir: string;
   /** Config F7: valores não-secretos efetivos (defaults + usuário) — entregues via stdin. */
   config?: Record<string, unknown>;
+  /** Dependências gerenciadas já resolvidas e verificadas pelo main. */
+  environment?: Record<string, string>;
 }
 
 interface ShimRegistry {
@@ -236,14 +239,25 @@ function executeSubprocess(
     if (cleaned !== value) params[argName] = cleaned;
   }
 
-  const [program, ...rest] = entry.execution.command;
-  if (!program) return Promise.reject(new Error('Manifesto sem comando executável.'));
-  // Tokens que existem na pasta da ferramenta viram caminho absoluto, para
-  // ["python3", "run.py"] funcionar com cwd = workspace.
-  const argv = rest.map((token) => {
+  const embeddedNode = entry.execution.runtime === 'embedded_node';
+  const [declaredProgram, ...rest] = entry.execution.command;
+  if (!declaredProgram) return Promise.reject(new Error('Manifesto sem comando executável.'));
+  const program = embeddedNode ? process.execPath : declaredProgram;
+  const tokens = embeddedNode ? entry.execution.command : rest;
+  // Tokens que existem na pasta da ferramenta viram caminho absoluto. No runtime Node
+  // embutido, `command[0]` já é o script; no runtime tradicional ele é o programa.
+  const argv = tokens.map((token) => {
     const inToolDir = join(entry.tool_dir, token);
     return existsSync(inToolDir) ? inToolDir : token;
   });
+
+  // Só aceita nomes de env comuns e impede que um registro adulterado troque o runtime,
+  // PATH/HOME ou o canal de controle PLEIADES_*.
+  const managedEnv: Record<string, string> = {};
+  for (const [key, value] of Object.entries(entry.environment ?? {})) {
+    if (!/^[A-Z][A-Z0-9_]*$/.test(key) || key === 'PATH' || key === 'HOME' || key.startsWith('PLEIADES_')) continue;
+    if (typeof value === 'string') managedEnv[key] = value;
+  }
 
   const timeoutMs = Math.max(1, entry.execution.timeout_seconds) * 1000;
 
@@ -258,7 +272,8 @@ function executeSubprocess(
         HOME: process.env.HOME ?? '',
         LANG: process.env.LANG ?? '',
         TMPDIR: process.env.TMPDIR ?? '',
-        ...(process.env.ELECTRON_RUN_AS_NODE ? { ELECTRON_RUN_AS_NODE: process.env.ELECTRON_RUN_AS_NODE } : {}),
+        ...((embeddedNode || process.env.ELECTRON_RUN_AS_NODE) ? { ELECTRON_RUN_AS_NODE: '1' } : {}),
+        ...managedEnv,
         ...forwardPleiadesEnv(entry.name),
       },
       stdio: ['pipe', 'pipe', 'pipe'],

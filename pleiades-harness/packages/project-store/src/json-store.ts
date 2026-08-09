@@ -1784,6 +1784,7 @@ export class JsonStore {
     session: Session,
     systemEntries: ToolRegistryEntry[] = [],
     secretsSetFor: (toolId: string, fields: string[]) => Record<string, boolean> = () => ({}),
+    managedEnvironmentFor: (manifest: ToolManifest) => Record<string, string> | null = () => ({}),
   ): ToolRegistryEntry[] {
     const userTools = this.listToolPackages()
       .filter((pkg) => pkg.enabled && session.enabled_tool_ids.includes(pkg.tool_package_id))
@@ -1795,6 +1796,8 @@ export class JsonStore {
         const config = effectiveToolConfig(schema, this.getToolConfigValues(pkg.tool_package_id));
         const missing = missingToolConfig(schema, config, secretsSetFor(pkg.tool_package_id, secretKeys));
         if (missing.length > 0) return null;
+        const environment = managedEnvironmentFor(pkg.manifest);
+        if (environment === null) return null;
         return {
           tool_package_id: pkg.tool_package_id,
           name: pkg.manifest.name,
@@ -1806,6 +1809,7 @@ export class JsonStore {
           tool_dir: pkg.install_path,
           config,
           secret_config_keys: secretKeys,
+          ...(Object.keys(environment).length > 0 ? { environment } : {}),
         };
       })
       .filter((entry): entry is NonNullable<typeof entry> => entry !== null);

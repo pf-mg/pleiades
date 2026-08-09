@@ -479,6 +479,12 @@ export type ImportableSkill = z.infer<typeof ImportableSkill>;
 /** Como a ferramenta executa. `http` é reservado (rejeitado em runtime nesta fase). */
 export const ToolManifestExecution = z.object({
   kind: z.enum(['subprocess', 'http']),
+  /**
+   * `path` executa `command[0]` como hoje. `embedded_node` usa o Node que acompanha o
+   * Harness e trata todos os tokens de `command` como argv (o primeiro costuma ser
+   * `run.mjs`). Assim um pacote JS não depende de Node instalado na máquina.
+   */
+  runtime: z.enum(['path', 'embedded_node']).optional(),
   /** argv; tokens que existirem na pasta da ferramenta são resolvidos para caminho absoluto. */
   command: z.array(z.string()).min(1),
   timeout_seconds: z.number().int().positive().max(3600).default(120),
@@ -501,6 +507,18 @@ export type ToolManifestPermissions = z.infer<typeof ToolManifestPermissions>;
 export const ToolManifestRequirements = z.object({
   binaries: z.array(z.string()).default([]),
   python_packages: z.array(z.string()).default([]),
+  /** Dependências declaradas no pack.json e ativadas no Workspace corrente. */
+  managed_dependencies: z
+    .array(
+      z.object({
+        id: z.string().regex(/^[a-z0-9][a-z0-9._-]*$/),
+        /** Nome lógico em `executables` no pack.json. */
+        executable: z.string().regex(/^[a-z0-9][a-z0-9._-]*$/),
+        /** Env entregue apenas a esta ferramenta com o caminho absoluto resolvido. */
+        env: z.string().regex(/^[A-Z][A-Z0-9_]*$/),
+      }),
+    )
+    .optional(),
 });
 export type ToolManifestRequirements = z.infer<typeof ToolManifestRequirements>;
 
@@ -588,6 +606,16 @@ export const APPLET_LIMITS = {
 export const AppletManifest = z.object({
   /** Entrada HTML, relativa à pasta do pacote (validação anti-escape no parse). */
   entry: z.string().min(1),
+  /**
+   * Entrada HTML alternativa fornecida por Pack v2. O arquivo é servido somente após
+   * resolução no cache verificado; `entry` continua sendo o fallback local.
+   */
+  managed_entry: z
+    .object({
+      dependency_id: z.string().regex(/^[a-z0-9][a-z0-9._-]*$/),
+      executable: z.string().regex(/^[a-z0-9][a-z0-9._-]*$/),
+    })
+    .optional(),
   display: z
     .object({
       /** Emoji ou arquivo dentro do pacote. */
@@ -700,6 +728,16 @@ export const ToolManifest = z
           message: 'applet.entry deve ser um caminho relativo dentro da pasta do pacote',
         });
       }
+      const managed = manifest.applet.managed_entry;
+      if (managed && !(manifest.requirements.managed_dependencies ?? []).some(
+        (requirement) => requirement.id === managed.dependency_id && requirement.executable === managed.executable,
+      )) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['applet', 'managed_entry'],
+          message: 'applet.managed_entry deve constar em requirements.managed_dependencies',
+        });
+      }
     }
   });
 export type ToolManifest = z.infer<typeof ToolManifest>;
@@ -757,6 +795,8 @@ export interface ToolRegistryEntry {
   config?: Record<string, string | number | boolean>;
   /** Campos secret declarados — o harness injeta como env PLEIADES_TOOL_<NOME>_<CAMPO>. */
   secret_config_keys?: string[];
+  /** Caminhos de dependências gerenciadas resolvidos pelo main; nunca vêm do modelo. */
+  environment?: Record<string, string>;
 }
 
 /** Envelope do registro por sessão — protocolo harness ↔ shim. */
@@ -2113,6 +2153,70 @@ export const RESOURCE_BUNDLE_FORMAT = 'pleiades-resource-bundle';
 /** Nome do manifesto dentro do bundle (pasta ou raiz do zip). */
 export const RESOURCE_BUNDLE_MANIFEST_FILE = 'bundle.json';
 
+/** Manifesto opcional de dependências portáteis ao lado de bundle.json (Pack v2). */
+export const MANAGED_PACK_MANIFEST_FILE = 'pack.json';
+export const MANAGED_PACK_FORMAT = 'pleiades-managed-pack';
+
+export const ManagedPackArtifact = z.object({
+  url: z.string().url(),
+  sha256: z.string().regex(/^[a-f0-9]{64}$/i, 'sha256 deve ter 64 caracteres hexadecimais'),
+  format: z.enum(['zip', 'tar_gz', 'raw']).default('zip'),
+  /** Nome do arquivo quando `format: raw`. */
+  filename: z.string().optional(),
+  size_bytes: z.number().int().nonnegative().optional(),
+  /** Override por plataforma quando o nome/caminho difere (ex.: `yr.exe`). */
+  executables: z.record(z.string().min(1)).optional(),
+});
+export type ManagedPackArtifact = z.infer<typeof ManagedPackArtifact>;
+
+export const ManagedPackDependency = z.object({
+  id: z.string().regex(/^[a-z0-9][a-z0-9._-]*$/),
+  title: z.string().min(1),
+  version: z.string().min(1),
+  license: z.string().min(1),
+  required: z.boolean().default(true),
+  /** Chaves `darwin-arm64`, `linux-x64`, `win32-x64` ou `any`. */
+  artifacts: z.record(ManagedPackArtifact),
+  /** Nome lógico → caminho relativo padrão dentro do artefato extraído. */
+  executables: z.record(z.string().min(1)).default({}),
+});
+export type ManagedPackDependency = z.infer<typeof ManagedPackDependency>;
+
+export const ManagedPackManifest = z.object({
+  format: z.literal(MANAGED_PACK_FORMAT),
+  version: z.literal(2),
+  id: z.string().regex(/^[a-z0-9][a-z0-9._-]*$/),
+  name: z.string().min(1),
+  package_version: z.string().min(1),
+  dependencies: z.array(ManagedPackDependency).default([]),
+});
+export type ManagedPackManifest = z.infer<typeof ManagedPackManifest>;
+
+export type ManagedDependencyState = 'installed' | 'download_required' | 'unsupported';
+
+export interface ManagedDependencyPreview {
+  id: string;
+  title: string;
+  version: string;
+  license: string;
+  required: boolean;
+  state: ManagedDependencyState;
+  size_bytes: number | null;
+}
+
+export interface ManagedPackPreview {
+  manifest: ManagedPackManifest;
+  platform_key: string;
+  dependencies: ManagedDependencyPreview[];
+}
+
+export interface ManagedDependencyInstallResult {
+  id: string;
+  title: string;
+  version: string;
+  status: 'installed' | 'reused' | 'skipped';
+}
+
 export const ResourceBundleManifestItem = z.object({
   type: ResourceBundleItemType,
   /** persona_id | template_id | skill_package_id | tool_package_id */
@@ -2165,6 +2269,8 @@ export interface ResourceBundlePreview {
   manifest: ResourceBundleManifest;
   /** Um por item do manifesto, na mesma ordem; `local_match: 'none'` quando não há conflito. */
   conflicts: ResourceBundleConflict[];
+  /** Ausente em bundles v1; presente quando há `pack.json` v2. */
+  pack: ManagedPackPreview | null;
 }
 
 export interface ResourceBundleExportResult {
@@ -2187,6 +2293,8 @@ export interface ResourceBundleImportResult {
    * a UI mostra como aviso.
    */
   missing_references: string[];
+  /** Instalações verificadas feitas antes de ativar o pack no Workspace. */
+  managed_dependencies: ManagedDependencyInstallResult[];
 }
 
 /** Rótulo curto por tipo, para a UI de seleção e de preview. */
