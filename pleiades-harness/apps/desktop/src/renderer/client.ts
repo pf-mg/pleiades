@@ -143,6 +143,7 @@ function ipcClient(bridge: PleiadesBridge): PleiadesClient {
     resumeBatchRun: (runId) => inv('resumeBatchRun', runId),
     describeDataFile: (projectId, relativePath) => inv('describeDataFile', projectId, relativePath),
     listKnowledgeBundles: (projectId) => inv('listKnowledgeBundles', projectId),
+    listWorkspaceKnowledgeBundles: () => inv('listWorkspaceKnowledgeBundles'),
     registerKnowledgeBundle: (input) => inv('registerKnowledgeBundle', input),
     removeKnowledgeBundle: (bundleId) => inv('removeKnowledgeBundle', bundleId),
     proposeKnowledgePageUpdate: (input) => inv('proposeKnowledgePageUpdate', input),

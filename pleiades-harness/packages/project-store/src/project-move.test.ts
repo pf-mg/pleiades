@@ -237,6 +237,7 @@ describe('applyProjectMoveToStore', () => {
     store.addKnowledgeBundle({
       bundle_id: 'kb_wiki',
       project_id: project.project_id,
+      workspace_id: null,
       name: 'Wiki do caso',
       root_path: join(source, 'wiki'),
       root_relative_path: 'wiki',
@@ -249,6 +250,7 @@ describe('applyProjectMoveToStore', () => {
     store.addKnowledgeBundle({
       bundle_id: 'kb_raiz',
       project_id: project.project_id,
+      workspace_id: null,
       name: 'Wiki na raiz',
       root_path: source,
       root_relative_path: '',

@@ -117,7 +117,13 @@ import {
 import { OllamaClient, type ChatTurn } from '@pleiades/core/ollama';
 import { OpenAiCompatClient, validateZoneDeclaration } from '@pleiades/core/openai-compat';
 import { ProviderRegistry } from './providerRegistry';
-import { JsonStore, PackageRejected, dataDir, hashPackageDir } from '@pleiades/project-store/json-store';
+import {
+  JsonStore,
+  PackageRejected,
+  dataDir,
+  hashPackageDir,
+  workspaceKnowledgeDir,
+} from '@pleiades/project-store/json-store';
 import {
   createKnowledgeSkeleton,
   inspectKnowledgeDir,
@@ -321,6 +327,62 @@ export function createRealBackend(): Backend {
   // Turno em andamento por sessão — cada rota de inferência registra como pará-lo (matar o
   // subprocesso Pi, abortar o request do Ollama/Server), e stopGeneration() só invoca.
   const activeStops = new Map<string, () => void>();
+
+  /**
+   * F19 Fase 2 §4 — resolve o dono de uma wiki a partir do input do registro, e devolve
+   * tudo o que o resto do fluxo precisa saber sobre ele: a raiz de disco contra a qual o
+   * caminho relativo resolve, os irmãos (para detectar duplicata) e os pedaços de texto que
+   * entram nas mensagens de erro e na auditoria.
+   *
+   * Concentrar isso aqui é o que deixa `registerKnowledgeBundle` com um caminho só: sem este
+   * resolvedor, cada validação do fluxo ganharia um `if (project) … else …`, e o boundary
+   * passaria a ser decidido em seis lugares em vez de um.
+   */
+  function resolveKnowledgeOwner(input: RegisterKnowledgeBundleInput): {
+    root: string;
+    project_id: string | null;
+    workspace_id: string | null;
+    name: string;
+    siblings: KnowledgeBundle[];
+    /** "deste projeto" / "deste workspace" — completa "já está registrada como wiki …". */
+    possessive: string;
+    /** 'no projeto "X"' / 'no workspace "X"' — completa a linha de auditoria. */
+    where: string;
+  } {
+    if (input.project_id && input.workspace_id) {
+      throw new Error('Informe projeto OU workspace como dono da wiki, nunca os dois.');
+    }
+    if (input.workspace_id) {
+      const ws = store.getWorkspace(input.workspace_id);
+      if (!ws) throw new Error('Workspace não encontrado.');
+      // Só o ativo (Fase 2 §9.1): registrar fora dele exigiria um caminho de escrita fora do
+      // Workspace ativo, que a Fase 1 deliberadamente não tem.
+      if (ws.workspace_id !== store.activeWorkspaceId()) {
+        throw new Error('Só é possível registrar uma wiki no workspace ativo.');
+      }
+      return {
+        root: workspaceKnowledgeDir(ws.workspace_id, dataDir()),
+        project_id: null,
+        workspace_id: ws.workspace_id,
+        name: ws.name,
+        siblings: store.listWorkspaceKnowledgeBundles(),
+        possessive: 'deste workspace',
+        where: `no workspace "${ws.name}"`,
+      };
+    }
+    if (!input.project_id) throw new Error('Informe projeto ou workspace como dono da wiki.');
+    const project = store.getProject(input.project_id);
+    if (!project) throw new Error('Projeto não encontrado.');
+    return {
+      root: project.root_path,
+      project_id: project.project_id,
+      workspace_id: null,
+      name: project.name,
+      siblings: store.listKnowledgeBundles(project.project_id),
+      possessive: 'deste projeto',
+      where: `no projeto "${project.name}"`,
+    };
+  }
 
   /**
    * Vistoria da mudança de pasta com o que só o backend sabe: quais casos já ocupam pastas
@@ -3080,29 +3142,36 @@ export function createRealBackend(): Backend {
       return describeFile(source, project.root_path);
     },
 
-    /* ── Base de conhecimento (F3 — wikis OKF por projeto) ──────────────────── */
+    /* ── Base de conhecimento (F3 — wikis OKF; F19 Fase 2 — nível Workspace) ─── */
     async listKnowledgeBundles(projectId: string): Promise<KnowledgeBundle[]> {
       return store.listKnowledgeBundles(projectId);
     },
+    async listWorkspaceKnowledgeBundles(): Promise<KnowledgeBundle[]> {
+      return store.listWorkspaceKnowledgeBundles();
+    },
     async registerKnowledgeBundle(input: RegisterKnowledgeBundleInput): Promise<KnowledgeBundle> {
-      const project = store.getProject(input.project_id);
-      if (!project) throw new Error('Projeto não encontrado.');
-      // rel vazio = raiz do projeto inteira como wiki (vault Obsidian aberto como projeto).
+      /**
+       * Os dois níveis compartilham TODO o resto do registro — validação de sumário,
+       * esqueleto, contagem de páginas. A única diferença é a raiz contra a qual o caminho
+       * relativo resolve, então ela é resolvida aqui, uma vez, e o resto segue igual.
+       */
+      const owner = resolveKnowledgeOwner(input);
+      // rel vazio = a raiz do dono inteira como wiki (vault Obsidian aberto como projeto).
       const rel = normalizeRelativeFolder(input.root_relative_path);
       const label = knowledgeRootLabel(rel);
-      if (store.listKnowledgeBundles(input.project_id).some((b) => b.root_relative_path === rel)) {
-        throw new Error(`A pasta "${label}" já está registrada como wiki deste projeto.`);
+      if (owner.siblings.some((b) => b.root_relative_path === rel)) {
+        throw new Error(`A pasta "${label}" já está registrada como wiki ${owner.possessive}.`);
       }
-      // Validação mínima síncrona (D6): dentro do workspace + sumário presente na raiz.
+      // Validação mínima síncrona (D6): dentro da raiz do dono + sumário presente na raiz.
       let createdSkeleton = false;
-      let info = inspectKnowledgeDir(project.root_path, rel, input.entry_file);
+      let info = inspectKnowledgeDir(owner.root, rel, input.entry_file);
       // create_if_missing cobre os dois "faltando": a pasta e o sumário. Registrar a raiz
       // de um projeto sem sumário cai no segundo caso — a pasta sempre existe.
       const missingDir = !info.ok && info.reason === `Pasta não encontrada no projeto: ${rel}`;
       if (input.create_if_missing && (missingDir || (info.ok && !info.entry_file))) {
-        createKnowledgeSkeleton(project.root_path, rel, input.name, input.entry_file);
+        createKnowledgeSkeleton(owner.root, rel, input.name, input.entry_file);
         createdSkeleton = true;
-        info = inspectKnowledgeDir(project.root_path, rel, input.entry_file);
+        info = inspectKnowledgeDir(owner.root, rel, input.entry_file);
       }
       if (!info.ok) throw new Error(info.reason ?? 'Pasta inválida.');
       if (!info.entry_file) {
@@ -3113,11 +3182,12 @@ export function createRealBackend(): Backend {
               'O padrão OKF navega a wiki a partir de um sumário — crie o arquivo listando as páginas, ou informe o nome do sumário existente.',
         );
       }
-      const resolvedRoot = resolveRoot(project.root_path);
+      const resolvedRoot = resolveRoot(owner.root);
       const bundle = KnowledgeBundle.parse({
         bundle_id: uid('kb'),
-        project_id: input.project_id,
-        name: input.name.trim() || rel.split('/').pop() || project.name,
+        project_id: owner.project_id,
+        workspace_id: owner.workspace_id,
+        name: input.name.trim() || rel.split('/').pop() || owner.name,
         root_path: rel ? `${resolvedRoot}/${rel}` : resolvedRoot,
         root_relative_path: rel,
         entry_file: info.entry_file,
@@ -3127,9 +3197,9 @@ export function createRealBackend(): Backend {
       store.addKnowledgeBundle(bundle);
       store.pushAudit(
         'knowledge.register',
-        `Wiki "${bundle.name}" ${createdSkeleton ? 'criada e registrada' : 'registrada'} em ${label} no projeto "${project.name}" (${bundle.doc_count} página(s), sumário ${bundle.entry_file})`,
+        `Wiki "${bundle.name}" ${createdSkeleton ? 'criada e registrada' : 'registrada'} em ${label} ${owner.where} (${bundle.doc_count} página(s), sumário ${bundle.entry_file})`,
         'notice',
-        { project_id: project.project_id },
+        { project_id: owner.project_id },
       );
       return bundle;
     },

@@ -226,6 +226,7 @@ export class ProjectStore {
       batch_runs: this.batchRuns.filter((r) => projectIds.has(r.project_id)).length,
       skill_packages: (this.skillsByWorkspace.get(id) ?? []).length,
       tool_packages: (this.toolsByWorkspace.get(id) ?? []).length,
+      knowledge_bundles: this.knowledgeBundles.filter((b) => !b.project_id && b.workspace_id === id).length,
       untouched_root_paths: projects.map((p) => p.root_path),
     };
   }
@@ -242,7 +243,10 @@ export class ProjectStore {
     this.projects = this.projects.filter((p) => p.workspace_id !== id);
     this.personas = this.personas.filter((p) => p.workspace_id !== id);
     this.promptTemplates = this.promptTemplates.filter((t) => t.workspace_id !== id);
-    this.knowledgeBundles = this.knowledgeBundles.filter((b) => !(b.project_id && projectIds.has(b.project_id)));
+    // Dois níveis, como no `JsonStore` (F19 Fase 2 §7): as wikis dos projetos e as do ambiente.
+    this.knowledgeBundles = this.knowledgeBundles.filter(
+      (b) => !(b.project_id && projectIds.has(b.project_id)) && b.workspace_id !== id,
+    );
     this.dataSources = this.dataSources.filter((d) => !projectIds.has(d.project_id));
     this.routines = this.routines.filter((r) => !projectIds.has(r.project_id));
     for (const run of this.batchRuns) if (projectIds.has(run.project_id)) this.batchRunItems.delete(run.run_id);
@@ -268,6 +272,14 @@ export class ProjectStore {
     }
     this.skillsByWorkspace.set(created.workspace_id, structuredClone(this.skillsByWorkspace.get(sourceId) ?? []));
     this.toolsByWorkspace.set(created.workspace_id, structuredClone(this.toolsByWorkspace.get(sourceId) ?? []));
+    // Wikis do ambiente: identidade nova, como personas e prompts acima (F19 Fase 2 §7).
+    for (const bundle of this.knowledgeBundles.filter((b) => !b.project_id && b.workspace_id === sourceId)) {
+      this.knowledgeBundles.push({
+        ...structuredClone(bundle),
+        bundle_id: uid('kb'),
+        workspace_id: created.workspace_id,
+      });
+    }
     const stored = this.workspaces.find((w) => w.workspace_id === created.workspace_id)!;
     stored.active_persona_id = source.active_persona_id;
     return structuredClone(stored);
@@ -431,11 +443,18 @@ export class ProjectStore {
     this.git.delete(id);
   }
 
-  /* ── bundles de conhecimento (F3 — wikis OKF por projeto) ───────────────────── */
+  /* ── bundles de conhecimento (F3 — wikis OKF; F19 Fase 2 — nível Workspace) ──── */
   listKnowledgeBundles(projectId: string): KnowledgeBundle[] {
     return structuredClone(this.knowledgeBundles.filter((b) => b.project_id === projectId)).sort(
       (a, b) => a.name.localeCompare(b.name, 'pt-BR'),
     );
+  }
+  /** Paridade com o `JsonStore` (F19 Fase 2): wikis do Workspace ativo. */
+  listWorkspaceKnowledgeBundles(): KnowledgeBundle[] {
+    const active = this.activeWorkspaceId();
+    return structuredClone(
+      this.knowledgeBundles.filter((b) => !b.project_id && b.workspace_id === active),
+    ).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
   }
   getKnowledgeBundle(bundleId: string): KnowledgeBundle | undefined {
     return this.knowledgeBundles.find((b) => b.bundle_id === bundleId);
@@ -454,6 +473,30 @@ export class ProjectStore {
    * Cria (na árvore mock) a pasta da wiki e seu sumário. `relativeFolder` vazio = raiz do
    * projeto. Devolve os filhos da pasta alvo — a raiz não tem nó próprio na árvore.
    */
+  /**
+   * Chave sintética no mapa `files` para a árvore de conhecimento de um Workspace (F19
+   * Fase 2). O mock não tem disco: a wiki de ambiente precisa de *alguma* árvore para o
+   * `preview:web` exercitar registro e navegação, e reaproveitar o mapa de arquivos evita
+   * uma segunda estrutura com as mesmas operações. O prefixo garante que ela nunca colida
+   * com um `project_id`.
+   */
+  private static workspaceKnowledgeKey(workspaceId: string): string {
+    return `ws-knowledge:${workspaceId}`;
+  }
+
+  /** Árvore de conhecimento do Workspace, criada vazia no primeiro uso. */
+  workspaceKnowledgeTree(workspaceId: string): WorkspaceFile[] {
+    const key = ProjectStore.workspaceKnowledgeKey(workspaceId);
+    if (!this.files.has(key)) this.files.set(key, []);
+    return structuredClone(this.files.get(key)!);
+  }
+
+  createWorkspaceKnowledgeSkeleton(workspaceId: string, relativeFolder: string, entryFile = 'index.md'): WorkspaceFile[] {
+    const key = ProjectStore.workspaceKnowledgeKey(workspaceId);
+    if (!this.files.has(key)) this.files.set(key, []);
+    return this.createKnowledgeSkeleton(key, relativeFolder, entryFile);
+  }
+
   createKnowledgeSkeleton(projectId: string, relativeFolder: string, entryFile = 'index.md'): WorkspaceFile[] {
     const parts = relativeFolder.split('/').filter(Boolean);
     const roots = this.files.get(projectId);

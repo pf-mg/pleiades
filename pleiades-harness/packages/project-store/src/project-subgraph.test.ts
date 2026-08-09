@@ -85,6 +85,7 @@ function seedProject(store: JsonStore, name: string) {
   const bundle: KnowledgeBundle = {
     bundle_id: `kb_${name}`,
     project_id: project.project_id,
+    workspace_id: null,
     name: `Wiki ${name}`,
     root_path: `/tmp/${name}/wiki`,
     root_relative_path: 'wiki',

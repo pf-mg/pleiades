@@ -124,6 +124,18 @@ export function embeddedPiToolsDir(workspaceId: string, base = dataDir()): strin
 }
 
 /**
+ * Terceiro irmão de `skills/` e `tools/` (F19 Fase 2 §3): as wikis OKF que pertencem ao
+ * ambiente, e não a um caso. Cada subpasta é um bundle, e o nome dela é o
+ * `root_relative_path` do registro — mesma relação que uma pasta de skill tem com o pacote.
+ *
+ * Mora aqui, e não dentro de um projeto "sede", porque um projeto pode ser excluído,
+ * arquivado ou movido, e levaria junto o conhecimento de todo o ambiente.
+ */
+export function workspaceKnowledgeDir(workspaceId: string, base = dataDir()): string {
+  return path.join(workspaceResourcesDir(workspaceId, base), 'knowledge');
+}
+
+/**
  * Raízes anteriores à F19, quando skills e ferramentas eram globais. Existem apenas para a
  * migração do §7.6 — que **move** o conteúdo para o `Default`. Mover, e não copiar: uma
  * árvore órfã aqui continuaria sendo encontrada pela descoberta automática do Pi, que é
@@ -496,6 +508,14 @@ export class JsonStore {
       batch_runs: (this.state.batchRuns ?? []).filter((r) => projectIds.has(r.project_id)).length,
       skill_packages: countDirs(embeddedPiSkillsDir(id, this.dataRoot)),
       tool_packages: countDirs(embeddedPiToolsDir(id, this.dataRoot)),
+      /**
+       * F19 Fase 2 §7 — as wikis do ambiente são o ÚNICO conteúdo de usuário que a exclusão
+       * de Workspace destrói: as pastas de projeto sobrevivem, estas não. Contadas pelo
+       * registro, e não pelo disco, porque é o registro que diz o que o app criou ali.
+       */
+      knowledge_bundles: (this.state.knowledgeBundles ?? []).filter(
+        (b) => !b.project_id && b.workspace_id === id,
+      ).length,
       // O que o diálogo precisa afirmar que sobrevive: a pasta do projeto é do usuário.
       untouched_root_paths: projects.map((p) => p.root_path),
     };
@@ -524,9 +544,11 @@ export class JsonStore {
     this.state.projects = this.state.projects.filter((p) => p.workspace_id !== id);
     this.state.personas = (this.state.personas ?? []).filter((p) => p.workspace_id !== id);
     this.state.promptTemplates = (this.state.promptTemplates ?? []).filter((t) => t.workspace_id !== id);
-    // `project_id` da wiki é anulável (wiki global, F3): sem projeto, não é deste Workspace.
+    // Dois níveis (F19 Fase 2 §7): as wikis dos projetos deste Workspace, e as do próprio
+    // Workspace. As pastas destas últimas somem com o `workspaceResourcesDir` abaixo — são o
+    // único conteúdo do usuário que a exclusão de Workspace destrói, e a vistoria avisa.
     this.state.knowledgeBundles = (this.state.knowledgeBundles ?? []).filter(
-      (b) => !(b.project_id && projectIds.has(b.project_id)),
+      (b) => !(b.project_id && projectIds.has(b.project_id)) && b.workspace_id !== id,
     );
     this.state.dataSources = (this.state.dataSources ?? []).filter((d) => !projectIds.has(d.project_id));
     this.state.routines = (this.state.routines ?? []).filter((r) => !projectIds.has(r.project_id));
@@ -616,18 +638,32 @@ export class JsonStore {
       });
     }
 
-    // Skills e ferramentas: cópia física, que é o que a instalação por Workspace exige (§7.1).
-    for (const kind of ['skills', 'tools'] as const) {
-      const from =
-        kind === 'skills'
-          ? embeddedPiSkillsDir(sourceId, this.dataRoot)
-          : embeddedPiToolsDir(sourceId, this.dataRoot);
-      const to =
-        kind === 'skills'
-          ? embeddedPiSkillsDir(created.workspace_id, this.dataRoot)
-          : embeddedPiToolsDir(created.workspace_id, this.dataRoot);
+    // Wikis do ambiente (F19 Fase 2 §7): a pasta vai junto na cópia física logo abaixo; aqui
+    // só os registros, com `bundle_id` novo. Reaproveitar o id ligaria as duas cópias — mesma
+    // razão de personas e prompts acima.
+    for (const bundle of this.state.knowledgeBundles ?? []) {
+      if (bundle.project_id || bundle.workspace_id !== sourceId) continue;
+      (this.state.knowledgeBundles ??= []).push({
+        ...structuredClone(bundle),
+        bundle_id: uid('kb'),
+        workspace_id: created.workspace_id,
+        root_path: path.join(
+          workspaceKnowledgeDir(created.workspace_id, this.dataRoot),
+          bundle.root_relative_path,
+        ),
+      });
+    }
+
+    // Skills, ferramentas e conhecimento: cópia física, que é o que a instalação por
+    // Workspace exige (§7.1) e o que a wiki de ambiente herda dela (Fase 2 §3).
+    const resourceDir: Record<'skills' | 'tools' | 'knowledge', (ws: string) => string> = {
+      skills: (ws) => embeddedPiSkillsDir(ws, this.dataRoot),
+      tools: (ws) => embeddedPiToolsDir(ws, this.dataRoot),
+      knowledge: (ws) => workspaceKnowledgeDir(ws, this.dataRoot),
+    };
+    for (const kind of ['skills', 'tools', 'knowledge'] as const) {
       try {
-        fs.cpSync(from, to, { recursive: true });
+        fs.cpSync(resourceDir[kind](sourceId), resourceDir[kind](created.workspace_id), { recursive: true });
       } catch {
         /* origem sem recursos daquele tipo */
       }
@@ -1100,10 +1136,20 @@ export class JsonStore {
     this.persist();
   }
 
-  /* ── bundles de conhecimento (F3 — wikis OKF por projeto) ───────────────────── */
+  /* ── bundles de conhecimento (F3 — wikis OKF; F19 Fase 2 — nível Workspace) ──── */
   listKnowledgeBundles(projectId: string): KnowledgeBundle[] {
     return structuredClone(
       (this.state.knowledgeBundles ?? []).filter((b) => b.project_id === projectId),
+    ).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+  }
+  /**
+   * Wikis do Workspace ativo (F19 Fase 2). Sem parâmetro, pela mesma regra do §6.2 da Fase 1:
+   * o ativo é estado ambiente do processo, não argumento de ~90 assinaturas.
+   */
+  listWorkspaceKnowledgeBundles(): KnowledgeBundle[] {
+    const active = this.activeWorkspaceId();
+    return structuredClone(
+      (this.state.knowledgeBundles ?? []).filter((b) => !b.project_id && b.workspace_id === active),
     ).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
   }
   getKnowledgeBundle(bundleId: string): KnowledgeBundle | undefined {

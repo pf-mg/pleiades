@@ -1,0 +1,367 @@
+# F19 Fase 2 — Conhecimento de Workspace
+
+**Status:** Proposta de implementação
+**Data:** 2026-08-09
+**Ordem de implementação:** depende da Fase 1 (concluída em 2026-08-08)
+**Requisitos relacionados:** RF-010 (projetos como pastas), §9.4 (armazenamento local)
+**Documentos relacionados:**
+[`feature-f19-workspaces.md`](feature-f19-workspaces.md) §13.5 (a lacuna que este documento
+fecha), [`workspaces-and-packs.md`](workspaces-and-packs.md) §13 e §36 (a arquitetura),
+[`feature-f3-conhecimento-local-okf.md`](feature-f3-conhecimento-local-okf.md) (o mecanismo de
+wikis que esta fase estende),
+[`feature-f3-fase2-salvar-na-wiki.md`](feature-f3-fase2-salvar-na-wiki.md) (o "salvar
+aprendizado" que ganha um destino novo)
+
+---
+
+## 1. Motivação
+
+A Fase 1 isolou tudo o que o harness guarda — projetos, conversas, personas, prompts, skills e
+ferramentas — por Workspace. Uma coisa ficou de fora: **o conhecimento**.
+
+Hoje uma wiki OKF é uma pasta *dentro da pasta de um projeto*. Isso é certo para o que é do
+caso: a cronologia da Operação Alfa pertence à Operação Alfa. Mas boa parte do conhecimento de
+um ambiente **não é de nenhum caso em particular** — a taxonomia de IOCs, o procedimento de
+cadeia de custódia, o glossário de tipos de artefato. Esse conhecimento vale para todos os
+projetos do Workspace, e hoje só existe uma forma de entregá-lo ao agente: registrar a mesma
+pasta em cada projeto, um a um.
+
+O paliativo do §13.5 funciona e não exige código — mas ele degrada com o uso. Vinte projetos
+significam vinte registros a manter em sincronia, e o vigésimo primeiro nasce sem a wiki até
+alguém lembrar.
+
+## 2. Escopo
+
+### Objetivos
+
+1. Uma wiki pode pertencer ao **Workspace**, e não a um projeto.
+2. Todo turno de projeto resolve wikis em **dois níveis**: as do projeto e as do Workspace.
+3. O "salvar aprendizado" (F3 fase 2) pode promover uma página ao nível do Workspace.
+4. A wiki de Workspace segue o ciclo de vida do Workspace — duplicar, arquivar e excluir.
+
+### Não objetivos (nesta fase)
+
+- **Wiki global, acima do Workspace.** O `KnowledgeBundle.project_id` nasceu com o comentário
+  "null = wiki global (fase 3)". Essa fase 3 da F3 continua não existindo, e agora tem menos
+  razão de existir: o que se queria dela era justamente conhecimento compartilhado entre
+  projetos, e é o que o Workspace passa a dar.
+- **Busca semântica ou embeddings.** O catálogo de frontmatter continua sendo o mecanismo.
+- **Escrita concorrente.** Dois turnos gravando na mesma página de Workspace ao mesmo tempo
+  é o mesmo risco que já existe hoje entre dois projetos apontando para a mesma pasta.
+- **Pack v2.** Distribuir uma wiki como capacidade instalável é Fase 3 (§36 da arquitetura).
+
+## 3. Onde a wiki de Workspace mora — decidido
+
+**`~/.pleiades/workspaces/<workspace_id>/knowledge/<slug>/`, gerenciada pelo app.**
+
+O §13.5 tratou isto como pergunta aberta ("uma raiz nova, ou uma pasta escolhida pelo
+usuário"). A resposta ficou fácil por causa de um fato que o §13.5 não considerou:
+
+> **Skills e ferramentas já vivem exatamente ali**, em `~/.pleiades/workspaces/<id>/skills/` e
+> `.../tools/`, e o agente já lê arquivos dessa árvore — o `SKILL.md` de cada skill entra no
+> turno por `--skill <dir>`, com caminho absoluto **fora da pasta do projeto**.
+
+Ou seja: uma wiki de Workspace nesse lugar não abre um boundary novo nem inaugura um padrão.
+Ela é o terceiro irmão de `skills/` e `tools/`, na mesma raiz, com o mesmo ciclo de vida.
+
+O que se ganha de graça:
+
+| | Skills / Ferramentas (Fase 1c) | Wiki de Workspace (esta fase) |
+|---|---|---|
+| Duplicar Workspace | copia a pasta | copia a pasta |
+| Excluir Workspace | apaga a pasta | apaga a pasta |
+| Isolamento | é o diretório que define o dono | idem |
+
+**O que se perde, e é consciente:** quem já mantém um vault Obsidian institucional numa
+unidade de rede não consegue apontar para ele. O paliativo do §13.5 continua valendo para esse
+caso — registrar a pasta em cada projeto que precise dela. Se o caso aparecer com frequência,
+a extensão natural é aceitar caminho absoluto no registro, e ela não invalida nada aqui.
+
+### 3.1 Por que não uma pasta dentro de um projeto "sede"
+
+Seria mais barato: nenhum caminho novo, nenhuma mudança de boundary. E seria errado. O
+projeto-sede poderia ser excluído, arquivado ou movido, e a wiki de todo o ambiente iria
+junto — um acoplamento invisível entre um caso e todos os outros. A regra do §2.1 da
+arquitetura vale aqui: quem é do Workspace mora no Workspace.
+
+## 4. Contratos
+
+`KnowledgeBundle` ganha um campo, e uma invariante:
+
+```ts
+export const KnowledgeBundle = z.object({
+  bundle_id: z.string(),
+  /** Projeto dono. `null` quando a wiki é do Workspace (§4.1). */
+  project_id: z.string().nullable(),
+  /** Workspace dono. `null` quando a wiki é de um projeto. Exatamente um dos dois. */
+  workspace_id: z.string().nullable().default(null),
+  // … campos existentes inalterados
+});
+```
+
+**Invariante:** exatamente um de `project_id` / `workspace_id` é não-nulo. Não há bundle sem
+dono, e não há bundle com dois donos. É checada no registro e na carga (uma linha, no molde do
+`ensureDefaultWorkspace`).
+
+`root_relative_path` continua sendo o caminho relativo à **raiz do dono**: à raiz do projeto
+para wiki de projeto, à raiz de conhecimento do Workspace para wiki de Workspace. Isso mantém
+`knowledgeRootLabel`, a UI e as citações funcionando sem caso especial.
+
+```ts
+export interface RegisterKnowledgeBundleInput {
+  /** Exatamente um dos dois. */
+  project_id?: string;
+  workspace_id?: string;
+  root_relative_path: string;
+  name: string;
+  create_if_missing?: boolean;
+  entry_file?: string;
+}
+```
+
+Novo no `PleiadesClient`:
+
+```ts
+/** Wikis do Workspace ativo. Sem parâmetro: o ativo é estado ambiente do main (§6.2 da Fase 1). */
+listWorkspaceKnowledgeBundles(): Promise<KnowledgeBundle[]>;
+/** Lê uma página ancorada no BUNDLE, e não no projeto — serve aos dois níveis. */
+readKnowledgeFile(bundleId: string, relativePath: string): Promise<WorkspaceFileContent>;
+```
+
+`registerKnowledgeBundle` e `removeKnowledgeBundle` não mudam de assinatura.
+
+## 5. Resolução em dois níveis, e a precedência
+
+### 5.1 O que "precedência" significa aqui — e o que não significa
+
+O §13.5 previu "precedência definida quando as duas trouxerem a mesma página". Ao olhar o
+mecanismo, essa preocupação se dissolve quase inteira:
+
+**As wikis não são mescladas.** `buildOkfCatalogBlock` monta uma seção por bundle, cada uma com
+seu nome e sua raiz. Duas páginas com o mesmo título em wikis diferentes são duas linhas
+distintas do catálogo, em seções distintas — não há sobrescrita a resolver, porque não há
+espaço de nomes único onde colidir.
+
+O que existe de verdade é mais modesto, e é onde a decisão importa:
+
+1. **Ordem no prompt.** Wikis do projeto primeiro, do Workspace depois. É a mesma ordem que o
+   turno já usa para instruções (`AGENTS.md` global → do projeto): do geral para o específico,
+   com o específico mais perto da pergunta.
+2. **Orçamento.** `CATALOG_CHAR_BUDGET` corta o bloco inteiro quando estoura. Com dois níveis o
+   estouro fica mais provável, e cortar é agora uma **escolha**: as do projeto sobrevivem, as
+   do Workspace saem primeiro. Uma wiki de ambiente que suma do catálogo é uma perda de
+   contexto; uma wiki do caso que suma é uma resposta errada sobre o caso.
+
+### 5.2 Endereçamento — o ponto caro desta fase
+
+Aqui está o trabalho real, e é o que fez o §13.5 estimar "comparável à Fase 1c inteira".
+
+O `cwd` do subprocesso do Pi é a raiz do projeto. Páginas de wiki de projeto são citadas por
+caminho **relativo**, e o agente as abre com o `read` normal. Uma wiki de Workspace está fora
+desse `cwd`: o caminho relativo não resolve.
+
+**Decisão: o catálogo lista páginas de Workspace por caminho absoluto.** É o que já acontece
+com o `SKILL.md` de uma skill, então não é padrão novo — e é a única forma que funciona sem
+inventar uma ferramenta de leitura própria.
+
+Três lugares seguem esse caminho e precisam mudar junto:
+
+| Lugar | Hoje | Depois |
+|---|---|---|
+| `readKnowledgeCatalog(root, rel)` | `root` = `project.root_path` para todos | `root` por bundle: projeto ou raiz de conhecimento do Workspace |
+| Acumulador de fontes (`bundleSourcesBySession`) | um `rootPath` + raízes relativas | lista de raízes absolutas, uma por bundle |
+| `WikiReader` (`readWorkspaceFile(projectId, …)`) | ancorado no projeto | `readKnowledgeFile(bundleId, …)`, ancorado no bundle |
+
+O bloco 📚 Fontes continua mostrando caminho legível (`wiki-do-ambiente/ioc/taxonomia.md`), não
+o absoluto: o absoluto é endereço para o agente, não citação para o usuário.
+
+## 6. Salvar aprendizado — decidido
+
+**O seletor de destino lista os dois níveis, com as wikis do projeto primeiro e as do Workspace
+marcadas visualmente. O padrão continua sendo o projeto.**
+
+Escrever numa wiki de Workspace a partir de uma conversa de projeto **não** atravessa boundary:
+o projeto está dentro do Workspace, então a escrita vai do específico para o geral, dentro do
+mesmo ambiente. O §13.5 tratou isso como problema; olhando de novo, o que existe é uma decisão
+de *intenção*, não de segurança — promover um aprendizado a todo o ambiente deve ser um ato
+deliberado, nunca o caminho de menor resistência.
+
+Por isso: os dois níveis na lista, o projeto no topo e por padrão, e o evento de auditoria
+`knowledge.save` registrando o `workspace_id` quando o destino for de Workspace.
+
+## 7. Ciclo de vida
+
+| Operação | Efeito sobre as wikis de Workspace |
+|---|---|
+| **Criar** (`minimal`) | nenhuma wiki; a pasta `knowledge/` nasce vazia sob demanda |
+| **Criar** (`duplicate`) | copia as pastas e **cria registros com `bundle_id` novo** — mesma regra da Fase 1d para personas e prompts: reaproveitar id ligaria as duas cópias |
+| **Arquivar** | nada; os arquivos ficam |
+| **Excluir** | apaga registros **e** a pasta `knowledge/` do Workspace — e `inspectWorkspaceDeletion` passa a contá-las |
+| **Trocar de Workspace** | as wikis do ambiente anterior somem do turno seguinte, pelo mesmo filtro do §6 da Fase 1 |
+
+A vistoria de exclusão (§9.4 da Fase 1) ganha uma linha, e ela é **diferente das outras**: as
+pastas de projeto no disco são preservadas ("NÃO serão removidos"), mas a pasta de conhecimento
+do Workspace é gerenciada pelo app e **vai junto**. O diálogo precisa dizer isso com todas as
+letras, porque é a única coisa que a exclusão de Workspace destrói de conteúdo do usuário.
+
+## 8. Migração
+
+**Nenhuma.** Nenhum bundle existente muda de dono: todos têm `project_id` preenchido e ganham
+`workspace_id: null` pelo default do Zod. A pasta `knowledge/` de cada Workspace é criada sob
+demanda, no primeiro registro.
+
+É a fase mais barata da F19 nesse aspecto, e por um bom motivo: a Fase 1 já pagou a migração
+que importava.
+
+## 9. UI
+
+### 9.1 Onde se registra
+
+Na aba `Workspaces` (§9.4 da Fase 1), dentro do card do Workspace **ativo**. Reaproveita o
+`KnowledgeSection`, que hoje vive no `EditProjectModal` — mesmo componente, com o dono
+parametrizado.
+
+Só o ativo: bundles são resolvidos pelo Workspace ativo (§6 da Fase 1), e oferecer registro num
+ambiente que não está ativo exigiria um caminho de escrita fora do ativo que a Fase 1
+deliberadamente não tem.
+
+### 9.2 Onde aparece que existe
+
+No painel de contexto da conversa, aba `Recursos`, onde as wikis do projeto já aparecem: as do
+Workspace entram numa seção própria abaixo, com o ícone do ambiente. Um usuário que não saiba
+que a wiki do ambiente está no turno não vai confiar na resposta que ela fundamentou.
+
+## 10. Plano de implementação
+
+### Fase 2a — modelo e disco
+
+1. `workspace_id` em `KnowledgeBundle`, invariante do §4, `RegisterKnowledgeBundleInput`.
+2. `workspaceKnowledgeDir(workspaceId)` ao lado de `embeddedPiSkillsDir`.
+3. `listWorkspaceKnowledgeBundles` no store (filtrado pelo ativo) e cascata na exclusão.
+4. Duplicar copia pastas e registros com id novo.
+5. Testes no molde de `workspace-resources.test.ts`.
+
+### Fase 2b — o turno
+
+6. `activeBundles` = projeto + Workspace, com a ordem do §5.1.
+7. Catálogo por raiz de bundle; caminho absoluto para os de Workspace (§5.2).
+8. Corte por orçamento sacrificando Workspace antes de projeto.
+9. Acumulador de fontes com múltiplas raízes absolutas.
+10. Testes: página de wiki de Workspace citada no bloco 📚 a partir de conversa de projeto.
+
+### Fase 2c — leitura e escrita
+
+11. `readKnowledgeFile(bundleId, …)` e o `WikiReader` ancorado no bundle.
+12. Destino de dois níveis no "salvar aprendizado", com auditoria (§6).
+
+### Fase 2d — interface
+
+13. `KnowledgeSection` parametrizado pelo dono, na aba `Workspaces`.
+14. Seção de wikis do ambiente no painel `Recursos` (§9.2).
+15. Linha da pasta de conhecimento na vistoria de exclusão (§7).
+
+## 11. Critérios de aceite
+
+1. Registrar uma wiki no Workspace cria `~/.pleiades/workspaces/<id>/knowledge/<slug>/` com
+   sumário, e ela **não** aparece em `listKnowledgeBundles` de nenhum projeto.
+2. Um turno de projeto recebe o catálogo das duas, projeto primeiro.
+3. O agente abre uma página da wiki de Workspace e ela aparece no bloco 📚 Fontes com caminho
+   legível, não absoluto.
+4. Trocar de Workspace tira as wikis do anterior do turno seguinte.
+5. Duplicar Workspace copia as páginas, e editar a cópia não muda a origem.
+6. Excluir Workspace apaga a pasta de conhecimento, e a vistoria avisou disso antes.
+7. Uma wiki de Workspace **não** vaza para projeto de outro Workspace — o teste do §12.2 da
+   Fase 1, estendido.
+8. Salvar aprendizado num destino de Workspace registra `workspace_id` na auditoria.
+
+## 12. Questões em aberto
+
+### 12.1 Persona pode restringir wikis de Workspace?
+
+`persona.knowledge_bundle_ids` hoje restringe as wikis do projeto. Estender ao Workspace é uma
+linha em `resolvePersonaKnowledgeBundles` — mas cria um caso novo: uma persona que selecione
+só wikis de projeto passaria a **excluir** as do ambiente, o que muda o comportamento de
+personas existentes.
+
+**Proposta:** seleção explícita de persona restringe apenas o nível do projeto; as wikis
+`default_active` do Workspace entram sempre. Uma persona que precise excluir a wiki do
+ambiente é um requisito que ainda não apareceu, e inventá-lo agora custa um campo novo.
+
+### 12.2 Orçamento do catálogo com muitos níveis
+
+O corte do §5.1 é grosso: ou cabe, ou a wiki inteira sai. Com dois níveis isso vai doer mais
+cedo. O refinamento natural — cortar por página, não por wiki — é trabalho de F3, não de F19, e
+depende de ver qual dos dois estoura primeiro no uso real.
+
+---
+
+## 13. Notas de implementação — Fase 2a (2026-08-09)
+
+Entregue: modelo, disco e ciclo de vida no store. Sem turno e sem UI — o app funciona
+idêntico, e uma wiki de Workspace registrada à mão já é isolada, duplicada e destruída junto
+com o ambiente.
+
+### O que foi feito
+
+| Item do §10 | Onde |
+|---|---|
+| `workspace_id` + invariante do §4, `knowledgeBundleOwner`, `isWorkspaceKnowledgeBundle` | `contracts/src/index.ts` |
+| `workspaceKnowledgeDir()`, irmão de `embeddedPiSkillsDir` | `json-store.ts` |
+| `listWorkspaceKnowledgeBundles`, cascata de exclusão, cópia no duplicar | `json-store.ts`, mock `index.ts` |
+| `knowledge_bundles` na vistoria de exclusão | `contracts`, `json-store.ts`, mock |
+| `resolveKnowledgeOwner` — um caminho só para os dois níveis | `realBackend.ts` |
+| Árvore de conhecimento por Workspace no mock (paridade de comportamento) | `project-store/src/index.ts`, `shared/backend.ts` |
+| 9 testes | `workspace-knowledge.test.ts` |
+
+### A decisão que encolheu a fase
+
+O §13.5 da Fase 1 estimou "comparável à Fase 1c inteira", e a primeira metade dessa estimativa
+evaporou por um fato que aquela análise não considerou: **skills e ferramentas já moram em
+`~/.pleiades/workspaces/<id>/`, e o agente já lê arquivos de lá** — o `SKILL.md` entra no turno
+por `--skill <dir>`, com caminho absoluto fora da pasta do projeto.
+
+A wiki de ambiente como terceiro irmão de `skills/` e `tools/` herdou, sem código novo:
+
+- a cópia física no `duplicateWorkspace` (uma linha na tabela de diretórios);
+- a destruição no `deleteWorkspace` (o `rmSync(workspaceResourcesDir)` já levava a pasta);
+- o isolamento, que é o próprio diretório.
+
+O que sobrou de trabalho real ficou concentrado em **um** lugar: `resolveKnowledgeOwner`.
+
+### `resolveKnowledgeOwner` — por que um resolvedor em vez de `if`s
+
+O registro de uma wiki tem seis passos que não dependem do dono (normalizar o caminho, detectar
+duplicata, validar a pasta, criar esqueleto, achar o sumário, contar páginas) e **um** que
+depende: contra qual raiz o caminho relativo resolve.
+
+Espalhar `if (project) … else …` pelos seis significaria decidir o boundary em seis lugares.
+O resolvedor decide uma vez e devolve tudo o que o fluxo precisa — raiz, irmãos para a
+checagem de duplicata, e até os fragmentos de texto do erro e da auditoria ("deste projeto" /
+"deste workspace"). O corpo de `registerKnowledgeBundle` ficou com um caminho só.
+
+É a mesma disciplina do §6.1 da Fase 1: um ponto de aplicação do boundary, não seis.
+
+### Uma restrição que não estava na spec
+
+`resolveKnowledgeOwner` recusa registrar wiki em Workspace que não seja o ativo. Não é
+limitação técnica — é a mesma regra do §9.1: a Fase 1 não tem caminho de escrita fora do
+Workspace ativo, e abrir um aqui criaria o primeiro, para um ganho que ninguém pediu.
+
+### Migração: nenhuma, e foi verificado
+
+Todo bundle existente tem `project_id` preenchido e ganha `workspace_id: null` pelo default do
+Zod. O teste `preenche workspace_id nulo por default` fixa isso: um bundle no formato da Fase 1
+continua parseando e continua sendo resolvido como wiki de projeto.
+
+### Verificação
+
+- `npm run typecheck` limpo.
+- Suíte completa: 664 testes em 54 arquivos, dos quais 9 novos nesta fase.
+- O teste da allowlist de IPC (criado na Fase 1e) cobrou `listWorkspaceKnowledgeBundles`
+  antes que o app pudesse quebrar — foi a primeira vez que ele pagou o próprio custo.
+
+### Próximo
+
+Fase 2b (§10): o turno — catálogo por raiz de bundle, caminho absoluto para as páginas de
+Workspace (§5.2), corte por orçamento sacrificando o ambiente antes do caso, e o acumulador de
+fontes com múltiplas raízes. É onde está o resto do trabalho que o §13.5 previu.
