@@ -954,6 +954,17 @@ export type ImageArtifact = z.infer<typeof ImageArtifact>;
 export const DataArtifact = z.discriminatedUnion('kind', [DataTableArtifact, ChartArtifact, ImageArtifact]);
 export type DataArtifact = z.infer<typeof DataArtifact>;
 
+/**
+ * Fronteira de confiança comum para artefatos enviados por ferramentas. Extensões do Pi
+ * são código externo ao renderer e podem devolver JSON válido que não pertence ao contrato
+ * F4; nesses casos o objeto deve continuar como log da ferramenta, nunca virar gráfico por
+ * coerção de TypeScript.
+ */
+export function parseDataArtifact(value: unknown): DataArtifact | null {
+  const parsed = DataArtifact.safeParse(value);
+  return parsed.success ? parsed.data : null;
+}
+
 /* ────────────────────────────────────────────────────────────────────────────
  * Tool calls & permission gates (§14.5, RF-013)
  * ──────────────────────────────────────────────────────────────────────────── */

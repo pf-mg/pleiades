@@ -43,6 +43,7 @@ import type {
   Workspace,
   WorkspaceDeletionCheck,
 } from '@pleiades/contracts';
+import { parseDataArtifact } from '@pleiades/contracts';
 import { getClient } from './client';
 
 // 'nodo' agrega serviços, inventário de modelos e trilha de atividade em abas de uma tela só.
@@ -579,11 +580,13 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
           break;
         }
         case 'artifact': {
-          const p = e.payload as { tool_call_id: string; artifact: DataArtifact };
-          setArtifacts((m) => ({ ...m, [p.artifact.artifact_id]: p.artifact }));
+          const p = e.payload as { tool_call_id: string; artifact: unknown };
+          const artifact = parseDataArtifact(p.artifact);
+          if (!artifact) break;
+          setArtifacts((m) => ({ ...m, [artifact.artifact_id]: artifact }));
           attachToCurrent(sid, (msg) => {
-            if (!msg.artifact_ids.includes(p.artifact.artifact_id))
-              msg.artifact_ids = [...msg.artifact_ids, p.artifact.artifact_id];
+            if (!msg.artifact_ids.includes(artifact.artifact_id))
+              msg.artifact_ids = [...msg.artifact_ids, artifact.artifact_id];
           });
           break;
         }
@@ -1367,12 +1370,21 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
 function toUi(m: ChatMessage): UiMessage {
   // Artefatos (tabelas/gráficos, F4) persistidos com a mensagem voltam como artifact_ids;
   // o dicionário `artifacts` do estado é populado no carregamento (ver hydrateArtifacts).
-  return { ...m, permission_request_ids: [], artifact_ids: (m.artifacts ?? []).map((a) => a.artifact_id) };
+  const artifactIds = (m.artifacts ?? [])
+    .map(parseDataArtifact)
+    .filter((a): a is DataArtifact => a !== null)
+    .map((a) => a.artifact_id);
+  return { ...m, permission_request_ids: [], artifact_ids: [...new Set(artifactIds)] };
 }
 
 /** Extrai os artefatos persistidos de mensagens carregadas, para o dicionário do estado. */
 function collectArtifacts(msgs: ChatMessage[]): Record<string, DataArtifact> {
   const out: Record<string, DataArtifact> = {};
-  for (const m of msgs) for (const a of m.artifacts ?? []) out[a.artifact_id] = a;
+  for (const m of msgs) {
+    for (const candidate of m.artifacts ?? []) {
+      const artifact = parseDataArtifact(candidate);
+      if (artifact) out[artifact.artifact_id] = artifact;
+    }
+  }
   return out;
 }

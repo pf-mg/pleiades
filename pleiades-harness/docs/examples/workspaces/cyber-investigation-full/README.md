@@ -72,8 +72,9 @@ A face headless recebe receitas no mesmo JSON exportado pela interface. Por exem
 
 A entrada vai sempre em `input`, nunca em `args`. O formato preferido de `recipe` é um
 array JSON real. Por tolerância a clientes/modelos, a API também aceita esse array
-serializado como texto e reconhece aliases usuais como `Base64 From`, mas devolve a
-receita canônica (`From Base64`) no artefato auditável.
+serializado como texto e reconhece aliases usuais como `Base64 From`. Ela devolve ao
+agente a receita canônica (`From Base64`) e até 65.536 caracteres da saída; resultados
+maiores são marcados como truncados, sem serem confundidos com artefatos de tabela ou gráfico.
 
 A saída inclui o conteúdo transformado, a receita efetivamente aplicada, tamanhos,
 codificações, versões e `network_used: false`. Esta face é um adaptador compatível e

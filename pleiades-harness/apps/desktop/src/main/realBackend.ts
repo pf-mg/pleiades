@@ -112,6 +112,7 @@ import {
   type WorkspaceFileContent,
   effectiveToolConfig,
   missingToolConfig,
+  parseDataArtifact,
 } from '@pleiades/contracts';
 import { OllamaClient, type ChatTurn } from '@pleiades/core/ollama';
 import { OpenAiCompatClient, validateZoneDeclaration } from '@pleiades/core/openai-compat';
@@ -433,7 +434,7 @@ export function createRealBackend(): Backend {
 
   function emit(session_id: string, type: HarnessEventType, payload: unknown): void {
     if (type === 'artifact') {
-      const art = (payload as { artifact?: DataArtifact } | null)?.artifact;
+      const art = parseDataArtifact((payload as { artifact?: unknown } | null)?.artifact);
       const buf = artifactsBySession.get(session_id);
       if (art && buf) buf.push(art);
     }

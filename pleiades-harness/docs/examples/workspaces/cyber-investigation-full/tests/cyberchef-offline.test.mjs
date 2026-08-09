@@ -1,7 +1,12 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { MAX_RECIPE_STEPS, runRecipe } from '../bundle/tools/cyberchef-offline/run.mjs';
+import {
+  MAX_MODEL_OUTPUT_CHARS,
+  MAX_RECIPE_STEPS,
+  execute,
+  runRecipe,
+} from '../bundle/tools/cyberchef-offline/run.mjs';
 
 describe('cyberchef_offline headless recipe adapter', () => {
   it('decodifica Base64 no formato de receita exportado pelo CyberChef', () => {
@@ -33,6 +38,52 @@ describe('cyberchef_offline headless recipe adapter', () => {
     ));
     expect(manifest.parameters.properties.recipe.anyOf.map((schema) => schema.type))
       .toEqual(['array', 'string']);
+  });
+
+  it('entrega a saída ao Pi sem criar um pseudoartefato de dados', () => {
+    const previousEntry = process.env.CYBERCHEF_ENTRY;
+    process.env.CYBERCHEF_ENTRY = new URL(
+      '../bundle/tools/cyberchef-offline/run.mjs',
+      import.meta.url,
+    ).pathname;
+    try {
+      const envelope = execute({
+        arguments: {
+          input: 'RFNDN3tyM3N1bHRfY3liZXJjaGVmfQ==',
+          recipe: [{ op: 'From Base64' }],
+        },
+      });
+      const modelResult = JSON.parse(envelope.model_text);
+      expect(modelResult.output).toBe('DSC7{r3sult_cyberchef}');
+      expect(modelResult.output_truncated).toBe(false);
+      expect(modelResult.network_used).toBe(false);
+      expect(envelope).not.toHaveProperty('artifact');
+    } finally {
+      if (previousEntry === undefined) delete process.env.CYBERCHEF_ENTRY;
+      else process.env.CYBERCHEF_ENTRY = previousEntry;
+    }
+  });
+
+  it('limita a saída enviada ao contexto do modelo', () => {
+    const previousEntry = process.env.CYBERCHEF_ENTRY;
+    process.env.CYBERCHEF_ENTRY = new URL(
+      '../bundle/tools/cyberchef-offline/run.mjs',
+      import.meta.url,
+    ).pathname;
+    try {
+      const envelope = execute({
+        arguments: {
+          input: 'x'.repeat(MAX_MODEL_OUTPUT_CHARS + 1),
+          recipe: [{ op: 'ROT13' }],
+        },
+      });
+      const modelResult = JSON.parse(envelope.model_text);
+      expect(modelResult.output).toHaveLength(MAX_MODEL_OUTPUT_CHARS);
+      expect(modelResult.output_truncated).toBe(true);
+    } finally {
+      if (previousEntry === undefined) delete process.env.CYBERCHEF_ENTRY;
+      else process.env.CYBERCHEF_ENTRY = previousEntry;
+    }
   });
 
   it('encadeia URL Decode e Defang URL com defaults compatíveis', () => {
