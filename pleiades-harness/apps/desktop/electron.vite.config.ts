@@ -21,6 +21,7 @@ const alias = {
   '@pleiades/project-store/tool-requirements': mod('project-store', 'tool-requirements'),
   '@pleiades/project-store/system-tools': mod('project-store', 'system-tools'),
   '@pleiades/project-store/resource-bundle': mod('project-store', 'resource-bundle'),
+  '@pleiades/project-store/managed-dependencies': mod('project-store', 'managed-dependencies'),
   '@pleiades/project-store/project-bundle': mod('project-store', 'project-bundle'),
   '@pleiades/project-store/project-move': mod('project-store', 'project-move'),
   '@pleiades/contracts': pkg('contracts'),
