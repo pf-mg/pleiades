@@ -2162,6 +2162,15 @@ export const ResourceBundleItemType = z.enum([
   'prompt_template',
   'skill_package',
   'tool_package',
+  /**
+   * Wiki OKF distribuída junto do pacote (F19 Fase 3). Conhecimento — normativos,
+   * procedimentos, taxonomias — viaja com as capacidades que o consomem, em vez de
+   * exigir uma segunda instalação manual.
+   *
+   * **Sempre instala no nível do Workspace**, nunca do projeto: o pacote já é importado
+   * por ambiente, e conhecimento de pacote vale para todos os casos, não para um.
+   */
+  'knowledge_bundle',
 ]);
 export type ResourceBundleItemType = z.infer<typeof ResourceBundleItemType>;
 
@@ -2242,6 +2251,19 @@ export const ResourceBundleManifestItem = z.object({
   name: z.string(),
   /** Apenas skill_package/tool_package. */
   version: z.string().optional(),
+  /**
+   * Apenas `knowledge_bundle`: nome do sumário OKF na raiz da wiki, para o registro não
+   * precisar redetectá-lo. Ausente = detectar entre `OKF_ENTRY_CANDIDATES`.
+   */
+  entry_file: z.string().optional(),
+  /** Apenas `knowledge_bundle`: nº de páginas, exibido no preview antes de importar. */
+  doc_count: z.number().int().nonnegative().optional(),
+  /**
+   * Apenas `knowledge_bundle`: pasta dentro de `knowledge/` no bundle, e nome desejado da
+   * pasta no destino. Skill/ferramenta derivam isso do id (`sk_<pasta>`/`tool_<pasta>`);
+   * uma wiki tem id gerado (`kb_…`), sem relação com a pasta, então ele vai explícito.
+   */
+  dir_name: z.string().optional(),
   content_hash: z.string(),
 });
 export type ResourceBundleManifestItem = z.infer<typeof ResourceBundleManifestItem>;
@@ -2262,6 +2284,8 @@ export const ResourceBundleSelection = z.object({
   template_ids: z.array(z.string()).default([]),
   skill_package_ids: z.array(z.string()).default([]),
   tool_package_ids: z.array(z.string()).default([]),
+  /** Wikis do Workspace ativo (F19 Fase 3). Wikis de projeto não são exportáveis aqui. */
+  knowledge_bundle_ids: z.array(z.string()).default([]),
 });
 export type ResourceBundleSelection = z.infer<typeof ResourceBundleSelection>;
 
@@ -2326,6 +2350,7 @@ export const RESOURCE_BUNDLE_TYPE_LABEL: Record<ResourceBundleItemType, string> 
   prompt_template: 'Prompt',
   skill_package: 'Skill',
   tool_package: 'Ferramenta',
+  knowledge_bundle: 'Wiki do ambiente',
 };
 
 /* ────────────────────────────────────────────────────────────────────────────
@@ -2534,7 +2559,8 @@ export function resourceBundleSelectionSize(selection: ResourceBundleSelection):
     selection.persona_ids.length +
     selection.template_ids.length +
     selection.skill_package_ids.length +
-    selection.tool_package_ids.length
+    selection.tool_package_ids.length +
+    selection.knowledge_bundle_ids.length
   );
 }
 
@@ -2546,12 +2572,21 @@ export interface ResourceBundleDependencyResolution {
   project_knowledge_ids: string[];
 }
 
-/** Inclui automaticamente skills e ferramentas exigidas pelas personas selecionadas. */
+/**
+ * Inclui automaticamente skills e ferramentas exigidas pelas personas selecionadas.
+ *
+ * `workspaceKnowledgeIds` (F19 Fase 3) separa as duas naturezas de wiki que uma persona pode
+ * referenciar: as **do ambiente** entram no pacote junto, como qualquer outra dependência; as
+ * **de projeto** continuam bloqueando o export, porque só o pacote de projeto preserva os
+ * vínculos com o caso. Sem essa lista, toda wiki referenciada seria lida como de projeto e um
+ * assistente perfeitamente exportável seria recusado.
+ */
 export function resolveResourceBundleDependencies(
   selection: ResourceBundleSelection,
   personas: Persona[],
   availableSkillIds: string[],
   availableToolIds: string[],
+  workspaceKnowledgeIds: string[] = [],
 ): ResourceBundleDependencyResolution {
   const selectedPersonas = personas.filter((persona) => selection.persona_ids.includes(persona.persona_id));
   const availableSkills = new Set(availableSkillIds);
@@ -2560,6 +2595,8 @@ export function resolveResourceBundleDependencies(
   const toolIds = new Set(selection.tool_package_ids);
   const missing = new Set<string>();
   const knowledge = new Set<string>();
+  const workspaceWikis = new Set(workspaceKnowledgeIds);
+  const wikiIds = new Set(selection.knowledge_bundle_ids);
   for (const persona of selectedPersonas) {
     for (const id of persona.enabled_skill_ids) {
       if (availableSkills.has(id)) skillIds.add(id);
@@ -2569,13 +2606,17 @@ export function resolveResourceBundleDependencies(
       if (availableTools.has(id)) toolIds.add(id);
       else if (!(SYSTEM_TOOL_IDS as readonly string[]).includes(id)) missing.add(id);
     }
-    for (const id of persona.knowledge_bundle_ids) knowledge.add(id);
+    for (const id of persona.knowledge_bundle_ids) {
+      if (workspaceWikis.has(id)) wikiIds.add(id);
+      else knowledge.add(id);
+    }
   }
   return {
     selection: {
       ...selection,
       skill_package_ids: [...skillIds],
       tool_package_ids: [...toolIds],
+      knowledge_bundle_ids: [...wikiIds],
     },
     missing_package_ids: [...missing],
     project_knowledge_ids: [...knowledge],

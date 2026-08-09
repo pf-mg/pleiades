@@ -377,7 +377,7 @@ const SKILLS_TAB_DESC: Record<SkillsTab, string> = {
   ferramentas:
     'Ferramentas com manifesto tool.json (function calling gerenciado pelo harness), isoladas em ~/.pleiades/pi-home/agent/tools. Quem executa é o harness, com permissões, logs e validações.',
   pacotes:
-    'Um pacote de recursos leva um conjunto coerente — assistente, prompts, skills e ferramentas — de uma máquina para outra em um único arquivo. Nada aqui altera as skills e ferramentas já instaladas até você concluir uma importação.',
+    'Um pacote de recursos leva um conjunto coerente — assistente, prompts, skills, ferramentas e as wikis do ambiente — de uma máquina para outra em um único arquivo. Nada aqui altera as skills e ferramentas já instaladas até você concluir uma importação.',
   workspaces: WORKSPACES_TAB_DESC,
 };
 
@@ -509,8 +509,8 @@ function BundleTab({ onExport, onImport }: { onExport: () => void; onImport: () 
               Exportar pacote
             </h3>
             <p style={{ margin: 0, color: 'var(--muted)', fontSize: 13, maxWidth: '60ch' }}>
-              Escolha o assistente, os prompts, as skills e as ferramentas que devem viajar juntos e gere
-              um único arquivo. Nada é removido daqui.
+              Escolha o assistente, os prompts, as skills, as ferramentas e as wikis do ambiente que
+              devem viajar juntos e gere um único arquivo. Nada é removido daqui.
             </p>
           </div>
           <button className="btn ghost" onClick={onExport} style={{ flexShrink: 0 }}>

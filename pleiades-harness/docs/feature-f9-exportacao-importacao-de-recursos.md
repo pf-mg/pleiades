@@ -114,15 +114,28 @@ meu-kit/
 ├── prompt_templates.json    # PromptTemplateExport (itens selecionados)
 ├── skills/
 │   └── <skill_package_id>/  # cópia integral do install_path (mesmo formato aceito por SkillInstallSource kind='folder')
-└── tools/
-    └── <tool_package_id>/   # idem, formato aceito por installToolPackage
+├── tools/
+│   └── <tool_package_id>/   # idem, formato aceito por installToolPackage
+└── knowledge/
+    └── <pasta>/             # wiki OKF do Workspace (F19 Fase 3) — sumário na raiz
 ```
 
 Ao selecionar uma persona, o export inclui automaticamente as skills e ferramentas que ela
-referencia. Dependência ausente na origem bloqueia o export com erro acionável. Bases OKF são
-conteúdo de projeto: persona com `knowledge_bundle_ids` deve viajar por **Exportar projeto**, que
-leva os registros e, no modo completo, os arquivos. O JSON simples de personas fica restrito a
-personas sem dependências. Bundles antigos ainda podem trazer referências pendentes; o import
+referencia. Dependência ausente na origem bloqueia o export com erro acionável. O JSON simples de
+personas fica restrito a personas sem dependências.
+
+**Wikis.** Desde a F19 Fase 3 o pacote também leva wikis OKF **do Workspace** — conhecimento que
+vale para todos os casos do ambiente (normativos, procedimentos, taxonomias) e que deve chegar
+junto das capacidades que o consomem. O item de manifesto traz `dir_name`, `entry_file` e
+`doc_count`: o id de uma wiki é gerado na máquina de origem e não diz nada sobre a pasta, e o
+preview precisa mostrar quantas páginas entram antes de qualquer arquivo ser copiado. A instalação
+copia a pasta para a raiz de conhecimento do Workspace ativo e registra pelo mesmo caminho de
+`registerKnowledgeBundle` — mesma validação de sumário OKF, mesma contagem, mesma auditoria.
+O sumário passa pelo gate de prompt injection (§7), pela mesma razão que o manifesto de uma skill:
+é texto de terceiro que alcança o modelo.
+
+Bases OKF **de projeto** continuam fora: persona com `knowledge_bundle_ids` de projeto deve viajar
+por **Exportar projeto**, que leva os registros e, no modo completo, os arquivos. Bundles antigos ainda podem trazer referências pendentes; o import
 preserva e mostra o aviso para correção manual.
 
 ## 4. API do cliente (`PleiadesClient`)
@@ -139,6 +152,7 @@ exportResourceBundle(
     template_ids: string[];
     skill_package_ids: string[];
     tool_package_ids: string[];
+    knowledge_bundle_ids: string[];   // wikis do Workspace ativo (F19 Fase 3)
   },
   destPath: string,
   label?: string,

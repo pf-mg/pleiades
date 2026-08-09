@@ -6,6 +6,7 @@ const EMPTY: ResourceBundleSelection = {
   template_ids: [],
   skill_package_ids: [],
   tool_package_ids: [],
+  knowledge_bundle_ids: [],
 };
 
 function persona() {
@@ -33,6 +34,24 @@ describe('resolveResourceBundleDependencies', () => {
     expect(result.selection.tool_package_ids).toEqual(['tool_1']);
     expect(result.project_knowledge_ids).toEqual(['kb_1']);
     expect(result.missing_package_ids).toEqual([]);
+  });
+
+  it('leva a wiki do ambiente junto e só bloqueia as de projeto', () => {
+    // A persona referencia duas wikis: uma do ambiente (viaja no pacote) e uma do caso
+    // (só viaja no pacote de projeto). Tratar as duas igual recusaria um export legítimo.
+    const p = Persona.parse({
+      ...persona(),
+      knowledge_bundle_ids: ['kb_ambiente', 'kb_do_caso'],
+    });
+    const result = resolveResourceBundleDependencies(
+      { ...EMPTY, persona_ids: ['psn_1'] },
+      [p],
+      ['sk_1'],
+      ['tool_1'],
+      ['kb_ambiente'],
+    );
+    expect(result.selection.knowledge_bundle_ids).toEqual(['kb_ambiente']);
+    expect(result.project_knowledge_ids).toEqual(['kb_do_caso']);
   });
 
   it('reporta dependências ausentes na máquina de origem', () => {

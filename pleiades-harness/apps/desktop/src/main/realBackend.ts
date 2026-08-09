@@ -7,7 +7,7 @@
  * via the same HarnessEvent contract (see piHarness.ts). The mock backend remains for
  * `preview:web` browser design review.
  */
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import {
   basename,
@@ -123,6 +123,7 @@ import {
   PackageRejected,
   dataDir,
   hashPackageDir,
+  sanitizeSkillDirName,
   workspaceKnowledgeDir,
 } from '@pleiades/project-store/json-store';
 import {
@@ -165,7 +166,9 @@ import {
   readBundleManifest,
   writeResourceBundle,
   type BundleExportInput,
+  type BundleKnowledgeSource,
   type BundlePackageSource,
+  type BundleResourceStore,
 } from '@pleiades/project-store/resource-bundle';
 import {
   DEFAULT_ANALYSIS_ROW_LIMIT,
@@ -212,7 +215,7 @@ import { closeGovernedApplet, openGovernedApplet, setAppletAudit, setAppletInfer
 import { notifyRoutine, shouldNotifyRun } from './routineNotifications';
 import { isBatchRunBlocked, runWithConcurrency } from './batchPool';
 import { setDeepLinkAudit } from './deepLink';
-import { scanPackageManifest } from './packageScan';
+import { scanKnowledgeBundle, scanPackageManifest } from './packageScan';
 import { ServerConnector } from './serverConnector';
 import { pingHealth } from '@pleiades/core/server';
 import { readGlobalInstructions, writeGlobalInstructions, readProjectInstructions, writeProjectInstructions } from './instructions';
@@ -383,6 +386,67 @@ export function createRealBackend(): Backend {
       possessive: 'deste projeto',
       where: `no projeto "${project.name}"`,
     };
+  }
+
+  /**
+   * Registro de wiki, síncrono. Extraído do método da API para que a importação de
+   * pacote (F19 Fase 3) registre pelo MESMO caminho — mesma validação de sumário OKF,
+   * mesma contagem de páginas, mesma auditoria. Um segundo caminho de registro seria
+   * um segundo lugar onde uma wiki inválida poderia entrar.
+   */
+  function registerKnowledgeBundleSync(input: RegisterKnowledgeBundleInput): KnowledgeBundle {
+    /**
+     * Os dois níveis compartilham TODO o resto do registro — validação de sumário,
+     * esqueleto, contagem de páginas. A única diferença é a raiz contra a qual o caminho
+     * relativo resolve, então ela é resolvida aqui, uma vez, e o resto segue igual.
+     */
+    const owner = resolveKnowledgeOwner(input);
+    // rel vazio = a raiz do dono inteira como wiki (vault Obsidian aberto como projeto).
+    const rel = normalizeRelativeFolder(input.root_relative_path);
+    const label = knowledgeRootLabel(rel);
+    if (owner.siblings.some((b) => b.root_relative_path === rel)) {
+      throw new Error(`A pasta "${label}" já está registrada como wiki ${owner.possessive}.`);
+    }
+    // Validação mínima síncrona (D6): dentro da raiz do dono + sumário presente na raiz.
+    let createdSkeleton = false;
+    let info = inspectKnowledgeDir(owner.root, rel, input.entry_file);
+    // create_if_missing cobre os dois "faltando": a pasta e o sumário. Registrar a raiz
+    // de um projeto sem sumário cai no segundo caso — a pasta sempre existe.
+    const missingDir = !info.ok && info.reason === `Pasta não encontrada no projeto: ${rel}`;
+    if (input.create_if_missing && (missingDir || (info.ok && !info.entry_file))) {
+      createKnowledgeSkeleton(owner.root, rel, input.name, input.entry_file);
+      createdSkeleton = true;
+      info = inspectKnowledgeDir(owner.root, rel, input.entry_file);
+    }
+    if (!info.ok) throw new Error(info.reason ?? 'Pasta inválida.');
+    if (!info.entry_file) {
+      throw new Error(
+        input.entry_file?.trim()
+          ? `Não encontrei "${input.entry_file.trim()}" em ${label}. Confira o nome do arquivo de sumário.`
+          : `A pasta "${label}" não tem um sumário na raiz (${OKF_ENTRY_CANDIDATES.join(', ')}). ` +
+            'O padrão OKF navega a wiki a partir de um sumário — crie o arquivo listando as páginas, ou informe o nome do sumário existente.',
+      );
+    }
+    const resolvedRoot = resolveRoot(owner.root);
+    const bundle = KnowledgeBundle.parse({
+      bundle_id: uid('kb'),
+      project_id: owner.project_id,
+      workspace_id: owner.workspace_id,
+      name: input.name.trim() || rel.split('/').pop() || owner.name,
+      root_path: rel ? `${resolvedRoot}/${rel}` : resolvedRoot,
+      root_relative_path: rel,
+      entry_file: info.entry_file,
+      doc_count: info.doc_count,
+      registered_at: new Date().toISOString(),
+    });
+    store.addKnowledgeBundle(bundle);
+    store.pushAudit(
+      'knowledge.register',
+      `Wiki "${bundle.name}" ${createdSkeleton ? 'criada e registrada' : 'registrada'} em ${label} ${owner.where} (${bundle.doc_count} página(s), sumário ${bundle.entry_file})`,
+      'notice',
+      { project_id: owner.project_id },
+    );
+    return bundle;
   }
 
   /**
@@ -1971,6 +2035,125 @@ export function createRealBackend(): Backend {
     });
   }
 
+  /**
+   * F19 Fase 3 — mesmo gate do manifesto de pacote, aplicado ao sumário de uma wiki que
+   * chega por pacote. O sumário é lido pelo agente para navegar a wiki, ou seja, é texto de
+   * terceiro que alcança o modelo sem o usuário ter aberto nada. Bloquear aqui desfaz a
+   * instalação daquela wiki (o `validate` do importador roda antes de efetivar).
+   */
+  function gateKnowledgeBundle(dir: string, entryFile: string | undefined, label: string): void {
+    const mode = loadSettings().promptInjectionMode ?? DEFAULT_PROMPT_INJECTION_MODE;
+    const scan = scanKnowledgeBundle(dir, entryFile, label, mode);
+    if (!scan) return;
+    if (scan.blocked) {
+      store.pushAudit(
+        'prompt_injection.block',
+        `Wiki recusada na importação — prompt injection no sumário de "${label}" (risco ${scan.risk}: ${summarizeFindings(scan)})`,
+        'warning',
+      );
+      throw new PackageRejected(
+        `Wiki recusada: o sumário contém instruções típicas de prompt injection ` +
+          `(risco ${scan.risk}). Achados: ${summarizeFindings(scan)}. ` +
+          'O sumário chega ao modelo quando a wiki entra no turno, então ela não foi instalada. ' +
+          'Revise a origem; para instalar mesmo assim, ajuste a checagem em Configurações.',
+      );
+    }
+    if (scan.risk === 'medium' || scan.risk === 'high') {
+      store.pushAudit(
+        'prompt_injection.warn',
+        `Wiki instalada com aviso — sumário de "${label}" (risco ${scan.risk}: ${summarizeFindings(scan)})`,
+        'warning',
+      );
+    }
+  }
+
+  /** Pasta de conhecimento do Workspace ativo — raiz de toda wiki de ambiente. */
+  function activeKnowledgeRoot(): string {
+    return workspaceKnowledgeDir(store.activeWorkspaceId(), dataDir());
+  }
+
+  /**
+   * `store` acrescido das operações de wiki que o import de pacote precisa (F19 Fase 3).
+   *
+   * A cópia dos arquivos é feita aqui porque a raiz de conhecimento do Workspace é
+   * conhecida do backend, não do `JsonStore`; o **registro** delega a
+   * `registerKnowledgeBundleSync`, para não existir um segundo caminho de validação OKF.
+   */
+  function bundleStore(): BundleResourceStore {
+    return {
+      // Delegação explícita, e não herança/spread: os métodos do `JsonStore` escrevem em
+      // `this.state`, então um objeto que apenas os herda passaria a ter estado próprio e
+      // as gravações não chegariam ao store real.
+      listPersonas: () => store.listPersonas(),
+      listPromptTemplates: () => store.listPromptTemplates(),
+      listSkillPackages: () => store.listSkillPackages(),
+      listToolPackages: () => store.listToolPackages(),
+      savePersona: (input) => store.savePersona(input),
+      savePromptTemplate: (input) => store.savePromptTemplate(input),
+      skillDirNames: () => store.skillDirNames(),
+      toolDirNames: () => store.toolDirNames(),
+      installSkillPackageFromDir: (srcDir, destName, options) =>
+        store.installSkillPackageFromDir(srcDir, destName, options),
+      installToolPackageFromDir: (srcDir, destName, options) =>
+        store.installToolPackageFromDir(srcDir, destName, options),
+
+      listWorkspaceKnowledge: () =>
+        store.listWorkspaceKnowledgeBundles().map((b) => ({
+          bundle_id: b.bundle_id,
+          name: b.name,
+          root_path: b.root_path,
+        })),
+
+      knowledgeDirNames: () => {
+        try {
+          return readdirSync(activeKnowledgeRoot(), { withFileTypes: true })
+            .filter((e) => e.isDirectory())
+            .map((e) => e.name);
+        } catch {
+          return [];
+        }
+      },
+
+      installWorkspaceKnowledgeFromDir: (srcDir, destName, options) => {
+        const safe = sanitizeSkillDirName(destName);
+        const root = activeKnowledgeRoot();
+        const dest = joinPath(root, safe);
+        // Uma wiki já registrada nesta pasta precisa sair do registro antes: o registro
+        // recusa duas wikis no mesmo caminho relativo, e sobrescrever os arquivos deixando
+        // o registro velho apontando para eles seria registrar conteúdo que ninguém revisou.
+        const existing = store
+          .listWorkspaceKnowledgeBundles()
+          .find((b) => b.root_relative_path === safe);
+        if (existsSync(dest)) {
+          if (!options.overwrite) throw new Error(`Já existe uma wiki na pasta "${safe}".`);
+          rmSync(dest, { recursive: true, force: true });
+        }
+        mkdirSync(root, { recursive: true });
+        cpSync(srcDir, dest, { recursive: true });
+        try {
+          options.validate?.(dest);
+        } catch (err) {
+          rmSync(dest, { recursive: true, force: true });
+          throw err;
+        }
+        if (existing) store.removeKnowledgeBundle(existing.bundle_id);
+        try {
+          return registerKnowledgeBundleSync({
+            workspace_id: store.activeWorkspaceId(),
+            root_relative_path: safe,
+            name: options.name,
+            entry_file: options.entry_file,
+          });
+        } catch (err) {
+          // Registro recusado (sem sumário OKF, por exemplo) não deixa pasta órfã na raiz
+          // de conhecimento — ela apareceria no catálogo do ambiente sem nunca ter entrado.
+          rmSync(dest, { recursive: true, force: true });
+          throw err;
+        }
+      },
+    };
+  }
+
   const backend: Backend = {
     async getSystemStatus(): Promise<SystemStatus> {
       void ensureServer();
@@ -2760,11 +2943,13 @@ export function createRealBackend(): Backend {
       const allPersonas = store.listPersonas();
       const allSkills = store.listSkillPackages();
       const allTools = store.listToolPackages();
+      const workspaceKnowledge = store.listWorkspaceKnowledgeBundles();
       const dependencies = resolveResourceBundleDependencies(
         selection,
         allPersonas,
         allSkills.map((skill) => skill.skill_package_id),
         allTools.map((tool) => tool.tool_package_id),
+        workspaceKnowledge.map((bundle) => bundle.bundle_id),
       );
       if (dependencies.missing_package_ids.length > 0) {
         throw new Error(`Não é possível exportar: dependências ausentes na origem (${dependencies.missing_package_ids.join(', ')}).`);
@@ -2796,15 +2981,31 @@ export function createRealBackend(): Backend {
         })),
         'Ferramenta',
       );
+      // Wikis: só as do Workspace ativo (F19 Fase 3). Uma wiki de projeto viaja no pacote
+      // de projeto (F17), onde os vínculos com o caso são preservados.
+      const knowledge: BundleKnowledgeSource[] = selection.knowledge_bundle_ids.map((id) => {
+        const bundle = workspaceKnowledge.find((b) => b.bundle_id === id);
+        if (!bundle) throw new Error(`Wiki do ambiente não encontrada para exportação: ${id}`);
+        return {
+          id: bundle.bundle_id,
+          name: bundle.name,
+          dir: bundle.root_path,
+          dir_name: bundle.root_relative_path || basename(bundle.root_path),
+          entry_file: bundle.entry_file,
+          doc_count: bundle.doc_count,
+          content_hash: hashPackageDir(bundle.root_path),
+        };
+      });
 
       const result = writeResourceBundle(
-        { personas, templates, skills, tools, label: label?.trim() ?? '', now: new Date().toISOString() },
+        { personas, templates, skills, tools, knowledge, label: label?.trim() ?? '', now: new Date().toISOString() },
         destPath,
       );
       store.pushAudit(
         'bundle.export',
         `Pacote de recursos exportado para ${destPath} — ${result.manifest.items.length} item(ns): ` +
-          `${personas.length} assistente(s), ${templates.length} prompt(s), ${skills.length} skill(s), ${tools.length} ferramenta(s)`,
+          `${personas.length} assistente(s), ${templates.length} prompt(s), ${skills.length} skill(s), ` +
+          `${tools.length} ferramenta(s), ${knowledge.length} wiki(s) do ambiente`,
         'notice',
       );
       return result;
@@ -2816,7 +3017,7 @@ export function createRealBackend(): Backend {
         const manifest = readBundleManifest(opened.root);
         return {
           manifest,
-          conflicts: computeBundleConflicts(manifest, localResourceIndex(store)),
+          conflicts: computeBundleConflicts(manifest, localResourceIndex(bundleStore())),
           pack: managedDependencies.preview(opened.root),
         };
       } finally {
@@ -2942,7 +3143,7 @@ export function createRealBackend(): Backend {
         let resourceConflicts: ResourceBundleConflict[] = [];
         if (data.resourcesDir) {
           const manifest = readBundleManifest(data.resourcesDir);
-          resourceConflicts = computeBundleConflicts(manifest, localResourceIndex(store));
+          resourceConflicts = computeBundleConflicts(manifest, localResourceIndex(bundleStore()));
         }
         return {
           manifest: data.manifest,
@@ -2980,12 +3181,13 @@ export function createRealBackend(): Backend {
         if (data.resourcesDir) {
           const manifest = readBundleManifest(data.resourcesDir);
           const res = importBundleItems(
-            store,
+            bundleStore(),
             data.resourcesDir,
             manifest,
             input.resource_resolutions ?? {},
             (dir, label, type) => {
-              gatePackageManifest(dir, label, type === 'skill_package' ? 'Skill' : 'Ferramenta');
+              if (type === 'knowledge_bundle') gateKnowledgeBundle(dir, undefined, label);
+              else gatePackageManifest(dir, label, type === 'skill_package' ? 'Skill' : 'Ferramenta');
             },
           );
           importedResources = res.imported;
@@ -3046,7 +3248,13 @@ export function createRealBackend(): Backend {
         );
         // Cada skill/ferramenta do bundle passa pela mesma checagem de manifesto da
         // instalação avulsa — receber num arquivo não abranda o gate (F9 §7).
-        const result = importBundleItems(store, opened.root, manifest, resolutions, (dir, label, type) => {
+        const result = importBundleItems(bundleStore(), opened.root, manifest, resolutions, (dir, label, type) => {
+          // Wiki entra pelo gate do sumário; skill/ferramenta, pelo gate do manifesto.
+          if (type === 'knowledge_bundle') {
+            const entry = manifest.items.find((i) => i.type === 'knowledge_bundle' && i.name === label)?.entry_file;
+            gateKnowledgeBundle(dir, entry, label);
+            return;
+          }
           gatePackageManifest(dir, label, type === 'skill_package' ? 'Skill' : 'Ferramenta');
         });
         result.managed_dependencies = installedDependencies;
@@ -3246,58 +3454,7 @@ export function createRealBackend(): Backend {
       return readMention(project.root_path, relativePath);
     },
     async registerKnowledgeBundle(input: RegisterKnowledgeBundleInput): Promise<KnowledgeBundle> {
-      /**
-       * Os dois níveis compartilham TODO o resto do registro — validação de sumário,
-       * esqueleto, contagem de páginas. A única diferença é a raiz contra a qual o caminho
-       * relativo resolve, então ela é resolvida aqui, uma vez, e o resto segue igual.
-       */
-      const owner = resolveKnowledgeOwner(input);
-      // rel vazio = a raiz do dono inteira como wiki (vault Obsidian aberto como projeto).
-      const rel = normalizeRelativeFolder(input.root_relative_path);
-      const label = knowledgeRootLabel(rel);
-      if (owner.siblings.some((b) => b.root_relative_path === rel)) {
-        throw new Error(`A pasta "${label}" já está registrada como wiki ${owner.possessive}.`);
-      }
-      // Validação mínima síncrona (D6): dentro da raiz do dono + sumário presente na raiz.
-      let createdSkeleton = false;
-      let info = inspectKnowledgeDir(owner.root, rel, input.entry_file);
-      // create_if_missing cobre os dois "faltando": a pasta e o sumário. Registrar a raiz
-      // de um projeto sem sumário cai no segundo caso — a pasta sempre existe.
-      const missingDir = !info.ok && info.reason === `Pasta não encontrada no projeto: ${rel}`;
-      if (input.create_if_missing && (missingDir || (info.ok && !info.entry_file))) {
-        createKnowledgeSkeleton(owner.root, rel, input.name, input.entry_file);
-        createdSkeleton = true;
-        info = inspectKnowledgeDir(owner.root, rel, input.entry_file);
-      }
-      if (!info.ok) throw new Error(info.reason ?? 'Pasta inválida.');
-      if (!info.entry_file) {
-        throw new Error(
-          input.entry_file?.trim()
-            ? `Não encontrei "${input.entry_file.trim()}" em ${label}. Confira o nome do arquivo de sumário.`
-            : `A pasta "${label}" não tem um sumário na raiz (${OKF_ENTRY_CANDIDATES.join(', ')}). ` +
-              'O padrão OKF navega a wiki a partir de um sumário — crie o arquivo listando as páginas, ou informe o nome do sumário existente.',
-        );
-      }
-      const resolvedRoot = resolveRoot(owner.root);
-      const bundle = KnowledgeBundle.parse({
-        bundle_id: uid('kb'),
-        project_id: owner.project_id,
-        workspace_id: owner.workspace_id,
-        name: input.name.trim() || rel.split('/').pop() || owner.name,
-        root_path: rel ? `${resolvedRoot}/${rel}` : resolvedRoot,
-        root_relative_path: rel,
-        entry_file: info.entry_file,
-        doc_count: info.doc_count,
-        registered_at: new Date().toISOString(),
-      });
-      store.addKnowledgeBundle(bundle);
-      store.pushAudit(
-        'knowledge.register',
-        `Wiki "${bundle.name}" ${createdSkeleton ? 'criada e registrada' : 'registrada'} em ${label} ${owner.where} (${bundle.doc_count} página(s), sumário ${bundle.entry_file})`,
-        'notice',
-        { project_id: owner.project_id },
-      );
-      return bundle;
+      return registerKnowledgeBundleSync(input);
     },
     async removeKnowledgeBundle(bundleId: string): Promise<void> {
       const bundle = store.getKnowledgeBundle(bundleId);

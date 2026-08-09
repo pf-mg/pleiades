@@ -13,12 +13,14 @@ import {
 } from '@pleiades/contracts';
 import {
   computeBundleConflicts,
+  importBundleItem,
   nextAvailableDirName,
   openResourceBundle,
   packageDirNameFromId,
   readBundleManifest,
   writeResourceBundle,
   type BundleExportInput,
+  type BundleResourceStore,
   type LocalResourceIndex,
 } from './resource-bundle';
 
@@ -212,6 +214,7 @@ describe('computeBundleConflicts', () => {
     prompt_template: [],
     skill_package: [],
     tool_package: [],
+    knowledge_bundle: [],
   });
 
   it('marca "none" quando nada bate', () => {
@@ -282,5 +285,197 @@ describe('helpers de pasta', () => {
     const taken = new Set(['kit', 'kit-2']);
     expect(nextAvailableDirName('kit', (n) => taken.has(n))).toBe('kit-3');
     expect(nextAvailableDirName('livre', (n) => taken.has(n))).toBe('livre');
+  });
+});
+
+/* ── F19 Fase 3 — wiki do Workspace dentro do pacote ─────────────────────────
+ * O conhecimento (normativos, procedimentos, glossários) viaja junto das
+ * capacidades que o consomem, em vez de exigir uma segunda instalação manual.
+ */
+
+function wikiDir(name: string): string {
+  return makePackageDir(name, {
+    'index.md': '# Sumário\n\n- [[procedimentos/triagem]]\n',
+    'procedimentos/triagem.md': '# Triagem\n',
+  });
+}
+
+describe('wiki do ambiente no pacote', () => {
+  it('grava a wiki em knowledge/<pasta> e a descreve no manifesto', () => {
+    const dir = wikiDir('ctf-operacional');
+    const dest = join(tempDir(), 'kit');
+
+    const result = writeResourceBundle(
+      exportInput({
+        knowledge: [
+          {
+            id: 'kb_1',
+            name: 'Operações Cyber — CTF',
+            dir,
+            entry_file: 'index.md',
+            doc_count: 2,
+            content_hash: 'hk',
+          },
+        ],
+      }),
+      dest,
+    );
+
+    const item = result.manifest.items[0]!;
+    expect(item.type).toBe('knowledge_bundle');
+    // O preview mostra páginas e sumário antes de qualquer arquivo ser copiado.
+    expect(item.doc_count).toBe(2);
+    expect(item.entry_file).toBe('index.md');
+    expect(item.dir_name).toBe('ctf-operacional');
+    expect(readFileSync(join(dest, 'knowledge/ctf-operacional/procedimentos/triagem.md'), 'utf8')).toContain('Triagem');
+  });
+
+  it('localiza a pasta pelo dir_name, e não pelo id gerado na origem', () => {
+    // O id de uma wiki (`kb_…`) é local à máquina que exportou: derivar a pasta dele,
+    // como se faz com `sk_`/`tool_`, apontaria para lugar nenhum no destino.
+    expect(
+      packageDirNameFromId({
+        type: 'knowledge_bundle',
+        id: 'kb_9f3a',
+        name: 'Operações Cyber',
+        content_hash: 'h',
+        dir_name: 'ctf-operacional',
+      }),
+    ).toBe('ctf-operacional');
+    expect(() =>
+      packageDirNameFromId({ type: 'knowledge_bundle', id: 'kb_9f3a', name: 'x', content_hash: 'h' }),
+    ).toThrow(/dir_name/);
+  });
+
+  it('sobrevive ao round-trip pelo zip', () => {
+    const dir = wikiDir('normativos');
+    const dest = join(tempDir(), 'kit.zip');
+    writeResourceBundle(
+      exportInput({
+        knowledge: [
+          { id: 'kb_2', name: 'Normativos', dir, entry_file: 'index.md', doc_count: 2, content_hash: 'hk' },
+        ],
+      }),
+      dest,
+    );
+
+    const opened = openResourceBundle(dest);
+    try {
+      const manifest = readBundleManifest(opened.root);
+      expect(manifest.items[0]!.dir_name).toBe('normativos');
+      expect(readFileSync(join(opened.root, 'knowledge/normativos/index.md'), 'utf8')).toContain('Sumário');
+    } finally {
+      opened.cleanup();
+    }
+  });
+});
+
+describe('importar a wiki do pacote', () => {
+  /** Store mínimo: só o que a instalação de wiki toca. */
+  function storeWithKnowledge(taken: string[] = []): {
+    store: BundleResourceStore;
+    calls: { srcDir: string; destName: string; name: string; entry_file?: string; overwrite?: boolean }[];
+  } {
+    const calls: { srcDir: string; destName: string; name: string; entry_file?: string; overwrite?: boolean }[] = [];
+    const store = {
+      listPersonas: () => [],
+      listPromptTemplates: () => [],
+      listSkillPackages: () => [],
+      listToolPackages: () => [],
+      savePersona: () => {
+        throw new Error('não usado');
+      },
+      savePromptTemplate: () => {
+        throw new Error('não usado');
+      },
+      skillDirNames: () => [],
+      toolDirNames: () => [],
+      installSkillPackageFromDir: () => undefined,
+      installToolPackageFromDir: () => undefined,
+      listWorkspaceKnowledge: () => [],
+      knowledgeDirNames: () => taken,
+      installWorkspaceKnowledgeFromDir: (
+        srcDir: string,
+        destName: string,
+        options: { name: string; entry_file?: string; overwrite?: boolean; validate?: (dir: string) => void },
+      ) => {
+        // O validador roda com a pasta materializada e ANTES de efetivar — é assim que o
+        // store real se comporta, e é o que o gate de prompt injection depende.
+        options.validate?.(srcDir);
+        calls.push({ srcDir, destName, name: options.name, entry_file: options.entry_file, overwrite: options.overwrite });
+        return undefined;
+      },
+    } satisfies BundleResourceStore;
+    return { store, calls };
+  }
+
+  function bundleWithWiki(): string {
+    const dest = join(tempDir(), 'kit');
+    writeResourceBundle(
+      exportInput({
+        knowledge: [
+          {
+            id: 'kb_1',
+            name: 'Operações Cyber',
+            dir: wikiDir('ctf-operacional'),
+            entry_file: 'index.md',
+            doc_count: 2,
+            content_hash: 'hk',
+          },
+        ],
+      }),
+      dest,
+    );
+    return dest;
+  }
+
+  const item = (): ResourceBundleManifest['items'][number] => ({
+    type: 'knowledge_bundle',
+    id: 'kb_1',
+    name: 'Operações Cyber',
+    content_hash: 'hk',
+    entry_file: 'index.md',
+    dir_name: 'ctf-operacional',
+  });
+
+  it('instala a wiki com pasta, nome e sumário vindos do manifesto', () => {
+    const root = bundleWithWiki();
+    const { store, calls } = storeWithKnowledge();
+
+    expect(importBundleItem(store, root, item(), 'overwrite', {})).toBe(true);
+    expect(calls).toHaveLength(1);
+    const call = calls[0]!;
+    expect(call.destName).toBe('ctf-operacional');
+    expect(call.name).toBe('Operações Cyber');
+    expect(call.entry_file).toBe('index.md');
+    expect(call.srcDir.endsWith(join('knowledge', 'ctf-operacional'))).toBe(true);
+  });
+
+  it('em "duplicar", escolhe uma pasta livre e marca o nome', () => {
+    const root = bundleWithWiki();
+    const { store, calls } = storeWithKnowledge(['ctf-operacional']);
+
+    importBundleItem(store, root, item(), 'duplicate', {});
+    expect(calls[0]!.destName).toBe('ctf-operacional-2');
+    expect(calls[0]!.name).toBe('Operações Cyber (importado)');
+  });
+
+  it('passa o sumário pelo validador antes de efetivar', () => {
+    const root = bundleWithWiki();
+    const { store } = storeWithKnowledge();
+    const seen: { label: string; type: string }[] = [];
+
+    importBundleItem(store, root, item(), 'overwrite', {}, (_dir, label, type) => {
+      seen.push({ label, type });
+    });
+    expect(seen).toEqual([{ label: 'Operações Cyber', type: 'knowledge_bundle' }]);
+  });
+
+  it('falha com mensagem explícita num store que não instala wikis', () => {
+    const root = bundleWithWiki();
+    const { store } = storeWithKnowledge();
+    const semSuporte: BundleResourceStore = { ...store, installWorkspaceKnowledgeFromDir: undefined };
+
+    expect(() => importBundleItem(semSuporte, root, item(), 'overwrite', {})).toThrow(/não instala wikis/);
   });
 });

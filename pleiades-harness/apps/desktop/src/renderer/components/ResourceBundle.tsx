@@ -7,7 +7,7 @@
  * um ícone de navegação permanente a uma ação ocasional. Os botões viviam no cabeçalho,
  * mas ali eram lidos como ações da lista visível — daí a aba própria.
  */
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Bot,
@@ -16,6 +16,7 @@ import {
   Download,
   FileArchive,
   FolderOpen,
+  Library,
   Package,
   Puzzle,
   Upload,
@@ -32,6 +33,7 @@ import {
   type ResourceBundleItemType,
   type ResourceBundleManifest,
   type ResourceBundleSelection,
+  type KnowledgeBundle,
   type ManagedPackPreview,
 } from '@pleiades/contracts';
 import { getClient, isElectron } from '../client';
@@ -49,6 +51,7 @@ const TYPE_ICON: Record<ResourceBundleItemType, typeof Bot> = {
   prompt_template: BookOpen,
   skill_package: Puzzle,
   tool_package: Wrench,
+  knowledge_bundle: Library,
 };
 
 function TypeBadge({ type }: { type: ResourceBundleItemType }): JSX.Element {
@@ -61,7 +64,13 @@ function TypeBadge({ type }: { type: ResourceBundleItemType }): JSX.Element {
 }
 
 function emptySelection(): ResourceBundleSelection {
-  return { persona_ids: [], template_ids: [], skill_package_ids: [], tool_package_ids: [] };
+  return {
+    persona_ids: [],
+    template_ids: [],
+    skill_package_ids: [],
+    tool_package_ids: [],
+    knowledge_bundle_ids: [],
+  };
 }
 
 /**
@@ -99,14 +108,34 @@ export function ExportBundleModal({ onClose }: { onClose: () => void }): JSX.Ele
   // Personas do sistema são semeadas em toda instalação: exportá-las só geraria
   // conflito garantido do outro lado, sem entregar nada novo.
   const ownPersonas = useMemo(() => personas.filter((p) => p.origin !== 'system'), [personas]);
+  /**
+   * Wikis do ambiente (F19 Fase 3). Não vêm do `useApp` porque conhecimento de Workspace
+   * não faz parte do estado global de recursos — é carregado sob demanda por quem o mostra.
+   */
+  const [workspaceWikis, setWorkspaceWikis] = useState<KnowledgeBundle[]>([]);
+  useEffect(() => {
+    let alive = true;
+    void getClient()
+      .listWorkspaceKnowledgeBundles()
+      .then((list) => {
+        if (alive) setWorkspaceWikis(list);
+      })
+      .catch(() => {
+        if (alive) setWorkspaceWikis([]);
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
   const dependencies = useMemo(
     () => resolveResourceBundleDependencies(
       selection,
       personas,
       skills.map((skill) => skill.skill_package_id),
       tools.map((tool) => tool.tool_package_id),
+      workspaceWikis.map((wiki) => wiki.bundle_id),
     ),
-    [selection, personas, skills, tools],
+    [selection, personas, skills, tools, workspaceWikis],
   );
   const total = resourceBundleSelectionSize(dependencies.selection);
 
@@ -187,8 +216,8 @@ export function ExportBundleModal({ onClose }: { onClose: () => void }): JSX.Ele
               <Package size={17} /> Exportar pacote de recursos
             </h3>
             <p>
-              Reúne assistentes, prompts, skills e ferramentas num arquivo só — o kit pronto
-              para entregar a um colega. Credenciais e configuração de conexão nunca entram no pacote.
+              Reúne assistentes, prompts, skills, ferramentas e wikis do ambiente num arquivo
+              só — o kit pronto para entregar a um colega. Credenciais e configuração de conexão nunca entram no pacote.
             </p>
           </div>
           <button className="icon-btn" aria-label="Fechar" onClick={onClose}>
@@ -223,6 +252,16 @@ export function ExportBundleModal({ onClose }: { onClose: () => void }): JSX.Ele
               {section('Prompts', 'template_ids', templates.map((t) => ({ id: t.template_id, label: t.title, hint: t.area || undefined })), BookOpen)}
               {section('Skills e workflows', 'skill_package_ids', skills.map((s) => ({ id: s.skill_package_id, label: s.name, hint: `v${s.version}` })), Puzzle)}
               {section('Ferramentas', 'tool_package_ids', tools.map((t) => ({ id: t.tool_package_id, label: t.title || t.name, hint: `v${t.version}` })), Wrench)}
+              {section(
+                'Wikis do ambiente',
+                'knowledge_bundle_ids',
+                workspaceWikis.map((w) => ({
+                  id: w.bundle_id,
+                  label: w.name,
+                  hint: `${w.doc_count} página(s)`,
+                })),
+                Library,
+              )}
 
               {resourceBundleSelectionSize(dependencies.selection) > resourceBundleSelectionSize(selection) && (
                 <div className="card" style={{ fontSize: 12 }}>

@@ -580,6 +580,11 @@ Nenhum dos dois apareceria em typecheck ou teste — é o tipo de coisa que só 
 
 ### O que a Fase 2 deixa em aberto
 
+> **Fechado depois.** A distribuição de wiki por pacote — que a Fase 2 deixava como
+> instalação manual em duas etapas — virou a
+> [Fase 3](feature-f19-fase3-conhecimento-em-pacotes.md): o bundle passou a levar
+> `knowledge/<pasta>/`, e o import registra a wiki no Workspace ativo.
+
 - **§12.2 — orçamento do catálogo.** O corte continua grosso: uma wiki cabe inteira ou sai
   inteira. Com dois níveis isso vai doer mais cedo. Refinar para cortar por página é trabalho
   de F3, e depende de ver qual dos dois estoura primeiro no uso real.

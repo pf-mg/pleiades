@@ -2488,7 +2488,7 @@ function skillDirNameFor(source: SkillInstallSource): string {
   return noVersion.replace(/^@/, '').replace(/\//g, '-');
 }
 
-function sanitizeSkillDirName(name: string): string {
+export function sanitizeSkillDirName(name: string): string {
   const cleaned = name.replace(/[^a-zA-Z0-9._-]/g, '-').replace(/^[-.]+|[-.]+$/g, '');
   if (!cleaned) throw new Error('Não foi possível derivar um nome de pasta para o pacote.');
   return cleaned;
