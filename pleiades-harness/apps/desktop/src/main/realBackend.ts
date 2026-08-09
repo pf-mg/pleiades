@@ -65,6 +65,7 @@ import {
   buildOkfNavigationInstructions,
   matchBundleSourcePaths,
   normalizeRelativeFolder,
+  isWorkspaceKnowledgeBundle,
   resolvePersonaKnowledgeBundles,
   type RegisterKnowledgeBundleInput,
   type SaveKnowledgePageUpdateResult,
@@ -492,7 +493,10 @@ export function createRealBackend(): Backend {
   // F3 — acumulador de fontes do turno (B2.2): enquanto um turno agêntico com wikis ativas
   // roda, os tool calls do Pi passam por aqui e todo caminho que resolva sob a raiz de um
   // bundle é registrado; ao final vira `ChatMessage.bundle_sources` (bloco 📚 Fontes).
-  const bundleSourcesBySession = new Map<string, { rootPath: string; roots: string[]; found: Set<string> }>();
+  const bundleSourcesBySession = new Map<
+    string,
+    { levels: { rootPath: string; roots: string[] }[]; found: Set<string> }
+  >();
 
   function emit(session_id: string, type: HarnessEventType, payload: unknown): void {
     if (type === 'artifact') {
@@ -508,8 +512,10 @@ export function createRealBackend(): Backend {
       const p = payload as { tool_name?: string; arguments_payload?: unknown } | null;
       // O tool call sintético 'pi' carrega o prompt inteiro nos args — não é leitura.
       if (acc && p && p.tool_name !== 'pi') {
-        for (const rel of matchBundleSourcePaths(p.arguments_payload, acc.rootPath, acc.roots)) {
-          acc.found.add(rel);
+        for (const level of acc.levels) {
+          for (const rel of matchBundleSourcePaths(p.arguments_payload, level.rootPath, level.roots)) {
+            acc.found.add(rel);
+          }
         }
       }
     }
@@ -1100,22 +1106,52 @@ export function createRealBackend(): Backend {
     const projectInstructions = project ? readProjectInstructions(project.root_path).trim() : '';
     // F3 — sem seleção na persona, entram as wikis padrão do projeto. Uma seleção
     // explícita restringe o turno às wikis da persona que pertencem a este projeto.
-    const activeBundles = project
+    const projectBundles = project
       ? resolvePersonaKnowledgeBundles(
           store.listKnowledgeBundles(project.project_id),
           persona?.knowledge_bundle_ids,
         )
       : [];
+    /**
+     * F19 Fase 2 §5 — o segundo nível: as wikis do ambiente, que valem para todos os casos.
+     *
+     * A seleção da persona NÃO as filtra (§12.1 da spec da Fase 2): ela foi desenhada para
+     * escolher entre as wikis de um projeto, e aplicá-la aqui faria uma persona existente,
+     * que selecionou só wikis de caso, passar a EXCLUIR o conhecimento do ambiente — mudança
+     * silenciosa de comportamento em resposta a um campo que o usuário preencheu com outra
+     * intenção.
+     */
+    const workspaceBundles = project
+      ? store.listWorkspaceKnowledgeBundles().filter((b) => b.default_active)
+      : [];
+    // Projeto primeiro: mesma ordem que o turno já usa para instruções (global → projeto),
+    // do geral para o específico, com o específico mais perto da pergunta.
+    const activeBundles = [...projectBundles, ...workspaceBundles];
+
     // F3 §5.2 — catálogo de frontmatter das wikis ativas. Varredura por turno em vez de
     // índice persistido: são leituras de 4 KB por página, com teto, e assim o catálogo
     // nunca fica velho em relação ao disco (que é metade do custo de um índice).
     // Falha de IO aqui não pode derrubar o turno: sem catálogo, navegação e busca seguem.
+    //
+    // F19 Fase 2 §5.2 — cada bundle resolve contra a raiz do SEU dono, e as páginas do
+    // ambiente entram no catálogo por caminho absoluto: o `cwd` do Pi é a pasta do projeto,
+    // então um caminho relativo a elas não resolveria. Mesmo endereçamento que o `--skill`
+    // já usa para o `SKILL.md` de uma skill do Workspace.
+    const workspaceKnowledgeRoot = workspaceKnowledgeDir(store.activeWorkspaceId(), dataDir());
     const bundleCatalogs = project
       ? activeBundles.map((b) => {
+          const isWorkspace = isWorkspaceKnowledgeBundle(b);
+          const base = isWorkspace ? workspaceKnowledgeRoot : project.root_path;
+          const shell = {
+            name: b.name,
+            root_relative_path: b.root_relative_path,
+            scope: (isWorkspace ? 'workspace' : 'project') as 'workspace' | 'project',
+            address_prefix: isWorkspace ? base : '',
+          };
           try {
-            return { name: b.name, root_relative_path: b.root_relative_path, ...readKnowledgeCatalog(project.root_path, b.root_relative_path) };
+            return { ...shell, ...readKnowledgeCatalog(base, b.root_relative_path) };
           } catch {
-            return { name: b.name, root_relative_path: b.root_relative_path, entries: [], over_limit: false };
+            return { ...shell, entries: [], over_limit: false };
           }
         })
       : [];
@@ -1209,9 +1245,21 @@ export function createRealBackend(): Backend {
         artifactsBySession.set(sid, []);
         toolCallsBySession.set(sid, new Map());
         if (activeBundles.length > 0) {
+          /**
+           * F19 Fase 2 §5.2 — uma entrada por nível. `matchBundleSourcePaths` já é
+           * parametrizada pela raiz base, então os dois níveis usam a MESMA função: muda só
+           * contra qual raiz o caminho é resolvido. Foi o que dispensou refatorar um matcher
+           * com 13 casos de teste em cima dele.
+           *
+           * As páginas do ambiente são endereçadas por caminho absoluto no catálogo, e voltam
+           * daqui relativas à raiz de conhecimento — legíveis (`taxonomia-ioc/tipos.md`), que
+           * é o que o bloco 📚 mostra ao usuário.
+           */
           bundleSourcesBySession.set(sid, {
-            rootPath: resolveRoot(project.root_path),
-            roots: activeBundles.map((b) => b.root_relative_path),
+            levels: [
+              { rootPath: resolveRoot(project.root_path), roots: projectBundles.map((b) => b.root_relative_path) },
+              { rootPath: workspaceKnowledgeRoot, roots: workspaceBundles.map((b) => b.root_relative_path) },
+            ].filter((level) => level.roots.length > 0),
             found: new Set(),
           });
         }
