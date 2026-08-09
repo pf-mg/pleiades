@@ -1,7 +1,7 @@
 {
   "name": "cyberchef_offline",
   "title": "CyberChef Offline",
-  "description": "Executa pelo Pi um subconjunto auditável de receitas CyberChef, sempre sem rede. Exemplo para decodificar Base64: input='SGVsbG8=', recipe=[{\"op\":\"From Base64\",\"args\":[]}]. O conteúdo fica em input; nunca o repita em args.",
+  "description": "Executa pelo Pi um subconjunto auditável de receitas CyberChef, sempre sem rede, e devolve ao agente até 65.536 caracteres da saída transformada. Exemplo para decodificar Base64: input='SGVsbG8=', recipe=[{\"op\":\"From Base64\",\"args\":[]}]. O conteúdo fica em input; nunca o repita em args.",
   "version": "11.3.0",
   "parameters": {
     "type": "object",

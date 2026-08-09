@@ -434,7 +434,8 @@ export function Message({
             if (!a) return null;
             if (a.kind === 'data_table') return <DataTableCard key={id} artifact={a} />;
             if (a.kind === 'image') return <ImageCard key={id} artifact={a} />;
-            return <ChartCard key={id} artifact={a} />;
+            if (a.kind === 'chart') return <ChartCard key={id} artifact={a} />;
+            return null;
           })}
         </div>
       )}

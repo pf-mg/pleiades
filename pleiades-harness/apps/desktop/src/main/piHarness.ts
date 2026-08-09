@@ -24,6 +24,7 @@ import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { promisify } from 'node:util';
 import {
+  parseDataArtifact,
   toolSecretEnvName,
   type HarnessEventType,
   type ModelEndpoint,
@@ -1474,8 +1475,8 @@ function emitPiToolUpdate(
   // F4 — canal lateral de artefatos: o shim põe o artefato completo em
   // result.details.pleiades_artifact (fora do contexto do modelo). Repassa à UI.
   if (status === 'succeeded') {
-    const artifact = asRecord(asRecord(result)?.details)?.pleiades_artifact;
-    if (artifact && typeof artifact === 'object') {
+    const artifact = parseDataArtifact(asRecord(asRecord(result)?.details)?.pleiades_artifact);
+    if (artifact) {
       ctx.emit(ctx.sessionId, 'artifact', { tool_call_id: id, artifact });
     }
   }

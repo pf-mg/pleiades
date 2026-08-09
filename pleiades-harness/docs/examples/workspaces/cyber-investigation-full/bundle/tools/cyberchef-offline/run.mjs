@@ -14,10 +14,11 @@ import { basename, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const CYBERCHEF_VERSION = '11.3.0';
-export const ADAPTER_VERSION = '1.1.0';
+export const ADAPTER_VERSION = '1.2.0';
 export const MAX_INPUT_BYTES = 1024 * 1024;
 export const MAX_OUTPUT_BYTES = 2 * 1024 * 1024;
 export const MAX_RECIPE_STEPS = 12;
+export const MAX_MODEL_OUTPUT_CHARS = 64 * 1024;
 
 const UTF8_FATAL = new TextDecoder('utf-8', { fatal: true });
 const STANDARD_BASE64 = 'A-Za-z0-9+/=';
@@ -315,13 +316,26 @@ export function execute(payload) {
   if (!managedEntry || !existsSync(managedEntry)) {
     fail('CyberChef gerenciado não está ativado; reimporte o pack e ative as dependências.');
   }
-  const artifact = runRecipe(payload.arguments ?? {});
+  const result = runRecipe(payload.arguments ?? {});
+  const outputTruncated = result.output.length > MAX_MODEL_OUTPUT_CHARS;
+  const output = outputTruncated
+    ? result.output.slice(0, MAX_MODEL_OUTPUT_CHARS)
+    : result.output;
   return {
-    model_text: `Receita CyberChef offline concluída (${artifact.recipe.map((step) => step.op).join(' → ')}). Saída: ${artifact.output_size_bytes} byte(s) em ${artifact.output_encoding}. Engine v1 limitado a ${artifact.supported_operations.length} operações compatíveis; nenhuma rede foi usada.`,
-    artifact: {
-      ...artifact,
+    model_text: JSON.stringify({
+      status: 'success',
+      engine: result.engine,
+      adapter_version: result.adapter_version,
+      cyberchef_compatibility: result.cyberchef_compatibility,
+      recipe: result.recipe,
+      output,
+      output_encoding: result.output_encoding,
+      output_size_bytes: result.output_size_bytes,
+      output_truncated: outputTruncated,
+      output_limit_chars: MAX_MODEL_OUTPUT_CHARS,
+      network_used: result.network_used,
       managed_ui_asset: basename(managedEntry),
-    },
+    }),
   };
 }
 
