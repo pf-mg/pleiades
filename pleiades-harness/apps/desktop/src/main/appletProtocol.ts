@@ -24,7 +24,11 @@ export const APPLET_CSP = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
   "media-src 'self' data: blob:",
-  "connect-src 'none'",
+  "font-src 'self' data:",
+  "worker-src 'self' blob:",
+  // Só a origem pleiades-applet (arquivos locais verificados). A session continua
+  // bloqueando http/https/ws/file em profundidade.
+  "connect-src 'self'",
 ].join('; ');
 
 const CONTENT_TYPES: Record<string, string> = {

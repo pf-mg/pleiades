@@ -41,7 +41,11 @@ function findInPath(binary: string, pathEnv: string): string | null {
   return null;
 }
 
-export function checkToolRequirements(manifest: ToolManifest, pathEnv: string): ToolRequirementsResult {
+export function checkToolRequirements(
+  manifest: ToolManifest,
+  pathEnv: string,
+  resolveManaged: (dependencyId: string, executable: string) => string | null = () => null,
+): ToolRequirementsResult {
   const issues: string[] = [];
   try {
     const found = new Map<string, string | null>();
@@ -51,6 +55,14 @@ export function checkToolRequirements(manifest: ToolManifest, pathEnv: string): 
       if (!resolved) {
         const hint = INSTALL_HINTS[binary] ?? 'instale-o e garanta que esteja no PATH';
         issues.push(`✗ ${binary} não encontrado no PATH — ${hint}`);
+      }
+    }
+
+    for (const dependency of manifest.requirements.managed_dependencies ?? []) {
+      if (!resolveManaged(dependency.id, dependency.executable)) {
+        issues.push(
+          `✗ dependência gerenciada "${dependency.id}.${dependency.executable}" não está ativa neste Workspace — reimporte o pack que fornece essa ferramenta`,
+        );
       }
     }
 

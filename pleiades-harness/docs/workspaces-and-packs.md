@@ -336,6 +336,19 @@ Decisão:
 
 # 6. Pack v2
 
+> **Fundação implementada (2026-08).** O F9 agora aceita um `pack.json` opcional no
+> formato `pleiades-managed-pack`, versão 2. Esse subconjunto cobre dependências por
+> plataforma, URL HTTPS, tamanho, SHA-256, ZIP/TAR.GZ/raw, staging atômico, cache por
+> conteúdo, ativação por Workspace, preview/licença/consentimento e resolução para tools
+> e applets. Bundles sem `pack.json` permanecem v1 e não mudam de comportamento. O exemplo
+> [`cyber-investigation-full`](examples/workspaces/cyber-investigation-full/) exercita a
+> fundação com CyberChef e YARA-X.
+>
+> Isso **não conclui** o Pack v2 amplo descrito abaixo: assinaturas de publicador,
+> resolução semver transitiva, registry/distribuição, providers e namespaces continuam
+> como evolução futura. Portanto, nesta seção, “Pack v2” sem qualificativo ainda significa
+> o subsistema completo; `pleiades-managed-pack` é sua primeira fatia executável.
+
 > **Escopo.** Esta seção e as §§7–12 descrevem um **subsistema novo**, não uma evolução
 > incremental do mecanismo atual. O que existe hoje é o Pacote de Recursos (bundle com
 > manifesto, preview de conflitos e resoluções de importação) e o Pacote de Projeto — bons

@@ -32,6 +32,7 @@ import {
   type ResourceBundleItemType,
   type ResourceBundleManifest,
   type ResourceBundleSelection,
+  type ManagedPackPreview,
 } from '@pleiades/contracts';
 import { getClient, isElectron } from '../client';
 import { useApp } from '../store';
@@ -287,6 +288,7 @@ export function ImportBundleModal({ onClose }: { onClose: () => void }): JSX.Ele
   const [path, setPath] = useState<string | null>(null);
   const [manifest, setManifest] = useState<ResourceBundleManifest | null>(null);
   const [conflicts, setConflicts] = useState<ResourceBundleConflict[]>([]);
+  const [pack, setPack] = useState<ManagedPackPreview | null>(null);
   const [resolutions, setResolutions] = useState<Record<string, ResourceBundleConflictResolution>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -303,6 +305,7 @@ export function ImportBundleModal({ onClose }: { onClose: () => void }): JSX.Ele
       setPath(chosen);
       setManifest(preview.manifest);
       setConflicts(preview.conflicts);
+      setPack(preview.pack);
       // Default conservador: em conflito, não mexe no que já está aqui.
       setResolutions(
         Object.fromEntries(
@@ -342,6 +345,9 @@ export function ImportBundleModal({ onClose }: { onClose: () => void }): JSX.Ele
         return (resolutions[item.id] ?? 'skip') !== 'skip';
       }).length
     : 0;
+  const unsupportedRequired = pack?.dependencies.filter((dependency) =>
+    dependency.required && dependency.state === 'unsupported') ?? [];
+  const downloadCount = pack?.dependencies.filter((dependency) => dependency.state === 'download_required').length ?? 0;
 
   return (
     <div className="scrim" onMouseDown={onClose}>
@@ -402,6 +408,41 @@ export function ImportBundleModal({ onClose }: { onClose: () => void }): JSX.Ele
                 </div>
                 <p style={{ margin: '6px 0 0', color: 'var(--muted)', wordBreak: 'break-all' }}>{path}</p>
               </div>
+
+              {pack && (
+                <div className="card" style={{ marginBottom: 14 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+                    <Download size={15} />
+                    <b style={{ fontSize: 13 }}>Dependências gerenciadas · {pack.manifest.name}</b>
+                    <span className="tag">{pack.platform_key}</span>
+                  </div>
+                  <p style={{ margin: '0 0 8px', color: 'var(--muted)', fontSize: 12 }}>
+                    Nenhum download ocorre no preview. Ao confirmar, o Harness baixa,
+                    verifica SHA-256 e ativa somente neste Workspace.
+                  </p>
+                  <div className="stack" style={{ gap: 5 }}>
+                    {pack.dependencies.map((dependency) => (
+                      <div key={dependency.id} style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 12 }}>
+                        <span style={{ flex: 1 }}>
+                          <b>{dependency.title}</b> · v{dependency.version} · {dependency.license}
+                        </span>
+                        <span className="tag" style={dependency.state === 'unsupported' ? { color: 'var(--danger, #b3261e)' } : {}}>
+                          {dependency.state === 'installed'
+                            ? 'cache verificado'
+                            : dependency.state === 'unsupported'
+                              ? 'plataforma não suportada'
+                              : `baixar${dependency.size_bytes == null ? '' : ` · ${formatBytes(dependency.size_bytes)}`}`}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                  {unsupportedRequired.length > 0 && (
+                    <p style={{ color: 'var(--danger, #b3261e)', fontSize: 12, margin: '8px 0 0' }}>
+                      O import está bloqueado: {unsupportedRequired.map((dependency) => dependency.title).join(', ')} não tem artefato para esta plataforma.
+                    </p>
+                  )}
+                </div>
+              )}
 
               {conflicting.length > 1 && (
                 <div className="row-between" style={{ marginBottom: 10, gap: 8, flexWrap: 'wrap' }}>
@@ -482,8 +523,12 @@ export function ImportBundleModal({ onClose }: { onClose: () => void }): JSX.Ele
                 Cancelar
               </button>
               {manifest && (
-                <button className="btn" disabled={busy || willImport === 0} onClick={() => void doImport()}>
-                  <Upload size={15} /> {busy ? 'Importando…' : `Importar ${willImport} item(ns)`}
+                <button className="btn" disabled={busy || (willImport === 0 && !pack) || unsupportedRequired.length > 0} onClick={() => void doImport()}>
+                  <Upload size={15} /> {busy
+                    ? 'Instalando e importando…'
+                    : willImport === 0 && pack
+                      ? `Ativar dependências${downloadCount > 0 ? ` e baixar ${downloadCount}` : ''}`
+                      : `Importar ${willImport} item(ns)${downloadCount > 0 ? ` e baixar ${downloadCount}` : ''}`}
                 </button>
               )}
             </>
@@ -492,6 +537,12 @@ export function ImportBundleModal({ onClose }: { onClose: () => void }): JSX.Ele
       </div>
     </div>
   );
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 async function chooseFile(load: (p: string | null) => Promise<void>): Promise<void> {
@@ -521,6 +572,19 @@ function ImportSummary({ result }: { result: ResourceBundleImportResult }): JSX.
             {result.errors.map((e) => (
               <li key={`${e.item.type}:${e.item.id}`}>
                 <b>{e.item.name}</b>: {e.message}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {result.managed_dependencies.length > 0 && (
+        <div className="card">
+          <span className="eyebrow">Dependências gerenciadas</span>
+          <ul style={{ margin: '6px 0 0', paddingLeft: 18, fontSize: 12 }}>
+            {result.managed_dependencies.map((dependency) => (
+              <li key={dependency.id}>
+                <b>{dependency.title}</b> v{dependency.version} — {dependency.status === 'installed' ? 'baixada e verificada' : dependency.status === 'reused' ? 'cache verificado reutilizado' : 'opcional, não instalada'}
               </li>
             ))}
           </ul>

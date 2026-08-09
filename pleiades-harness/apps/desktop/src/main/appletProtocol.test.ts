@@ -67,9 +67,9 @@ describe('contentTypeFor / isHtmlPath', () => {
 });
 
 describe('CSP do applet (F13 §6.3)', () => {
-  it('nega tudo por padrão e proíbe conexões de rede', () => {
+  it('nega tudo por padrão e limita conexões à origem local do applet', () => {
     expect(APPLET_CSP).toContain("default-src 'none'");
-    expect(APPLET_CSP).toContain("connect-src 'none'");
+    expect(APPLET_CSP).toContain("connect-src 'self'");
     expect(APPLET_CSP).not.toContain('http:');
     expect(APPLET_CSP).not.toContain('https:');
   });

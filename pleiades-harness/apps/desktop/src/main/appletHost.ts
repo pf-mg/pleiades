@@ -31,6 +31,8 @@ const here = fileURLToPath(new URL('.', import.meta.url));
 
 /** Applets que o protocolo enxerga: id → pasta raiz do pacote. Registro explícito, fail closed. */
 const appletRoots = new Map<string, string>();
+/** Árvore verificada vinda do cache Pack v2, exposta só na origem sandboxed do applet. */
+const appletManagedEntries = new Map<string, { root: string; entry: string }>();
 
 /** webContents autorizados a falar no canal do bridge, com o applet a que pertencem. */
 const bridgeSenders = new Map<number, { appletId: string; sessionToken?: string }>();
@@ -191,7 +193,11 @@ async function handleAppletRequest(request: Request): Promise<Response> {
   const rootDir = appletRoots.get(url.hostname);
   if (!rootDir) return new Response('applet não registrado', { status: 404 });
 
-  const filePath = resolveAppletFile(rootDir, url.pathname);
+  const managed = appletManagedEntries.get(url.hostname);
+  const managedPrefix = '/__managed_entry__/';
+  const filePath = managed && url.pathname.startsWith(managedPrefix)
+    ? resolveAppletFile(managed.root, url.pathname.slice(managedPrefix.length))
+    : resolveAppletFile(rootDir, url.pathname);
   if (!filePath || !existsSync(filePath) || !statSync(filePath).isFile()) {
     return new Response('não encontrado', { status: 404 });
   }
@@ -670,7 +676,15 @@ function protocolHostFor(pkg: ToolPackage): string {
  * mais restritivo: no MVP de leitura, filesystem vem do manifesto, inferência e tools
  * ficam fechadas (entram na Fase 2 com gates).
  */
-export function openGovernedApplet(pkg: ToolPackage, project: Project, availableTools: ToolPackage[] = []): AppletSessionInfo {
+export function openGovernedApplet(
+  pkg: ToolPackage,
+  project: Project,
+  availableTools: ToolPackage[] = [],
+  resolveManaged: (
+    dependencyId: string,
+    executable: string,
+  ) => { root: string; entry: string } | null = () => null,
+): AppletSessionInfo {
   const face = pkg.manifest.applet;
   if (!face) throw new Error(`o pacote ${pkg.name} não tem face applet`);
   const entryFile = join(pkg.install_path, face.entry);
@@ -680,6 +694,21 @@ export function openGovernedApplet(pkg: ToolPackage, project: Project, available
 
   const host = protocolHostFor(pkg);
   appletRoots.set(host, pkg.install_path);
+  // Uma versão nova sem managed_entry não herda por acidente a árvore registrada pela
+  // versão anterior do mesmo applet.
+  appletManagedEntries.delete(host);
+  let effectiveEntry = face.entry;
+  if (face.managed_entry) {
+    const managed = resolveManaged(face.managed_entry.dependency_id, face.managed_entry.executable);
+    if (!managed) {
+      throw new Error(
+        `entrada gerenciada ${face.managed_entry.dependency_id}.${face.managed_entry.executable} não está ativa neste Workspace`,
+      );
+    }
+    appletManagedEntries.set(host, managed);
+    const rel = managed.entry.slice(managed.root.length).replace(/^[/\\]+/, '').replace(/\\/g, '/');
+    effectiveEntry = `__managed_entry__/${rel.split('/').map(encodeURIComponent).join('/')}`;
+  }
 
   const token = `apuse_${randomUUID()}`;
   // Interseção uses_tools ∩ habilitadas (calculada pelo realBackend) — §7.4.
@@ -692,7 +721,7 @@ export function openGovernedApplet(pkg: ToolPackage, project: Project, available
     tools: usable.map((t) => t.manifest.name),
   };
 
-  const win = openAppletWindow(host, face.entry);
+  const win = openAppletWindow(host, effectiveEntry);
   win.setTitle(`${pkg.title} — applet governado`);
   const wcId = win.webContents.id;
   bridgeSenders.set(wcId, { appletId: host, sessionToken: token });

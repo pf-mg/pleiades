@@ -27,6 +27,11 @@ export interface ZipEntry {
   data: Buffer;
 }
 
+export interface ZipReadLimits {
+  maxEntries?: number;
+  maxUncompressedBytes?: number;
+}
+
 const SIG_LOCAL = 0x04034b50;
 const SIG_CENTRAL = 0x02014b50;
 const SIG_EOCD = 0x06054b50;
@@ -137,20 +142,30 @@ export function buildZip(entries: ZipEntry[]): Buffer {
 }
 
 /** Lê as entradas de um Buffer .zip. Lança Error acionável se o arquivo não for um zip. */
-export function readZip(buf: Buffer): ZipEntry[] {
+export function readZip(buf: Buffer, limits: ZipReadLimits = {}): ZipEntry[] {
   const eocdOffset = findEocd(buf);
   if (eocdOffset < 0) throw new Error('O arquivo não é um .zip válido (fim do diretório central não encontrado).');
 
   const count = buf.readUInt16LE(eocdOffset + 10);
+  if (limits.maxEntries != null && count > limits.maxEntries) {
+    throw new Error(`O .zip tem ${count} entradas; o limite permitido é ${limits.maxEntries}.`);
+  }
   let ptr = buf.readUInt32LE(eocdOffset + 16);
   const entries: ZipEntry[] = [];
+  let totalUncompressed = 0;
 
   for (let i = 0; i < count; i++) {
     if (ptr + 46 > buf.length || buf.readUInt32LE(ptr) !== SIG_CENTRAL) {
       throw new Error('O .zip está corrompido (diretório central inconsistente).');
     }
     const method = buf.readUInt16LE(ptr + 10);
+    const expectedCrc = buf.readUInt32LE(ptr + 16);
     const compressedSize = buf.readUInt32LE(ptr + 20);
+    const uncompressedSize = buf.readUInt32LE(ptr + 24);
+    totalUncompressed += uncompressedSize;
+    if (limits.maxUncompressedBytes != null && totalUncompressed > limits.maxUncompressedBytes) {
+      throw new Error(`O conteúdo expandido do .zip excede o limite de ${limits.maxUncompressedBytes} bytes.`);
+    }
     const nameLen = buf.readUInt16LE(ptr + 28);
     const extraLen = buf.readUInt16LE(ptr + 30);
     const commentLen = buf.readUInt16LE(ptr + 32);
@@ -174,12 +189,16 @@ export function readZip(buf: Buffer): ZipEntry[] {
       data = Buffer.from(payload);
     } else if (method === METHOD_DEFLATE) {
       try {
-        data = inflateRawSync(payload);
+        data = inflateRawSync(payload, { maxOutputLength: uncompressedSize });
       } catch {
         throw new Error(`Falha ao descomprimir "${name}" — o .zip pode estar corrompido.`);
       }
     } else {
       throw new Error(`O arquivo "${name}" usa um método de compressão não suportado (${method}).`);
+    }
+
+    if (data.length !== uncompressedSize || crc32(data) !== expectedCrc) {
+      throw new Error(`O .zip está corrompido (tamanho ou CRC de "${name}" não confere).`);
     }
 
     entries.push({ path: name, data });

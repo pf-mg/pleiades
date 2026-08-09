@@ -1,0 +1,24 @@
+{
+  "name": "cyber_evidence_triage",
+  "title": "Cyber — Triagem de evidência",
+  "description": "Triagem read-only: tamanho, hashes MD5/SHA-1/SHA-256, assinatura, entropia e strings ASCII/UTF-16LE limitadas.",
+  "version": "1.0.0",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "arquivo": { "type": "string", "description": "Arquivo relativo ao workspace" },
+      "max_strings": { "type": "integer", "description": "Máximo de strings (padrão 200, teto 1000)" }
+    },
+    "required": ["arquivo"]
+  },
+  "execution": {
+    "kind": "subprocess",
+    "runtime": "embedded_node",
+    "command": ["run.mjs"],
+    "timeout_seconds": 300,
+    "output": "json",
+    "path_arguments": ["arquivo"]
+  },
+  "permissions": { "filesystem": "workspace_read", "network": false, "runs_external_binary": false },
+  "requirements": { "binaries": [], "python_packages": [] }
+}
