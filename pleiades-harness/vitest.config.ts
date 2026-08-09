@@ -2,7 +2,7 @@ import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
   test: {
-    include: ['packages/*/src/**/*.test.ts', 'apps/desktop/src/**/*.test.ts', 'apps/desktop/resources/**/*.test.mjs', 'docs/examples/tools/**/*.test.mjs'],
+    include: ['packages/*/src/**/*.test.ts', 'apps/desktop/src/**/*.test.ts', 'apps/desktop/resources/**/*.test.mjs', 'docs/examples/tools/**/*.test.mjs', 'docs/examples/workspaces/**/tests/**/*.test.mjs'],
   },
   resolve: {
     alias: {

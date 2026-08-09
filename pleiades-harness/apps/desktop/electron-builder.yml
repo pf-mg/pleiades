@@ -17,7 +17,7 @@ protocols:
 
 # Electron está hoisted na raiz do workspace, então o electron-builder não consegue
 # inferir a versão sozinho — fixamos aqui (manter em sincronia com devDependencies).
-electronVersion: 38.8.6
+electronVersion: 43.3.0
 
 directories:
   output: release
@@ -71,6 +71,10 @@ extraResources:
 
 mac:
   category: public.app-category.developer-tools
+  # O helper realocado pelo afterPack é código Mach-O fora dos caminhos reconhecidos
+  # automaticamente; inclua-o explicitamente na assinatura do bundle de release.
+  binaries:
+    - Contents/Resources/node-pty-spawn-helper
   target:
     - dmg
     - zip

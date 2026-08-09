@@ -25,7 +25,7 @@ Confirmação no ambiente atual:
 
 ```
 which pi  → ~/.nvm/versions/node/v22.20.0/bin/pi
-pi --version → 0.80.2
+pi --version → 0.80.10
 realpath → .../@earendil-works/pi-coding-agent/dist/cli.js
 package.json: { "type": "module", "bin": { "pi": "dist/cli.js" }, "main": "./dist/index.js" }
 ```
@@ -41,18 +41,18 @@ O Pi 0.80.x declara `engines.node >= 22.19.0` e, na prática, **falha em Node 20
 `TypeError: webidl.util.markAsUncloneable is not a function` (undici 8.x usa APIs de
 Node 22+). O Electron 31 (usado na v0) embute **Node 20.18** → o Pi embutido **não roda**.
 
-**Solução adotada:** bump do Electron para **38.x** (embute **Node 22.22.0**). Mapa de
-versões verificado em `releases.electronjs.org`:
+**Solução adotada:** bump do Electron para **43.3.0** (embute **Node 24.18.1**). Mapa de
+versões verificado no runtime empacotado:
 
 | Electron | Node embutido |
 |---|---|
 | 31 (v0) | 20.18.0 ❌ |
 | 36 | 22.19.0 ✅ (mínimo) |
-| **38 (adotado)** | **22.22.0 ✅** |
-| 40+ | 24.x (satisfaz, mas fora da linha Node 22 testada pelo Pi) |
+| 38 | 22.22.0 ✅ |
+| **43.3 (adotado)** | **24.18.1 ✅** |
 
-Validação: `ELECTRON_RUN_AS_NODE=1 electron <pi>/dist/cli.js --version` → `0.80.2` sob
-Electron 38; o mesmo comando falha sob Electron 31.
+Validação: `ELECTRON_RUN_AS_NODE=1 electron <pi>/dist/cli.js --version` → `0.80.10` sob
+Electron 43.3; o mesmo comando falha sob Electron 31.
 
 ### O que muda conceitualmente
 
@@ -246,7 +246,7 @@ function embeddedPiCliPath(): string | null {
    (`piHarness.ts:419`) para achar o binário `ollama`; **manter** uma versão para o
    Ollama (Ollama continua sendo dependência externa do SO — ver §8).
 5. **`commandLabel()`** (`piHarness.ts:74`): retornar algo como
-   `Pi embutido v0.80.2` lendo a versão do `package.json` empacotado, melhorando a UI
+   `Pi embutido v0.80.10` lendo a versão do `package.json` empacotado, melhorando a UI
    de status (`realBackend.ts:243`).
 
 ---
@@ -332,14 +332,19 @@ Achados práticos:
   `*.map`, `examples/`, `docs/`, `README/CHANGELOG` → ~126 MB (de 172 MB).
 - **`electronVersion` precisa ser fixado no YAML.** No monorepo o Electron fica hoisted
   na raiz do workspace e o electron-builder não consegue inferir a versão a partir de um
-  range; sem `electronVersion: 38.8.6` o build falha com *“Cannot compute electron
+  range; sem `electronVersion: 43.3.0` o build falha com *“Cannot compute electron
   version”*.
+- **`node-pty` no macOS 26:** o `spawn-helper` continua fora do ASAR e com `+x`, mas
+  `posix_spawn` rejeita o executável quando o caminho contém `app.asar.unpacked`. O
+  `afterPack.cjs` copia o helper para `Resources/node-pty-spawn-helper` e ajusta somente
+  o `unixTerminal.js` empacotado para usar esse caminho. O módulo permanece na versão
+  estável e o código-fonte instalado no workspace não é alterado.
 - **O main bundle só requer `electron`** (electron-vite externaliza apenas isso; os
   pacotes `@pleiades/*` são embutidos via alias). Logo `files: [out/**, package.json]`
   basta — não é preciso arrastar `node_modules` do app para dentro do asar.
-- **Validação em build real:** `release/.../PLEIADES Harness.app/Contents/Resources/pi/dist/cli.js`
-  existe e `ELECTRON_RUN_AS_NODE=1 <app>/Contents/MacOS/PLEIADES\ Harness <cli.js> --version`
-  → `0.80.2`. Confirma o candidato `process.resourcesPath/pi/dist/cli.js` do piRuntime.
+- **Validação em build real:** `release/.../PLEIADES LeIA Hub.app/Contents/Resources/pi/dist/cli.js`
+  existe e `ELECTRON_RUN_AS_NODE=1 <app>/Contents/MacOS/PLEIADES\ LeIA\ Hub <cli.js> --version`
+  → `0.80.10`. Confirma o candidato `process.resourcesPath/pi/dist/cli.js` do piRuntime.
 
 ## 6. Dependência no `package.json`
 
@@ -347,7 +352,7 @@ Em `apps/desktop/package.json`, adicionar:
 
 ```jsonc
 "dependencies": {
-  "@earendil-works/pi-coding-agent": "0.80.2"   // pinado (sem ^) p/ determinismo
+  "@earendil-works/pi-coding-agent": "0.80.10"   // pinado (sem ^) p/ determinismo
 }
 ```
 
@@ -392,7 +397,7 @@ Em `apps/desktop/package.json`, adicionar:
 
 ## 9. Plano de implementação (passo a passo)
 
-1. **Dependência:** adicionar `@earendil-works/pi-coding-agent@0.80.2` em
+1. **Dependência:** adicionar `@earendil-works/pi-coding-agent@0.80.10` em
    `apps/desktop/package.json`; `npm install`; verificar resolução no monorepo.
 2. **`piRuntime.ts`:** novo módulo com `resolvePiRuntime()` + `embeddedPiCliPath()` (§3).
 3. **Refatorar `piHarness.ts`:**
