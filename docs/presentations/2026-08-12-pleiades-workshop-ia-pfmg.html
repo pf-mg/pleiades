@@ -761,6 +761,104 @@
       margin-bottom: 0;
     }
 
+    .workspace-concept-layout {
+      display: grid;
+      grid-template-columns: 1.02fr 0.98fr;
+      gap: 72px;
+      align-items: start;
+      margin-top: 38px;
+    }
+
+    .workspace-stack {
+      border-top: 2px solid var(--ink);
+    }
+
+    .workspace-tier {
+      display: grid;
+      grid-template-columns: 142px 1fr;
+      gap: 24px;
+      padding: 23px 0;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .workspace-tier.project { padding-left: 38px; }
+    .workspace-tier.conversation { padding-left: 76px; }
+
+    .workspace-tier .tier-label {
+      padding-top: 5px;
+      color: var(--green);
+      font-family: "JetBrains Mono", monospace;
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: 0.09em;
+      text-transform: uppercase;
+    }
+
+    .workspace-tier h3 {
+      font-family: "Hanken Grotesk", sans-serif;
+      font-size: 29px;
+      font-weight: 760;
+      margin-bottom: 5px;
+    }
+
+    .workspace-tier p {
+      color: var(--muted);
+      font-size: 19px;
+      line-height: 1.3;
+      margin-bottom: 0;
+    }
+
+    .workspace-proof {
+      padding-top: 24px;
+      border-top: 6px solid var(--navy);
+    }
+
+    .workspace-proof .workspace-claim {
+      max-width: 590px;
+      margin: 0 0 24px;
+      font-family: "Fraunces", serif;
+      font-size: 38px;
+      line-height: 1.12;
+    }
+
+    .workspace-proof-line {
+      display: grid;
+      grid-template-columns: 42px 1fr;
+      gap: 14px;
+      padding: 15px 0;
+      border-top: 1px solid var(--line);
+    }
+
+    .workspace-proof-line .index {
+      color: var(--rust);
+      font-family: "JetBrains Mono", monospace;
+      font-size: 14px;
+    }
+
+    .workspace-proof-line h3 {
+      font-family: "Hanken Grotesk", sans-serif;
+      font-size: 23px;
+      font-weight: 760;
+      margin-bottom: 3px;
+    }
+
+    .workspace-proof-line p {
+      color: var(--muted);
+      font-size: 18px;
+      line-height: 1.28;
+      margin-bottom: 0;
+    }
+
+    .workspace-phase {
+      margin-top: 18px;
+      padding: 14px 0 0 56px;
+      border-top: 1px solid var(--line);
+      color: var(--navy);
+      font-family: "JetBrains Mono", monospace;
+      font-size: 14px;
+      line-height: 1.4;
+    }
+
     .readiness-table {
       width: 100%;
       border-collapse: collapse;
@@ -1520,13 +1618,46 @@
             </div>
           </div>
           <figure>
-            <img class="screenshot" src="assets/pleiades-workspace.png" alt="Workspace do PLEIADES com conversa, projeto e arquivos">
+            <img class="screenshot" src="assets/pleiades-workspace.png" alt="Interface do PLEIADES com conversa, projeto e arquivos">
             <figcaption class="screenshot-note">CONTEÚDO DEMONSTRATIVO · INTERFACE DO PRODUTO EM EXECUÇÃO</figcaption>
           </figure>
         </div>
         <aside class="notes">
           <p><strong>Impacto esperado:</strong> atende trabalho de análise, triagem, extração estruturada, consulta normativa e elaboração de documentos; público potencial: servidores e contratados em atividades de conhecimento.</p>
           <p><strong>Fontes:</strong> Projeto_Pleiades.pdf, pp. 1–2, respostas 6 e 13; pleiades-harness/docs/analise-usos-reais.md; captura local do app.</p>
+        </aside>
+      </section>
+
+      <section>
+        <div class="eyebrow">Organização do trabalho · capacidade entregue</div>
+        <h2>Workspaces separam ambientes de trabalho sem multiplicar instalações.</h2>
+        <div class="workspace-concept-layout">
+          <div class="workspace-stack">
+            <div class="workspace-tier">
+              <span class="tier-label">Workspace</span>
+              <div><h3>Ambiente operacional</h3><p>Projetos, conversas avulsas, personas, prompts, skills e ferramentas daquele contexto.</p></div>
+            </div>
+            <div class="workspace-tier project">
+              <span class="tier-label">Projeto</span>
+              <div><h3>Problema e perímetro de dados</h3><p>Pasta-raiz, conhecimento, políticas, Git, dados e artefatos de uma atividade.</p></div>
+            </div>
+            <div class="workspace-tier conversation">
+              <span class="tier-label">Conversa</span>
+              <div><h3>Tarefa em andamento</h3><p>Histórico, modelo, arquivos citados e capacidades habilitadas para aquele trabalho.</p></div>
+            </div>
+          </div>
+          <div class="workspace-proof">
+            <p class="workspace-claim">Ao trocar de Workspace, o agente troca de mundo.</p>
+            <div class="workspace-proof-line"><span class="index">01</span><div><h3>Isolamento real</h3><p>O isolamento acontece no armazenamento e nas APIs, não apenas como filtro da interface.</p></div></div>
+            <div class="workspace-proof-line"><span class="index">02</span><div><h3>Capacidades especializadas</h3><p>Skills e ferramentas são instaladas e carregadas por Workspace; versões podem divergir.</p></div></div>
+            <div class="workspace-proof-line"><span class="index">03</span><div><h3>Migração sem ruptura</h3><p>O Workspace Default recebe automaticamente tudo o que já existia na instalação.</p></div></div>
+            <p class="workspace-phase">FASE 1 ENTREGUE · Packs e wiki compartilhada evoluem depois.</p>
+          </div>
+        </div>
+        <aside class="notes">
+          <p><strong>Modelo mental:</strong> Workspace define o ambiente disponível; Projeto define o problema e o perímetro de dados; Conversa representa a tarefa atual.</p>
+          <p><strong>Estado:</strong> F19 Fase 1 completa em 2026-08-08 — modelo, migração, isolamento no store, skills/ferramentas por Workspace, operações e interface.</p>
+          <p><strong>Fontes:</strong> pleiades-harness/docs/feature-f19-workspaces.md; pleiades-harness/docs/workspaces-and-packs.md; pleiades-harness/docs/features-overview.md.</p>
         </aside>
       </section>
 
@@ -1538,7 +1669,7 @@
             <span class="arch-label">Usar</span>
             <h3>Desktop Harness</h3>
             <ul>
-              <li>Conversa, projetos e arquivos em uma única bancada</li>
+              <li>Workspaces, projetos, conversas e arquivos em uma única bancada</li>
               <li><i>Skills</i> e ferramentas reutilizáveis para tarefas e domínios</li>
               <li>Dados, documentos, Git e histórico no fluxo</li>
               <li>Aprovação humana antes de ações sensíveis</li>
@@ -1571,7 +1702,7 @@
         <p class="principle">O usuário pede. A política decide. A capacidade executa.</p>
         <aside class="notes">
           <p><strong>Mensagem:</strong> esta é a visão funcional anterior ao desenho técnico. O Harness organiza o trabalho; o Server coordena as regras; nodes e endpoints entregam capacidade.</p>
-          <p><strong>Skills:</strong> pacotes de instruções e conhecimento podem ser instalados em diretório isolado, habilitados por projeto ou sessão e combinados com ferramentas sob os mesmos gates.</p>
+          <p><strong>Skills:</strong> pacotes de instruções e conhecimento são instalados por Workspace, habilitados por projeto ou sessão e combinados com ferramentas sob os mesmos gates.</p>
         </aside>
       </section>
 
@@ -1585,7 +1716,7 @@
             <ul>
               <li>Electron + React + TypeScript</li>
               <li>Pi embutido por RPC JSONL</li>
-              <li>Projetos, arquivos, Git e auditoria</li>
+              <li>Workspaces, projetos, arquivos, Git e auditoria</li>
               <li>Ollama e ferramentas locais</li>
               <li>Runtime (sandbox) Python para ferramentas</li>
             </ul>
@@ -1671,22 +1802,23 @@
         <h2>O projeto já possui produto executável, contratos e disciplina de engenharia.</h2>
         <div class="evidence-row">
           <div class="metrics">
-            <div class="metric"><div class="value">463</div><p>testes do Harness aprovados nesta revisão</p></div>
-            <div class="metric"><div class="value">36</div><p>arquivos de teste cobrindo contratos, core, backend e interface</p></div>
-            <div class="metric"><div class="value">38 mil</div><p>linhas de código-fonte TypeScript, TSX e Python, sem contar testes</p></div>
-            <div class="metric"><div class="value">244</div><p>documentos Markdown entre requisitos, guias, decisões e exemplos</p></div>
+            <div class="metric"><div class="value">642</div><p>testes do Harness aprovados nesta revisão</p></div>
+            <div class="metric"><div class="value">51</div><p>arquivos de teste executados em contratos, core, backend e interface</p></div>
+            <div class="metric"><div class="value">43,7 mil</div><p>linhas de implementação TypeScript e TSX no Harness, sem testes</p></div>
+            <div class="metric"><div class="value">268</div><p>documentos Markdown entre requisitos, guias, decisões e exemplos</p></div>
           </div>
           <div class="proof-list">
             <div class="proof"><div><h3>Backbone funcional</h3><p>Server, node headless, autenticação separada, dual whitelist e REDACTED por padrão.</p></div></div>
-            <div class="proof"><div><h3>Harness real</h3><p>Chat, projetos, arquivos, Git, skills, ferramentas, servidor governado e provedores OpenAI-compat.</p></div></div>
+            <div class="proof"><div><h3>Harness real</h3><p>Workspaces, chat, projetos, arquivos, Git, skills, ferramentas, servidor governado e provedores OpenAI-compat.</p></div></div>
             <div class="proof"><div><h3>Documentação canônica</h3><p>Requisitos especificados, decisões técnicas, Diátaxis/OKF e inventário de pendências auditado contra o código.</p></div></div>
             <div class="proof"><div><h3>Dívida explícita</h3><p>O código prevalece sobre a spec; pendências de validação e produto são registradas sem inflar o estado.</p></div></div>
           </div>
         </div>
         <aside class="notes">
-          <p><strong>Verificação desta apresentação:</strong> <code>npm test -- --reporter=dot</code> — 36/36 arquivos e 463/463 testes aprovados em 2026-08-06.</p>
-          <p><strong>Contagem de código:</strong> 38.275 linhas em 88 arquivos de implementação TypeScript, TSX e Python, excluídos arquivos de teste, dependências e builds.</p>
-          <p><strong>Fontes:</strong> execução local da suíte; pleiades-harness/README.md; pleiades-harness/docs/features-overview.md; TODOS.md.</p>
+          <p><strong>Verificação desta apresentação:</strong> <code>npm test -- --reporter=dot</code> — 51/51 arquivos e 642/642 testes aprovados em 2026-08-08.</p>
+          <p><strong>Contagem de código:</strong> 43.699 linhas em 90 arquivos de implementação TypeScript e TSX sob <code>pleiades-harness/apps</code> e <code>pleiades-harness/packages</code>, excluídos testes, dependências e builds.</p>
+          <p><strong>Documentação:</strong> 268 arquivos Markdown no repositório, excluídas dependências e saídas de build.</p>
+          <p><strong>Fontes:</strong> execução local da suíte; contagem local com <code>rg</code>/<code>wc</code>; pleiades-harness/README.md; pleiades-harness/docs/features-overview.md; TODOS.md.</p>
         </aside>
       </section>
 
@@ -1845,7 +1977,7 @@
 
       <section>
         <div class="eyebrow">Caso de uso · edição e geração de PDF</div>
-        <h2>Uma conversa pode produzir e transformar PDFs no próprio workspace.</h2>
+        <h2>Uma conversa pode produzir e transformar PDFs na pasta do projeto.</h2>
         <div class="case-layout">
           <div class="case-copy">
             <h3>Da matéria-prima à peça pronta</h3>
@@ -1855,7 +1987,7 @@
               <div class="case-stage"><span>Saída</span><strong>PDF revisável</strong></div>
             </div>
             <p>Gerar documentos diagramados; juntar, dividir, reordenar, compactar, converter, aplicar marca d’água e ajustar metadados.</p>
-            <p class="usecase-outcome"><strong>Resultado:</strong> novo arquivo no <i>workspace</i>, sem sobrescrever a origem e com operação registrada.</p>
+            <p class="usecase-outcome"><strong>Resultado:</strong> novo arquivo na pasta do projeto, sem sobrescrever a origem e com operação registrada.</p>
           </div>
           <figure class="case-image-wrap">
             <img src="assets/pleiades-pdf-bonito-para-site.png" alt="PDF bonito para site" aria-hidden="true" class="case-image">
@@ -1864,7 +1996,7 @@
           </figure>
         </div>
         <aside class="notes">
-          <p><strong>PDF:</strong> a ferramenta de exemplo cobre estrutura, conversão, segurança, overlays e compactação. A diagramação combina skill, template e ferramentas do workspace.</p>
+          <p><strong>PDF:</strong> a ferramenta de exemplo cobre estrutura, conversão, segurança, overlays e compactação. A diagramação combina skill, template e ferramentas do projeto.</p>
           <p><strong>Imagem sugerida:</strong> pedido, execução da ferramenta e arquivo PDF resultante.</p>
         </aside>
       </section>
@@ -1928,7 +2060,7 @@
               <div class="case-stage"><span>Processamento</span><strong>Ferramentas</strong></div>
               <div class="case-stage"><span>Saída</span><strong>Mídia pronta</strong></div>
             </div>
-            <p>Baixar vídeo do YouTube, reprocessar vídeo, extrair ou transcrever áudio e gerar ou converter imagens dentro do workspace.</p>
+            <p>Baixar vídeo do YouTube, reprocessar vídeo, extrair ou transcrever áudio e gerar ou converter imagens dentro da pasta do projeto.</p>
             <p class="usecase-outcome"><strong>Base existente:</strong> exemplos funcionais integram yt-dlp, FFmpeg, transcrição e geração de imagem.</p>
           </div>
           <figure class="case-image-wrap">
@@ -2003,6 +2135,7 @@
               <li>F11 · Imagem via clipboard</li>
               <li>F16 · Provedores OpenAI-compat</li>
               <li>F17 · Export/import de projeto</li>
+              <li>F19 · Workspaces</li>
             </ul>
           </div>
           <div class="feature-column partial">
@@ -2059,10 +2192,11 @@
           <p><strong>Backbone:</strong><br><code>README.md</code>, <code>README_DEMO.md</code>, <code>SECURITY.md</code>, <code>ROADMAP.md</code></p>
           <p><strong>Requisitos canônicos:</strong><br><code>docs/desktop-harness-requirements-v3b.md</code></p>
           <p><strong>Estado auditado:</strong><br><code>TODOS.md</code> e <code>pleiades-harness/docs/features-overview.md</code></p>
-          <p><strong>Produto:</strong><br><code>pleiades-harness/README.md</code> e contratos nos workspaces</p>
+          <p><strong>Produto:</strong><br><code>pleiades-harness/README.md</code> e contratos do monorepo</p>
+          <p><strong>Workspaces:</strong><br><code>feature-f19-workspaces.md</code> e <code>workspaces-and-packs.md</code></p>
           <p><strong>Capacidades críticas:</strong><br>conhecimento, dados, ferramentas, proteção contra prompt injection, provedores e portabilidade</p>
           <p><strong>Documentação de uso:</strong><br><code>pleiades-harness/docs/diataxis/</code> e exemplos OKF</p>
-          <p><strong>Verificação:</strong><br>463 testes do Harness aprovados em 2026-08-06</p>
+          <p><strong>Verificação:</strong><br>642 testes do Harness aprovados em 2026-08-08</p>
           <p><strong>Capturas:</strong><br>app local em <code>localhost:5173</code>; conteúdo demonstrativo</p>
         </div>
         <aside class="notes"><p>Este slide serve como índice de proveniência para perguntas técnicas dos avaliadores.</p></aside>
