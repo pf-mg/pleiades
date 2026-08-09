@@ -15,6 +15,8 @@ em cache e ativadas apenas no Workspace corrente.
 - extração/defang/refang de IOCs;
 - construção determinística de timeline a partir de JSONL/CSV/texto;
 - workflows de intake, triagem estática, hunting YARA, IOCs e relatório.
+- wiki OKF **Operações Cyber — CTF**, com 15 POPs, guias, casos sintéticos e roteiro de
+  validação da F19 Fase 2 no nível do Workspace.
 
 ## Instalação
 
@@ -24,6 +26,8 @@ em cache e ativadas apenas no Workspace corrente.
 4. Confira no preview versões, licenças, plataforma, tamanho e downloads.
 5. Clique em **Importar**. Esse clique autoriza os downloads exibidos.
 6. Crie um projeto usando uma cópia de [`project-template`](project-template).
+7. Para conhecimento compartilhado entre todos os projetos, instale a wiki conforme
+   [`workspace-knowledge/README.md`](workspace-knowledge/README.md).
 
 CyberChef e YARA-X não precisam estar instalados no sistema. O Pack inclui tanto a interface
 visual oficial quanto o runtime Node headless verificado. Na primeira importação a máquina
@@ -44,6 +48,22 @@ como **não suportadas** no preview e bloqueiam o import antes de baixar qualque
 - “Decodifique `aHR0cHM6Ly9leGFtcGxlLmNvbQ==` com uma receita CyberChef reproduzível.”
 - “Extraia e defangue os IOCs deste texto: …”
 - “Normalize a timeline de `evidence/eventos.jsonl`.”
+- “Segundo a base do ambiente, o que faço quando magic bytes e extensão divergem?”
+- “Resolva o Caso A da wiki e cite as páginas usadas.”
+
+## Base operacional de Workspace
+
+A pasta [`workspace-knowledge/ctf-operacional`](workspace-knowledge/ctf-operacional) é uma
+LLM Wiki/OKF de exemplo para conhecimento que vale para todos os casos do ambiente. Ela fica
+fora de `bundle/` de propósito: a F19 Fase 2 gerencia wikis no nível do Workspace, enquanto
+a distribuição automática de wiki via Pack v2 pertence a uma fase posterior.
+
+O conteúdo foi derivado dos **padrões de investigação** presentes nas anotações do INTERPOL
+DSC7 — camadas de encoding e cifra, metadados, esteganografia, arquivos protegidos, áudio,
+logs, PCAP, web/OSINT e blockchain. Respostas, senhas, carteiras e flags reais não foram
+copiadas. O [roteiro de validação](workspace-knowledge/ctf-operacional/testes/roteiro-validacao-f19.md)
+permite conferir compartilhamento entre projetos, isolamento entre Workspaces, catálogo,
+links, citações e disciplina contra invenção.
 
 ## Segurança e limites
 
