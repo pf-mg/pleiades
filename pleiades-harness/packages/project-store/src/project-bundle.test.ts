@@ -137,6 +137,7 @@ function seedCase(name = 'Caso Alfa'): Seeded {
   const bundle: KnowledgeBundle = {
     bundle_id: 'kb_1',
     project_id: project.project_id,
+    workspace_id: null,
     name: 'Wiki do caso',
     root_path: join(root, 'wiki'),
     root_relative_path: 'wiki',

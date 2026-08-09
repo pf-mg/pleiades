@@ -1131,17 +1131,54 @@ export function createBackend(): Backend {
     async listKnowledgeBundles(projectId: string): Promise<KnowledgeBundle[]> {
       return store.listKnowledgeBundles(projectId);
     },
+    async listWorkspaceKnowledgeBundles(): Promise<KnowledgeBundle[]> {
+      return store.listWorkspaceKnowledgeBundles();
+    },
     async registerKnowledgeBundle(input: RegisterKnowledgeBundleInput): Promise<KnowledgeBundle> {
-      const project = store.getProject(input.project_id);
-      if (!project) throw new Error('Projeto não encontrado.');
-      // rel vazio = raiz do projeto inteira como wiki (mesma regra do backend real).
+      // Mesma resolução de dono do backend real (F19 Fase 2 §4) — o mock só troca a árvore
+      // de arquivos por uma em memória, e é essa paridade que faz o preview exercitar o
+      // fluxo de verdade em vez de uma imitação dele.
+      if (input.project_id && input.workspace_id) {
+        throw new Error('Informe projeto OU workspace como dono da wiki, nunca os dois.');
+      }
+      const owner = input.workspace_id
+        ? (() => {
+            const ws = store.getWorkspace(input.workspace_id!);
+            if (!ws) throw new Error('Workspace não encontrado.');
+            if (ws.workspace_id !== store.activeWorkspaceId()) {
+              throw new Error('Só é possível registrar uma wiki no workspace ativo.');
+            }
+            return {
+              kind: 'workspace' as const,
+              id: ws.workspace_id,
+              name: ws.name,
+              rootPath: `~/.pleiades/workspaces/${ws.workspace_id}/knowledge`,
+              siblings: store.listWorkspaceKnowledgeBundles(),
+              possessive: 'deste workspace',
+            };
+          })()
+        : (() => {
+            if (!input.project_id) throw new Error('Informe projeto ou workspace como dono da wiki.');
+            const project = store.getProject(input.project_id);
+            if (!project) throw new Error('Projeto não encontrado.');
+            return {
+              kind: 'project' as const,
+              id: project.project_id,
+              name: project.name,
+              rootPath: project.root_path,
+              siblings: store.listKnowledgeBundles(project.project_id),
+              possessive: 'deste projeto',
+            };
+          })();
+      // rel vazio = raiz do dono inteira como wiki (mesma regra do backend real).
       const rel = normalizeRelativeFolder(input.root_relative_path);
       const label = knowledgeRootLabel(rel);
-      if (store.listKnowledgeBundles(input.project_id).some((b) => b.root_relative_path === rel)) {
-        throw new Error(`A pasta "${label}" já está registrada como wiki deste projeto.`);
+      if (owner.siblings.some((b) => b.root_relative_path === rel)) {
+        throw new Error(`A pasta "${label}" já está registrada como wiki ${owner.possessive}.`);
       }
       let createdSkeleton = false;
-      const roots = store.listWorkspaceFiles(input.project_id);
+      const roots =
+        owner.kind === 'workspace' ? store.workspaceKnowledgeTree(owner.id) : store.listWorkspaceFiles(owner.id);
       const candidates = input.entry_file?.trim() ? [input.entry_file.trim()] : OKF_ENTRY_CANDIDATES;
       const findEntry = (nodes: WorkspaceFile[]): string | undefined =>
         candidates.find((name) =>
@@ -1150,7 +1187,10 @@ export function createBackend(): Backend {
       let children = rel ? findDirNode(roots, rel)?.children ?? null : roots;
       // create_if_missing cobre a pasta e o sumário (a raiz sempre existe — falta o sumário).
       if (input.create_if_missing && (!children || !findEntry(children))) {
-        children = store.createKnowledgeSkeleton(input.project_id, rel, input.entry_file?.trim() || 'index.md');
+        children =
+          owner.kind === 'workspace'
+            ? store.createWorkspaceKnowledgeSkeleton(owner.id, rel, input.entry_file?.trim() || 'index.md')
+            : store.createKnowledgeSkeleton(owner.id, rel, input.entry_file?.trim() || 'index.md');
         createdSkeleton = true;
       }
       if (!children) throw new Error(`Pasta não encontrada no projeto: ${rel}`);
@@ -1165,9 +1205,10 @@ export function createBackend(): Backend {
       }
       const bundle = KnowledgeBundle.parse({
         bundle_id: uid('kb'),
-        project_id: input.project_id,
-        name: input.name.trim() || rel.split('/').pop() || project.name,
-        root_path: rel ? `${project.root_path}/${rel}` : project.root_path,
+        project_id: owner.kind === 'project' ? owner.id : null,
+        workspace_id: owner.kind === 'workspace' ? owner.id : null,
+        name: input.name.trim() || rel.split('/').pop() || owner.name,
+        root_path: rel ? `${owner.rootPath}/${rel}` : owner.rootPath,
         root_relative_path: rel,
         entry_file: entryFile,
         doc_count: countMarkdownFiles(children),

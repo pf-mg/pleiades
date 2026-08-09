@@ -240,6 +240,12 @@ export interface WorkspaceDeletionCheck {
   batch_runs: number;
   skill_packages: number;
   tool_packages: number;
+  /**
+   * Wikis do próprio Workspace (F19 Fase 2). Diferente de tudo o mais nesta vistoria: as
+   * pastas delas são gerenciadas pelo app e **vão junto** na exclusão, enquanto as pastas de
+   * projeto sobrevivem. O diálogo precisa distinguir as duas coisas.
+   */
+  knowledge_bundles: number;
   /** Pastas de projeto que continuam no disco — o diálogo precisa dizer isso (§9.4). */
   untouched_root_paths: string[];
 }
@@ -3073,12 +3079,24 @@ export type KnowledgeBundleValidation = z.infer<typeof KnowledgeBundleValidation
 
 export const KnowledgeBundle = z.object({
   bundle_id: z.string(),
-  /** Projeto dono da wiki. null = wiki global (fase 3); na fase 1, sempre preenchido. */
+  /** Projeto dono da wiki. `null` quando a wiki é do Workspace (F19 Fase 2 §4). */
   project_id: z.string().nullable(),
+  /**
+   * Workspace dono da wiki — conhecimento que vale para todos os projetos do ambiente
+   * (taxonomias, procedimentos, glossários), e não para um caso.
+   *
+   * **Invariante: exatamente um de `project_id` / `workspace_id` é não-nulo.** Não há bundle
+   * sem dono nem com dois donos; `knowledgeBundleOwner` é o único lugar que lê os dois.
+   */
+  workspace_id: z.string().nullable().default(null),
   name: z.string(),
   /** Caminho absoluto resolvido pelo app; nunca usado como citação ao usuário. */
   root_path: z.string(),
-  /** Caminho relativo à raiz do projeto; usado em UI e citações. Vazio = raiz do projeto. */
+  /**
+   * Caminho relativo à raiz do **dono**: à raiz do projeto numa wiki de projeto, à raiz de
+   * conhecimento do Workspace numa wiki de Workspace. Usado em UI e citações. Vazio = a raiz
+   * do dono inteira é a wiki (caso do vault Obsidian aberto como projeto).
+   */
   root_relative_path: z.string(),
   /**
    * Arquivo de entrada da wiki (sumário OKF) relativo à raiz do bundle. O padrão é
@@ -3094,6 +3112,35 @@ export const KnowledgeBundle = z.object({
   registered_at: z.string(),
 });
 export type KnowledgeBundle = z.infer<typeof KnowledgeBundle>;
+
+/** Dono de um bundle, com a invariante do §4 checada num lugar só. */
+export type KnowledgeBundleOwner =
+  | { kind: 'project'; project_id: string }
+  | { kind: 'workspace'; workspace_id: string };
+
+/**
+ * Resolve o dono e **falha alto** se a invariante quebrou. Um bundle órfão (nenhum dono) ou
+ * bicéfalo (os dois) não tem raiz de disco definida: seguir adiante significaria resolver
+ * caminho contra a raiz errada, que é como conhecimento de um ambiente apareceria em outro.
+ */
+export function knowledgeBundleOwner(
+  bundle: Pick<KnowledgeBundle, 'bundle_id' | 'project_id' | 'workspace_id'>,
+): KnowledgeBundleOwner {
+  const { project_id, workspace_id } = bundle;
+  if (project_id && workspace_id) {
+    throw new Error(`Wiki ${bundle.bundle_id} tem projeto e workspace como dono; esperado exatamente um.`);
+  }
+  if (project_id) return { kind: 'project', project_id };
+  if (workspace_id) return { kind: 'workspace', workspace_id };
+  throw new Error(`Wiki ${bundle.bundle_id} não tem dono (nem projeto nem workspace).`);
+}
+
+/** `true` quando a wiki é do ambiente, e não de um caso — usado por UI e ordenação. */
+export function isWorkspaceKnowledgeBundle(
+  bundle: Pick<KnowledgeBundle, 'project_id' | 'workspace_id'>,
+): boolean {
+  return !bundle.project_id && !!bundle.workspace_id;
+}
 
 /**
  * Resolve as wikis disponíveis para uma persona dentro do projeto atual.
@@ -3112,8 +3159,13 @@ export function resolvePersonaKnowledgeBundles(
 }
 
 export interface RegisterKnowledgeBundleInput {
-  project_id: string;
-  /** Vazio (ou `.`) = a raiz do projeto inteira é a wiki (caso vault Obsidian). */
+  /**
+   * Dono da wiki: **exatamente um dos dois** (F19 Fase 2 §4). `project_id` continua sendo o
+   * caso comum; `workspace_id` registra sob a raiz de conhecimento do ambiente.
+   */
+  project_id?: string;
+  workspace_id?: string;
+  /** Vazio (ou `.`) = a raiz do dono inteira é a wiki (caso vault Obsidian). */
   root_relative_path: string;
   name: string;
   create_if_missing?: boolean;
@@ -3978,6 +4030,11 @@ export interface PleiadesClient {
 
   /** Base de conhecimento (F3) — wikis OKF registradas por projeto (aba Conhecimento). */
   listKnowledgeBundles(projectId: string): Promise<KnowledgeBundle[]>;
+  /**
+   * Wikis do Workspace ativo (F19 Fase 2). Sem parâmetro pela mesma razão dos `list*` da
+   * Fase 1: o Workspace ativo é estado ambiente do processo main, não argumento.
+   */
+  listWorkspaceKnowledgeBundles(): Promise<KnowledgeBundle[]>;
   /** Valida (pasta no workspace + index.md presente, D6) e registra a wiki. */
   registerKnowledgeBundle(input: RegisterKnowledgeBundleInput): Promise<KnowledgeBundle>;
   /** Remove o registro (os arquivos da wiki não são tocados). */
