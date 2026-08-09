@@ -1,8 +1,8 @@
 {
   "name": "cyberchef_offline",
   "title": "CyberChef Offline",
-  "description": "Executa receitas CyberChef offline pelo Pi. Usa o runtime Node oficial verificado quando disponível e um fallback portátil; action='catalog' lista operações permitidas. Devolve até 65.536 caracteres da saída. Para Base64: input='SGVsbG8=', recipe=[{\"op\":\"From Base64\",\"args\":[]}].",
-  "version": "11.3.0-pleiades.2",
+  "description": "Executa receitas CyberChef offline pelo Pi. O Pack v2 instala o runtime Node oficial verificado; o fallback portátil preserva o uso standalone. action='catalog' lista operações permitidas. Devolve até 65.536 caracteres da saída. Para Base64: input='SGVsbG8=', recipe=[{\"op\":\"From Base64\",\"args\":[]}].",
+  "version": "11.3.0-pleiades.3",
   "parameters": {
     "type": "object",
     "properties": {
@@ -89,7 +89,8 @@
     "binaries": [],
     "python_packages": [],
     "managed_dependencies": [
-      { "id": "cyberchef", "executable": "web", "env": "CYBERCHEF_ENTRY" }
+      { "id": "cyberchef", "executable": "web", "env": "CYBERCHEF_ENTRY" },
+      { "id": "cyberchef-node", "executable": "node_entry", "env": "CYBERCHEF_NODE_ENTRY" }
     ]
   }
 }

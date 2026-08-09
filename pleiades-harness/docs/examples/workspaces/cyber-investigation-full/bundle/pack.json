@@ -3,7 +3,7 @@
   "version": 2,
   "id": "cyber-investigation-full",
   "name": "Cyber Investigation Full",
-  "package_version": "1.1.0",
+  "package_version": "1.2.0",
   "dependencies": [
     {
       "id": "cyberchef",
@@ -21,6 +21,24 @@
       },
       "executables": {
         "web": "CyberChef_v11.3.0.html"
+      }
+    },
+    {
+      "id": "cyberchef-node",
+      "title": "CyberChef Node Runtime",
+      "version": "11.3.0-pleiades.1",
+      "license": "Apache-2.0 AND third-party licenses",
+      "required": true,
+      "artifacts": {
+        "any": {
+          "url": "https://github.com/agnoldo/pleiades-runtime-artifacts/releases/download/cyberchef-node-runtime-v11.3.0-pleiades.1/cyberchef-node-runtime-11.3.0-pleiades.1.tar.gz",
+          "sha256": "a454e492cb0c8eb9b4591e3ee0f47c5492999389fae00ce32547db84e3aaba98",
+          "format": "tar_gz",
+          "size_bytes": 73619739
+        }
+      },
+      "executables": {
+        "node_entry": "runtime/node_modules/cyberchef/src/node/index.mjs"
       }
     },
     {

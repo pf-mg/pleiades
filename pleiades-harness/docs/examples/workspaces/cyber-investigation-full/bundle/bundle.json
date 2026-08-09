@@ -2,7 +2,7 @@
   "format": "pleiades-resource-bundle",
   "version": 1,
   "generated_at": "2026-08-09T00:00:00.000Z",
-  "generated_by": "PLEIADES Cyber Investigation Full v1.3",
+  "generated_by": "PLEIADES Cyber Investigation Full v1.4",
   "items": [
     { "type": "persona", "id": "psn_cyber_investigator_full_v1", "name": "Cyber Investigator Full", "content_hash": "181563e063ddcd5a36e2d23125b663bd1e6d0bd04fe4ea201b4e9ba502f9bbd4" },
     { "type": "skill_package", "id": "sk_evidence-intake", "name": "evidence-intake", "version": "1.0.0", "content_hash": "72ac780e5dd307855db45c898f45049858d6da44de6593d7fb93463b754e8a95" },
@@ -15,6 +15,6 @@
     { "type": "tool_package", "id": "tool_cyber-ioc-full", "name": "cyber_ioc", "version": "1.0.0", "content_hash": "eb314e523d477d36071de2c0f2525975d4a05e5225242b0ac6452aca5fe417d3" },
     { "type": "tool_package", "id": "tool_cyber-timeline", "name": "cyber_timeline", "version": "1.0.0", "content_hash": "451545e8d52efb4c24e65ccba349a18d5bb02ba31d374ab88c6cca1e8668453c" },
     { "type": "tool_package", "id": "tool_yara-x-scan", "name": "yara_x_scan", "version": "1.0.0", "content_hash": "916536747b4ad703f7dbb80c386750e03c501bd073e88cae12fdd38a27ab806a" },
-    { "type": "tool_package", "id": "tool_cyberchef-offline", "name": "cyberchef_offline", "version": "11.3.0-pleiades.2", "content_hash": "27328ccf82d92c3c45415761bff2e4053718f63c6967b210506791a025105337" }
+    { "type": "tool_package", "id": "tool_cyberchef-offline", "name": "cyberchef_offline", "version": "11.3.0-pleiades.3", "content_hash": "f6ba31fa3ccbb816fab38f067ec728ab3d98359e75cf7762d99ad173c622c9a2" }
   ]
 }

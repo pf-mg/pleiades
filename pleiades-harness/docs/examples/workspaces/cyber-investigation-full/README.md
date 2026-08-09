@@ -25,12 +25,12 @@ em cache e ativadas apenas no Workspace corrente.
 5. Clique em **Importar**. Esse clique autoriza os downloads exibidos.
 6. Crie um projeto usando uma cópia de [`project-template`](project-template).
 
-CyberChef e YARA-X não precisam estar instalados no sistema. O Harness usa seu próprio
-runtime Node para as ferramentas JS e os artefatos verificados do Pack v2 para os demais.
-Na primeira importação a máquina precisa de internet para baixar aproximadamente 82–84 MB,
-conforme a plataforma. Depois disso o cache verificado é reutilizado, inclusive por outros
-Workspaces; a ativação continua isolada por Workspace. Não são usados Homebrew, apt, pip,
-npm global nem alterações no `PATH` do usuário.
+CyberChef e YARA-X não precisam estar instalados no sistema. O Pack inclui tanto a interface
+visual oficial quanto o runtime Node headless verificado. Na primeira importação a máquina
+precisa de internet para baixar aproximadamente 158–161 MB, conforme a plataforma. Depois
+disso o cache verificado é reutilizado, inclusive por outros Workspaces; a ativação continua
+isolada por Workspace. Não são usados Homebrew, apt, pip, npm global nem alterações no `PATH`
+do usuário.
 
 Em outra máquina, portanto, bastam esta versão do PLEIADES Harness e o bundle. As exceções
 atuais são plataformas sem artefato declarado (Windows arm64 e Linux musl), que aparecem
@@ -84,11 +84,11 @@ codificações, versões e `network_used: false`. Para descobrir capacidades sem
 o Pi pode chamar `{"action":"catalog","query":"AES","limit":20}`. O catálogo retorna
 somente operações realmente disponíveis e permitidas no backend ativo.
 
-O backend preferencial é a API Node oficial, quando o Pack ativa um runtime verificado em
-`CYBERCHEF_NODE_ENTRY`. A distribuição npm 11.3.0 não é autocontida: sua árvore de produção
-tem centenas de pacotes e requer ajustes de compatibilidade. Por isso o PLEIADES não executa
-`npm install` ocultamente na máquina do usuário. O construtor e o verificador do artefato
-único estão em [`../../../../scripts/cyberchef-runtime`](../../../../scripts/cyberchef-runtime);
-até esse candidato verificado ser publicado numa release imutável e incorporado ao
-`pack.json`, o fallback permanece o backend portátil padrão. A interface visual continua
-sendo a distribuição oficial completa.
+O backend do bundle é a API Node oficial ativada em `CYBERCHEF_NODE_ENTRY`. A distribuição
+npm 11.3.0 não é autocontida: sua árvore de produção tem centenas de pacotes e requer ajustes
+de compatibilidade. Por isso o PLEIADES não executa `npm install` ocultamente na máquina do
+usuário. O construtor e o verificador estão em
+[`../../../../scripts/cyberchef-runtime`](../../../../scripts/cyberchef-runtime), e o artefato
+único publicado está fixado por URL, tamanho e SHA-256 no [`bundle/pack.json`](bundle/pack.json).
+O fallback continua disponível somente para uso standalone da ferramenta fora do Pack. A
+interface visual permanece a distribuição oficial completa.

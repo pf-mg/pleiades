@@ -6,7 +6,7 @@ com as superfícies de extensão do PLEIADES Harness.
 | Exemplo | Estado | Escopo inicial |
 |---|---|---|
 | [`cyber-investigation`](cyber-investigation) | v0.1 experimental | Assistente, skills, ferramentas locais read-only e template de caso |
-| [`cyber-investigation-full`](cyber-investigation-full) | v1.0 operacional | Pack v2, CyberChef offline, YARA-X gerenciado, triagem, IOCs, timeline e relatório |
+| [`cyber-investigation-full`](cyber-investigation-full) | v1.2 operacional | Pack v2, CyberChef visual + headless oficiais, YARA-X gerenciado, triagem, IOCs, timeline e relatório |
 
 Um exemplo pode combinar bundle de recursos, template de projeto e receita de configuração.
 Isso não significa que exista um formato importável de Workspace: quando houver apenas um
