@@ -688,7 +688,7 @@ function KnowledgeResourceSection({ project, filter }: { project?: Project; filt
         <div className="ti">
           <BookOpen size={12} />
           <b>{b.name}</b>
-          <span className="mono res-version">{knowledgeRootLabel(b.root_relative_path)}</span>
+          <span className="mono res-version">{knowledgeRootLabel(b.root_relative_path, scope === 'ambiente' ? 'workspace' : 'project')}</span>
           <span className="tag" style={{ fontSize: 10 }}>
             {b.doc_count} {b.doc_count === 1 ? 'página' : 'páginas'}
           </span>

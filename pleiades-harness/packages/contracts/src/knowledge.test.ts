@@ -8,6 +8,7 @@ import {
   normalizeRelativeFolder,
   parseFrontmatterTags,
   resolvePersonaKnowledgeBundles,
+  resolveTurnKnowledgeBundles,
   stripFrontmatter,
 } from './index';
 
@@ -153,6 +154,23 @@ describe('buildOkfNavigationInstructions', () => {
     expect(text).toContain('`inicio.md`');
     expect(text).toContain('raiz do projeto');
     expect(text).not.toContain('`/inicio.md`');
+  });
+
+  it('endereça o sumário do Workspace por caminho absoluto numa conversa avulsa', () => {
+    const text = buildOkfNavigationInstructions([
+      {
+        name: 'Cyber',
+        root_relative_path: '',
+        entry_file: 'index.md',
+        scope: 'workspace',
+        address_prefix: '/data/workspaces/ws_cyber/knowledge',
+      },
+    ]);
+
+    expect(text).toContain('Base de conhecimento do ambiente');
+    expect(text).toContain('raiz do ambiente');
+    expect(text).toContain('`/data/workspaces/ws_cyber/knowledge/index.md`');
+    expect(text).not.toContain('raiz do projeto');
   });
 
   it('autoriza busca literal confinada às wikis catalogadas (§5.3)', () => {
@@ -384,6 +402,56 @@ describe('KnowledgeBundle', () => {
     });
 
     expect(resolvePersonaKnowledgeBundles([first, second], ['kb_2', 'kb_removida'])).toEqual([second]);
+  });
+
+  it('inclui wiki padrão do Workspace numa conversa avulsa', () => {
+    const workspace = KnowledgeBundle.parse({
+      bundle_id: 'kb_ws',
+      project_id: null,
+      workspace_id: 'ws_cyber',
+      name: 'Procedimentos Cyber',
+      root_path: '/data/workspaces/ws_cyber/knowledge/procedimentos',
+      root_relative_path: 'procedimentos',
+      registered_at: new Date().toISOString(),
+    });
+
+    const resolved = resolveTurnKnowledgeBundles([], [workspace]);
+
+    expect(resolved.projectBundles).toEqual([]);
+    expect(resolved.workspaceBundles).toEqual([workspace]);
+    expect(resolved.activeBundles).toEqual([workspace]);
+  });
+
+  it('mantém projeto antes do Workspace e ignora wiki de ambiente inativa', () => {
+    const project = KnowledgeBundle.parse({
+      bundle_id: 'kb_project',
+      project_id: 'proj_1',
+      workspace_id: null,
+      name: 'Caso',
+      root_path: `${ROOT}/wiki`,
+      root_relative_path: 'wiki',
+      registered_at: new Date().toISOString(),
+    });
+    const workspace = KnowledgeBundle.parse({
+      ...project,
+      bundle_id: 'kb_ws',
+      project_id: null,
+      workspace_id: 'ws_1',
+      name: 'Ambiente',
+      root_path: '/data/workspaces/ws_1/knowledge/ambiente',
+      root_relative_path: 'ambiente',
+    });
+    const inactive = KnowledgeBundle.parse({
+      ...workspace,
+      bundle_id: 'kb_ws_inactive',
+      name: 'Inativa',
+      default_active: false,
+    });
+
+    expect(resolveTurnKnowledgeBundles([project], [workspace, inactive]).activeBundles).toEqual([
+      project,
+      workspace,
+    ]);
   });
 });
 

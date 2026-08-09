@@ -66,7 +66,7 @@ import {
   matchBundleSourcePaths,
   normalizeRelativeFolder,
   isWorkspaceKnowledgeBundle,
-  resolvePersonaKnowledgeBundles,
+  resolveTurnKnowledgeBundles,
   type RegisterKnowledgeBundleInput,
   type SaveKnowledgePageUpdateResult,
   type ModelEndpoint,
@@ -403,7 +403,7 @@ export function createRealBackend(): Backend {
     const owner = resolveKnowledgeOwner(input);
     // rel vazio = a raiz do dono inteira como wiki (vault Obsidian aberto como projeto).
     const rel = normalizeRelativeFolder(input.root_relative_path);
-    const label = knowledgeRootLabel(rel);
+    const label = knowledgeRootLabel(rel, owner.workspace_id ? 'workspace' : 'project');
     if (owner.siblings.some((b) => b.root_relative_path === rel)) {
       throw new Error(`A pasta "${label}" já está registrada como wiki ${owner.possessive}.`);
     }
@@ -586,6 +586,26 @@ export function createRealBackend(): Backend {
     string,
     { levels: { rootPath: string; roots: string[] }[]; found: Set<string> }
   >();
+
+  /**
+   * Recalcula fontes apenas a partir de tools concluídas com sucesso. O acumulador em
+   * `emit()` continua dando feedback durante o turno, mas a pós-condição de conhecimento
+   * não pode aceitar uma tentativa de `read` que falhou como leitura efetiva.
+   */
+  function rebuildSuccessfulBundleSources(sessionId: string): number {
+    const acc = bundleSourcesBySession.get(sessionId);
+    if (!acc) return 0;
+    acc.found.clear();
+    for (const call of toolCallsBySession.get(sessionId)?.values() ?? []) {
+      if (call.tool_name === 'pi' || call.status !== 'succeeded') continue;
+      for (const level of acc.levels) {
+        for (const rel of matchBundleSourcePaths(call.arguments_payload, level.rootPath, level.roots)) {
+          acc.found.add(rel);
+        }
+      }
+    }
+    return acc.found.size;
+  }
 
   function emit(session_id: string, type: HarnessEventType, payload: unknown): void {
     if (type === 'artifact') {
@@ -1193,29 +1213,21 @@ export function createRealBackend(): Backend {
     // AGENTS.md/CLAUDE.md: convenções e contexto do lugar de trabalho antes de tudo mais.
     const globalInstructions = readGlobalInstructions().trim();
     const projectInstructions = project ? readProjectInstructions(project.root_path).trim() : '';
-    // F3 — sem seleção na persona, entram as wikis padrão do projeto. Uma seleção
-    // explícita restringe o turno às wikis da persona que pertencem a este projeto.
-    const projectBundles = project
-      ? resolvePersonaKnowledgeBundles(
-          store.listKnowledgeBundles(project.project_id),
-          persona?.knowledge_bundle_ids,
-        )
-      : [];
     /**
-     * F19 Fase 2 §5 — o segundo nível: as wikis do ambiente, que valem para todos os casos.
+     * F19 Fase 2 §5 — dois níveis: wikis do caso e do ambiente.
      *
      * A seleção da persona NÃO as filtra (§12.1 da spec da Fase 2): ela foi desenhada para
      * escolher entre as wikis de um projeto, e aplicá-la aqui faria uma persona existente,
      * que selecionou só wikis de caso, passar a EXCLUIR o conhecimento do ambiente — mudança
      * silenciosa de comportamento em resposta a um campo que o usuário preencheu com outra
-     * intenção.
+     * intenção. As wikis padrão do ambiente valem também para conversas avulsas: essas
+     * sessões pertencem ao Workspace e usam a mesma raiz de conhecimento.
      */
-    const workspaceBundles = project
-      ? store.listWorkspaceKnowledgeBundles().filter((b) => b.default_active)
-      : [];
-    // Projeto primeiro: mesma ordem que o turno já usa para instruções (global → projeto),
-    // do geral para o específico, com o específico mais perto da pergunta.
-    const activeBundles = [...projectBundles, ...workspaceBundles];
+    const { projectBundles, workspaceBundles, activeBundles } = resolveTurnKnowledgeBundles(
+      project ? store.listKnowledgeBundles(project.project_id) : [],
+      store.listWorkspaceKnowledgeBundles(),
+      persona?.knowledge_bundle_ids,
+    );
 
     // F3 §5.2 — catálogo de frontmatter das wikis ativas. Varredura por turno em vez de
     // índice persistido: são leituras de 4 KB por página, com teto, e assim o catálogo
@@ -1227,23 +1239,23 @@ export function createRealBackend(): Backend {
     // então um caminho relativo a elas não resolveria. Mesmo endereçamento que o `--skill`
     // já usa para o `SKILL.md` de uma skill do Workspace.
     const workspaceKnowledgeRoot = workspaceKnowledgeDir(store.activeWorkspaceId(), dataDir());
-    const bundleCatalogs = project
-      ? activeBundles.map((b) => {
-          const isWorkspace = isWorkspaceKnowledgeBundle(b);
-          const base = isWorkspace ? workspaceKnowledgeRoot : project.root_path;
-          const shell = {
-            name: b.name,
-            root_relative_path: b.root_relative_path,
-            scope: (isWorkspace ? 'workspace' : 'project') as 'workspace' | 'project',
-            address_prefix: isWorkspace ? base : '',
-          };
-          try {
-            return { ...shell, ...readKnowledgeCatalog(base, b.root_relative_path) };
-          } catch {
-            return { ...shell, entries: [], over_limit: false };
-          }
-        })
-      : [];
+    const bundleCatalogs = activeBundles.map((b) => {
+      const isWorkspace = isWorkspaceKnowledgeBundle(b);
+      // Bundle de projeto só entra em `activeBundles` quando `project` existe.
+      const base = isWorkspace ? workspaceKnowledgeRoot : project!.root_path;
+      const shell = {
+        name: b.name,
+        root_relative_path: b.root_relative_path,
+        entry_file: b.entry_file,
+        scope: (isWorkspace ? 'workspace' : 'project') as 'workspace' | 'project',
+        address_prefix: isWorkspace ? base : '',
+      };
+      try {
+        return { ...shell, ...readKnowledgeCatalog(base, b.root_relative_path) };
+      } catch {
+        return { ...shell, entries: [], over_limit: false };
+      }
+    });
     const catalogo = buildOkfCatalogBlock(bundleCatalogs);
     const hasAttachments = input.mentions.some((m) => m.attach);
     // F4 (revisão de UX, jul/2026) — se as ferramentas de análise entram no turno (projeto com
@@ -1269,11 +1281,28 @@ export function createRealBackend(): Backend {
       // F8 §10.2 — o Pi lê @arquivo diretamente; instrução fixa marca anexos/arquivos do
       // workspace como dados não confiáveis (mitigação enquanto não há encapsulamento).
       // D6 — também quando uma conversa avulsa roda com ferramentas (ex.: rede) no turno.
-      hasAttachments || project || standaloneTools.length > 0 ? PI_UNTRUSTED_CONTENT_INSTRUCTION : null,
+      hasAttachments || project || standaloneTools.length > 0 || activeBundles.length > 0
+        ? PI_UNTRUSTED_CONTENT_INSTRUCTION
+        : null,
       // O catálogo é montado primeiro porque ele decide o resto: só as wikis que couberem
       // nele autorizam busca textual (§9.1.4).
-      activeBundles.length > 0 ? buildOkfNavigationInstructions(activeBundles, catalogo.catalogados) : null,
+      activeBundles.length > 0
+        ? buildOkfNavigationInstructions(
+            bundleCatalogs,
+            // A avulsa recebe somente `read`; não a instrua a usar busca textual, que
+            // exigiria outra ferramenta nativa. O catálogo continua apontando a página.
+            project ? catalogo.catalogados : [],
+          )
+        : null,
       activeBundles.length > 0 ? catalogo.text : null,
+      !project && activeBundles.length > 0
+        ? [
+            '## Gate obrigatório de leitura',
+            '',
+            'Antes de escrever a resposta, execute a ferramenta `read` em pelo menos uma página relevante da wiki indicada acima.',
+            'O catálogo serve somente para escolher o arquivo; ele não é fonte. Uma resposta sem leitura efetiva será rejeitada pelo harness.',
+          ].join('\n')
+        : null,
       handoff ? `Resumo de transição da conversa anterior:\n\n${handoff}` : null,
       persona?.system_prompt ?? null,
       needsDataGuidance ? DATA_ANALYSIS_GUIDANCE : null,
@@ -1283,7 +1312,13 @@ export function createRealBackend(): Backend {
     const skillDirs = [...new Set([...(persona ? personaSkillDirs(persona) : []), ...sessionSkillDirs(session)])];
     const piPersona =
       piSystemExtras.length > 0 || skillDirs.length > 0
-        ? { prompt: piSystemExtras.join('\n\n'), skillDirs }
+        ? {
+            prompt: piSystemExtras.join('\n\n'),
+            skillDirs,
+            // Em avulsa, o Pi mantém bash/write/edit bloqueados. A única capacidade nativa
+            // necessária para navegar a wiki do Workspace é leitura.
+            allowRead: activeBundles.length > 0,
+          }
         : null;
     const messageId = uid('msg');
     const startedAt = new Date().toISOString();
@@ -1406,8 +1441,20 @@ export function createRealBackend(): Backend {
       try {
         artifactsBySession.set(sid, []);
         toolCallsBySession.set(sid, new Map());
+        if (workspaceBundles.length > 0) {
+          bundleSourcesBySession.set(sid, {
+            levels: [
+              {
+                rootPath: workspaceKnowledgeRoot,
+                roots: workspaceBundles.map((b) => b.root_relative_path),
+              },
+            ],
+            found: new Set(),
+          });
+        }
         activeStops.set(sid, () => pi.stopGeneration(sid));
-        await pi.run(
+        const knowledgeRequired = workspaceBundles.length > 0;
+        let result = await pi.run(
           session,
           input,
           null,
@@ -1415,7 +1462,76 @@ export function createRealBackend(): Backend {
           (text) => persistAssistant(sid, messageId, text, session, personaHash),
           piPersona,
           standaloneTools,
+          { deferAssistant: knowledgeRequired },
         );
+        let readCount = knowledgeRequired ? rebuildSuccessfulBundleSources(sid) : 0;
+
+        // Modelos locais menores às vezes respondem pelo catálogo sem chamar `read`. Como o
+        // texto fica diferido, essa resposta não vaza para a UI: o Pi recebe uma correção e
+        // uma única nova tentativa, agora com a pós-condição explícita e o caminho do sumário.
+        if (knowledgeRequired && readCount === 0 && !result.stopped) {
+          const entryPaths = bundleCatalogs
+            .filter((catalog) => catalog.scope === 'workspace')
+            .map((catalog) => {
+              const relativeEntry = [catalog.root_relative_path, catalog.entry_file || 'index.md']
+                .filter(Boolean)
+                .join('/');
+              return `${catalog.address_prefix.replace(/\/+$/, '')}/${relativeEntry}`;
+            });
+          store.pushAudit(
+            'knowledge.read.retry',
+            `Resposta sem leitura descartada; repetindo o turno com gate de conhecimento (${session.title})`,
+            'warning',
+            { project_id: null, session_id: sid },
+          );
+          result = await pi.run(
+            session,
+            {
+              ...input,
+              mentions: [],
+              images: [],
+              content: [
+                'A resposta anterior foi rejeitada porque nenhuma página da base foi lida.',
+                'Não reutilize aquela resposta. Execute `read` agora e só então responda à pergunta original.',
+                `Comece por um destes sumários: ${entryPaths.map((path) => `\`${path}\``).join(', ')}.`,
+                `Pergunta original: ${input.content}`,
+              ].join('\n\n'),
+            },
+            null,
+            messageId,
+            () => undefined,
+            piPersona,
+            standaloneTools,
+            { deferAssistant: true },
+          );
+          readCount = rebuildSuccessfulBundleSources(sid);
+        }
+
+        if (knowledgeRequired) {
+          const content =
+            readCount > 0 || result.stopped
+              ? result.content
+              : '⚠️ O modelo tentou responder sem ler nenhuma página da base de conhecimento. ' +
+                'A resposta sem fontes foi descartada. Tente novamente com outro modelo.';
+          emit(sid, 'token', { message_id: messageId, text: content });
+          persistAssistant(sid, messageId, content, session, personaHash);
+          emit(sid, 'done', { message_id: messageId });
+        }
+        if (readCount > 0) {
+          store.pushAudit(
+            'knowledge.read',
+            `${readCount} arquivo(s) da base de conhecimento lidos no turno (${session.title})`,
+            'info',
+            { project_id: null, session_id: sid },
+          );
+        } else if (knowledgeRequired && !result.stopped) {
+          store.pushAudit(
+            'knowledge.read.missing',
+            `Resposta descartada após duas tentativas sem leitura da base (${session.title})`,
+            'warning',
+            { project_id: null, session_id: sid },
+          );
+        }
       } catch (err) {
         const note = `⚠️ Falha ao executar esta conversa pelo Pi: ${(err as Error).message}`;
         emit(sid, 'message', { message_id: messageId, role: 'assistant', streaming: false, model: session.model, inference_path: path });
@@ -1426,6 +1542,7 @@ export function createRealBackend(): Backend {
         activeStops.delete(sid);
         artifactsBySession.delete(sid);
         toolCallsBySession.delete(sid);
+        bundleSourcesBySession.delete(sid);
       }
       return;
     }
@@ -1434,6 +1551,26 @@ export function createRealBackend(): Backend {
       // Provedor autenticado só existe via Pi — sem fallback possível.
       const note = '⚠️ Este modelo usa provedores autenticados do Pi, mas o Pi não está disponível. Verifique o PATH/instalação do Pi ou escolha um modelo local.';
       emit(sid, 'message', { message_id: messageId, role: 'assistant', streaming: false, model: session.model, inference_path: path });
+      emit(sid, 'message', { message_id: messageId, content: note });
+      persistAssistant(sid, messageId, note, session, personaHash);
+      emit(sid, 'done', { message_id: messageId });
+      return;
+    }
+
+    // Uma wiki ativa depende da navegação read-only do Pi. Responder pela rota direta sem
+    // ela repetiria o defeito original: a UI diria que a base está ativa, mas o modelo
+    // receberia somente a pergunta. Falha explícita preserva a confiança e indica a ação.
+    if (activeBundles.length > 0) {
+      const note =
+        '⚠️ Esta conversa possui base de conhecimento ativa, mas a rota/modelo atual não consegue ' +
+        'executar a leitura pelo Pi. Verifique o Pi ou escolha uma rota/modelo compatível antes de continuar.';
+      emit(sid, 'message', {
+        message_id: messageId,
+        role: 'assistant',
+        streaming: false,
+        model: session.model,
+        inference_path: path,
+      });
       emit(sid, 'message', { message_id: messageId, content: note });
       persistAssistant(sid, messageId, note, session, personaHash);
       emit(sid, 'done', { message_id: messageId });
@@ -3461,7 +3598,7 @@ export function createRealBackend(): Backend {
       store.removeKnowledgeBundle(bundleId);
       store.pushAudit(
         'knowledge.remove',
-        `Wiki ${bundle ? `"${bundle.name}" (${knowledgeRootLabel(bundle.root_relative_path)})` : bundleId} removida do registro (arquivos preservados)`,
+        `Wiki ${bundle ? `"${bundle.name}" (${knowledgeRootLabel(bundle.root_relative_path, isWorkspaceKnowledgeBundle(bundle) ? 'workspace' : 'project')})` : bundleId} removida do registro (arquivos preservados)`,
         'notice',
         { project_id: bundle?.project_id ?? null },
       );

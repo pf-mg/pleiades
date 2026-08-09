@@ -7,11 +7,13 @@
  * capaz de carregar a capacidade de outro ambiente.
  */
 import { mkdtempSync, rmSync } from 'node:fs';
+import { EventEmitter } from 'node:events';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { PassThrough } from 'node:stream';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { SendMessageInput, Session } from '@pleiades/contracts';
-import { piArgs } from './piHarness';
+import { PiHarness, piArgs } from './piHarness';
 
 // `piArgs` cria o session-dir do Pi; um `$HOME` temporário mantém o do usuário intocado.
 const ORIGINAL_HOME = process.env.HOME;
@@ -108,6 +110,20 @@ describe('F19 §7.3 — carregamento explícito de skills', () => {
     expect(comSkill[comSkill.indexOf('--tools') + 1]).toBe('read');
   });
 
+  it('libera somente read para wiki do Workspace em conversa avulsa', () => {
+    const args = piArgs(session({ project_id: null }), input, false, {
+      prompt: 'catálogo da wiki',
+      skillDirs: [],
+      allowRead: true,
+    });
+
+    expect(args).not.toContain('--no-tools');
+    expect(args[args.indexOf('--tools') + 1]).toBe('read');
+    expect(args.join(' ')).not.toContain('bash');
+    expect(args.join(' ')).not.toContain('write');
+    expect(args.join(' ')).not.toContain('edit');
+  });
+
   it('não oferece pasta de outro Workspace', () => {
     // O store já filtra por Workspace (§6.3), então `skillDirs` chega com as do ambiente
     // ativo. Este teste trava a outra ponta: o que chega é o que vai, sem acréscimo.
@@ -116,5 +132,49 @@ describe('F19 §7.3 — carregamento explícito de skills', () => {
 
     expect(skillFlags(args)).toEqual(doAtivo);
     expect(args.join(' ')).not.toContain('/data/workspaces/default/skills');
+  });
+});
+
+describe('turno diferido para validar conhecimento', () => {
+  it('acumula o texto sem emitir tokens, persistir ou concluir a mensagem', async () => {
+    const events: { type: string; payload: unknown }[] = [];
+    const pi = new PiHarness((_sessionId, type, payload) => events.push({ type, payload }));
+    vi.spyOn(pi, 'available').mockResolvedValue(true);
+    const child = new EventEmitter() as EventEmitter & {
+      stdout: PassThrough;
+      stderr: PassThrough;
+      pid: number;
+      kill: () => void;
+    };
+    child.stdout = new PassThrough();
+    child.stderr = new PassThrough();
+    child.pid = 42;
+    child.kill = () => undefined;
+    (pi as unknown as { spawnPi: () => typeof child }).spawnPi = () => {
+      queueMicrotask(() => {
+        child.stdout.write('resposta ainda não validada\n');
+        child.stdout.end();
+        child.stderr.end();
+        child.emit('close', 0);
+      });
+      return child;
+    };
+    const persist = vi.fn();
+
+    const result = await pi.run(
+      session({ project_id: null }),
+      input,
+      null,
+      'msg_1',
+      persist,
+      { prompt: 'catálogo', skillDirs: [], allowRead: true },
+      [],
+      { deferAssistant: true },
+    );
+
+    expect(result).toEqual({ content: 'resposta ainda não validada', stopped: false });
+    expect(persist).not.toHaveBeenCalled();
+    expect(events.some((event) => event.type === 'token')).toBe(false);
+    expect(events.some((event) => event.type === 'done')).toBe(false);
   });
 });

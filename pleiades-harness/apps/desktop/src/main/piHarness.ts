@@ -306,7 +306,8 @@ export class PiHarness {
     persist: (text: string) => void,
     persona: PiPersonaContext | null = null,
     tools: ToolRegistryEntry[] | null = null,
-  ): Promise<void> {
+    options: PiRunOptions = {},
+  ): Promise<PiRunResult> {
     if (!(await this.available())) throw new Error('Runtime do Pi indisponível');
     await ensurePleiadesServerProvider(session);
     await ensureOpenAiCompatProvider(session);
@@ -402,6 +403,7 @@ export class PiHarness {
     let stdoutBuffer = '';
     let jsonLineCount = 0;
     let lastActivityAt = Date.now();
+    let stopped = false;
     const logLines = [`cwd: ${cwd}`, `comando: ${command} ${redactArgs(args).join(' ')}`];
     writePiDebug(`run start sid=${session.session_id} cwd=${cwd} command=${command} args=${JSON.stringify(redactArgs(args))}`);
 
@@ -492,13 +494,17 @@ export class PiHarness {
             emit: this.emit,
             appendText: (delta) => {
               full += delta;
-              this.emit(session.session_id, 'token', { message_id: messageId, text: delta });
+              if (!options.deferAssistant) {
+                this.emit(session.session_id, 'token', { message_id: messageId, text: delta });
+              }
             },
             updateProcessLog: emitProcessLog,
           });
           if (!handled) {
             full += `${line}\n`;
-            this.emit(session.session_id, 'token', { message_id: messageId, text: `${line}\n` });
+            if (!options.deferAssistant) {
+              this.emit(session.session_id, 'token', { message_id: messageId, text: `${line}\n` });
+            }
           }
         }
       });
@@ -527,6 +533,7 @@ export class PiHarness {
       child.on('close', (code) => {
         this.runningProcesses.delete(session.session_id);
         const stoppedByUser = this.stoppedByUser.delete(session.session_id);
+        stopped = stoppedByUser;
         if (timedOut) return;
         clearTimeout(timeout);
         clearInterval(heartbeat);
@@ -540,7 +547,9 @@ export class PiHarness {
             emit: this.emit,
             appendText: (delta) => {
               full += delta;
-              this.emit(session.session_id, 'token', { message_id: messageId, text: delta });
+              if (!options.deferAssistant) {
+                this.emit(session.session_id, 'token', { message_id: messageId, text: delta });
+              }
             },
             updateProcessLog: (line) => logLines.push(line),
           });
@@ -578,8 +587,11 @@ export class PiHarness {
     }
 
     const content = full.trimEnd() || 'Pi terminou a execução sem emitir uma mensagem final em texto. Verifique os logs de ferramenta acima para detalhes.';
-    persist(content);
-    this.emit(session.session_id, 'done', { message_id: messageId });
+    if (!options.deferAssistant) {
+      persist(content);
+      this.emit(session.session_id, 'done', { message_id: messageId });
+    }
+    return { content, stopped };
   }
 
   async applyDiff(
@@ -611,6 +623,18 @@ export interface PiPersonaContext {
   prompt: string;
   /** Pastas de skills habilitadas pela persona (--no-skills + --skill <dir>). */
   skillDirs: string[];
+  /** Libera somente `read` numa avulsa que precisa navegar skills ou conhecimento. */
+  allowRead?: boolean;
+}
+
+export interface PiRunOptions {
+  /** Acumula texto sem emitir/persistir; o chamador valida pós-condições antes de publicá-lo. */
+  deferAssistant?: boolean;
+}
+
+export interface PiRunResult {
+  content: string;
+  stopped: boolean;
 }
 
 /** Exportada para teste: é aqui que o isolamento de skills chega ao runtime (F19 §7.3). */
@@ -634,9 +658,11 @@ export function piArgs(
   if (!projectScoped) {
     // Conversa avulsa: sem AGENTS.md/CLAUDE.md e sem as tools nativas do Pi (bash/write/edit) —
     // só a allowlist com as ferramentas F7 habilitadas na sessão e `read` quando há skills
-    // (o modelo lê o SKILL.md do disco). Sem nada habilitado, mantém o corte antigo.
+    // ou wiki do Workspace (o modelo lê esses arquivos do disco). Sem nada habilitado,
+    // mantém o corte antigo.
     args.push('--no-context-files');
-    const allow = [...(skillDirs.length > 0 ? ['read'] : []), ...standaloneToolNames];
+    const allowRead = skillDirs.length > 0 || persona?.allowRead === true;
+    const allow = [...(allowRead ? ['read'] : []), ...standaloneToolNames];
     if (allow.length === 0) args.push('--no-tools');
     else args.push('--tools', allow.join(','));
   }
