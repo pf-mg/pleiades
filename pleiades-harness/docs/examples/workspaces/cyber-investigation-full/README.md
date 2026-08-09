@@ -9,6 +9,7 @@ em cache e ativadas apenas no Workspace corrente.
 
 - assistente **Cyber Investigator Full**;
 - CyberChef 11.3.0 offline, aberto como applet sandboxed e sem rede;
+- API headless `cyberchef_offline` para o Pi executar receitas JSON comuns sem rede;
 - YARA-X 1.19.0 oficial para macOS arm64/x64, Linux glibc arm64/x64 e Windows x64;
 - triagem read-only com hashes, magic, entropia e strings;
 - extração/defang/refang de IOCs;
@@ -39,7 +40,8 @@ como **não suportadas** no preview e bloqueiam o import antes de baixar qualque
 
 - “Faça intake e triagem de `evidence/amostra.bin`.”
 - “Varra `evidence/amostra.bin` com as regras YARA padrão.”
-- “Abra o CyberChef offline para eu explorar este payload.”
+- Pelo launcher de Applets, abra o CyberChef offline para exploração visual.
+- “Decodifique `aHR0cHM6Ly9leGFtcGxlLmNvbQ==` com uma receita CyberChef reproduzível.”
 - “Extraia e defangue os IOCs deste texto: …”
 - “Normalize a timeline de `evidence/eventos.jsonl`.”
 
@@ -47,7 +49,35 @@ como **não suportadas** no preview e bloqueiam o import antes de baixar qualque
 
 - evidências são lidas, nunca executadas;
 - CyberChef roda numa origem local sandboxed; HTTP/HTTPS/WS/file são bloqueados pelo host;
+- a API headless v1 aceita entrada inline de até 1 MiB, no máximo 12 etapas e as operações
+  From/To Base64, From/To Hex, URL Decode/Encode, ROT13, Defang/Fang URL,
+  Defang IP Addresses, MD5 e SHA2; use o applet para as demais operações;
 - hashes dos downloads estão fixados em [`bundle/pack.json`](bundle/pack.json);
 - as regras YARA incluídas são um ponto de partida, não uma declaração de malícia;
 - PCAP profundo (TShark/Zeek), capa/FLOSS e memória (Volatility) serão packs opcionais
   subsequentes: são maiores e têm matrizes de plataforma/licença próprias.
+
+## CyberChef pelo Pi
+
+A face headless recebe receitas no mesmo JSON exportado pela interface. Por exemplo:
+
+```json
+{
+  "input": "aHR0cHM6Ly9leGFtcGxlLmNvbQ==",
+  "recipe": [
+    { "op": "From Base64", "args": [] }
+  ]
+}
+```
+
+A entrada vai sempre em `input`, nunca em `args`. O formato preferido de `recipe` é um
+array JSON real. Por tolerância a clientes/modelos, a API também aceita esse array
+serializado como texto e reconhece aliases usuais como `Base64 From`, mas devolve a
+receita canônica (`From Base64`) no artefato auditável.
+
+A saída inclui o conteúdo transformado, a receita efetivamente aplicada, tamanhos,
+codificações, versões e `network_used: false`. Esta face é um adaptador compatível e
+curado do PLEIADES, não a API Node completa do CyberChef: embora o Harness já tenha
+Node 24, essa API exige também a árvore npm completa do projeto. A interface visual
+permanece sendo a distribuição oficial completa e funciona para operações fora do
+subconjunto headless.

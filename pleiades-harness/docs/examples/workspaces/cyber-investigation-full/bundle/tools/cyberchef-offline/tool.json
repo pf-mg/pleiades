@@ -1,8 +1,58 @@
 {
   "name": "cyberchef_offline",
   "title": "CyberChef Offline",
-  "description": "Abre o CyberChef oficial em um applet local sandboxed, sem acesso à rede.",
+  "description": "Executa pelo Pi um subconjunto auditável de receitas CyberChef, sempre sem rede. Exemplo para decodificar Base64: input='SGVsbG8=', recipe=[{\"op\":\"From Base64\",\"args\":[]}]. O conteúdo fica em input; nunca o repita em args.",
   "version": "11.3.0",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "input": {
+        "type": "string",
+        "description": "Conteúdo inline a transformar (teto decodificado de 1 MiB)."
+      },
+      "input_encoding": {
+        "type": "string",
+        "enum": ["utf8", "hex", "base64"],
+        "description": "Codificação da entrada; padrão utf8."
+      },
+      "recipe": {
+        "description": "Receita CyberChef. Prefira um array JSON real, por exemplo [{\"op\":\"From Base64\",\"args\":[]}]. Também aceita esse array serializado como texto para tolerar clientes limitados. Operações v1: From/To Base64, From/To Hex, URL Decode/Encode, ROT13, Defang/Fang URL, Defang IP Addresses, MD5 e SHA2.",
+        "anyOf": [
+          {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 12,
+            "items": {
+              "type": "object",
+              "properties": {
+                "op": { "type": "string", "description": "Nome canônico da operação, por exemplo From Base64." },
+                "args": { "type": "array", "description": "Somente opções posicionais da operação; não inclua o input aqui." }
+              },
+              "required": ["op"]
+            }
+          },
+          {
+            "type": "string",
+            "description": "Fallback: texto contendo exatamente o array JSON da receita."
+          }
+        ]
+      },
+      "output_encoding": {
+        "type": "string",
+        "enum": ["auto", "utf8", "hex", "base64"],
+        "description": "Representação da saída; padrão auto (UTF-8 válido, senão Base64)."
+      }
+    },
+    "required": ["input", "recipe"]
+  },
+  "execution": {
+    "kind": "subprocess",
+    "runtime": "embedded_node",
+    "command": ["run.mjs"],
+    "timeout_seconds": 30,
+    "output": "json",
+    "path_arguments": []
+  },
   "applet": {
     "entry": "applet/fallback.html",
     "managed_entry": { "dependency_id": "cyberchef", "executable": "web" },
