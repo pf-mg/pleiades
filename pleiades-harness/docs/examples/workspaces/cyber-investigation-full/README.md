@@ -87,6 +87,8 @@ somente operações realmente disponíveis e permitidas no backend ativo.
 O backend preferencial é a API Node oficial, quando o Pack ativa um runtime verificado em
 `CYBERCHEF_NODE_ENTRY`. A distribuição npm 11.3.0 não é autocontida: sua árvore de produção
 tem centenas de pacotes e requer ajustes de compatibilidade. Por isso o PLEIADES não executa
-`npm install` ocultamente na máquina do usuário; até existir um artefato único assinado, o
-fallback permanece o backend portátil padrão. A interface visual continua sendo a
-distribuição oficial completa.
+`npm install` ocultamente na máquina do usuário. O construtor e o verificador do artefato
+único estão em [`../../../../scripts/cyberchef-runtime`](../../../../scripts/cyberchef-runtime);
+até esse candidato verificado ser publicado numa release imutável e incorporado ao
+`pack.json`, o fallback permanece o backend portátil padrão. A interface visual continua
+sendo a distribuição oficial completa.
