@@ -8,11 +8,14 @@ import './styles/theme.css';
 import './styles/app.css';
 import { App } from './App';
 import { AppProvider } from './store';
+import { AppErrorBoundary } from './components/AppErrorBoundary';
 
 createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <AppProvider>
-      <App />
-    </AppProvider>
+    <AppErrorBoundary>
+      <AppProvider>
+        <App />
+      </AppProvider>
+    </AppErrorBoundary>
   </React.StrictMode>,
 );
