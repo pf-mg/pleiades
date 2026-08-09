@@ -1,0 +1,42 @@
+{
+  "format": "pleiades-resource-bundle",
+  "version": 1,
+  "generated_at": "2026-08-08T00:00:00.000Z",
+  "generated_by": "PLEIADES Cyber Workspace v0.1 example",
+  "items": [
+    {
+      "type": "persona",
+      "id": "psn_example_cyber_investigator_v01",
+      "name": "Cyber Investigator",
+      "content_hash": "b15506c8c4733c02e7c905c15104feb35ddb2197c12c9d1f9948c4dd6cd84821"
+    },
+    {
+      "type": "skill_package",
+      "id": "sk_triage-file",
+      "name": "triage-file",
+      "version": "0.1.0",
+      "content_hash": "b5b464d72c92d6f47722325f95e39d387bfb033dd3ba1d50308980969b3221b1"
+    },
+    {
+      "type": "skill_package",
+      "id": "sk_investigate-ioc",
+      "name": "investigate-ioc",
+      "version": "0.1.0",
+      "content_hash": "85c87d54f75b593524d3391455c9ab59cc5afee8d84496c295e318dd2d040c10"
+    },
+    {
+      "type": "tool_package",
+      "id": "tool_cyber-file-triage",
+      "name": "cyber_file_triage",
+      "version": "0.1.0",
+      "content_hash": "f0436db8710681a3fe7a876d59eebfb73157d62cde206c932dd2e81602645a75"
+    },
+    {
+      "type": "tool_package",
+      "id": "tool_cyber-ioc",
+      "name": "cyber_ioc",
+      "version": "0.1.0",
+      "content_hash": "aafb868b276dd16bbc9c931250292c182151c3f361c811f340513b31322b4714"
+    }
+  ]
+}

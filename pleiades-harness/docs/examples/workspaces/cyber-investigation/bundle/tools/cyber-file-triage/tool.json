@@ -1,0 +1,39 @@
+{
+  "name": "cyber_file_triage",
+  "title": "Cyber — Triagem local de arquivo",
+  "description": "Faz triagem read-only de um arquivo do workspace: SHA-256/SHA-1/MD5, tamanho, assinatura de formato, entropia e amostra limitada de strings ASCII. Não executa nem altera o arquivo.",
+  "version": "0.1.0",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "arquivo": {
+        "type": "string",
+        "description": "Caminho relativo do arquivo dentro do workspace"
+      },
+      "min_string_length": {
+        "type": "integer",
+        "description": "Comprimento mínimo das strings ASCII (padrão: 6; faixa: 4–64)"
+      },
+      "max_strings": {
+        "type": "integer",
+        "description": "Máximo de strings devolvidas (padrão: 100; máximo: 500)"
+      }
+    },
+    "required": ["arquivo"]
+  },
+  "execution": {
+    "kind": "subprocess",
+    "command": ["node", "run.mjs"],
+    "timeout_seconds": 120,
+    "output": "json",
+    "path_arguments": ["arquivo"]
+  },
+  "permissions": {
+    "filesystem": "workspace_read",
+    "network": false,
+    "runs_external_binary": false
+  },
+  "requirements": {
+    "binaries": ["node"]
+  }
+}

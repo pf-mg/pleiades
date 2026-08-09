@@ -5,6 +5,11 @@
 **Workspace:** Cyber Investigation  
 **Objetivo:** fornecer um ambiente agêntico integrado para investigação avançada de crimes de alta tecnologia, análise forense digital, análise de malware, inteligência de infraestrutura e investigação de incidentes.
 
+> **Protótipo v0.1:** uma composição local, read-only e sem alterações no Core está disponível
+> em [`examples/workspaces/cyber-investigation`](examples/workspaces/cyber-investigation/README.md).
+> Ela implementa assistente, skills, ferramentas determinísticas e template de caso usando
+> somente os formatos já aceitos pelo Harness.
+
 ---
 
 # 1. Objetivo
