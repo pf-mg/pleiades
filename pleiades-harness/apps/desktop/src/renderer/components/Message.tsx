@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { BookMarked, BookOpen, Check, Copy, FileText, Paperclip, Trash2 } from 'lucide-react';
 import type { ApprovalScope, KnowledgeBundle, KnowledgePageMode, KnowledgePageProposal, KnowledgePageType } from '@pleiades/contracts';
+import { isWorkspaceKnowledgeBundle } from '@pleiades/contracts';
 import { ImageThumb } from '../imageAttachments';
 import { getClient } from '../client';
 import { useActiveSession, useApp, useEffectiveShowAgentSteps, type UiMessage } from '../store';
@@ -464,12 +465,17 @@ function SaveLearningModal({ projectId, messageId, onClose }: { projectId: strin
   const [tab, setTab] = useState<'preview' | 'edit' | 'compare'>('preview');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const selectedBundle = bundles?.find((b) => b.bundle_id === bundleId) ?? null;
 
   useEffect(() => {
     let alive = true;
-    void getClient().listKnowledgeBundles(projectId)
-      .then((list) => {
+    // F19 Fase 2 §6 — os dois níveis, projeto primeiro. O padrão continua sendo o projeto:
+    // promover um aprendizado a todo o ambiente deve ser um ato deliberado, nunca o caminho
+    // de menor resistência.
+    void Promise.all([getClient().listKnowledgeBundles(projectId), getClient().listWorkspaceKnowledgeBundles()])
+      .then(([doProjeto, doAmbiente]) => {
         if (!alive) return;
+        const list = [...doProjeto, ...doAmbiente];
         setBundles(list);
         setBundleId(list[0]?.bundle_id ?? '');
       })
@@ -557,14 +563,35 @@ function SaveLearningModal({ projectId, messageId, onClose }: { projectId: strin
           {bundles === null ? (
             <span style={{ fontSize: 12, color: 'var(--muted)' }}>Carregando bases…</span>
           ) : bundles.length === 0 ? (
-            <div className="card" style={{ fontSize: 12 }}>Este projeto não possui uma base de conhecimento registrada.</div>
+            <div className="card" style={{ fontSize: 12 }}>
+              Nenhuma base de conhecimento registrada — nem neste projeto, nem no workspace ativo.
+            </div>
           ) : !proposal ? (
             <div className="stack" style={{ gap: 12 }}>
               <div className="form-field">
                 <label>Base de conhecimento</label>
+                {/* Os dois níveis em grupos nomeados: sem a distinção, salvar no ambiente
+                    errado é um clique — e num ambiente de investigação isso é vazamento de
+                    contexto entre casos (F19 Fase 2 §6). */}
                 <select value={bundleId} onChange={(e) => setBundleId(e.target.value)}>
-                  {bundles.map((bundle) => <option key={bundle.bundle_id} value={bundle.bundle_id}>{bundle.name}</option>)}
+                  <optgroup label="Wikis deste projeto">
+                    {bundles
+                      .filter((b) => !isWorkspaceKnowledgeBundle(b))
+                      .map((b) => <option key={b.bundle_id} value={b.bundle_id}>{b.name}</option>)}
+                  </optgroup>
+                  {bundles.some(isWorkspaceKnowledgeBundle) && (
+                    <optgroup label="Wikis do ambiente — valem para todos os projetos">
+                      {bundles
+                        .filter(isWorkspaceKnowledgeBundle)
+                        .map((b) => <option key={b.bundle_id} value={b.bundle_id}>{b.name}</option>)}
+                    </optgroup>
+                  )}
                 </select>
+                {selectedBundle && isWorkspaceKnowledgeBundle(selectedBundle) && (
+                  <span style={{ fontSize: 11.5, color: 'var(--amber-ink)', marginTop: 4 }}>
+                    Esta página passa a valer para todos os projetos deste workspace, inclusive os futuros.
+                  </span>
+                )}
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                 <div className="form-field">

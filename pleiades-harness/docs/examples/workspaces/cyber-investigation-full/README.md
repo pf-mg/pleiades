@@ -49,9 +49,12 @@ como **não suportadas** no preview e bloqueiam o import antes de baixar qualque
 
 - evidências são lidas, nunca executadas;
 - CyberChef roda numa origem local sandboxed; HTTP/HTTPS/WS/file são bloqueados pelo host;
-- a API headless v1 aceita entrada inline de até 1 MiB, no máximo 12 etapas e as operações
-  From/To Base64, From/To Hex, URL Decode/Encode, ROT13, Defang/Fang URL,
-  Defang IP Addresses, MD5 e SHA2; use o applet para as demais operações;
+- a API headless v2 aceita entrada inline de até 1 MiB e no máximo 12 etapas. O fallback
+  portátil oferece 37 operações de codificação, compressão, hashes, XOR, HMAC, extração
+  de IOCs e strings; um runtime Node oficial verificado amplia esse catálogo para a
+  allowlist investigativa;
+- `HTTP request` e `DNS over HTTPS` são bloqueadas mesmo quando o runtime oficial está
+  presente, preservando `network_used: false`;
 - hashes dos downloads estão fixados em [`bundle/pack.json`](bundle/pack.json);
 - as regras YARA incluídas são um ponto de partida, não uma declaração de malícia;
 - PCAP profundo (TShark/Zeek), capa/FLOSS e memória (Volatility) serão packs opcionais
@@ -77,8 +80,13 @@ agente a receita canônica (`From Base64`) e até 65.536 caracteres da saída; r
 maiores são marcados como truncados, sem serem confundidos com artefatos de tabela ou gráfico.
 
 A saída inclui o conteúdo transformado, a receita efetivamente aplicada, tamanhos,
-codificações, versões e `network_used: false`. Esta face é um adaptador compatível e
-curado do PLEIADES, não a API Node completa do CyberChef: embora o Harness já tenha
-Node 24, essa API exige também a árvore npm completa do projeto. A interface visual
-permanece sendo a distribuição oficial completa e funciona para operações fora do
-subconjunto headless.
+codificações, versões e `network_used: false`. Para descobrir capacidades sem adivinhá-las,
+o Pi pode chamar `{"action":"catalog","query":"AES","limit":20}`. O catálogo retorna
+somente operações realmente disponíveis e permitidas no backend ativo.
+
+O backend preferencial é a API Node oficial, quando o Pack ativa um runtime verificado em
+`CYBERCHEF_NODE_ENTRY`. A distribuição npm 11.3.0 não é autocontida: sua árvore de produção
+tem centenas de pacotes e requer ajustes de compatibilidade. Por isso o PLEIADES não executa
+`npm install` ocultamente na máquina do usuário; até existir um artefato único assinado, o
+fallback permanece o backend portátil padrão. A interface visual continua sendo a
+distribuição oficial completa.

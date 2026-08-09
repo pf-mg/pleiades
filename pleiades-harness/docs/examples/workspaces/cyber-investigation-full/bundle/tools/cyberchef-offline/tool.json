@@ -1,14 +1,29 @@
 {
   "name": "cyberchef_offline",
   "title": "CyberChef Offline",
-  "description": "Executa pelo Pi um subconjunto auditável de receitas CyberChef, sempre sem rede, e devolve ao agente até 65.536 caracteres da saída transformada. Exemplo para decodificar Base64: input='SGVsbG8=', recipe=[{\"op\":\"From Base64\",\"args\":[]}]. O conteúdo fica em input; nunca o repita em args.",
-  "version": "11.3.0",
+  "description": "Executa receitas CyberChef offline pelo Pi. Usa o runtime Node oficial verificado quando disponível e um fallback portátil; action='catalog' lista operações permitidas. Devolve até 65.536 caracteres da saída. Para Base64: input='SGVsbG8=', recipe=[{\"op\":\"From Base64\",\"args\":[]}].",
+  "version": "11.3.0-pleiades.2",
   "parameters": {
     "type": "object",
     "properties": {
+      "action": {
+        "type": "string",
+        "enum": ["bake", "catalog"],
+        "description": "bake executa uma receita (padrão); catalog consulta operações headless permitidas."
+      },
+      "query": {
+        "type": "string",
+        "description": "Busca opcional usada por action=catalog, por nome ou descrição."
+      },
+      "limit": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100,
+        "description": "Máximo de operações devolvidas por action=catalog; padrão 50."
+      },
       "input": {
         "type": "string",
-        "description": "Conteúdo inline a transformar (teto decodificado de 1 MiB)."
+        "description": "Conteúdo inline a transformar; obrigatório em action=bake (teto decodificado de 1 MiB)."
       },
       "input_encoding": {
         "type": "string",
@@ -16,7 +31,7 @@
         "description": "Codificação da entrada; padrão utf8."
       },
       "recipe": {
-        "description": "Receita CyberChef. Prefira um array JSON real, por exemplo [{\"op\":\"From Base64\",\"args\":[]}]. Também aceita esse array serializado como texto para tolerar clientes limitados. Operações v1: From/To Base64, From/To Hex, URL Decode/Encode, ROT13, Defang/Fang URL, Defang IP Addresses, MD5 e SHA2.",
+        "description": "Receita CyberChef; obrigatória em action=bake. Prefira um array JSON real. Também aceita o array serializado como texto. Consulte action=catalog para nomes e argumentos permitidos.",
         "anyOf": [
           {
             "type": "array",
@@ -26,7 +41,13 @@
               "type": "object",
               "properties": {
                 "op": { "type": "string", "description": "Nome canônico da operação, por exemplo From Base64." },
-                "args": { "type": "array", "description": "Somente opções posicionais da operação; não inclua o input aqui." }
+                "args": {
+                  "description": "Argumentos posicionais (array) ou nomeados (objeto, no runtime oficial); não inclua o input aqui.",
+                  "anyOf": [
+                    { "type": "array" },
+                    { "type": "object" }
+                  ]
+                }
               },
               "required": ["op"]
             }
@@ -42,8 +63,7 @@
         "enum": ["auto", "utf8", "hex", "base64"],
         "description": "Representação da saída; padrão auto (UTF-8 válido, senão Base64)."
       }
-    },
-    "required": ["input", "recipe"]
+    }
   },
   "execution": {
     "kind": "subprocess",

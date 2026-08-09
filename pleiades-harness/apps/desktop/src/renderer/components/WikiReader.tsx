@@ -42,8 +42,12 @@ function WikiReaderDialog({ doc, onClose }: { doc: WikiDocRef; onClose: () => vo
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
-    void getClient()
-      .readWorkspaceFile(doc.projectId, current)
+    // F19 Fase 2c — com bundle conhecido, a leitura é ancorada nele: uma página da wiki do
+    // ambiente não resolve contra a raiz do projeto. Sem bundle, o caminho da F3 continua.
+    void (doc.bundleId
+      ? getClient().readKnowledgeFile(doc.bundleId, current)
+      : getClient().readWorkspaceFile(doc.projectId, current)
+    )
       .then((res) => {
         if (cancelled) return;
         setPage(
@@ -75,7 +79,7 @@ function WikiReaderDialog({ doc, onClose }: { doc: WikiDocRef; onClose: () => vo
     return () => {
       cancelled = true;
     };
-  }, [doc.projectId, current]);
+  }, [doc.projectId, doc.bundleId, current]);
 
   const push = useCallback(
     (relativePath: string) => {

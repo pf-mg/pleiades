@@ -67,7 +67,7 @@ const INVOKABLE = [
   'listRoutines', 'saveRoutine', 'deleteRoutine', 'previewBatchInput', 'startBatchRun',
   'listBatchRuns', 'getBatchRun', 'listBatchRunItems', 'stopBatchRun', 'resumeBatchRun',
   'describeDataFile',
-  'listKnowledgeBundles', 'listWorkspaceKnowledgeBundles', 'registerKnowledgeBundle', 'removeKnowledgeBundle',
+  'listKnowledgeBundles', 'listWorkspaceKnowledgeBundles', 'readKnowledgeFile', 'registerKnowledgeBundle', 'removeKnowledgeBundle',
   'proposeKnowledgePageUpdate', 'saveKnowledgePageUpdate',
   'listApplets', 'openApplet', 'closeApplet',
   'listAuditEvents',
