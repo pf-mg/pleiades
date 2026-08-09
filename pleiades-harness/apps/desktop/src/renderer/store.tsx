@@ -6,6 +6,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type Context,
   type ReactNode,
 } from 'react';
 import type {
@@ -255,7 +256,18 @@ interface AppState {
   showToast(message: string): void;
 }
 
-const Ctx = createContext<AppState | null>(null);
+/**
+ * Vite pode recarregar `store.tsx` e seus consumidores em instantes distintos. Se cada
+ * avaliação criar outro Context, um hook antigo deixa de enxergar o Provider novo e toda
+ * a raiz cai com "useApp must be used within AppProvider". A identidade global sobrevive
+ * ao HMR; num processo normal ela continua sendo criada uma única vez.
+ */
+interface AppContextGlobal {
+  __PLEIADES_APP_CONTEXT_V1__?: Context<AppState | null>;
+}
+const contextGlobal = globalThis as typeof globalThis & AppContextGlobal;
+const Ctx = contextGlobal.__PLEIADES_APP_CONTEXT_V1__ ?? createContext<AppState | null>(null);
+contextGlobal.__PLEIADES_APP_CONTEXT_V1__ = Ctx;
 
 export function useApp(): AppState {
   const v = useContext(Ctx);

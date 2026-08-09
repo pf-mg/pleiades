@@ -2269,8 +2269,11 @@ export interface ResourceBundlePreview {
   manifest: ResourceBundleManifest;
   /** Um por item do manifesto, na mesma ordem; `local_match: 'none'` quando não há conflito. */
   conflicts: ResourceBundleConflict[];
-  /** Ausente em bundles v1; presente quando há `pack.json` v2. */
-  pack: ManagedPackPreview | null;
+  /**
+   * `null` em bundles v1; presente quando há `pack.json` v2. Opcional apenas para
+   * compatibilidade de rolling reload com um processo main anterior.
+   */
+  pack?: ManagedPackPreview | null;
 }
 
 export interface ResourceBundleExportResult {
@@ -2293,8 +2296,11 @@ export interface ResourceBundleImportResult {
    * a UI mostra como aviso.
    */
   missing_references: string[];
-  /** Instalações verificadas feitas antes de ativar o pack no Workspace. */
-  managed_dependencies: ManagedDependencyInstallResult[];
+  /**
+   * Instalações verificadas feitas antes de ativar o pack no Workspace. Opcional no fio
+   * para uma janela renderer nova não quebrar enquanto o processo main antigo reinicia.
+   */
+  managed_dependencies?: ManagedDependencyInstallResult[];
 }
 
 /** Rótulo curto por tipo, para a UI de seleção e de preview. */

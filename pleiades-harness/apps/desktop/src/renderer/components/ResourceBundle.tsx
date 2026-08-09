@@ -35,6 +35,11 @@ import {
   type ManagedPackPreview,
 } from '@pleiades/contracts';
 import { getClient, isElectron } from '../client';
+import {
+  managedDependenciesFromResult,
+  managedPackFromPreview,
+  resourceBundleBackendNeedsRestart,
+} from '../resourceBundleCompat';
 import { useApp } from '../store';
 import { slugify } from '../util';
 import { useEscapeToClose } from './common';
@@ -289,6 +294,7 @@ export function ImportBundleModal({ onClose }: { onClose: () => void }): JSX.Ele
   const [manifest, setManifest] = useState<ResourceBundleManifest | null>(null);
   const [conflicts, setConflicts] = useState<ResourceBundleConflict[]>([]);
   const [pack, setPack] = useState<ManagedPackPreview | null>(null);
+  const [backendNeedsRestart, setBackendNeedsRestart] = useState(false);
   const [resolutions, setResolutions] = useState<Record<string, ResourceBundleConflictResolution>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -305,7 +311,8 @@ export function ImportBundleModal({ onClose }: { onClose: () => void }): JSX.Ele
       setPath(chosen);
       setManifest(preview.manifest);
       setConflicts(preview.conflicts);
-      setPack(preview.pack);
+      setPack(managedPackFromPreview(preview));
+      setBackendNeedsRestart(resourceBundleBackendNeedsRestart(preview));
       // Default conservador: em conflito, não mexe no que já está aqui.
       setResolutions(
         Object.fromEntries(
@@ -444,6 +451,19 @@ export function ImportBundleModal({ onClose }: { onClose: () => void }): JSX.Ele
                 </div>
               )}
 
+              {backendNeedsRestart && (
+                <div className="card" style={{ display: 'flex', gap: 10, alignItems: 'flex-start', marginBottom: 14, borderColor: 'var(--warn, #a15c00)' }}>
+                  <AlertTriangle size={17} style={{ color: 'var(--warn, #a15c00)', flexShrink: 0, marginTop: 2 }} />
+                  <div style={{ fontSize: 12 }}>
+                    <b>Reinicie o PLEIADES antes de importar.</b>
+                    <p style={{ margin: '4px 0 0' }}>
+                      A interface foi atualizada, mas o processo principal ainda usa o protocolo anterior.
+                      O reinício é necessário para instalar dependências gerenciadas com segurança.
+                    </p>
+                  </div>
+                </div>
+              )}
+
               {conflicting.length > 1 && (
                 <div className="row-between" style={{ marginBottom: 10, gap: 8, flexWrap: 'wrap' }}>
                   <span className="eyebrow" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
@@ -523,7 +543,7 @@ export function ImportBundleModal({ onClose }: { onClose: () => void }): JSX.Ele
                 Cancelar
               </button>
               {manifest && (
-                <button className="btn" disabled={busy || (willImport === 0 && !pack) || unsupportedRequired.length > 0} onClick={() => void doImport()}>
+                <button className="btn" disabled={busy || backendNeedsRestart || (willImport === 0 && !pack) || unsupportedRequired.length > 0} onClick={() => void doImport()}>
                   <Upload size={15} /> {busy
                     ? 'Instalando e importando…'
                     : willImport === 0 && pack
@@ -554,6 +574,7 @@ async function chooseFolder(load: (p: string | null) => Promise<void>): Promise<
 }
 
 function ImportSummary({ result }: { result: ResourceBundleImportResult }): JSX.Element {
+  const managedDependencies = managedDependenciesFromResult(result);
   return (
     <div className="stack" style={{ gap: 10 }}>
       <div className="card" style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
@@ -578,11 +599,11 @@ function ImportSummary({ result }: { result: ResourceBundleImportResult }): JSX.
         </div>
       )}
 
-      {result.managed_dependencies.length > 0 && (
+      {managedDependencies.length > 0 && (
         <div className="card">
           <span className="eyebrow">Dependências gerenciadas</span>
           <ul style={{ margin: '6px 0 0', paddingLeft: 18, fontSize: 12 }}>
-            {result.managed_dependencies.map((dependency) => (
+            {managedDependencies.map((dependency) => (
               <li key={dependency.id}>
                 <b>{dependency.title}</b> v{dependency.version} — {dependency.status === 'installed' ? 'baixada e verificada' : dependency.status === 'reused' ? 'cache verificado reutilizado' : 'opcional, não instalada'}
               </li>
