@@ -14,7 +14,7 @@ import {
   RefreshCw,
   ShieldCheck,
 } from 'lucide-react';
-import { TABULAR_DATA_EXTS, type DataFileSchema, type GitProjectState, type KnowledgeBundle, type Project, type Session, type SkillPackage, type ToolPackage, type WorkspaceFile } from '@pleiades/contracts';
+import { TABULAR_DATA_EXTS, knowledgeRootLabel, type DataFileSchema, type GitProjectState, type KnowledgeBundle, type Project, type Session, type SkillPackage, type ToolPackage, type WorkspaceFile } from '@pleiades/contracts';
 import { getClient } from '../client';
 import { useApp, useActiveSession } from '../store';
 import { fileSize } from '../util';
@@ -558,6 +558,7 @@ function RecursosTab({ project }: { project?: Project }): JSX.Element {
   const [query, setQuery] = useState('');
   const [skillsOpen, setSkillsOpen] = useState(true);
   const [toolsOpen, setToolsOpen] = useState(true);
+  const [knowledgeOpen, setKnowledgeOpen] = useState(true);
 
   const refresh = async (): Promise<void> => {
     if (refreshing) return;
@@ -626,6 +627,120 @@ function RecursosTab({ project }: { project?: Project }): JSX.Element {
         <div className="res-folder-body">
           <ToolsSection project={project} filter={query} />
         </div>
+      )}
+      <button
+        type="button"
+        className="ctx-section-title eyebrow res-folder-head"
+        style={{ marginTop: 12 }}
+        onClick={() => setKnowledgeOpen((v) => !v)}
+        aria-expanded={knowledgeOpen}
+      >
+        <ChevronRight
+          size={12}
+          style={{ transform: knowledgeOpen ? 'rotate(90deg)' : 'none', transition: 'transform .2s' }}
+        />
+        Conhecimento
+      </button>
+      {knowledgeOpen && (
+        <div className="res-folder-body">
+          <KnowledgeResourceSection project={project} filter={query} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * F19 Fase 2d §9.2 — que wikis entram no turno, e de qual nível.
+ *
+ * Só leitura: registrar é trabalho das configurações do projeto e da aba Workspaces. O que
+ * esta seção resolve é outra coisa — **um usuário que não sabe que a wiki do ambiente está
+ * no turno não confia na resposta que ela fundamentou**, e até aqui não havia lugar nenhum na
+ * conversa que dissesse isso.
+ *
+ * A ordem espelha a do prompt (§5.1): projeto primeiro, ambiente depois.
+ */
+function KnowledgeResourceSection({ project, filter }: { project?: Project; filter: string }): JSX.Element {
+  const { activeWorkspace, openWikiDoc } = useApp();
+  const [doProjeto, setDoProjeto] = useState<KnowledgeBundle[]>([]);
+  const [doAmbiente, setDoAmbiente] = useState<KnowledgeBundle[]>([]);
+
+  useEffect(() => {
+    let alive = true;
+    void getClient()
+      .listWorkspaceKnowledgeBundles()
+      .then((list) => alive && setDoAmbiente(list))
+      .catch(() => alive && setDoAmbiente([]));
+    if (!project) {
+      setDoProjeto([]);
+      return () => { alive = false; };
+    }
+    void getClient()
+      .listKnowledgeBundles(project.project_id)
+      .then((list) => alive && setDoProjeto(list))
+      .catch(() => alive && setDoProjeto([]));
+    return () => { alive = false; };
+  }, [project?.project_id, activeWorkspace?.workspace_id]);
+
+  const row = (b: KnowledgeBundle, scope: 'projeto' | 'ambiente'): JSX.Element => (
+    <div className="skill-row" key={b.bundle_id}>
+      <div className="si">
+        <div className="ti">
+          <BookOpen size={12} />
+          <b>{b.name}</b>
+          <span className="mono res-version">{knowledgeRootLabel(b.root_relative_path)}</span>
+          <span className="tag" style={{ fontSize: 10 }}>
+            {b.doc_count} {b.doc_count === 1 ? 'página' : 'páginas'}
+          </span>
+        </div>
+        <div className="sm res-desc">
+          <button
+            type="button"
+            className="btn ghost sm"
+            style={{ padding: '2px 8px', fontSize: 11 }}
+            onClick={() =>
+              openWikiDoc({
+                projectId: scope === 'projeto' && project ? project.project_id : '',
+                rootPath: scope === 'projeto' && project ? project.root_path : b.root_path,
+                relativePath: [b.root_relative_path, b.entry_file].filter(Boolean).join('/'),
+                bundleId: b.bundle_id,
+              })
+            }
+          >
+            Ler o sumário
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+
+  const visiveis = (list: KnowledgeBundle[]): KnowledgeBundle[] =>
+    list.filter((b) => matchesQuery(filter, b.name, b.root_relative_path));
+  const p = visiveis(doProjeto);
+  const a = visiveis(doAmbiente);
+
+  if (p.length === 0 && a.length === 0) {
+    return (
+      <p style={{ color: 'var(--faint)', fontSize: 11.5, lineHeight: 1.5 }}>
+        Nenhuma wiki ativa nesta conversa.
+      </p>
+    );
+  }
+  return (
+    <div>
+      {p.length > 0 && (
+        <>
+          <div className="ctx-section-title eyebrow">Deste projeto</div>
+          {p.map((b) => row(b, 'projeto'))}
+        </>
+      )}
+      {a.length > 0 && (
+        <>
+          <div className="ctx-section-title eyebrow" style={{ marginTop: p.length > 0 ? 8 : 0 }}>
+            Do ambiente{activeWorkspace ? ` · ${activeWorkspace.name}` : ''}
+          </div>
+          {a.map((b) => row(b, 'ambiente'))}
+        </>
       )}
     </div>
   );

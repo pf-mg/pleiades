@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { BookOpen, BookText, ShieldCheck, Trash2 } from 'lucide-react';
 import { knowledgeRootLabel, normalizeRelativeFolder } from '@pleiades/contracts';
-import type { KnowledgeBundle, Project, WorkspaceFile } from '@pleiades/contracts';
+import type { KnowledgeBundle, Project, Workspace, WorkspaceFile } from '@pleiades/contracts';
 import { getClient } from '../client';
 import { useApp } from '../store';
 import { WorkspaceFileActions } from './common';
@@ -18,20 +18,40 @@ function collectDirPaths(nodes: WorkspaceFile[], acc: string[] = []): string[] {
 }
 
 /**
- * F3 — gestão de wikis OKF do projeto (ver docs/feature-conhecimento-config-projeto.md):
- * era a aba Conhecimento do painel de contexto; agora é uma seção das configurações do
- * projeto. Registrar aponta uma pasta do workspace com um sumário na raiz (validação
- * mínima D6, feita no backend com erro acionável); `.` registra o projeto inteiro, para
- * vaults (Obsidian etc.) abertos como projeto. A wiki registrada fica ativa
- * automaticamente nas conversas do projeto (D1). As operações aplicam imediatamente.
+ * Dono das wikis geridas por esta seção (F19 Fase 2d).
+ *
+ * Os dois níveis compartilham a tela inteira — listar, registrar, remover, abrir o sumário —
+ * e diferem em três coisas: de onde vem a lista, o que vai no registro, e contra qual raiz os
+ * caminhos resolvem. Um discriminante só, resolvido uma vez no topo do componente, mantém o
+ * corpo com um caminho — a mesma disciplina de `resolveKnowledgeOwner` no backend.
+ */
+export type KnowledgeOwner =
+  | { kind: 'project'; project: Project }
+  | { kind: 'workspace'; workspace: Workspace };
+
+/**
+ * F3 — gestão de wikis OKF (ver docs/feature-conhecimento-config-projeto.md): era a aba
+ * Conhecimento do painel de contexto; agora é uma seção das configurações do projeto.
+ * Registrar aponta uma pasta com um sumário na raiz (validação mínima D6, feita no backend
+ * com erro acionável); `.` registra o projeto inteiro, para vaults (Obsidian etc.) abertos
+ * como projeto. A wiki registrada fica ativa automaticamente nas conversas (D1). As
+ * operações aplicam imediatamente.
+ *
+ * F19 Fase 2d — serve também às wikis do Workspace, que valem para todos os projetos do
+ * ambiente. Lá a pasta é gerenciada pelo app (`~/.pleiades/workspaces/<id>/knowledge/`), então
+ * não há árvore para sugerir nem pasta preexistente para apontar: registrar é criar.
  */
 export function KnowledgeSection({
-  project,
+  owner,
   onChanged,
 }: {
-  project: Project;
+  owner: KnowledgeOwner;
   onChanged?: () => void;
 }): JSX.Element {
+  const isWorkspace = owner.kind === 'workspace';
+  const ownerKey = isWorkspace ? owner.workspace.workspace_id : owner.project.project_id;
+  const listBundles = (): Promise<KnowledgeBundle[]> =>
+    isWorkspace ? getClient().listWorkspaceKnowledgeBundles() : getClient().listKnowledgeBundles(owner.project.project_id);
   const [bundles, setBundles] = useState<KnowledgeBundle[] | null>(null);
   const [dirs, setDirs] = useState<string[]>([]);
   const [relPath, setRelPath] = useState('');
@@ -45,7 +65,7 @@ export function KnowledgeSection({
 
   const reload = async (): Promise<void> => {
     try {
-      setBundles(await getClient().listKnowledgeBundles(project.project_id));
+      setBundles(await listBundles());
       setLoadError(null);
     } catch (err) {
       setBundles([]);
@@ -57,28 +77,36 @@ export function KnowledgeSection({
     setBundles(null);
     setError(null);
     setLoadError(null);
-    void getClient()
-      .listKnowledgeBundles(project.project_id)
+    void listBundles()
       .then(setBundles)
       .catch((err) => {
         setBundles([]);
         setLoadError((err as Error).message);
       });
-    void getClient()
-      .listWorkspaceFiles(project.project_id)
-      .then((files) => setDirs(collectDirPaths(files)))
-      .catch(() => setDirs([]));
-  }, [project.project_id]);
+    // Sugestões de pasta só fazem sentido no projeto: a raiz de conhecimento do Workspace é
+    // gerenciada pelo app, e nasce vazia — não há árvore do usuário para oferecer.
+    if (owner.kind === 'project') {
+      void getClient()
+        .listWorkspaceFiles(owner.project.project_id)
+        .then((files) => setDirs(collectDirPaths(files)))
+        .catch(() => setDirs([]));
+    } else {
+      setDirs([]);
+    }
+  }, [ownerKey]);
 
   const register = async (): Promise<void> => {
     if (!relPath.trim() || busy) return;
     setBusy(true);
     setError(null);
     const input = {
-      project_id: project.project_id,
+      ...(isWorkspace ? { workspace_id: ownerKey } : { project_id: ownerKey }),
       root_relative_path: relPath,
       name,
       entry_file: entryFile.trim() || undefined,
+      // No Workspace a pasta é do app e nasce com o registro — pedir confirmação para criar
+      // algo que só existe porque o usuário acabou de pedir seria burocracia.
+      ...(isWorkspace ? { create_if_missing: true } : {}),
     };
     const clear = (): void => {
       setRelPath('');
@@ -118,7 +146,8 @@ export function KnowledgeSection({
 
   const remove = async (bundle: KnowledgeBundle): Promise<void> => {
     const ok = window.confirm(
-      `Remover a wiki "${bundle.name}" do projeto? Os arquivos em ${knowledgeRootLabel(bundle.root_relative_path)} não serão apagados.`,
+      `Remover a wiki "${bundle.name}" ${isWorkspace ? 'do workspace' : 'do projeto'}? ` +
+        `Os arquivos em ${knowledgeRootLabel(bundle.root_relative_path)} não serão apagados.`,
     );
     if (!ok) return;
     await getClient().removeKnowledgeBundle(bundle.bundle_id);
@@ -145,9 +174,19 @@ export function KnowledgeSection({
         <div className="card kb-empty">
           <BookOpen size={20} />
           <p>
-            Nenhuma wiki registrada. Aponte uma pasta Markdown do projeto — como{' '}
-            <span className="mono">docs/wiki</span> ou <span className="mono">.llm-wiki</span> — e o
-            assistente passa a consultá-la nas conversas.
+            {isWorkspace ? (
+              <>
+                Nenhuma wiki do ambiente. Dê um nome a uma pasta — como{' '}
+                <span className="mono">procedimentos</span> ou <span className="mono">taxonomia</span> — e
+                ela passa a valer para <b>todos os projetos deste workspace</b>.
+              </>
+            ) : (
+              <>
+                Nenhuma wiki registrada. Aponte uma pasta Markdown do projeto — como{' '}
+                <span className="mono">docs/wiki</span> ou <span className="mono">.llm-wiki</span> — e o
+                assistente passa a consultá-la nas conversas.
+              </>
+            )}
           </p>
         </div>
       )}
@@ -164,9 +203,11 @@ export function KnowledgeSection({
                 aria-label={`Ler o sumário da wiki ${b.name}`}
                 onClick={() =>
                   openWikiDoc({
-                    projectId: project.project_id,
-                    rootPath: project.root_path,
+                    // A wiki do ambiente não tem projeto; o leitor resolve pelo bundle (Fase 2c).
+                    projectId: owner.kind === 'project' ? owner.project.project_id : '',
+                    rootPath: owner.kind === 'project' ? owner.project.root_path : b.root_path,
                     relativePath: [b.root_relative_path, b.entry_file].filter(Boolean).join('/'),
+                    bundleId: b.bundle_id,
                   })
                 }
               >
@@ -174,8 +215,8 @@ export function KnowledgeSection({
               </button>
               <WorkspaceFileActions
                 className="tree-node-actions-inner"
-                rootPath={project.root_path}
-                relativePath={b.root_relative_path}
+                rootPath={owner.kind === 'project' ? owner.project.root_path : b.root_path}
+                relativePath={owner.kind === 'project' ? b.root_relative_path : ''}
                 kind="dir"
               />
               <button
@@ -212,7 +253,11 @@ export function KnowledgeSection({
           list="kb-dir-suggestions"
           value={relPath}
           onChange={(e) => setRelPath(e.target.value)}
-          placeholder="Pasta no projeto (ex.: docs/wiki, ou . para o projeto inteiro)"
+          placeholder={
+            isWorkspace
+              ? 'Nome da pasta (ex.: procedimentos)'
+              : 'Pasta no projeto (ex.: docs/wiki, ou . para o projeto inteiro)'
+          }
         />
         <datalist id="kb-dir-suggestions">
           <option value="." />
@@ -240,11 +285,21 @@ export function KnowledgeSection({
           <BookOpen size={14} /> {busy ? 'Registrando…' : 'Registrar wiki'}
         </button>
         <p className="kb-form-hint">
-          Use <span className="mono">.</span> para registrar o projeto inteiro (vault Obsidian). Sem
-          sumário informado, procura-se <span className="mono">index.md</span>,{' '}
-          <span className="mono">inicio.md</span>, <span className="mono">home.md</span> ou{' '}
-          <span className="mono">README.md</span> na raiz. Se a pasta não existir, o app pode criar
-          um esqueleto.
+          {isWorkspace ? (
+            <>
+              A pasta é criada em <span className="mono">~/.pleiades/workspaces/…/knowledge/</span>,
+              ao lado das skills e ferramentas do ambiente — vai junto ao duplicar o workspace, e é
+              apagada ao excluí-lo. Edite as páginas no seu editor Markdown de preferência.
+            </>
+          ) : (
+            <>
+              Use <span className="mono">.</span> para registrar o projeto inteiro (vault Obsidian). Sem
+              sumário informado, procura-se <span className="mono">index.md</span>,{' '}
+              <span className="mono">inicio.md</span>, <span className="mono">home.md</span> ou{' '}
+              <span className="mono">README.md</span> na raiz. Se a pasta não existir, o app pode criar
+              um esqueleto.
+            </>
+          )}
         </p>
         {error && <p className="kb-form-error">{error}</p>}
       </div>
@@ -254,6 +309,7 @@ export function KnowledgeSection({
         <span>
           O assistente consulta a wiki pelo sumário, cita os arquivos lidos no bloco 📚 Fontes e
           avisa quando a resposta não está na base.
+          {isWorkspace && ' Wikis do ambiente entram em todos os projetos, depois das do projeto.'}
         </span>
       </p>
     </div>

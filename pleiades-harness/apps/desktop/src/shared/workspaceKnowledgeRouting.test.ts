@@ -37,7 +37,10 @@ describe('F19 Fase 2c — roteamento por dono', () => {
     // O isolamento entre níveis é o que garante que a UI e o turno saibam a origem.
     const doProjeto = await backend.listKnowledgeBundles(project.project_id);
     expect(doProjeto.map((b) => b.bundle_id)).not.toContain(bundle.bundle_id);
-    expect((await backend.listWorkspaceKnowledgeBundles()).map((b) => b.bundle_id)).toEqual([bundle.bundle_id]);
+    // `toContain`, e não igualdade: o seed do mock já traz uma wiki de ambiente (para o
+    // preview:web exercitar os dois níveis), e o teste é sobre ONDE o registro cai, não
+    // sobre a lista estar vazia antes.
+    expect((await backend.listWorkspaceKnowledgeBundles()).map((b) => b.bundle_id)).toContain(bundle.bundle_id);
   });
 
   it('recusa dono duplo e dono ausente', async () => {
@@ -70,14 +73,14 @@ describe('F19 Fase 2c — roteamento por dono', () => {
     const ws = await backend.getActiveWorkspace();
     const bundle = await backend.registerKnowledgeBundle({
       workspace_id: ws.workspace_id,
-      root_relative_path: 'procedimentos',
-      name: 'Procedimentos',
+      root_relative_path: 'guia-de-leitura',
+      name: 'Guia de leitura',
       create_if_missing: true,
     });
 
-    const page = await backend.readKnowledgeFile(bundle.bundle_id, 'procedimentos/index.md');
+    const page = await backend.readKnowledgeFile(bundle.bundle_id, 'guia-de-leitura/index.md');
     expect(page.ok).toBe(true);
-    expect(page.relative_path).toBe('procedimentos/index.md');
+    expect(page.relative_path).toBe('guia-de-leitura/index.md');
   });
 
   it('recusa ler wiki de ambiente que não é o ativo — isolamento também na leitura', async () => {

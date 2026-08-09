@@ -512,3 +512,81 @@ Fase 2d (§10): a interface de registro — `KnowledgeSection` parametrizado pel
 `Workspaces`; seção de wikis do ambiente no painel `Recursos`; e a linha da pasta de
 conhecimento na vistoria de exclusão (§7), que hoje é contada pelo store mas não aparece no
 diálogo.
+
+---
+
+## 16. Notas de implementação — Fase 2d (2026-08-09)
+
+Entregue: a interface. Com ela a **Fase 2 fecha** — uma wiki de ambiente pode ser criada,
+lida, escrita e destruída inteiramente pela UI.
+
+### O que foi feito
+
+| Item do §10 | Onde |
+|---|---|
+| `KnowledgeSection` parametrizado por dono (`KnowledgeOwner`) | `KnowledgeSection.tsx` |
+| Seção "Conhecimento do ambiente" no card do Workspace ativo | `Workspaces.tsx` |
+| Seção "Conhecimento" na aba Recursos, com os dois níveis | `ContextPanel.tsx` |
+| Linha das wikis na vistoria de exclusão, em destaque | `Workspaces.tsx` |
+
+### Uma premissa errada da própria spec
+
+O §9.2 dizia: *"na aba `Recursos`, **onde as wikis do projeto já aparecem**"*. Elas não
+apareciam. Wikis viviam em dois lugares — indicador de pasta na aba Arquivos e a seção nas
+configurações do projeto — e em nenhum deles dentro da conversa.
+
+A intenção do §9.2 continuava certa, e é a que foi implementada: **um usuário que não sabe que
+a wiki do ambiente está no turno não confia na resposta que ela fundamentou.** A seção
+"Conhecimento" da aba Recursos é nova, só leitura, e mostra os dois níveis na mesma ordem do
+prompt — projeto primeiro, ambiente depois.
+
+Registrar continua fora dali de propósito: a aba Recursos responde "o que está neste turno",
+não "o que eu quero passar a ter".
+
+### Um discriminante, não dois componentes
+
+`KnowledgeSection` tinha 260 linhas e passou a servir aos dois níveis com um
+`KnowledgeOwner` resolvido no topo. A alternativa — duplicar o componente — custaria manter
+dois formulários, dois estados de erro e duas listas em sincronia para sempre.
+
+O que de fato difere entre os níveis é pequeno e ficou explícito: de onde vem a lista, o que
+vai no registro, contra qual raiz os caminhos resolvem, e **se há árvore para sugerir**. Esta
+última é a diferença de UX que importa: no projeto o usuário aponta uma pasta que já existe;
+no Workspace a pasta é do app e nasce com o registro, então `create_if_missing` é implícito e
+não há sugestões a oferecer. Registrar, ali, é criar.
+
+### Dois defeitos encontrados na verificação visual
+
+**Nome truncado no painel estreito.** A linha da wiki na aba Recursos carregava nome, caminho,
+contagem de páginas e um selo "do ambiente" — numa coluna de ~250px o nome virava `Proced…`.
+O selo saiu: o cabeçalho do grupo ("Do ambiente · Default") já diz de onde vem, e repetir por
+linha custava justamente o dado que identifica a wiki.
+
+**Concordância errada.** A vistoria de exclusão dizia "1 wiki do ambiente — com as páginas
+escritas *nelas*". Corrigido para concordar com o número.
+
+Nenhum dos dois apareceria em typecheck ou teste — é o tipo de coisa que só a tela mostra.
+
+### Verificação
+
+- `npm run typecheck` limpo.
+- Suíte completa: 682 testes em 55 arquivos.
+- Visual no `preview:web`, fluxo completo: registrar `taxonomia-ioc` pela aba Workspaces
+  (aparece na lista com 1 página e sumário `index.md`), criar um segundo Workspace e ver seu
+  empty state próprio, registrar uma wiki nele, trocar de ambiente e abrir a vistoria de
+  exclusão — que anuncia **"1 wiki do ambiente — com as páginas escritas nela"** em destaque,
+  ao lado das pastas de projeto que sobrevivem. Console limpo.
+- Botão de excluir corretamente desabilitado no Workspace ativo (regra da Fase 1, preservada).
+
+### O que a Fase 2 deixa em aberto
+
+- **§12.2 — orçamento do catálogo.** O corte continua grosso: uma wiki cabe inteira ou sai
+  inteira. Com dois níveis isso vai doer mais cedo. Refinar para cortar por página é trabalho
+  de F3, e depende de ver qual dos dois estoura primeiro no uso real.
+- **Vault externo como wiki de ambiente.** O §3 decidiu pasta gerenciada; apontar um vault
+  Obsidian institucional numa unidade de rede continua exigindo o paliativo de registrar por
+  projeto. A extensão é aditiva e não invalida nada do que foi feito.
+- **Cobertura de teste do caminho de disco real.** Os testes de roteamento rodam sobre o
+  backend mock — `realBackend.ts` importa Electron e não é instanciável no vitest. As decisões
+  (dono, alcance, recusa) estão cobertas; a resolução de caminho contra
+  `workspaceKnowledgeDir` só é exercitada com o app rodando.

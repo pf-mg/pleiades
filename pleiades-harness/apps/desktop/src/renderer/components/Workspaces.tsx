@@ -16,6 +16,7 @@ import type { CreateWorkspaceInput, Workspace, WorkspaceDeletionCheck } from '@p
 import { useApp } from '../store';
 import { WORKSPACE_COLORS, workspaceColorVar } from '../util';
 import { useEscapeToClose } from './common';
+import { KnowledgeSection } from './KnowledgeSection';
 
 /**
  * F19 §9 — a interface de Workspaces.
@@ -810,6 +811,18 @@ function WorkspaceCard({
         </div>
       )}
 
+      {/* F19 Fase 2d §9.1 — conhecimento do ambiente, só no card do Workspace ATIVO.
+          Bundles são resolvidos pelo ativo (§6 da Fase 1), e oferecer registro num ambiente
+          inativo exigiria um caminho de escrita fora dele que a Fase 1 não tem. */}
+      {active && (
+        <div style={{ marginTop: 14, borderTop: '1px solid var(--line-soft)', paddingTop: 12 }}>
+          <div className="ctx-section-title eyebrow" style={{ marginBottom: 8 }}>
+            Conhecimento do ambiente
+          </div>
+          <KnowledgeSection owner={{ kind: 'workspace', workspace: ws }} />
+        </div>
+      )}
+
       {error && (
         <div className="install-error" style={{ marginTop: 10 }}>
           {error}
@@ -884,6 +897,16 @@ function DeleteWorkspaceDialog({ ws, onClose }: { ws: Workspace; onClose: () => 
                     {n(check.skill_packages, 'skill instalada', 'skills instaladas')} e{' '}
                     {n(check.tool_packages, 'ferramenta instalada', 'ferramentas instaladas')} deste workspace
                   </li>
+                  {/* F19 Fase 2 §7 — a única linha desta lista que destrói CONTEÚDO do usuário:
+                      as pastas de projeto sobrevivem logo abaixo, estas não. Merece o destaque. */}
+                  {check.knowledge_bundles > 0 && (
+                    <li style={{ color: 'var(--red-ink)' }}>
+                      <b>
+                        {n(check.knowledge_bundles, 'wiki do ambiente', 'wikis do ambiente')} — com as
+                        páginas escritas {check.knowledge_bundles === 1 ? 'nela' : 'nelas'}
+                      </b>
+                    </li>
+                  )}
                   {check.batch_runs > 0 && <li>{n(check.batch_runs, 'execução em lote', 'execuções em lote')}</li>}
                 </ul>
               </div>
