@@ -1460,6 +1460,40 @@
       color: var(--navy);
     }
 
+    .video-appendix h2 {
+      max-width: 1450px;
+      font-size: 58px;
+      line-height: 1.06;
+    }
+
+    .video-stage {
+      width: 1050px;
+      margin: 24px auto 0;
+    }
+
+    .video-stage video {
+      display: block;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      object-fit: cover;
+      border: 1px solid var(--line-strong);
+      border-radius: 16px;
+      background: var(--ink);
+      box-shadow: 0 24px 54px rgba(37, 49, 42, 0.15);
+    }
+
+    .video-caption {
+      display: flex;
+      justify-content: space-between;
+      gap: 30px;
+      margin-top: 12px;
+      color: var(--muted);
+      font-family: "JetBrains Mono", monospace;
+      font-size: 13px;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+    }
+
     @media print {
       .reveal .slide-number { display: block !important; }
     }
@@ -1601,7 +1635,7 @@
 
       <section>
         <div class="eyebrow">Impacto no trabalho</div>
-        <h2>Uma superfície única transforma capacidade técnica em fluxo de trabalho utilizável.</h2>
+        <h2>Um ambiente para transformar capacidade técnica em fluxo de trabalho utilizável.</h2>
         <div class="split wide-media">
           <div class="impact-lines">
             <div class="impact-line">
@@ -1635,7 +1669,7 @@
           <div class="workspace-stack">
             <div class="workspace-tier">
               <span class="tier-label">Workspace</span>
-              <div><h3>Ambiente operacional</h3><p>Projetos, conversas avulsas, personas, prompts, skills e ferramentas daquele contexto.</p></div>
+              <div><h3>Ambiente operacional</h3><p>Projetos, conversas avulsas, personas, prompts, skills e ferramentas de um determinado tema.</p></div>
             </div>
             <div class="workspace-tier project">
               <span class="tier-label">Projeto</span>
@@ -1651,7 +1685,7 @@
             <div class="workspace-proof-line"><span class="index">01</span><div><h3>Isolamento real</h3><p>O isolamento acontece no armazenamento e nas APIs, não apenas como filtro da interface.</p></div></div>
             <div class="workspace-proof-line"><span class="index">02</span><div><h3>Capacidades especializadas</h3><p>Skills e ferramentas são instaladas e carregadas por Workspace.</p></div></div>
             <div class="workspace-proof-line"><span class="index">03</span><div><h3>Compartilhamento</h3><p>É possível criar <i>packs</i> com personas, skills, ferramentas e, futuramente, bases de conhecimento.</p></div></div>
-            <p class="workspace-phase">FASE 1 ENTREGUE · Packs e wiki compartilhada evoluem depois.</p>
+            <p class="workspace-phase">FASE 3 ENTREGUE · Packs e wiki compartilhada em workspace. Wiki navegável.</p>
           </div>
         </div>
         <aside class="notes">
@@ -1699,7 +1733,7 @@
             <div class="boundary">Capacidade compartilhada, sem perder controle</div>
           </div>
         </div>
-        <p class="principle">O usuário pede. A política decide. A capacidade executa.</p>
+        <!--<p class="principle">O usuário pede. A política decide. A capacidade executa.</p>-->
         <aside class="notes">
           <p><strong>Mensagem:</strong> esta é a visão funcional anterior ao desenho técnico. O Harness organiza o trabalho; o Server coordena as regras; nodes e endpoints entregam capacidade.</p>
           <p><strong>Skills:</strong> pacotes de instruções e conhecimento são instalados por Workspace, habilitados por projeto ou sessão e combinados com ferramentas sob os mesmos gates.</p>
@@ -1744,7 +1778,7 @@
             <div class="boundary">Capacidade onde ela já existe</div>
           </div>
         </div>
-        <p class="principle">Um contrato de política; múltiplos caminhos de inferência.</p>
+        <!--<p class="principle">Um contrato de política; múltiplos caminhos de inferência.</p>-->
         <aside class="notes">
           <p><strong>Mensagem:</strong> a arquitetura aproveita GPUs e modelos já instalados, mas não confunde execução local com governança institucional.</p>
           <p><strong>Fontes:</strong> README.md; docs/desktop-harness-requirements-v3b.md, §§8–9 e §13; pleiades-harness/README.md, “Layout”.</p>
@@ -1760,8 +1794,8 @@
             <figcaption class="screenshot-note">CONTEÚDO DEMONSTRATIVO · RESPOSTA COM FONTES LOCAIS EXPLÍCITAS</figcaption>
           </figure>
           <div class="data-points">
-            <div class="data-point"><h3>Sem migração em massa</h3><p>O projeto é uma pasta. Arquivos são citados por <span class="mono">@</span> e continuam sob custódia local.</p></div>
-            <div class="data-point"><h3>Qualidade por estrutura</h3><p>Wikis OKF e Diátaxis preservam hierarquia, referências e navegação; Git registra evolução.</p></div>
+            <div class="data-point"><h3>Sem migração em massa</h3><p>O projeto é uma pasta. Arquivos são citados por <span class="mono">@</span> e continuam sob custódia local; Git registra evolução.</p></div>
+            <div class="data-point"><h3>Conhecimento estruturado</h3><p>Obsidian, Wikis OKF e Diátaxis preservam hierarquia, referências e navegação.</p></div>
             <div class="data-point"><h3>Dados tabulares sob demanda</h3><p>Arquivos CSV, XLSX e Parquet são automaticamente analisados e usados para geração de tabelas e gráficos.</p></div>
             <div class="data-point"><h3>Proveniência verificável</h3><p>Fontes, hashes e eventos permitem conferir de onde veio cada resultado.</p></div>
           </div>
@@ -2183,6 +2217,71 @@
         <aside class="notes"><p><strong>Fontes:</strong> SECURITY.md; requisitos canônicos de segurança; especificações de proteção contra prompt injection e provedores OpenAI-compat.</p></aside>
       </section>
 
+      <section class="appendix video-appendix">
+        <div class="eyebrow">Apêndice · demonstração em vídeo 1/5</div>
+        <h2>Introdução ao LeIA Hub PLEIADES</h2>
+        <figure class="video-stage">
+          <video controls preload="metadata" poster="videos/posters/1-introducao.jpg">
+            <source src="videos/1-LeIA_Hub_Pleiades_-_Introducao.mp4" type="video/mp4">
+            Seu navegador não oferece suporte à reprodução deste vídeo.
+          </video>
+          <figcaption class="video-caption"><span>Visão geral do Harness</span><span>11min10s · MP4 · 1920×1080</span></figcaption>
+        </figure>
+        <aside class="notes"><p><strong>Fonte:</strong> gravação local <code>videos/1-LeIA_Hub_Pleiades_-_Introducao.mp4</code>, fornecida pelo autor.</p></aside>
+      </section>
+
+      <section class="appendix video-appendix">
+        <div class="eyebrow">Apêndice · demonstração em vídeo 2/5</div>
+        <h2>Análise de dados e gestão do conhecimento</h2>
+        <figure class="video-stage">
+          <video controls preload="metadata" poster="videos/posters/2-analise-dados-conhecimento.jpg">
+            <source src="videos/2-LeIA_Hub_Pleiades_-_Analise_de_Dados_e_Gestao_do_Conhecimento.mp4" type="video/mp4">
+            Seu navegador não oferece suporte à reprodução deste vídeo.
+          </video>
+          <figcaption class="video-caption"><span>Dados e fontes locais no fluxo de trabalho</span><span>6min14s · MP4 · 1920×1080</span></figcaption>
+        </figure>
+        <aside class="notes"><p><strong>Fonte:</strong> gravação local <code>videos/2-LeIA_Hub_Pleiades_-_Analise_de_Dados_e_Gestao_do_Conhecimento.mp4</code>, fornecida pelo autor.</p></aside>
+      </section>
+
+      <section class="appendix video-appendix">
+        <div class="eyebrow">Apêndice · demonstração em vídeo 3/5</div>
+        <h2>Assistentes especializados</h2>
+        <figure class="video-stage">
+          <video controls preload="metadata" poster="videos/posters/3-assistentes.jpg">
+            <source src="videos/3-LeIA_Hub_Pleiades_-_Assistentes.mp4" type="video/mp4">
+            Seu navegador não oferece suporte à reprodução deste vídeo.
+          </video>
+          <figcaption class="video-caption"><span>Configuração de papéis e instruções</span><span>3min23s · MP4 · 1920×1080</span></figcaption>
+        </figure>
+        <aside class="notes"><p><strong>Fonte:</strong> gravação local <code>videos/3-LeIA_Hub_Pleiades_-_Assistentes.mp4</code>, fornecida pelo autor.</p></aside>
+      </section>
+
+      <section class="appendix video-appendix">
+        <div class="eyebrow">Apêndice · demonstração em vídeo 4/5</div>
+        <h2>Rotinas e processamento em lote</h2>
+        <figure class="video-stage">
+          <video controls preload="metadata" poster="videos/posters/4-rotinas.jpg">
+            <source src="videos/4-LeIA_Hub_Pleiades_-_Rotinas.mp4" type="video/mp4">
+            Seu navegador não oferece suporte à reprodução deste vídeo.
+          </video>
+          <figcaption class="video-caption"><span>Automação governada de tarefas repetíveis</span><span>6min18s · MP4 · 1920×1080</span></figcaption>
+        </figure>
+        <aside class="notes"><p><strong>Fonte:</strong> gravação local <code>videos/4-LeIA_Hub_Pleiades_-_Rotinas.mp4</code>, fornecida pelo autor.</p></aside>
+      </section>
+
+      <section class="appendix video-appendix">
+        <div class="eyebrow">Apêndice · demonstração em vídeo 5/5</div>
+        <h2>Skills ampliam o repertório do agente</h2>
+        <figure class="video-stage">
+          <video controls preload="metadata" poster="videos/posters/5-skills.jpg">
+            <source src="videos/5-LeIA_Hub_Pleiades_-_Skills.mp4" type="video/mp4">
+            Seu navegador não oferece suporte à reprodução deste vídeo.
+          </video>
+          <figcaption class="video-caption"><span>Capacidades reutilizáveis por tarefa e domínio</span><span>4min14s · MP4 · 1920×1080</span></figcaption>
+        </figure>
+        <aside class="notes"><p><strong>Fonte:</strong> gravação local <code>videos/5-LeIA_Hub_Pleiades_-_Skills.mp4</code>, fornecida pelo autor.</p></aside>
+      </section>
+
       <section class="appendix">
         <div class="eyebrow">Apêndice · fontes examinadas</div>
         <h2>A apresentação foi construída sobre inscrição, avaliação, código e documentação.</h2>
@@ -2198,6 +2297,7 @@
           <p><strong>Documentação de uso:</strong><br><code>pleiades-harness/docs/diataxis/</code> e exemplos OKF</p>
           <p><strong>Verificação:</strong><br>642 testes do Harness aprovados em 2026-08-08</p>
           <p><strong>Capturas:</strong><br>app local em <code>localhost:5173</code>; conteúdo demonstrativo</p>
+          <p><strong>Vídeos:</strong><br><code>docs/presentations/videos/</code> · cinco demonstrações gravadas do Harness</p>
         </div>
         <aside class="notes"><p>Este slide serve como índice de proveniência para perguntas técnicas dos avaliadores.</p></aside>
       </section>
