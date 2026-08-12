@@ -626,6 +626,195 @@
       font-size: 31px;
     }
 
+    .system-map {
+      display: grid;
+      grid-template-columns: 0.92fr 0.5fr 1.12fr 0.5fr 0.96fr;
+      gap: 18px;
+      align-items: stretch;
+      margin-top: 28px;
+    }
+
+    .system-component {
+      box-sizing: border-box;
+      min-height: 422px;
+      padding: 25px 25px 22px;
+      border-top: 6px solid var(--green);
+      border-bottom: 1px solid var(--line-strong);
+      background: rgba(251, 248, 241, 0.72);
+    }
+
+    .system-component.server {
+      border-top-color: var(--navy);
+      border-bottom-color: rgba(35, 77, 112, 0.55);
+      background: rgba(220, 230, 237, 0.62);
+    }
+
+    .system-component.nodes {
+      border-top-color: var(--amber);
+    }
+
+    .system-role {
+      color: var(--green);
+      font-family: "JetBrains Mono", monospace;
+      font-size: 13px;
+      letter-spacing: 0.11em;
+      text-transform: uppercase;
+    }
+
+    .system-component.server .system-role { color: var(--navy); }
+    .system-component.nodes .system-role { color: var(--amber); }
+
+    .system-component h3 {
+      margin: 13px 0 8px;
+      font-family: "Hanken Grotesk", sans-serif;
+      font-size: 28px;
+      font-weight: 790;
+      letter-spacing: -0.02em;
+    }
+
+    .system-summary {
+      min-height: 54px;
+      margin-bottom: 21px !important;
+      color: var(--muted);
+      font-size: 18px !important;
+      line-height: 1.28 !important;
+    }
+
+    .system-actions {
+      border-top: 1px solid var(--line);
+    }
+
+    .system-action {
+      display: grid;
+      grid-template-columns: 30px 1fr;
+      gap: 9px;
+      align-items: start;
+      padding: 13px 0;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .system-action .index {
+      padding-top: 2px;
+      color: var(--rust);
+      font-family: "JetBrains Mono", monospace;
+      font-size: 12px;
+    }
+
+    .system-action span:last-child {
+      font-size: 17px;
+      line-height: 1.24;
+    }
+
+    .node-stack {
+      display: grid;
+      gap: 11px;
+      margin-top: 2px;
+    }
+
+    .node-unit {
+      display: grid;
+      grid-template-columns: 52px 1fr;
+      gap: 11px;
+      align-items: center;
+      min-height: 60px;
+      padding: 8px 11px;
+      border: 1px solid var(--line);
+      background: rgba(244, 240, 230, 0.74);
+    }
+
+    .node-id {
+      color: var(--amber);
+      font-family: "JetBrains Mono", monospace;
+      font-size: 12px;
+      letter-spacing: 0.07em;
+      text-transform: uppercase;
+    }
+
+    .node-unit strong {
+      display: block;
+      font-size: 16px;
+      line-height: 1.15;
+    }
+
+    .node-unit small {
+      display: block;
+      margin-top: 2px;
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.15;
+    }
+
+    .system-link {
+      display: grid;
+      gap: 42px;
+      align-content: center;
+      min-width: 0;
+    }
+
+    .flow-lane {
+      display: grid;
+      gap: 8px;
+      color: var(--green);
+      font-family: "JetBrains Mono", monospace;
+      font-size: 11px;
+      line-height: 1.25;
+      text-align: center;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .flow-lane.return { color: var(--muted); }
+
+    .flow-line {
+      position: relative;
+      height: 3px;
+      background: currentColor;
+    }
+
+    .flow-lane.forward .flow-line::after {
+      content: "";
+      position: absolute;
+      right: -1px;
+      top: -5px;
+      border-top: 6px solid transparent;
+      border-bottom: 6px solid transparent;
+      border-left: 10px solid currentColor;
+    }
+
+    .flow-lane.return .flow-line::before {
+      content: "";
+      position: absolute;
+      left: -1px;
+      top: -5px;
+      border-top: 6px solid transparent;
+      border-bottom: 6px solid transparent;
+      border-right: 10px solid currentColor;
+    }
+
+    .system-principle {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: 18px;
+      align-items: center;
+      margin-top: 26px;
+      padding-top: 16px;
+      border-top: 1px solid var(--line-strong);
+    }
+
+    .system-principle strong {
+      color: var(--navy);
+      font-family: "JetBrains Mono", monospace;
+      font-size: 13px;
+      letter-spacing: 0.09em;
+      text-transform: uppercase;
+    }
+
+    .system-principle p {
+      margin-bottom: 0;
+      font-size: 21px;
+      line-height: 1.28;
+    }
+
     .data-points {
       margin-top: 18px;
       display: grid;
@@ -1737,6 +1926,63 @@
         <aside class="notes">
           <p><strong>Mensagem:</strong> esta é a visão funcional anterior ao desenho técnico. O Harness organiza o trabalho; o Server coordena as regras; nodes e endpoints entregam capacidade.</p>
           <p><strong>Skills:</strong> pacotes de instruções e conhecimento são instalados por Workspace, habilitados por projeto ou sessão e combinados com ferramentas sob os mesmos gates.</p>
+        </aside>
+      </section>
+
+      <section>
+        <div class="eyebrow">Arquitetura · relação entre componentes</div>
+        <h2>O Harness pede, o Server governa e os Nodes executam.</h2>
+        <div class="system-map" role="img" aria-label="Fluxo bidirecional entre PLEIADES Harness, PLEIADES Server e PLEIADES Nodes">
+          <div class="system-component harness">
+            <span class="system-role">Cliente desktop</span>
+            <h3>PLEIADES Harness</h3>
+            <p class="system-summary">Agentes de IA no contexto real do trabalho, em uma experiência ao estilo Claude Cowork.</p>
+            <div class="system-actions">
+              <div class="system-action"><span class="index">01</span><span>Reúne Workspace, projeto, conversa e arquivos.</span></div>
+              <div class="system-action"><span class="index">02</span><span>Combina skills, ferramentas e modelos.</span></div>
+              <div class="system-action"><span class="index">03</span><span>Mantém o usuário no controle das ações.</span></div>
+            </div>
+          </div>
+
+          <div class="system-link" aria-hidden="true">
+            <div class="flow-lane forward"><span>Pedido + contexto autorizado</span><span class="flow-line"></span></div>
+            <div class="flow-lane return"><span class="flow-line"></span><span>Resposta + evidência</span></div>
+          </div>
+
+          <div class="system-component server">
+            <span class="system-role">Proxy institucional de modelos</span>
+            <h3>PLEIADES Server</h3>
+            <p class="system-summary">Centraliza as requisições de IA e desacopla o cliente da capacidade que executará cada tarefa.</p>
+            <div class="system-actions">
+              <div class="system-action"><span class="index">01</span><span>Autentica cliente, modelo e capacidade.</span></div>
+              <div class="system-action"><span class="index">02</span><span>Aplica política, sigilo e permissões.</span></div>
+              <div class="system-action"><span class="index">03</span><span>Escolhe a rota, despacha e registra.</span></div>
+            </div>
+          </div>
+
+          <div class="system-link" aria-hidden="true">
+            <div class="flow-lane forward"><span>Job + política de execução</span><span class="flow-line"></span></div>
+            <div class="flow-lane return"><span class="flow-line"></span><span>Resultado + metadados</span></div>
+          </div>
+
+          <div class="system-component nodes">
+            <span class="system-role">Workers de IA</span>
+            <h3>PLEIADES Nodes</h3>
+            <p class="system-summary">Processam inferência onde houver capacidade autorizada e devolvem o resultado ao Server.</p>
+            <div class="node-stack">
+              <div class="node-unit"><span class="node-id">Node A</span><span><strong>Modelo local</strong><small>na própria unidade</small></span></div>
+              <div class="node-unit"><span class="node-id">Node B</span><span><strong>Servidor GPU</strong><small>capacidade compartilhada</small></span></div>
+              <div class="node-unit"><span class="node-id">Node N</span><span><strong>Worker especializado</strong><small>modelo ou tarefa específica</small></span></div>
+            </div>
+          </div>
+        </div>
+        <div class="system-principle">
+          <strong>Separação de responsabilidades</strong>
+          <p>O Harness não precisa conhecer todos os workers; os Nodes não definem a política; o Server coordena ambos.</p>
+        </div>
+        <aside class="notes">
+          <p><strong>Mensagem:</strong> o PLEIADES Server é o ponto de desacoplamento. O Harness oferece a experiência de trabalho e envia pedidos sob controle do usuário; o Server decide a rota conforme política; Nodes executam inferência e devolvem resultados e metadados.</p>
+          <p><strong>Fonte:</strong> README.md; docs/desktop-harness-requirements-v3b.md; documentação do PLEIADES Server e do protocolo de Nodes.</p>
         </aside>
       </section>
 
