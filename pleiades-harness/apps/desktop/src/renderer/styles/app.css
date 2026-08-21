@@ -1032,28 +1032,96 @@ body.col-resizing .sidebar-resizer::after {
 /* messages */
 .messages {
   overflow-y: auto;
-  padding: var(--space-5) var(--space-5) 8px;
+  padding: var(--space-5) var(--space-4) 8px;
 }
+/* ── Transcrição ─────────────────────────────────────────────────────────────
+   O turno deixou de ser uma bolha e virou uma linha de registro: calha fixa à
+   esquerda com quem/quando/carimbo, corpo à direita com o que foi dito, régua
+   fina entre turnos. Duas razões, nesta ordem: um app cuja tese é procedência
+   deve PARECER um registro, e a bolha cobrava ~32px de padding + borda em cima
+   de uma coluna de 820px, apertando justamente tabela, SQL e gráfico — que é o
+   que este produto produz de mais largo.
+   ─────────────────────────────────────────────────────────────────────────── */
 .msg-wrap {
-  max-width: 820px;
+  --gutter-w: 108px;
+  max-width: 1080px;
   margin: 0 auto;
   display: grid;
-  gap: 22px;
+  gap: 0;
   padding-bottom: 14px;
 }
 .msg {
   display: grid;
-  gap: 7px;
+  grid-template-columns: var(--gutter-w) minmax(0, 1fr);
+  column-gap: 18px;
+  row-gap: 10px;
+  padding: 15px 14px 17px;
+  margin-inline: -14px;
+  border-top: 1px solid var(--line-soft);
   /* backwards (não both): fill "both" mantém a animação aplicada para sempre,
      criando um stacking context permanente que joga menus flutuantes para trás
      das mensagens seguintes */
   animation: rise 0.26s var(--ease) backwards;
 }
-/* per-message action bar (copy, …), bottom-right, revealed on hover/focus — like Claude/ChatGPT */
+.msg:first-child {
+  border-top: 0;
+}
+/* O turno do usuário não usa bolha para se distinguir: usa um banho da cor da
+   marca na linha inteira. Continua legível como registro e não rouba largura. */
+.msg.user {
+  background: color-mix(in srgb, var(--accent) 5%, transparent);
+}
+.msg-gutter {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  align-items: flex-start;
+  min-width: 0;
+  align-self: start;
+}
+.msg-body {
+  min-width: 0;
+  display: grid;
+  gap: 8px;
+  align-content: start;
+}
+/* A transcrição só ganha largura se o texto corrido NÃO acompanhar: prosa fica na
+   medida de leitura, e o que é dado (código, tabela, artefato) usa a coluna toda. */
+.msg-body .bubble > p,
+.msg-body .bubble > ul,
+.msg-body .bubble > ol,
+.msg-body .bubble > blockquote,
+.msg-body .bubble > h1,
+.msg-body .bubble > h2,
+.msg-body .bubble > h3,
+.msg-body .bubble > h4 {
+  max-width: 74ch;
+}
+.msg-wide {
+  grid-column: 1 / -1;
+  min-width: 0;
+  display: grid;
+  gap: 10px;
+}
+@media (max-width: 1000px) {
+  .msg {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+  .msg-gutter {
+    flex-direction: row;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 10px;
+    position: static;
+  }
+}
+/* Barra de ações do turno (copiar, …), revelada no hover/foco. Alinhada à
+   esquerda, com o texto: sem bolha, a borda direita deixou de ser uma âncora. */
 .msg-actions {
   display: flex;
-  justify-content: flex-end;
-  margin-top: -2px;
+  justify-content: flex-start;
+  margin: -2px 0 0 -8px;
   min-height: 24px;
   opacity: 0;
   transition: opacity var(--dur) var(--ease);
@@ -1089,67 +1157,116 @@ body.col-resizing .sidebar-resizer::after {
   color: var(--accent-ink);
   opacity: 1;
 }
-.msg .who {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
+.msg-who {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.15em;
   text-transform: uppercase;
   color: var(--muted);
 }
-.msg .who .msg-time {
-  margin-left: auto;
-  font-weight: 500;
+.msg.user .msg-who {
+  color: var(--accent-ink);
+}
+.msg-time {
   font-size: 10.5px;
-  letter-spacing: 0.02em;
-  text-transform: none;
   color: var(--faint);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.msg .who .msg-time .msg-time-full {
+.msg-time .msg-time-full {
   display: none;
 }
-.msg .who .msg-time:hover .msg-time-compact {
+.msg-time:hover .msg-time-compact {
   display: none;
 }
-.msg .who .msg-time:hover .msg-time-full {
+.msg-time:hover .msg-time-full {
   display: inline;
+  white-space: normal;
 }
-.msg .who .av {
-  width: 20px;
-  height: 20px;
-  border-radius: var(--r-xs);
-  display: grid;
-  place-items: center;
-  font-size: 11px;
-  font-weight: 700;
+
+/* ── Carimbo de execução ─────────────────────────────────────────────────────
+   Bloco mono na calha, com a régua esquerda na cor da camada de custódia. É o
+   componente-assinatura do produto: a procedência tem lugar fixo em vez de
+   disputar espaço com o título. Fechado responde "onde rodou, com quê, quanto
+   levou"; aberto é a trilha de auditoria inteira, que antes só existia em
+   tooltips espalhados.
+   ─────────────────────────────────────────────────────────────────────────── */
+.stamp {
+  margin-top: 3px;
+  padding-left: 8px;
+  border-left: 2px solid var(--path, var(--line-strong));
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 1.55;
+  color: var(--faint);
+  max-width: 100%;
+  min-width: 0;
 }
-.msg.user .who .av {
-  background: var(--accent);
-  color: var(--on-accent);
-  font-family: var(--font-display);
+.stamp-toggle {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  margin: 0 0 1px -3px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--path-ink, var(--path, var(--ink-soft)));
+  font: inherit;
+  font-weight: 500;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  text-align: left;
+  cursor: pointer;
 }
-.msg.assistant .who .av {
-  background: color-mix(in srgb, var(--ink) 10%, transparent);
-  color: var(--ink-soft);
+.stamp-toggle:hover .stamp-zone {
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
-.bubble {
-  border-radius: var(--r-md);
-  padding: 13px 16px;
-  line-height: 1.6;
+.stamp-caret {
+  flex: 0 0 auto;
+  transition: transform var(--dur) var(--ease);
+}
+.stamp-toggle[aria-expanded='true'] .stamp-caret {
+  transform: rotate(90deg);
+}
+.stamp-row {
+  display: flex;
+  gap: 5px;
+  min-width: 0;
+}
+.stamp-k {
+  flex: 0 0 auto;
+  color: var(--path, var(--muted));
+  opacity: 0.85;
+}
+.stamp-v {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+}
+.stamp-row.wrap {
+  flex-direction: column;
+  gap: 0;
+}
+.stamp-row.wrap .stamp-v {
+  white-space: normal;
   overflow-wrap: anywhere;
 }
-.msg.user .bubble {
-  background: color-mix(in srgb, var(--accent) 13%, var(--raise));
-  border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent);
+.stamp-more {
+  margin-top: 5px;
+  padding-top: 5px;
+  border-top: 1px solid var(--line-soft);
+  display: grid;
+  gap: 2px;
 }
-.msg.assistant .bubble {
-  background: var(--raise);
-  border: 1px solid var(--line);
-  box-shadow: var(--shadow-soft);
+
+.bubble {
+  padding: 0;
+  line-height: 1.62;
+  overflow-wrap: anywhere;
 }
 .bubble > :first-child,
 .wiki-reader-body > :first-child {
@@ -2074,8 +2191,8 @@ pre.data-sql {
 }
 
 /* resumo de transição como primeira mensagem da sessão continuada */
-.msg.system {
-  margin: 2px 0 6px;
+.msg.system .handoff-note {
+  margin: 2px 0;
 }
 .handoff-note {
   border: 1px dashed color-mix(in srgb, var(--zone-inst) 42%, transparent);
