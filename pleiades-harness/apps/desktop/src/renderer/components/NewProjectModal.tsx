@@ -162,7 +162,7 @@ export function NewProjectModal({
           <div className="form-field">
             <label>Pasta de wiki (opcional)</label>
             <p style={{ color: 'var(--faint)', fontSize: 12, margin: '2px 0 6px' }}>
-              Pasta Markdown que o assistente consulta nas conversas (conhecimento do projeto). Use{' '}
+              Pasta Markdown que o PLEIADES consulta nas conversas (conhecimento do projeto). Use{' '}
               <span className="mono">.</span> para registrar o projeto inteiro — caso de um vault
               Obsidian. Se não existir, será criada com um <span className="mono">index.md</span>{' '}
               inicial. Gerencie depois em Editar projeto → Conhecimento (wikis).

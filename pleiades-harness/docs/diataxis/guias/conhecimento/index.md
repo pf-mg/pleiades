@@ -10,7 +10,7 @@ audiencia: "usuario"
 
 # Conhecimento
 
-Uma wiki registrada é uma pasta de Markdown que o assistente sabe consultar sozinho:
+Uma wiki registrada é uma pasta de Markdown que o PLEIADES sabe consultar sozinho:
 começa pelo sumário, segue os links e cita os arquivos que leu. O porquê dessa abordagem —
 e por que ela não é RAG por embeddings — está em
 [Conhecimento OKF em vez de RAG ingênuo](../../explicacao/conhecimento-okf-vs-rag.md).

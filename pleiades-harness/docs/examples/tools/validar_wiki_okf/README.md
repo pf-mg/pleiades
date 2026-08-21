@@ -17,7 +17,7 @@ comandos externos.
 
 ## Exemplo de uso
 
-Pergunte ao assistente:
+Pergunte ao PLEIADES:
 
 > Valide a wiki em `pleiades-harness/docs/examples/wiki-legislacao-ambiental`.
 

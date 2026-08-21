@@ -817,7 +817,7 @@ Isso confirma a hipótese do desenho e tem três consequências concretas:
    prática — vira defesa contra crescimento, não parte do fluxo. O seletor pode privilegiar
    leitura direta da lista inteira, sem paginação nem agrupamento.
 2. **Configuração por Workspace vale o investimento.** Um Workspace de longa duração, que
-   agrega muitos projetos ao longo de meses, justifica ter Packs, políticas e assistente
+   agrega muitos projetos ao longo de meses, justifica ter Packs, políticas e persona
    próprios — que é a premissa da Fase 2. Se a razão fosse um Workspace por caso, esse
    investimento seria desperdiçado e a hierarquia teria um nível a mais que o necessário.
 3. **Migrar conteúdo entre Workspaces é raro por construção.** Reforça a decisão do §12.1: a

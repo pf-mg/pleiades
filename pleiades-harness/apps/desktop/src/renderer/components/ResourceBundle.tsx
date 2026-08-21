@@ -216,7 +216,7 @@ export function ExportBundleModal({ onClose }: { onClose: () => void }): JSX.Ele
               <Package size={17} /> Exportar pacote de recursos
             </h3>
             <p>
-              Reúne assistentes, prompts, skills, ferramentas e wikis do ambiente num arquivo
+              Reúne personas, prompts, skills, ferramentas e wikis do ambiente num arquivo
               só — o kit pronto para entregar a um colega. Credenciais e configuração de conexão nunca entram no pacote.
             </p>
           </div>
@@ -248,7 +248,7 @@ export function ExportBundleModal({ onClose }: { onClose: () => void }): JSX.Ele
                 />
               </label>
 
-              {section('Assistentes', 'persona_ids', ownPersonas.map((p) => ({ id: p.persona_id, label: `${p.icon} ${p.name}` })), Bot)}
+              {section('Personas', 'persona_ids', ownPersonas.map((p) => ({ id: p.persona_id, label: `${p.icon} ${p.name}` })), Bot)}
               {section('Prompts', 'template_ids', templates.map((t) => ({ id: t.template_id, label: t.title, hint: t.area || undefined })), BookOpen)}
               {section('Skills e workflows', 'skill_package_ids', skills.map((s) => ({ id: s.skill_package_id, label: s.name, hint: `v${s.version}` })), Puzzle)}
               {section('Ferramentas', 'tool_package_ids', tools.map((t) => ({ id: t.tool_package_id, label: t.title || t.name, hint: `v${t.version}` })), Wrench)}
@@ -265,7 +265,7 @@ export function ExportBundleModal({ onClose }: { onClose: () => void }): JSX.Ele
 
               {resourceBundleSelectionSize(dependencies.selection) > resourceBundleSelectionSize(selection) && (
                 <div className="card" style={{ fontSize: 12 }}>
-                  As dependências dos assistentes selecionados serão incluídas automaticamente.
+                  As dependências das personas selecionadas serão incluídas automaticamente.
                 </div>
               )}
               {dependencies.project_knowledge_ids.length > 0 && (
@@ -657,9 +657,9 @@ function ImportSummary({ result }: { result: ResourceBundleImportResult }): JSX.
           <div style={{ fontSize: 12 }}>
             <b>{result.missing_references.length} referência(s) não encontrada(s).</b>
             <p style={{ margin: '4px 0 0' }}>
-              Assistentes importados citam skills ou ferramentas que não existem nesta máquina.
+              Personas importadas citam skills ou ferramentas que não existem nesta máquina.
               Eles funcionam mesmo assim — instale os pacotes que faltam ou desmarque as
-              referências na edição do assistente.
+              referências na edição da persona.
             </p>
           </div>
         </div>

@@ -1007,7 +1007,7 @@ function UpdatesSection(): JSX.Element {
     window.confirm(
       `Atualizar ${count} recurso(s) reinstalando cada um da origem registrada.\n\n` +
         'As pastas instaladas serão substituídas — edições feitas nelas se perdem. O estado ' +
-        '(habilitada/desabilitada) e os vínculos com assistentes e conversas são mantidos.',
+        '(habilitada/desabilitada) e os vínculos com personas e conversas são mantidos.',
     );
 
   const applyAll = async (): Promise<void> => {

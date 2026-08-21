@@ -71,7 +71,7 @@ projeto.
 ### 4.1 EditProjectModal — seção "Conhecimento (wikis)"
 
 - Entra após os campos atuais (título, sigilo, git, instruções), com o mesmo padrão de
-  `label` + descrição curta: *"Pastas Markdown que o assistente consulta nas conversas
+  `label` + descrição curta: *"Pastas Markdown que o PLEIADES consulta nas conversas
   deste projeto."*
 - Cards compactos por wiki (reaproveitar `kb-card`): nome, caminho `mono`, páginas,
   data, tag de validação; ações de abrir a pasta e remover (com a confirmação atual

@@ -62,7 +62,7 @@ fases 0–3 implementadas em 2026-08-05.*
 ## P1 — especificações prontas ou continuações diretas
 
 - [x] **F9 — Pacote de recursos (bundle), Fases 2–4.** *(Entregue em 2026-07-25.)*
-  Exportação e importação de um kit misto (assistentes + prompts + skills + ferramentas)
+  Exportação e importação de um kit misto (personas + prompts + skills + ferramentas)
   como pasta ou `.zip`, com preview, resolução de conflito por item (pular/substituir/
   duplicar), "aplicar a todos" e auditoria agregada. Zip implementado sobre `node:zlib`,
   sem dependência nova. **Destrava F10 e a Fase 4 do F13.** Notas e divergências no §11 da

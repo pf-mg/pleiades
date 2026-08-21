@@ -5,7 +5,7 @@ com as superfícies de extensão do PLEIADES Harness.
 
 | Exemplo | Estado | Escopo inicial |
 |---|---|---|
-| [`cyber-investigation`](cyber-investigation) | v0.1 experimental | Assistente, skills, ferramentas locais read-only e template de caso |
+| [`cyber-investigation`](cyber-investigation) | v0.1 experimental | Persona, skills, ferramentas locais read-only e template de caso |
 | [`cyber-investigation-full`](cyber-investigation-full) | v1.2 operacional | Pack v2, CyberChef visual + headless oficiais, YARA-X gerenciado, triagem, IOCs, timeline, relatório e wiki OKF de Workspace |
 
 Um exemplo pode combinar bundle de recursos, template de projeto e receita de configuração.

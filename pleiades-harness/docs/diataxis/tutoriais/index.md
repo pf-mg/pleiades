@@ -32,4 +32,4 @@ diferente de um chat comum.
 * [Sua primeira skill](primeira-skill.md) — instalar instruções especializadas, ativá-las
   numa thread e observar o agente aplicar o procedimento.
 * [Sua primeira ferramenta](primeira-ferramenta.md) — de uma pasta com `tool.json` e um
-  script até o assistente chamando a ferramenta e pedindo sua aprovação.
+  script até o PLEIADES chamando a ferramenta e pedindo sua aprovação.

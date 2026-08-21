@@ -30,7 +30,7 @@ audiencia: "autor-de-recursos, administrador"
 ## Fontes no repositório
 
 * `docs/feature-f9-exportacao-importacao-de-recursos.md` §3, §6
-* `docs/examples/assistentes.pleiades-personas.json`
+* `docs/examples/personas.pleiades-personas.json`
 * `docs/examples/biblioteca.pleiades-prompts.json`
 * `docs/examples/skills/resumo-decisao/SKILL.md`
 * `packages/project-store/src/resource-bundle.ts`

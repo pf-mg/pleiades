@@ -22,7 +22,7 @@ audiencia: "usuario"
 * registrar `docs/wiki` como wiki na configuração do projeto;
 * fazer uma pergunta que só a wiki responde e ver os tool calls navegando do sumário aos conceitos;
 * abrir uma fonte do bloco 📚 no leitor Markdown embutido;
-* fazer uma pergunta fora do acervo e ver o assistente declarar a ausência.
+* fazer uma pergunta fora do acervo e ver o PLEIADES declarar a ausência.
 
 ## O que não pertence a esta página
 

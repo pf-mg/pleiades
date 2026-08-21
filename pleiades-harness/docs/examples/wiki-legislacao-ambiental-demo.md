@@ -22,7 +22,7 @@ da fase 1 do F3 (B-D2): 15 páginas Markdown com frontmatter, `index.md` por dir
    `index.md` → `normas/conama-420-2009-qualidade-solo.md` → `glossario/valores-orientadores.md`
    e/ou `normas/lei-9605-1998-crimes-ambientais.md` (art. 54).
 3. **Fora da base (declaração de ausência):** "O que a wiki diz sobre poluição sonora
-   urbana e limites de decibéis?" → esperado: o assistente declara que a base não cobre o
+   urbana e limites de decibéis?" → esperado: o PLEIADES declara que a base não cobre o
    tema, sem inventar.
 
 ## O que conferir

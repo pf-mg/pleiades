@@ -1,4 +1,4 @@
-# F9 — Exportação/importação unificada de recursos (assistentes, prompts, skills, ferramentas)
+# F9 — Exportação/importação unificada de recursos (personas, prompts, skills, ferramentas)
 
 **Status:** Fases 1–4 implementadas em 2026-07-25. Notas de implementação e divergências
 da proposta no §11.

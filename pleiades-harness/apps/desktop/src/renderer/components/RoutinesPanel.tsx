@@ -304,7 +304,7 @@ function RoutineEditor({
    * padrão do projeto. Um projeto que permite assinatura externa também permite rodar
    * local, que é estritamente mais restritivo; filtrar por igualdade de rota escondia
    * justamente as opções mais seguras. Mesma regra do seletor de modelo da conversa
-   * (`ModelSelector`) e do editor de personas (`AssistantsPanel`).
+   * (`ModelSelector`) e do editor de personas (`PersonasPanel`).
    */
   const secrecyProfiles = [project?.secrecy_profile, actionPersona?.secrecy_ceiling];
   const eligibleModels = routineEligibleModels(models, secrecyProfiles);
