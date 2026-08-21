@@ -1,7 +1,7 @@
 ---
 type: "Reference"
 title: "`SKILL.md` — pacote de skill"
-description: "Formato, descoberta, instalação e ativação das skills usadas pelo Pi embutido no PLEIADES Harness."
+description: "Formato, descoberta, instalação e ativação das skills usadas pelo Pi embutido no PLEIADES Desktop."
 tags: ["reference", "skills", "skill-md", "pi", "pacotes"]
 timestamp: "2026-08-05T00:00:00-03:00"
 diataxis: "reference"

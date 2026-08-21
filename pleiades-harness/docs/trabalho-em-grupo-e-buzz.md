@@ -1,4 +1,4 @@
-# Trabalho em grupo no PLEIADES Harness — o que criar, e o que vale mesmo sozinho
+# Trabalho em grupo no PLEIADES Desktop — o que criar, e o que vale mesmo sozinho
 
 **Status:** Análise para decisão — companheira de `analise-integracao-buzz.md`, escrita sem jargão
 **Data:** 2026-08-02

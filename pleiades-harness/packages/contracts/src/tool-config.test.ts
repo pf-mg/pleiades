@@ -33,7 +33,7 @@ describe('configuração de ferramentas (F7)', () => {
       smtp_host: 'smtp.gmail.com',
       smtp_port: 465,
       smtp_user: 'eu@example.com',
-      from_name: 'Pleiades Harness',
+      from_name: 'Pleiades Desktop',
     });
     expect('smtp_password' in effective).toBe(false);
   });

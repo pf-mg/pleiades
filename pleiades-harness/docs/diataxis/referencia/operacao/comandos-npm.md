@@ -1,7 +1,7 @@
 ---
 type: "Reference"
 title: "Comandos npm do monorepo"
-description: "Scripts npm disponíveis no monorepo do PLEIADES Harness, com efeito e pré-requisitos."
+description: "Scripts npm disponíveis no monorepo do PLEIADES Desktop, com efeito e pré-requisitos."
 tags: ["reference", "operacao", "npm", "scripts"]
 timestamp: "2026-08-03T00:00:00-03:00"
 diataxis: "reference"

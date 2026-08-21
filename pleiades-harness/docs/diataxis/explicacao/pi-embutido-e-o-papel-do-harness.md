@@ -1,7 +1,7 @@
 ---
 type: "Explanation"
 title: "O Pi embutido e o papel do harness"
-description: "O que o PLEIADES Harness acrescenta a um agente de linha de comando, e por que o Pi é embutido em vez de instalado."
+description: "O que o PLEIADES Desktop acrescenta a um agente de linha de comando, e por que o Pi é embutido em vez de instalado."
 tags: ["explanation", "pi", "arquitetura", "agente"]
 timestamp: "2026-08-03T00:00:00-03:00"
 diataxis: "explanation"

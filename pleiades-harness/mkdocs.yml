@@ -1,4 +1,4 @@
-# Site de documentação do PLEIADES Harness.
+# Site de documentação do PLEIADES Desktop.
 #
 # A fonte é docs/diataxis/, que também é uma wiki OKF registrável pela F3 e validada
 # por validar_wiki_okf. Este arquivo vive FORA dela de propósito: o gerador é um
@@ -7,12 +7,12 @@
 # O build é portátil — sem base path absoluto — para servir nos três alvos:
 # preview local, ajuda embutida no Electron e, no futuro, GitHub Pages.
 
-site_name: PLEIADES Harness
+site_name: PLEIADES Desktop
 site_description: >-
-  Documentação do PLEIADES Harness — o aplicativo desktop que dá interface governada a
+  Documentação do PLEIADES Desktop — o aplicativo desktop que dá interface governada a
   modelos de linguagem. Organizada segundo o Diátaxis.
 site_author: Arnaldo Gomes
-copyright: PLEIADES Harness
+copyright: PLEIADES Desktop
 
 docs_dir: docs/diataxis
 site_dir: dist-docs

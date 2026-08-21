@@ -1,16 +1,16 @@
 ---
 type: "Index"
-title: "Documentação do PLEIADES Harness"
-description: "Página inicial da documentação do PLEIADES Harness, organizada segundo o Diátaxis: tutoriais, guias, referência e explicação."
+title: "Documentação do PLEIADES Desktop"
+description: "Página inicial da documentação do PLEIADES Desktop, organizada segundo o Diátaxis: tutoriais, guias, referência e explicação."
 tags: ["pleiades-harness", "diataxis", "documentacao", "okf"]
 timestamp: "2026-08-05T00:00:00-03:00"
 okf_version: "0.1"
 diataxis: "index"
 ---
 
-# Documentação do PLEIADES Harness
+# Documentação do PLEIADES Desktop
 
-O PLEIADES Harness é o aplicativo desktop (Electron + React + TypeScript) que dá uma
+O PLEIADES Desktop é o aplicativo desktop (Electron + React + TypeScript) que dá uma
 interface governada a modelos de linguagem: conversa unificada, projetos como pastas,
 caminhos de inferência explícitos, aprovação de edições, skills e ferramentas locais e
 base de conhecimento em Markdown — funcionando offline quando o modelo é local.

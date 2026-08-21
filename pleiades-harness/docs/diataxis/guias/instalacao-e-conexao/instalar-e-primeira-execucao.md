@@ -1,7 +1,7 @@
 ---
 type: "How-to Guide"
 title: "Instalar e executar pela primeira vez"
-description: "Como instalar as dependências do PLEIADES Harness e executá-lo em desenvolvimento ou empacotado."
+description: "Como instalar as dependências do PLEIADES Desktop e executá-lo em desenvolvimento ou empacotado."
 tags: ["how-to", "instalacao", "electron"]
 timestamp: "2026-08-05T00:00:00-03:00"
 diataxis: "how-to"

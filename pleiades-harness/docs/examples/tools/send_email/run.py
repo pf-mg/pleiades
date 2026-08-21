@@ -105,7 +105,7 @@ def load_smtp_config(payload: dict):
         "use_ssl": bool(raw.get("smtp_use_ssl") or False),
         "user": user,
         "password": password,
-        "from_name": str(raw.get("from_name") or "Pleiades Harness"),
+        "from_name": str(raw.get("from_name") or "Pleiades Desktop"),
         "from_email": user,
     }, None
 

@@ -1,7 +1,7 @@
 ---
 type: "Reference"
 title: "Views e painéis"
-description: "Inventário das views e painéis da interface do PLEIADES Harness, com os rótulos exatos em pt-BR."
+description: "Inventário das views e painéis da interface do PLEIADES Desktop, com os rótulos exatos em pt-BR."
 tags: ["reference", "ui", "paineis"]
 timestamp: "2026-08-05T00:00:00-03:00"
 diataxis: "reference"

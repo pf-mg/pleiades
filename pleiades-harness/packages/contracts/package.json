@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Shared, versioned contracts for the PLEIADES Harness (spec §14). Independent of UI/runtime; modeled with zod.",
+  "description": "Shared, versioned contracts for the PLEIADES Desktop (spec §14). Independent of UI/runtime; modeled with zod.",
   "main": "src/index.ts",
   "types": "src/index.ts",
   "exports": {

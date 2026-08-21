@@ -1,4 +1,4 @@
-# Especificação — Pi embutido no PLEIADES Harness
+# Especificação — Pi embutido no PLEIADES Desktop
 
 **Status:** Implementada e **canônica** — esta é a única cópia da spec desde 2026-07-25
 (a de `docs/embedded-pi-spec.md` era uma duplicata defasada e virou um redirecionamento).

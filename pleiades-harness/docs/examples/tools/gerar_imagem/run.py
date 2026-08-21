@@ -113,7 +113,7 @@ def request_image(prompt: str, api_key: str) -> tuple[dict | None, dict | None]:
             "Authorization": f"Bearer {api_key}",
             "Content-Type": "application/json",
             "HTTP-Referer": "https://pleiades.local/harness",
-            "X-Title": "PLEIADES Harness",
+            "X-Title": "PLEIADES Desktop",
         },
     )
     try:

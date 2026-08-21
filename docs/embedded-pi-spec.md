@@ -1,4 +1,4 @@
-# Especificação — Pi embutido no PLEIADES Harness (movida)
+# Especificação — Pi embutido no PLEIADES Desktop (movida)
 
 **Status:** cópia removida em 2026-07-25 para eliminar duplicidade.
 

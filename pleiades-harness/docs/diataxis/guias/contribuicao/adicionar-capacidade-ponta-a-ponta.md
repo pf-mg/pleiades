@@ -1,7 +1,7 @@
 ---
 type: "How-to Guide"
 title: "Adicionar uma capacidade ponta a ponta"
-description: "Como percorrer a cadeia de camadas do PLEIADES Harness ao expor uma capacidade nova na interface."
+description: "Como percorrer a cadeia de camadas do PLEIADES Desktop ao expor uma capacidade nova na interface."
 tags: ["how-to", "arquitetura", "ipc", "contratos"]
 timestamp: "2026-08-03T00:00:00-03:00"
 diataxis: "how-to"

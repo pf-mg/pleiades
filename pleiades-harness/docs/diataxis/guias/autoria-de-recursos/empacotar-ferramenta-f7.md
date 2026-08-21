@@ -1,7 +1,7 @@
 ---
 type: "How-to Guide"
 title: "Empacotar uma ferramenta F7"
-description: "Como estruturar, configurar e instalar um pacote de ferramenta no PLEIADES Harness, incluindo segredos e artefatos."
+description: "Como estruturar, configurar e instalar um pacote de ferramenta no PLEIADES Desktop, incluindo segredos e artefatos."
 tags: ["how-to", "ferramentas", "f7", "pacotes"]
 timestamp: "2026-08-03T00:00:00-03:00"
 diataxis: "how-to"

@@ -1,7 +1,7 @@
 ---
 type: "Index"
 title: "Referência — interface"
-description: "Descrição das views, painéis e ações da interface do PLEIADES Harness."
+description: "Descrição das views, painéis e ações da interface do PLEIADES Desktop."
 tags: ["reference", "ui", "interface"]
 timestamp: "2026-08-03T00:00:00-03:00"
 diataxis: "reference"

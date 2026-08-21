@@ -1,7 +1,7 @@
 ---
 type: "Explanation"
 title: "Recursos: skills, ferramentas e applets"
-description: "Três formas de acrescentar capacidades ao PLEIADES Harness, diferenciadas pela ativação e pela execução."
+description: "Três formas de acrescentar capacidades ao PLEIADES Desktop, diferenciadas pela ativação e pela execução."
 tags: ["explanation", "recursos", "ferramentas", "applets", "skills"]
 timestamp: "2026-08-05T00:00:00-03:00"
 diataxis: "explanation"

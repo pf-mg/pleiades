@@ -1,7 +1,7 @@
 ---
 type: "How-to Guide"
 title: "Auditar a atividade local"
-description: "Como ler a trilha de auditoria do PLEIADES Harness e responder a perguntas sobre o que foi executado e enviado."
+description: "Como ler a trilha de auditoria do PLEIADES Desktop e responder a perguntas sobre o que foi executado e enviado."
 tags: ["how-to", "auditoria", "governanca", "retencao"]
 timestamp: "2026-08-03T00:00:00-03:00"
 diataxis: "how-to"

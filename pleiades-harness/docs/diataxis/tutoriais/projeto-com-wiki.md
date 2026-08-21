@@ -1,7 +1,7 @@
 ---
 type: "Tutorial"
 title: "Um projeto com memória: conversa, arquivos e wiki"
-description: "Tutorial que cria um projeto no PLEIADES Harness, cita arquivos por menção e registra uma wiki OKF para receber respostas com fontes."
+description: "Tutorial que cria um projeto no PLEIADES Desktop, cita arquivos por menção e registra uma wiki OKF para receber respostas com fontes."
 tags: ["tutorial", "projetos", "okf", "wiki"]
 timestamp: "2026-08-03T00:00:00-03:00"
 diataxis: "tutorial"

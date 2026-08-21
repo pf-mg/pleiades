@@ -1,7 +1,7 @@
 ---
 type: "Index"
 title: "Guias — autoria de recursos"
-description: "Como criar personas, prompts, skills, ferramentas F7, adaptadores de CLI e applets no PLEIADES Harness, e como compartilhá-los."
+description: "Como criar personas, prompts, skills, ferramentas F7, adaptadores de CLI e applets no PLEIADES Desktop, e como compartilhá-los."
 tags: ["how-to", "skills", "ferramentas", "personas", "prompts", "applets", "cli"]
 timestamp: "2026-08-05T00:00:00-03:00"
 diataxis: "how-to"

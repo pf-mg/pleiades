@@ -1,7 +1,7 @@
 ---
 type: "Tutorial"
 title: "Sua primeira conversa governada"
-description: "Tutorial de introdução ao PLEIADES Harness: instalar, escolher um modelo local e conversar vendo por onde o dado passou."
+description: "Tutorial de introdução ao PLEIADES Desktop: instalar, escolher um modelo local e conversar vendo por onde o dado passou."
 tags: ["tutorial", "onboarding", "local_only"]
 timestamp: "2026-08-05T00:00:00-03:00"
 diataxis: "tutorial"

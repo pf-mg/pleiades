@@ -1,4 +1,4 @@
-# Especificação de Requisitos: PLEIADES Desktop Harness (v3b)
+# Especificação de Requisitos: PLEIADES Desktop (v3b)
 
 Data: 2026-06-25 (status revisado em 2026-07-25)
 Status: **canônica** — esta é a especificação de referência do produto. Deixou de ser
@@ -48,7 +48,7 @@ As decisões técnicas da v3 permanecem: runtime principal Node/TS, integração
 
 ## 1. Resumo executivo
 
-O PLEIADES Desktop Harness será um aplicativo desktop **Node/TypeScript/Electron** para atuar como interface principal do chatbot e do harness PLEIADES baseado em Pi. Ele permite conversas isoladas ou vinculadas a projetos locais (pastas), trabalho sobre arquivos, execução controlada de ferramentas, agentes assistidos, versionamento Git e escolha explícita das rotas de inferência: Ollama local, PLEIADES Server, Red Hat OpenShift AI e provedores/subscrições autenticados disponíveis ao Pi.
+O PLEIADES Desktop será um aplicativo desktop **Node/TypeScript/Electron** para atuar como interface principal do chatbot e do harness PLEIADES baseado em Pi. Ele permite conversas isoladas ou vinculadas a projetos locais (pastas), trabalho sobre arquivos, execução controlada de ferramentas, agentes assistidos, versionamento Git e escolha explícita das rotas de inferência: Ollama local, PLEIADES Server, Red Hat OpenShift AI e provedores/subscrições autenticados disponíveis ao Pi.
 
 Em complemento, o app configura e monitora o nodo PLEIADES local, que executa tarefas locais e colabora com a rede PLEIADES. A premissa central é transparência e controle: o usuário sabe quando trabalha localmente, quando usa servidores internos e quando usa provedores externos. No MVP, o conteúdo de sessões é armazenado em claro por padrão para facilitar depuração; redação/`REDACTED` e criptografia de conteúdo são políticas opcionais.
 

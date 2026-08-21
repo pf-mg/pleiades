@@ -1,7 +1,7 @@
 ---
 type: "How-to Guide"
 title: "Conectar um provedor compatível com a API OpenAI"
-description: "Como adicionar ao PLEIADES Harness um servidor vLLM, llama.cpp, LM Studio ou Ollama com API compatível com OpenAI."
+description: "Como adicionar ao PLEIADES Desktop um servidor vLLM, llama.cpp, LM Studio ou Ollama com API compatível com OpenAI."
 tags: ["how-to", "openai-compat", "provedores", "modelos", "sigilo"]
 timestamp: "2026-08-05T00:00:00-03:00"
 diataxis: "how-to"

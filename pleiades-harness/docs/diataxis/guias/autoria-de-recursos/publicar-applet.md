@@ -1,7 +1,7 @@
 ---
 type: "How-to Guide"
 title: "Publicar um applet"
-description: "Como dar face visual a um pacote do PLEIADES Harness e abri-lo pelo launcher de applets."
+description: "Como dar face visual a um pacote do PLEIADES Desktop e abri-lo pelo launcher de applets."
 tags: ["how-to", "applets", "f13", "ui"]
 timestamp: "2026-08-03T00:00:00-03:00"
 diataxis: "how-to"

@@ -1,7 +1,7 @@
 ---
 type: "Index"
 title: "Referência — contratos"
-description: "Os contratos zod do PLEIADES Harness: modelos e caminhos de inferência, projetos e sessões, conhecimento e eventos do harness."
+description: "Os contratos zod do PLEIADES Desktop: modelos e caminhos de inferência, projetos e sessões, conhecimento e eventos do harness."
 tags: ["reference", "contratos", "zod", "arquitetura"]
 timestamp: "2026-08-03T00:00:00-03:00"
 diataxis: "reference"

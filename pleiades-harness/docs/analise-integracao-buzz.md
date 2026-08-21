@@ -1,4 +1,4 @@
-# Buzz (Block) × PLEIADES Harness — integrar ou absorver?
+# Buzz (Block) × PLEIADES Desktop — integrar ou absorver?
 
 **Status:** Análise para decisão — nenhuma implementação proposta ainda
 **Data:** 2026-08-02

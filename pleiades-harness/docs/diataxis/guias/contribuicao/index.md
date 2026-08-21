@@ -1,7 +1,7 @@
 ---
 type: "Index"
 title: "Guias — contribuição"
-description: "Como preparar o ambiente de desenvolvimento do PLEIADES Harness e adicionar uma capacidade percorrendo todas as camadas."
+description: "Como preparar o ambiente de desenvolvimento do PLEIADES Desktop e adicionar uma capacidade percorrendo todas as camadas."
 tags: ["how-to", "desenvolvimento", "monorepo", "contribuicao"]
 timestamp: "2026-08-03T00:00:00-03:00"
 diataxis: "how-to"

@@ -1,7 +1,7 @@
 ---
 type: "Reference"
 title: "Variáveis de ambiente"
-description: "Variáveis de ambiente reconhecidas pelo PLEIADES Harness e por suas ferramentas."
+description: "Variáveis de ambiente reconhecidas pelo PLEIADES Desktop e por suas ferramentas."
 tags: ["reference", "operacao", "ambiente", "configuracao"]
 timestamp: "2026-08-05T00:00:00-03:00"
 diataxis: "reference"

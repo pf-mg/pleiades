@@ -1,7 +1,7 @@
 ---
 type: "Reference"
 title: "Projetos, sessões e mensagens"
-description: "Contratos de projeto, sessão, mensagem e estado de Git no PLEIADES Harness."
+description: "Contratos de projeto, sessão, mensagem e estado de Git no PLEIADES Desktop."
 tags: ["reference", "contratos", "projetos", "sessoes"]
 timestamp: "2026-08-03T00:00:00-03:00"
 diataxis: "reference"
