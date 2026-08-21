@@ -5,10 +5,11 @@ import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
 import 'katex/dist/katex.min.css';
-import type { InferencePath, SecrecyProfile, ServiceStatus, WorkspaceFile } from '@pleiades/contracts';
+import { zoneOfPath } from '@pleiades/contracts';
+import type { InferencePath, SecrecyProfile, ServiceStatus, TrustZone, WorkspaceFile } from '@pleiades/contracts';
 import type { WorkspaceFileAction } from '../../preload';
 import { useApp } from '../store';
-import { PATH_IMPLICATION, PATH_LABEL, SECRECY_LABEL, pathClass } from '../util';
+import { PATH_LABEL, SECRECY_LABEL, ZONE_IMPLICATION, ZONE_LABEL, zoneClass } from '../util';
 import { VegaChart } from './VegaChart';
 
 /* ── Esc fecha diálogo ──────────────────────────────────────────────────────
@@ -67,16 +68,40 @@ function tryParseJson(text: string): Record<string, unknown> | null {
   }
 }
 
-export function PathPill({ path, xs }: { path: InferencePath; xs?: boolean }): JSX.Element {
+/**
+ * Pílula da rota: o TEXTO continua sendo o mecanismo (é o que o usuário reconhece e o que
+ * o suporte pede), mas a COR passa a ser a da custódia.
+ *
+ * Quando a zona não é passada, ela é deduzida da rota — o que basta em três das quatro.
+ * `openai_compat` é a exceção que motivou a mudança: a mesma rota serve um servidor da
+ * instituição e um serviço em outra jurisdição, e a cor por rota dizia "institucional" para
+ * os dois. Sem zona conhecida a pílula fica cinza e o tooltip diz por quê, em vez de
+ * arriscar um palpite tranquilizador.
+ */
+export function PathPill({
+  path,
+  zone,
+  xs,
+}: {
+  path: InferencePath;
+  /** Custódia declarada, quando o chamador a conhece (via `zoneOfSession` ou `zoneOf`). */
+  zone?: TrustZone | null;
+  xs?: boolean;
+}): JSX.Element {
+  const effective = zone ?? zoneOfPath(path);
+  const title = effective
+    ? `${PATH_LABEL[path]} · ${ZONE_LABEL[effective]}\n${ZONE_IMPLICATION[effective]}`
+    : `${PATH_LABEL[path]}\nCustódia não declarada para este servidor — declare-a em Configurações › Provedores.`;
   return (
-    <span className={`pill ${xs ? 'xs' : ''} ${pathClass(path)}`} title={PATH_IMPLICATION[path]}>
+    <span className={`pill ${xs ? 'xs' : ''} ${zoneClass(effective)}`} title={title}>
       <span className="dot" />
       {PATH_LABEL[path]}
     </span>
   );
 }
 
-const SECRECY_HUE: Record<SecrecyProfile, string> = {
+/** Cor de cada perfil de sigilo. Exportado: a borda da janela e a barra de status usam a mesma. */
+export const SECRECY_HUE: Record<SecrecyProfile, string> = {
   local_strict: 'var(--accent)',
   institutional_internal: 'var(--zone-inst)',
   pi_subscriptions_allowed: 'var(--zone-ext)',

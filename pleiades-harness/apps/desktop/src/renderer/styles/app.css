@@ -7,12 +7,26 @@
   display: grid;
   /* --sidebar-w é escrito no <html> pela alça de redimensionamento (SidebarResizer.tsx);
      o fallback aqui é o mesmo SIDEBAR_DEFAULT de lá e vale antes da primeira pintura. */
-  grid-template-columns: 58px var(--sidebar-w, 284px) 1fr;
+  grid-template-columns: 72px var(--sidebar-w, 284px) 1fr;
+  grid-template-rows: minmax(0, 1fr) auto;
   height: 100vh;
   overflow: hidden;
 }
 .app[data-sidebar='hidden'] {
-  grid-template-columns: 58px 0 1fr;
+  grid-template-columns: 72px 0 1fr;
+}
+/* Faixa de sigilo na borda esquerda: a única pista que não exige leitura. Fica acima de
+   tudo (z-index) porque o rail pinta por cima do fundo do .app, e é inerte ao ponteiro. */
+.app::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 3px;
+  z-index: 40;
+  background: var(--secrecy, transparent);
+  pointer-events: none;
 }
 /* durante o arraste, o cursor de coluna vale para a janela toda e nada é selecionado
    por engano quando o ponteiro escapa da alça */
@@ -35,13 +49,15 @@ select {
 
 /* ── Activity rail ───────────────────────────────────────────────────────── */
 .rail {
+  grid-row: 1 / 2;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: var(--space-2);
-  padding: 40px 0 14px;
+  gap: 2px;
+  padding: 40px 0 10px;
   background: color-mix(in srgb, var(--panel-3) 60%, var(--ground));
   border-right: 1px solid var(--line);
+  overflow-y: auto;
 }
 /* O glifo é o gatilho do menu do aplicativo (documentação, tema) — o que o rodapé do rail
    recolheu para não crescer indefinidamente. */
@@ -50,8 +66,8 @@ select {
   margin-bottom: 10px;
 }
 .rail .glyph {
-  width: 34px;
-  height: 34px;
+  width: 36px;
+  height: 36px;
   display: grid;
   place-items: center;
   padding: 0;
@@ -59,9 +75,6 @@ select {
   border-radius: var(--r-sm);
   background: var(--accent);
   color: var(--on-accent);
-  font-family: var(--font-display);
-  font-weight: 600;
-  font-size: 19px;
   box-shadow: var(--shadow-soft);
   cursor: pointer;
   transition: filter var(--dur) var(--ease);
@@ -86,16 +99,37 @@ select {
 }
 .rail-btn {
   position: relative;
-  width: 38px;
-  height: 38px;
-  display: grid;
-  place-items: center;
+  width: 64px;
+  padding: 5px 2px 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
   border: 1px solid transparent;
   border-radius: var(--r-sm);
   background: transparent;
   color: var(--muted);
   cursor: pointer;
   transition: color var(--dur) var(--ease), background var(--dur) var(--ease);
+}
+.rail-ico {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+}
+.rail-label {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 500;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  line-height: 1.2;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .rail-btn:hover {
   color: var(--ink);
@@ -108,9 +142,9 @@ select {
 .rail-btn[data-active='true']::before {
   content: '';
   position: absolute;
-  left: -9px;
-  top: 9px;
-  bottom: 9px;
+  left: -5px;
+  top: 7px;
+  bottom: 7px;
   width: 3px;
   border-radius: var(--r-pill);
   background: var(--accent);
@@ -120,8 +154,8 @@ select {
 }
 .rail-badge {
   position: absolute;
-  top: 4px;
-  right: 4px;
+  top: -3px;
+  right: -6px;
   min-width: 15px;
   height: 15px;
   padding: 0 3px;
@@ -132,6 +166,76 @@ select {
   color: var(--on-accent);
   font-size: 9px;
   font-weight: 800;
+}
+
+/* ── Barra de status ─────────────────────────────────────────────────────────
+   Linha de instrumento no rodapé, sempre visível, em qualquer view. Consolida o que
+   estava espalhado por quatro lugares: sigilo no cabeçalho da conversa, modelo no
+   seletor da composer, contexto na barra fina e aprovações num contador do rail.
+   ─────────────────────────────────────────────────────────────────────────── */
+.statusbar {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  height: 26px;
+  padding: 0 12px;
+  border-top: 1px solid var(--line);
+  background: color-mix(in srgb, var(--panel-3) 60%, var(--ground));
+  font-size: 11px;
+  color: var(--muted);
+  overflow: hidden;
+  white-space: nowrap;
+}
+.sb-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sb-seg.mono {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.02em;
+}
+.sb-strong {
+  color: var(--ink-soft);
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sb-dim {
+  color: var(--faint);
+}
+.sb-spacer {
+  flex: 1;
+}
+/* O medidor de contexto muda de cor pelos mesmos limiares da barra da composer. */
+.sb-seg[data-state='warn'] {
+  color: var(--warn);
+}
+.sb-seg[data-state='critical'] {
+  color: var(--danger);
+  font-weight: 500;
+}
+.sb-alert {
+  border: 0;
+  border-radius: var(--r-xs);
+  padding: 2px 7px;
+  background: color-mix(in srgb, var(--warn) 15%, transparent);
+  color: var(--warn);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+.sb-alert:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--warn) 26%, transparent);
+}
+.sb-alert:disabled {
+  cursor: default;
 }
 
 /* ── Sidebar ─────────────────────────────────────────────────────────────── */
@@ -768,28 +872,14 @@ body.col-resizing .sidebar-resizer::after {
   font-weight: 600;
 }
 
-/* path color carriers */
-.path-local_only {
-  --path: var(--accent);
-  --path-ink: var(--accent-ink);
-}
-.path-pleiades_server {
-  --path: var(--zone-inst);
-  --path-ink: var(--zone-inst-ink);
-}
-.path-pi_provider {
-  --path: var(--zone-ext);
-  --path-ink: var(--zone-ext-ink);
-}
-.path-openai_compat {
-  --path: var(--zone-inst);
-  --path-ink: var(--zone-inst-ink);
-}
-
-/* F16 — portadores de cor da CUSTÓDIA (zona), distintos do mecanismo (rota).
-   Reaproveitam as matizes já estabelecidas: o usuário lê "não sai daqui" em verde,
-   "interno" em azul e "fora" em terracota desde as rotas originais. Como `.pill` lê
-   `--path`, estas classes funcionam com o mesmo componente de pílula. */
+/* ── Portadores de cor da CUSTÓDIA ───────────────────────────────────────────
+   A cor responde "o dado sai daqui?", não "que tecnologia implementa a rota". Os
+   portadores por rota (.path-*) foram aposentados: coincidiam com a custódia em três
+   das quatro rotas e erravam justamente na quarta — `openai_compat` serve tanto um
+   servidor da instituição quanto um serviço em outra jurisdição, e pintava os dois de
+   institucional. Tudo que é pílula lê `--path`, então a troca é de classe, não de
+   componente.
+   ─────────────────────────────────────────────────────────────────────────── */
 .zone-machine {
   --path: var(--accent);
   --path-ink: var(--accent-ink);
@@ -801,6 +891,12 @@ body.col-resizing .sidebar-resizer::after {
 .zone-external {
   --path: var(--zone-ext);
   --path-ink: var(--zone-ext-ink);
+}
+/* Custódia não declarada: cinza deliberado. Um servidor sem zona é exatamente o caso em
+   que qualquer cor seria uma afirmação que ninguém fez. */
+.zone-unknown {
+  --path: var(--muted);
+  --path-ink: var(--ink-soft);
 }
 
 /* F16 — card de provedor na tela de Configurações */
@@ -3073,11 +3169,6 @@ pre.data-sql {
 .toggle[data-locked='true'] {
   opacity: 0.6;
   cursor: not-allowed;
-}
-
-/* ── Status strip ────────────────────────────────────────────────────────── */
-.statusbar {
-  display: none;
 }
 
 /* sidebar foot status item */

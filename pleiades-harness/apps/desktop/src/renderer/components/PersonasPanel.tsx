@@ -267,7 +267,7 @@ function PersonaAvatar({ icon, color, size = 38 }: { icon: string; color: string
       style={{
         width: size,
         height: size,
-        borderRadius: 10,
+        borderRadius: 'var(--r-md)',
         display: 'inline-flex',
         alignItems: 'center',
         justifyContent: 'center',

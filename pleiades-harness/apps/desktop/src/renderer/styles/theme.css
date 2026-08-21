@@ -108,6 +108,17 @@
   --shadow-inset: inset 0 1px 0 rgba(255, 255, 255, 0.7);
 
   --dot: rgba(15, 24, 28, 0.14);
+
+  /* Paleta DECORATIVA — cor escolhida por pessoa (personas F1, workspaces F19), nunca
+     por significado. Existe separada de propósito: as matizes semânticas (custódia,
+     perigo, atenção) precisam ser as mais saturadas da tela para não perderem urgência
+     para um avatar. Estas são de propósito mais lavadas. */
+  --tint-violet: #5f4f9e;
+  --tint-blue: #3d6489;
+  --tint-green: #2f6f56;
+  --tint-amber: #8a6320;
+  --tint-terracotta: #96543c;
+  --tint-red: #9c3b3f;
 }
 
 /* ── Escuro ───────────────────────────────────────────────────────────────────
@@ -167,6 +178,27 @@
   --shadow-inset: inset 0 1px 0 rgba(255, 255, 255, 0.035);
 
   --dot: rgba(222, 231, 234, 0.1);
+
+  /* ver nota na paleta decorativa do tema claro */
+  --tint-violet: #9d8fd4;
+  --tint-blue: #7d9ec4;
+  --tint-green: #6fb894;
+  --tint-amber: #c9a06b;
+  --tint-terracotta: #c98a76;
+  --tint-red: #cc7f80;
+}
+
+/* ── Densidade compacta ──────────────────────────────────────────────────────
+   O mesmo app roda num notebook de 13" em oficina e numa workstation o dia inteiro.
+   Compacta reescreve só a escala de espaçamento: nada de segundo layout, nada
+   escondido — o que muda é o respiro. Como todo padding do app.css sai destes
+   tokens, o modo inteiro cabe neste bloco.
+   ─────────────────────────────────────────────────────────────────────────── */
+[data-density='compact'] {
+  --space-3: 9px;
+  --space-4: clamp(10px, 1vw, 13px);
+  --space-5: clamp(13px, 1.4vw, 18px);
+  --space-6: clamp(18px, 2.2vw, 28px);
 }
 
 * {

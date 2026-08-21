@@ -127,7 +127,7 @@ export function SettingsPanel(): JSX.Element {
 
 /* ── Preferências ────────────────────────────────────────────────────────── */
 function PreferencesSection(): JSX.Element {
-  const { theme, setTheme, showAgentSteps, setShowAgentSteps, suggestHandoff, setSuggestHandoff } = useApp();
+  const { theme, setTheme, density, setDensity, showAgentSteps, setShowAgentSteps, suggestHandoff, setSuggestHandoff } = useApp();
   return (
     <div className="card">
       <SetRow title="Tema" desc="Claro ou escuro nativo.">
@@ -137,6 +137,20 @@ function PreferencesSection(): JSX.Element {
           </button>
           <button data-on={theme === 'dark'} onClick={() => setTheme('dark')}>
             Escuro
+          </button>
+        </span>
+      </SetRow>
+      <SetRow
+        title="Densidade"
+        desc="Quanto respiro a interface usa."
+        help="Compacta encurta a escala de espaçamento inteira; não muda o layout nem esconde nada."
+      >
+        <span className="seg">
+          <button data-on={density === 'comfortable'} onClick={() => setDensity('comfortable')}>
+            Confortável
+          </button>
+          <button data-on={density === 'compact'} onClick={() => setDensity('compact')}>
+            Compacta
           </button>
         </span>
       </SetRow>
