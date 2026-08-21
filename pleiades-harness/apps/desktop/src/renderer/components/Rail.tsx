@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Bot, BookOpen, CircleHelp, ListChecks, MessagesSquare, Moon, Puzzle, Server, Settings, Sun } from 'lucide-react';
 import { useApp, type View } from '../store';
+import { BrandMark } from './BrandMark';
 import { APP_EYEBROW } from '@shared/brand';
 
 // Navegação principal (topo). Nodo — serviços, modelos e atividade em abas — fica no rodapé.
@@ -20,6 +21,9 @@ export function Rail(): JSX.Element {
   const { view, setView, pendingApprovals } = useApp();
   const openDocs = useOpenDocs();
 
+  // O rótulo sob o ícone não é redundância: este app é ensinado em oficina, para quem
+  // abre pela primeira vez, e ícone puro exige um aprendizado que esse público não teve.
+  // Custa 11px de altura por item e elimina a caça ao tooltip.
   const navButton = ({ view: v, label, Icon }: { view: View; label: string; Icon: typeof MessagesSquare }): JSX.Element => (
     <button
       key={v}
@@ -29,8 +33,11 @@ export function Rail(): JSX.Element {
       title={label}
       aria-label={label}
     >
-      <Icon size={19} strokeWidth={1.9} />
-      {v === 'conversa' && pendingApprovals > 0 && <span className="rail-badge">{pendingApprovals}</span>}
+      <span className="rail-ico">
+        <Icon size={18} strokeWidth={1.9} />
+        {v === 'conversa' && pendingApprovals > 0 && <span className="rail-badge">{pendingApprovals}</span>}
+      </span>
+      <span className="rail-label">{label}</span>
     </button>
   );
 
@@ -49,9 +56,12 @@ export function Rail(): JSX.Element {
         title={`Documentação (${HELP_SHORTCUT})`}
         aria-label="Abrir a documentação"
       >
-        <CircleHelp size={19} strokeWidth={1.9} />
+        <span className="rail-ico">
+          <CircleHelp size={18} strokeWidth={1.9} />
+        </span>
+        <span className="rail-label">Ajuda</span>
       </button>
-      {navButton({ view: 'config', label: 'Configurações', Icon: Settings })}
+      {navButton({ view: 'config', label: 'Config', Icon: Settings })}
     </nav>
   );
 }
@@ -78,7 +88,7 @@ function useOpenDocs(): () => Promise<void> {
 }
 
 /**
- * Menu do glifo "P". Guarda o tema — a única coisa no rail que nunca foi navegação, e sim uma
+ * Menu da marca. Guarda o tema — a única coisa no rail que nunca foi navegação, e sim uma
  * ação. É o lugar natural para o que for do aplicativo inteiro (sobre, versão) sem fazer o
  * rodapé do rail crescer de novo.
  */
@@ -115,7 +125,7 @@ function AppMenu(): JSX.Element {
         title={APP_EYEBROW}
         onClick={() => setOpen((o) => !o)}
       >
-        P
+        <BrandMark size={21} />
       </button>
       {open && (
         <div className="popover rail-menu-popover" role="menu">

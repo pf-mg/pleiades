@@ -76,7 +76,8 @@ export function PathPill({ path, xs }: { path: InferencePath; xs?: boolean }): J
   );
 }
 
-const SECRECY_HUE: Record<SecrecyProfile, string> = {
+/** Cor de cada perfil de sigilo. Exportado: a borda da janela e a barra de status usam a mesma. */
+export const SECRECY_HUE: Record<SecrecyProfile, string> = {
   local_strict: 'var(--accent)',
   institutional_internal: 'var(--zone-inst)',
   pi_subscriptions_allowed: 'var(--zone-ext)',

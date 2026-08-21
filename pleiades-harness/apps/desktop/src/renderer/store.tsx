@@ -64,6 +64,13 @@ export interface ComposerInsert {
 export type Theme = 'light' | 'dark';
 
 /**
+ * Densidade da interface. O mesmo app é usado num notebook de 13" em oficina e numa
+ * workstation de 27" o dia inteiro; as duas situações não pedem o mesmo respiro.
+ * `compact` reescreve a escala de espaçamento em theme.css — não é um segundo layout.
+ */
+export type Density = 'comfortable' | 'compact';
+
+/**
  * F3 — página aberta no leitor Markdown embutido. Ler uma fonte citada no bloco 📚
  * jogava o usuário para fora do app (`shell.openPath` → Obsidian/editor padrão);
  * o leitor mantém a navegação da wiki dentro da conversa. Só leitura: editar
@@ -107,6 +114,7 @@ interface AppState {
   ready: boolean;
   onboarded: boolean;
   theme: Theme;
+  density: Density;
   showAgentSteps: boolean;
   /** Override por conversa do toggle de passos; ausência = seguir a configuração do app. */
   stepsOverrides: Record<string, 'show' | 'hide'>;
@@ -161,6 +169,7 @@ interface AppState {
   pendingApprovals: number;
 
   setTheme(t: Theme): void;
+  setDensity(d: Density): void;
   setShowAgentSteps(v: boolean): void;
   setSessionStepsOverride(sessionId: string, v: 'show' | 'hide' | null): void;
   setSuggestHandoff(v: boolean): void;
@@ -328,6 +337,7 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
   const [ready, setReady] = useState(false);
   const [onboarded, setOnboarded] = useState(ls.get('pleiades.onboarded') === '1');
   const [theme, setThemeState] = useState<Theme>((ls.get('pleiades.theme') as Theme) || 'light');
+  const [density, setDensityState] = useState<Density>((ls.get('pleiades.density') as Density) || 'comfortable');
   const [showAgentSteps, setShowAgentStepsState] = useState<boolean>(ls.get('pleiades.show_agent_steps') !== '0');
   const [stepsOverrides, setStepsOverridesState] = useState<Record<string, 'show' | 'hide'>>(() => {
     try {
@@ -382,9 +392,18 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
     document.documentElement.setAttribute('data-theme', theme);
   }, [theme]);
 
+  useEffect(() => {
+    document.documentElement.setAttribute('data-density', density);
+  }, [density]);
+
   const setTheme = useCallback((t: Theme) => {
     setThemeState(t);
     ls.set('pleiades.theme', t);
+  }, []);
+
+  const setDensity = useCallback((d: Density) => {
+    setDensityState(d);
+    ls.set('pleiades.density', d);
   }, []);
 
   const setShowAgentSteps = useCallback((v: boolean) => {
@@ -1271,6 +1290,7 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
     ready,
     onboarded,
     theme,
+    density,
     showAgentSteps,
     stepsOverrides,
     suggestHandoff,
@@ -1303,6 +1323,7 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
     diffs,
     pendingApprovals,
     setTheme,
+    setDensity,
     setShowAgentSteps,
     setSessionStepsOverride,
     setSuggestHandoff,
