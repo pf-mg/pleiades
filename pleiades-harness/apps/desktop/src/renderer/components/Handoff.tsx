@@ -14,14 +14,26 @@ import { useActiveSession, useApp } from '../store';
 import { PATH_LABEL } from '../util';
 import { PathPill, useEscapeToClose } from './common';
 
+/** Uso estimado da janela de contexto da conversa ativa. `null` quando não há o que medir. */
+export type ContextUsage = {
+  usedTokens: number;
+  capacity: number;
+  pct: number;
+  state: 'ok' | 'warn' | 'critical';
+  tooltip: string;
+};
+
 /**
- * Barra fina na composer com a estimativa de uso da janela de contexto do modelo atual.
- * Oculta quando o context_window do modelo é desconhecido (não inventar, §4).
+ * Estimativa de uso do contexto, compartilhada pela barra fina da composer e pela barra de
+ * status. Um cálculo só: quando os dois lugares mostram o mesmo número, ele precisa vir da
+ * mesma conta — senão divergem no dia em que alguém ajustar a heurística.
+ *
+ * Devolve `null` quando o `context_window` do modelo é desconhecido (não inventar, §4) ou
+ * quando a conversa ainda está vazia.
  */
-export function ContextMeter({ draftChars }: { draftChars: number }): JSX.Element | null {
-  const { messages, models, personas, suggestHandoff } = useApp();
+export function useContextUsage(draftChars = 0): ContextUsage | null {
+  const { messages, models, personas } = useApp();
   const session = useActiveSession();
-  const [showHandoff, setShowHandoff] = useState(false);
 
   const list = session ? messages[session.session_id] ?? [] : [];
   const persona = session?.persona_id
@@ -51,6 +63,20 @@ export function ContextMeter({ draftChars }: { draftChars: number }): JSX.Elemen
       : state === 'warn'
         ? 'A conversa está ficando longa; a qualidade das respostas pode cair. Considere resumir e continuar em uma nova conversa.'
         : 'Contexto quase cheio — resuma e continue em uma nova conversa para manter o foco.';
+
+  return { usedTokens, capacity, pct, state, tooltip };
+}
+
+/**
+ * Barra fina na composer com a estimativa de uso da janela de contexto do modelo atual.
+ * Oculta quando o context_window do modelo é desconhecido (não inventar, §4).
+ */
+export function ContextMeter({ draftChars }: { draftChars: number }): JSX.Element | null {
+  const { suggestHandoff } = useApp();
+  const usage = useContextUsage(draftChars);
+  const [showHandoff, setShowHandoff] = useState(false);
+  if (!usage) return null;
+  const { pct, state, tooltip } = usage;
 
   return (
     <>
