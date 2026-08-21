@@ -77,10 +77,10 @@ export function PathPill({ path, xs }: { path: InferencePath; xs?: boolean }): J
 }
 
 const SECRECY_HUE: Record<SecrecyProfile, string> = {
-  local_strict: 'var(--green)',
-  institutional_internal: 'var(--blue)',
-  pi_subscriptions_allowed: 'var(--terracotta)',
-  mixed_controlled: 'var(--amber)',
+  local_strict: 'var(--accent)',
+  institutional_internal: 'var(--zone-inst)',
+  pi_subscriptions_allowed: 'var(--zone-ext)',
+  mixed_controlled: 'var(--warn)',
 };
 
 export function SecrecyDot({ profile }: { profile: SecrecyProfile }): JSX.Element {
@@ -174,7 +174,7 @@ function UrlActions({ url, isMail = false }: { url: string; isMail?: boolean }):
         aria-label={`Copiar ${copyText}`}
         onClick={onCopy}
       >
-        {copied ? <Check size={13} color="var(--green)" /> : <Copy size={13} />}
+        {copied ? <Check size={13} color="var(--accent)" /> : <Copy size={13} />}
       </button>
       <button
         type="button"
@@ -468,7 +468,7 @@ export function WorkspaceFileActions({
             setCopyMenuOpen((o) => !o);
           }}
         >
-          {copied ? <Check size={13} color="var(--green)" /> : <Copy size={13} />}
+          {copied ? <Check size={13} color="var(--accent)" /> : <Copy size={13} />}
         </button>
         {copyMenuOpen && (
           <span className="file-ref-copy-menu" role="menu">

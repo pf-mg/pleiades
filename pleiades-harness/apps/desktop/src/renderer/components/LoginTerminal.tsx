@@ -19,11 +19,20 @@ export function LoginTerminal({ onClose }: { onClose: () => void }): JSX.Element
     const host = hostRef.current;
     if (!bridge?.pty || !host) return;
 
+    // xterm quer cores concretas, não `var()`. Lemos os tokens do tema para que o terminal
+    // acompanhe claro/escuro em vez de ficar preso a um fundo fixo.
+    const token = (name: string, fallback: string): string =>
+      getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
+
     const term = new Terminal({
-      fontFamily: 'JetBrains Mono, ui-monospace, monospace',
+      fontFamily: token('--font-mono', 'ui-monospace, monospace'),
       fontSize: 13,
       cursorBlink: true,
-      theme: { background: '#1e1b16' },
+      theme: {
+        background: token('--term-bg', '#0e1418'),
+        foreground: token('--term-fg', '#dee7ea'),
+        cursor: token('--accent', '#45bad2'),
+      },
     });
     const fit = new FitAddon();
     term.loadAddon(fit);
@@ -93,7 +102,7 @@ export function LoginTerminal({ onClose }: { onClose: () => void }): JSX.Element
         </div>
         <div
           ref={hostRef}
-          style={{ height: 460, background: '#1e1b16', borderRadius: 8, padding: 8, overflow: 'hidden' }}
+          style={{ height: 460, background: 'var(--term-bg)', borderRadius: 'var(--r-sm)', padding: 8, overflow: 'hidden' }}
         />
       </div>
     </div>

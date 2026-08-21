@@ -77,15 +77,15 @@ function scheduledLabel(run: BatchRun): string | null {
 function runStatusTone(status: BatchRun['status']): string {
   switch (status) {
     case 'succeeded':
-      return 'var(--green)';
+      return 'var(--accent)';
     case 'completed_with_errors':
     case 'waiting_approval':
     case 'paused':
-      return 'var(--amber)';
+      return 'var(--warn)';
     case 'cancelled':
       return 'var(--muted)';
     default:
-      return 'var(--blue)';
+      return 'var(--zone-inst)';
   }
 }
 
@@ -422,7 +422,7 @@ function RoutineEditor({
               <input value={form.description ?? ''} onChange={(e) => setForm({ ...form, description: e.target.value })} />
             </label>
             {movingProject && (
-              <p className="span-2" style={{ fontSize: 12, color: 'var(--amber)', margin: 0 }}>
+              <p className="span-2" style={{ fontSize: 12, color: 'var(--warn)', margin: 0 }}>
                 Mover para outro projeto redefine a rota de inferência para a política do projeto de destino
                 {project ? ` (${PATH_LABEL[pathForMode(project.default_inference_policy)]})` : ''} e volta o modelo e o commit
                 automático ao padrão desse projeto — a rotina nunca leva permissão do projeto antigo. O histórico de
@@ -685,7 +685,7 @@ function RoutineEditor({
               </select>
             </label>
             {savedModelBlocked && (
-              <p className="span-2" style={{ fontSize: 12, color: 'var(--amber)', margin: 0 }}>
+              <p className="span-2" style={{ fontSize: 12, color: 'var(--warn)', margin: 0 }}>
                 O modelo gravado nesta rotina não é mais permitido pelo sigilo do projeto
                 {actionPersona ? ' ou da persona' : ''}. Escolha outro antes de salvar.
               </p>
@@ -700,7 +700,7 @@ function RoutineEditor({
             </p>
           </div>
 
-          {error && <p style={{ color: 'var(--red)', margin: 0 }}>{error}</p>}
+          {error && <p style={{ color: 'var(--danger)', margin: 0 }}>{error}</p>}
         </div>
         <div className="modal-foot">
           <button className="btn ghost" onClick={onClose}>
@@ -917,7 +917,7 @@ function RunWizard({
               Você pode parar o processamento a qualquer momento.
             </p>
           </div>
-          {error && <p style={{ color: 'var(--red)', margin: 0 }}>{error}</p>}
+          {error && <p style={{ color: 'var(--danger)', margin: 0 }}>{error}</p>}
         </div>
         <div className="modal-foot">
           <button className="btn ghost" onClick={onClose}>
@@ -973,9 +973,9 @@ function RunDetail({
   const itemIcon = (status: BatchRunItem['status']): JSX.Element => {
     switch (status) {
       case 'succeeded':
-        return <CircleCheck size={15} style={{ color: 'var(--green)' }} />;
+        return <CircleCheck size={15} style={{ color: 'var(--accent)' }} />;
       case 'failed':
-        return <CircleX size={15} style={{ color: 'var(--red)' }} />;
+        return <CircleX size={15} style={{ color: 'var(--danger)' }} />;
       case 'running':
         return <Loader2 size={15} className="spin" />;
       case 'skipped':
@@ -1076,7 +1076,7 @@ function RunDetail({
             </p>
           )}
           {run?.status === 'waiting_approval' && (
-            <p style={{ margin: 0, fontSize: 13, color: 'var(--amber)' }}>
+            <p style={{ margin: 0, fontSize: 13, color: 'var(--warn)' }}>
               O lote ficou sem item executável: todo item ainda em curso aguarda um gate de
               permissão. Abra a conversa de cada item marcado &quot;aguardando aprovação&quot; para
               aprovar ou negar; o lote retoma sozinho a cada decisão.

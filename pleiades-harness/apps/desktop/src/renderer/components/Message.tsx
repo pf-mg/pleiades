@@ -588,7 +588,7 @@ function SaveLearningModal({ projectId, messageId, onClose }: { projectId: strin
                   )}
                 </select>
                 {selectedBundle && isWorkspaceKnowledgeBundle(selectedBundle) && (
-                  <span style={{ fontSize: 11.5, color: 'var(--amber-ink)', marginTop: 4 }}>
+                  <span style={{ fontSize: 11.5, color: 'var(--warn-ink)', marginTop: 4 }}>
                     Esta página passa a valer para todos os projetos deste workspace, inclusive os futuros.
                   </span>
                 )}

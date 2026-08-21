@@ -37,7 +37,7 @@ export function ChartCard({ artifact }: { artifact: ChartArtifact }): JSX.Elemen
   return (
     <div className="data-artifact">
       <div className="tool-head" style={{ borderBottom: '1px solid var(--line)' }}>
-        <BarChart3 size={15} color="var(--blue)" />
+        <BarChart3 size={15} color="var(--zone-inst)" />
         <span className="tn">Gráfico</span>
         <div style={{ marginLeft: 'auto', display: 'flex', gap: 6, flexShrink: 0 }}>
           <button
@@ -90,7 +90,7 @@ export function ImageCard({ artifact }: { artifact: ImageArtifact }): JSX.Elemen
   return (
     <div className="data-artifact">
       <div className="tool-head" style={{ borderBottom: '1px solid var(--line)' }}>
-        <ImageIcon size={15} color="var(--blue)" />
+        <ImageIcon size={15} color="var(--zone-inst)" />
         <span className="tn">Imagem</span>
         <span className="targs">
           {artifact.relative_path}
@@ -173,7 +173,7 @@ export function DataTableCard({ artifact }: { artifact: DataTableArtifact }): JS
   return (
     <div className="data-artifact">
       <div className="tool-head" style={{ borderBottom: '1px solid var(--line)' }}>
-        <TableIcon size={15} color="var(--blue)" />
+        <TableIcon size={15} color="var(--zone-inst)" />
         <span className="tn">Tabela</span>
         <span className="targs">
           {artifact.total_rows.toLocaleString('pt-BR')} linha(s){artifact.truncated ? ' (truncado)' : ''} ·{' '}
@@ -244,15 +244,15 @@ export function ToolCallCard({ tc }: { tc: ToolCallView }): JSX.Element {
   return (
     <div className="tool-card">
       <div className="tool-head">
-        <Wrench size={15} color="var(--blue)" />
+        <Wrench size={15} color="var(--zone-inst)" />
         <span className="tn">{tc.tool_name}</span>
         <span className="targs">{args}</span>
         {tc.status === 'running' ? (
           <Spinner />
         ) : tc.status === 'succeeded' ? (
-          <Check size={15} color="var(--green)" />
+          <Check size={15} color="var(--accent)" />
         ) : (
-          <X size={15} color="var(--red)" />
+          <X size={15} color="var(--danger)" />
         )}
       </div>
       {tc.log_lines.length > 0 && (
@@ -306,7 +306,7 @@ export function PermissionCard({
   return (
     <div className="gate-card" data-resolved={resolved ?? 'pending'}>
       <div className="gate-head">
-        <Icon size={16} color="var(--amber)" />
+        <Icon size={16} color="var(--warn)" />
         <span className="gt">
           {resolved === 'approved'
             ? 'Permissão concedida'
@@ -385,7 +385,7 @@ export function DiffCard({
   return (
     <div className="diff-card">
       <div className="diff-top">
-        <FileDiffIcon size={16} color="var(--violet)" />
+        <FileDiffIcon size={16} color="var(--change)" />
         <span className="dt">{diff.summary}</span>
         {settled ? (
           <span className="tag">
@@ -422,7 +422,7 @@ export function DiffCard({
               </span>
             )}
             {settled && (
-              <span className="tag" style={{ color: f.decision === 'approved' ? 'var(--green-ink)' : 'var(--red)' }}>
+              <span className="tag" style={{ color: f.decision === 'approved' ? 'var(--accent-ink)' : 'var(--danger)' }}>
                 {f.decision === 'approved' ? 'aplicado' : 'recusado'}
               </span>
             )}

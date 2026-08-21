@@ -296,7 +296,7 @@ function TreeNode({
             className="chev"
             style={{ transform: open ? 'rotate(90deg)' : 'none', transition: 'transform .2s', color: 'var(--faint)' }}
           />
-          <FolderOpen size={14} color="var(--amber)" />
+          <FolderOpen size={14} color="var(--warn)" />
           <span className="fname">{node.name}</span>
           {wikiByPath?.has(node.relative_path) && (
             <BookOpen
@@ -409,7 +409,7 @@ function GitTab({
           {busy ? 'Inicializando…' : 'Inicializar repositório'}
         </button>
         {error && (
-          <p style={{ color: 'var(--red, #b3462f)', fontSize: 12, marginTop: 8 }}>{error}</p>
+          <p style={{ color: 'var(--danger)', fontSize: 12, marginTop: 8 }}>{error}</p>
         )}
       </div>
     );
@@ -421,7 +421,7 @@ function GitTab({
       <div className="git-row">
         <span className="gk">Branch</span>
         <span className="gv" style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
-          <GitBranch size={13} color="var(--green)" /> {git.current_branch}
+          <GitBranch size={13} color="var(--accent)" /> {git.current_branch}
         </span>
       </div>
       {git.remotes.map((r) => (
@@ -435,7 +435,7 @@ function GitTab({
         <span className="gv">{git.commit_policy === 'manual' ? 'commit manual' : 'commit automático a cada resposta'}</span>
       </div>
       {git.behind != null && git.behind > 0 && (
-        <p style={{ color: 'var(--red, #b3462f)', fontSize: 12, marginTop: 8, lineHeight: 1.5 }}>
+        <p style={{ color: 'var(--danger)', fontSize: 12, marginTop: 8, lineHeight: 1.5 }}>
           O remoto está <b>{git.behind} commit(s) à frente</b> — um pull é recomendado antes de continuar o trabalho.
         </p>
       )}
@@ -458,7 +458,7 @@ function GitTab({
       <button className="btn subtle sm" style={{ width: '100%' }} disabled={!dirty || busy} onClick={() => void doCommit()}>
         <GitCommitHorizontal size={14} /> {busy ? 'Commitando…' : dirty ? 'Commitar alterações' : 'Árvore limpa'}
       </button>
-      {error && <p style={{ color: 'var(--red, #b3462f)', fontSize: 12, marginTop: 8 }}>{error}</p>}
+      {error && <p style={{ color: 'var(--danger)', fontSize: 12, marginTop: 8 }}>{error}</p>}
       <p style={{ color: 'var(--faint)', fontSize: 11.5, marginTop: 12, lineHeight: 1.5 }}>
         {git.last_commit_hash && (
           <>
@@ -525,11 +525,11 @@ function MethodAnnexCard({
         {busy ? 'Compilando registros do projeto…' : 'Gerar anexo de método'}
       </button>
       {result && (
-        <p style={{ color: 'var(--green)', fontSize: 12, marginTop: 8 }}>
+        <p style={{ color: 'var(--accent)', fontSize: 12, marginTop: 8 }}>
           Gerado em <span className="mono">{result}</span>.
         </p>
       )}
-      {error && <p style={{ color: 'var(--red, #b3462f)', fontSize: 12, marginTop: 8 }}>{error}</p>}
+      {error && <p style={{ color: 'var(--danger)', fontSize: 12, marginTop: 8 }}>{error}</p>}
     </div>
   );
 }
@@ -805,9 +805,9 @@ function SkillsSection({ project, filter = '' }: { project?: Project; filter?: s
                   {sk.kind}
                 </span>
                 {!sk.enabled ? (
-                  <span className="res-status" style={{ color: 'var(--amber-ink)' }}>desabilitado globalmente</span>
+                  <span className="res-status" style={{ color: 'var(--warn-ink)' }}>desabilitado globalmente</span>
                 ) : overridden ? null : inherited ? (
-                  <span className="res-status" style={{ color: 'var(--green-ink)' }}>herdado do projeto</span>
+                  <span className="res-status" style={{ color: 'var(--accent-ink)' }}>herdado do projeto</span>
                 ) : null}
               </div>
               {sk.description && (
@@ -946,7 +946,7 @@ function DadosTab({ project, files }: { project: Project; files: WorkspaceFile[]
                   <span style={{ color: 'var(--faint)' }}>Lendo estrutura…</span>
                 )}
                 {state?.kind === 'error' && (
-                  <span style={{ color: 'var(--red)' }}>Não foi possível ler a estrutura: {state.message}</span>
+                  <span style={{ color: 'var(--danger)' }}>Não foi possível ler a estrutura: {state.message}</span>
                 )}
                 {state?.kind === 'ok' &&
                   state.schema.tables.map((t) => (
@@ -1038,14 +1038,14 @@ function ToolsSection({ project, filter = '' }: { project?: Project; filter?: st
                   </span>
                 )}
                 {risky && (
-                  <span className="tag" style={{ fontSize: 10, color: 'var(--amber-ink)' }}>
+                  <span className="tag" style={{ fontSize: 10, color: 'var(--warn-ink)' }}>
                     {tool.manifest.permissions.network ? 'rede' : 'escrita'}
                   </span>
                 )}
                 {!tool.enabled ? (
-                  <span className="res-status" style={{ color: 'var(--amber-ink)' }}>desabilitada globalmente</span>
+                  <span className="res-status" style={{ color: 'var(--warn-ink)' }}>desabilitada globalmente</span>
                 ) : overridden ? null : inherited ? (
-                  <span className="res-status" style={{ color: 'var(--green-ink)' }}>herdada do projeto</span>
+                  <span className="res-status" style={{ color: 'var(--accent-ink)' }}>herdada do projeto</span>
                 ) : null}
               </div>
               {tool.description && (
@@ -1120,7 +1120,7 @@ function NativeToolsList({ project }: { project: Project }): JSX.Element {
               {t.name}
             </b>
             <div className="sm">
-              <span style={{ color: t.danger ? 'var(--red)' : 'var(--muted)' }}>{t.scope}</span>
+              <span style={{ color: t.danger ? 'var(--danger)' : 'var(--muted)' }}>{t.scope}</span>
             </div>
           </div>
           <span

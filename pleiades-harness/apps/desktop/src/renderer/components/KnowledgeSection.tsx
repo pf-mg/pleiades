@@ -162,7 +162,7 @@ export function KnowledgeSection({
       )}
       {loadError && (
         <div className="card" style={{ textAlign: 'center', marginBottom: 8 }}>
-          <p style={{ color: 'var(--red, #b3462f)', fontSize: 12, lineHeight: 1.5 }}>
+          <p style={{ color: 'var(--danger)', fontSize: 12, lineHeight: 1.5 }}>
             Não foi possível carregar as wikis: {loadError}
           </p>
           <button className="btn ghost sm" style={{ marginTop: 8 }} onClick={() => void reload()}>

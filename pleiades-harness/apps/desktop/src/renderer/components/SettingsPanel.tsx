@@ -314,8 +314,8 @@ function DangerZoneCard(): JSX.Element {
   const looseSessions = sessions.filter((s) => !s.project_id);
 
   return (
-    <div className="card" style={{ borderColor: 'var(--danger, #c0392b)' }}>
-      <h3 className="eyebrow" style={{ marginBottom: 4, color: 'var(--danger, #c0392b)', display: 'flex', alignItems: 'center', gap: 6 }}>
+    <div className="card" style={{ borderColor: 'var(--danger)' }}>
+      <h3 className="eyebrow" style={{ marginBottom: 4, color: 'var(--danger)', display: 'flex', alignItems: 'center', gap: 6 }}>
         <ShieldAlert size={14} /> Perigo
       </h3>
       <p style={{ color: 'var(--faint)', fontSize: 12, marginBottom: 12 }}>
@@ -854,11 +854,11 @@ function ServerConfigForm({
           {testing ? 'Testando…' : 'Testar'}
         </button>
         {error ? (
-          <span style={{ color: 'var(--red-ink)', fontSize: 12 }}>{error}</span>
+          <span style={{ color: 'var(--danger-ink)', fontSize: 12 }}>{error}</span>
         ) : saved ? (
           <span style={{ color: 'var(--faint)', fontSize: 12 }}>salvo ✓</span>
         ) : testResult ? (
-          <span style={{ color: testResult.ok ? 'var(--green-ink)' : 'var(--red-ink)', fontSize: 12 }}>
+          <span style={{ color: testResult.ok ? 'var(--accent-ink)' : 'var(--danger-ink)', fontSize: 12 }}>
             {testResult.ok ? `conectado · ${testResult.detail}` : `falhou · ${testResult.detail}`}
           </span>
         ) : null}
@@ -879,19 +879,19 @@ const UPDATE_STATUS_LABEL: Record<ResourceUpdateStatus, string> = {
 
 /** Só o que realmente falhou usa cor de alerta: `pinned` e `no_source` são estados normais. */
 const UPDATE_STATUS_STYLE: Record<ResourceUpdateStatus, React.CSSProperties> = {
-  update_available: { color: 'var(--green-ink)' },
+  update_available: { color: 'var(--accent-ink)' },
   up_to_date: {},
   pinned: {},
   no_source: {},
-  check_failed: { color: 'var(--red-ink)' },
+  check_failed: { color: 'var(--danger-ink)' },
 };
 
 type ApplyOutcome = { tone: 'ok' | 'warn' | 'error'; text: string };
 
 const OUTCOME_COLOR: Record<ApplyOutcome['tone'], string> = {
-  ok: 'var(--green-ink)',
-  warn: 'var(--red-ink)',
-  error: 'var(--red-ink)',
+  ok: 'var(--accent-ink)',
+  warn: 'var(--danger-ink)',
+  error: 'var(--danger-ink)',
 };
 
 /**
@@ -1103,7 +1103,7 @@ function UpdatesSection(): JSX.Element {
               verificado em {new Date(report.checked_at).toLocaleString('pt-BR')}
             </span>
           )}
-          {error && <span style={{ color: 'var(--red-ink)', fontSize: 12 }}>{error}</span>}
+          {error && <span style={{ color: 'var(--danger-ink)', fontSize: 12 }}>{error}</span>}
         </div>
 
         {!report && phase !== 'checking' && (

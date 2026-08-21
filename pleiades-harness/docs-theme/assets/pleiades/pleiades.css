@@ -10,51 +10,55 @@
  *
  * As fontes são self-hosted em fonts/ (copiadas de node_modules/@fontsource*). Não é
  * preferência estética: a ajuda roda sob CSP sem rede, então nada pode vir de CDN.
+ *
+ * Identidade "Observatório" (2026-08): papel de plotagem cinza-azulado, acento
+ * petróleo e a família IBM Plex inteira, no lugar do creme + verde + Fraunces que
+ * o app herdou do template compartilhado.
  */
 
 /* ── Fontes ─────────────────────────────────────────────────────────────── */
 
 @font-face {
-  font-family: 'Fraunces Variable';
+  font-family: 'IBM Plex Sans Variable';
   font-style: normal;
   font-display: swap;
-  font-weight: 100 900;
-  src: url('fonts/fraunces-latin-wght-normal.woff2') format('woff2-variations');
+  font-weight: 100 700;
+  src: url('fonts/ibm-plex-sans-latin-wght-normal.woff2') format('woff2-variations');
 }
 @font-face {
-  font-family: 'Fraunces Variable';
+  font-family: 'IBM Plex Sans Variable';
   font-style: italic;
   font-display: swap;
-  font-weight: 100 900;
-  src: url('fonts/fraunces-latin-wght-italic.woff2') format('woff2-variations');
+  font-weight: 100 700;
+  src: url('fonts/ibm-plex-sans-latin-wght-italic.woff2') format('woff2-variations');
 }
 @font-face {
-  font-family: 'Hanken Grotesk Variable';
+  font-family: 'IBM Plex Sans Condensed';
   font-style: normal;
   font-display: swap;
-  font-weight: 100 900;
-  src: url('fonts/hanken-grotesk-latin-wght-normal.woff2') format('woff2-variations');
+  font-weight: 600;
+  src: url('fonts/ibm-plex-sans-condensed-latin-600-normal.woff2') format('woff2');
 }
 @font-face {
-  font-family: 'Hanken Grotesk Variable';
-  font-style: italic;
+  font-family: 'IBM Plex Sans Condensed';
+  font-style: normal;
   font-display: swap;
-  font-weight: 100 900;
-  src: url('fonts/hanken-grotesk-latin-wght-italic.woff2') format('woff2-variations');
+  font-weight: 700;
+  src: url('fonts/ibm-plex-sans-condensed-latin-700-normal.woff2') format('woff2');
 }
 @font-face {
-  font-family: 'JetBrains Mono';
+  font-family: 'IBM Plex Mono';
   font-style: normal;
   font-display: swap;
   font-weight: 400;
-  src: url('fonts/jetbrains-mono-latin-400-normal.woff2') format('woff2');
+  src: url('fonts/ibm-plex-mono-latin-400-normal.woff2') format('woff2');
 }
 @font-face {
-  font-family: 'JetBrains Mono';
+  font-family: 'IBM Plex Mono';
   font-style: normal;
   font-display: swap;
   font-weight: 500;
-  src: url('fonts/jetbrains-mono-latin-500-normal.woff2') format('woff2');
+  src: url('fonts/ibm-plex-mono-latin-500-normal.woff2') format('woff2');
 }
 
 :root {
@@ -62,121 +66,119 @@
      --md-text-font-family: aquela ele declara no seletor `body`, que vence uma
      declaração em :root na hora de resolver o valor para o próprio body. Estas duas
      são o mesmo knob que `theme.font` alimentaria, e são herdadas normalmente. */
-  --md-text-font: 'Hanken Grotesk Variable';
-  --md-code-font: 'JetBrains Mono';
+  --md-text-font: 'IBM Plex Sans Variable';
+  --md-code-font: 'IBM Plex Mono';
 
   /* Tokens do harness, espelhados. */
-  --pl-display: 'Fraunces Variable', Fraunces, Georgia, 'Times New Roman', serif;
-  --pl-r-sm: 7px;
-  --pl-r-md: 10px;
-  --pl-r-lg: 14px;
+  --pl-display: 'IBM Plex Sans Condensed', 'IBM Plex Sans Variable', system-ui, sans-serif;
+  --pl-r-sm: 3px;
+  --pl-r-md: 4px;
+  --pl-r-lg: 6px;
 }
 
 /* ── Tema claro ─────────────────────────────────────────────────────────── */
 
 [data-md-color-scheme='default'] {
-  --pl-paper: #f3efe4;
-  --pl-panel: #fbf9f2;
-  --pl-panel-3: #ece5d4;
-  --pl-ink: #1b2620;
-  --pl-muted: #6a766c;
-  --pl-line: #d9d0bd;
-  --pl-line-soft: #e6dfce;
-  --pl-green: #1d6f52;
-  --pl-green-ink: #0d3d2c;
-  --pl-grid-line: rgba(27, 38, 32, 0.045);
+  --pl-paper: #e8ecee;
+  --pl-panel: #f5f8f9;
+  --pl-panel-3: #d2dbdf;
+  --pl-ink: #0f181c;
+  --pl-muted: #4e6169;
+  --pl-line: #c6d0d4;
+  --pl-line-soft: #d7dee1;
+  --pl-accent: #0b6d82;
+  --pl-accent-ink: #064e5e;
+  --pl-dot: rgba(15, 24, 28, 0.14);
 
   --md-default-bg-color: var(--pl-paper);
   --md-default-fg-color: var(--pl-ink);
   --md-default-fg-color--light: var(--pl-muted);
-  --md-default-fg-color--lighter: #9aa298;
+  --md-default-fg-color--lighter: #5b6c73;
   /* Ainda é cor de TEXTO, não de linha: o Material usa este nível no botão de
      copiar e em ícones discretos. Apontar para --line os torna invisíveis. */
-  --md-default-fg-color--lightest: #b9bfb3;
+  --md-default-fg-color--lightest: #8a999f;
 
-  --md-primary-fg-color: var(--pl-green-ink);
-  --md-primary-bg-color: #fbf7ec;
-  --md-primary-bg-color--light: #dfe8e2;
+  --md-primary-fg-color: var(--pl-accent-ink);
+  --md-primary-bg-color: #f2f7f8;
+  --md-primary-bg-color--light: #cfdfe3;
 
-  --md-accent-fg-color: #2a8a66;
-  --md-typeset-a-color: var(--pl-green);
+  --md-accent-fg-color: #0e8aa4;
+  --md-typeset-a-color: var(--pl-accent);
 
   /* Mesma receita do app (app.css §.bubble pre): tinta do texto diluída sobre o
      painel. Muda junto com o tema sem precisar de dois valores fixos. */
   --md-code-bg-color: color-mix(in srgb, var(--pl-ink) 7%, var(--pl-panel));
-  --md-code-fg-color: #23302a;
-  --md-footer-bg-color: var(--pl-green-ink);
-  --md-footer-bg-color--dark: #08281d;
+  --md-code-fg-color: #1c2a30;
+  --md-footer-bg-color: var(--pl-accent-ink);
+  --md-footer-bg-color--dark: #063542;
 
   --md-typeset-table-color: var(--pl-line);
 
   /* Sintaxe — paleta de acentos do harness. */
-  --pl-syn-key: #6a4d9c;
-  --pl-syn-str: #1d6f52;
-  --pl-syn-com: #6a766c;
-  --pl-syn-num: #b1543a;
-  --pl-syn-fn: #b9751a;
-  --pl-syn-tag: #2f5f93;
-  --pl-syn-err: #a4342b;
+  --pl-syn-key: #5b47a8;
+  --pl-syn-str: #0b6d82;
+  --pl-syn-com: #4e6169;
+  --pl-syn-num: #a33228;
+  --pl-syn-fn: #8e5a0c;
+  --pl-syn-tag: #3b4cb8;
+  --pl-syn-err: #a33228;
 }
 
 /* ── Tema escuro ────────────────────────────────────────────────────────── */
 
 [data-md-color-scheme='slate'] {
-  /* Um degrau mais escuro que o --paper do app (#14181a). No app o rail e a lista
+  /* Um degrau mais escuro que o --ground do app (#0e1418). No app o rail e a lista
      dão estrutura à tela; aqui a página é só texto, então o painel de conteúdo
      precisa de mais folga para se destacar do fundo. */
-  --pl-paper: #0f1314;
-  --pl-panel: #1a2022;
-  --pl-panel-3: #252d30;
-  --pl-ink: #e9ead8;
-  --pl-muted: #8e978c;
-  --pl-line: #313a3b;
-  --pl-line-soft: #2a3233;
-  --pl-green: #58b78c;
-  --pl-green-ink: #9fe0c0;
-  --pl-grid-line: rgba(233, 234, 216, 0.035);
+  --pl-paper: #0a1013;
+  --pl-panel: #161e23;
+  --pl-panel-3: #253138;
+  --pl-ink: #dee7ea;
+  --pl-muted: #93a5ac;
+  --pl-line: #2a363c;
+  --pl-line-soft: #222c31;
+  --pl-accent: #45bad2;
+  --pl-accent-ink: #9fe2f0;
+  --pl-dot: rgba(222, 231, 234, 0.1);
 
   --md-default-bg-color: var(--pl-paper);
   --md-default-fg-color: var(--pl-ink);
   --md-default-fg-color--light: var(--pl-muted);
-  --md-default-fg-color--lighter: #69716a;
-  --md-default-fg-color--lightest: #525c55;
+  --md-default-fg-color--lighter: #778890;
+  --md-default-fg-color--lightest: #5c6d74;
 
   --md-primary-fg-color: var(--pl-panel);
   --md-primary-bg-color: var(--pl-ink);
   --md-primary-bg-color--light: var(--pl-muted);
 
-  --md-accent-fg-color: #6fce9f;
-  --md-typeset-a-color: var(--pl-green);
+  --md-accent-fg-color: #6ed3e8;
+  --md-typeset-a-color: var(--pl-accent);
 
   --md-code-bg-color: color-mix(in srgb, var(--pl-ink) 7%, var(--pl-panel));
-  --md-code-fg-color: #cdd0c0;
-  --md-footer-bg-color: #0b0f10;
-  --md-footer-bg-color--dark: #080b0c;
+  --md-code-fg-color: #b1c0c6;
+  --md-footer-bg-color: #070c0e;
+  --md-footer-bg-color--dark: #050809;
 
   --md-typeset-table-color: var(--pl-line);
 
-  /* Sintaxe — mesmos papéis, tons claros do harness. O slate do Material usa um
-     verde escuro (#2fb170) que some no fundo; o do app (#58b78c) não. */
-  --pl-syn-key: #ab8fe0;
-  --pl-syn-str: #58b78c;
-  --pl-syn-com: #8e978c;
-  --pl-syn-num: #e08a6c;
-  --pl-syn-fn: #e0a153;
-  --pl-syn-tag: #6fa3da;
-  --pl-syn-err: #e07a6e;
+  /* Sintaxe — mesmos papéis, tons claros do harness. Os defaults do slate do
+     Material são escuros demais para este fundo; os do app não. */
+  --pl-syn-key: #a99ae8;
+  --pl-syn-str: #45bad2;
+  --pl-syn-com: #93a5ac;
+  --pl-syn-num: #e67d6c;
+  --pl-syn-fn: #dfa352;
+  --pl-syn-tag: #8b9aea;
+  --pl-syn-err: #e67d6c;
 }
 
 /* ── Superfície ─────────────────────────────────────────────────────────── */
 
-/* O papel quadriculado do harness. Sutil de propósito: dá textura sem competir
+/* O campo de plotagem do harness. Sutil de propósito: dá textura sem competir
    com o texto, exatamente como no app. */
 .md-main {
-  background-image:
-    linear-gradient(var(--pl-grid-line) 1px, transparent 1px),
-    linear-gradient(90deg, var(--pl-grid-line) 1px, transparent 1px);
-  background-size: 32px 32px;
+  background-image: radial-gradient(var(--pl-dot) 1px, transparent 1.2px);
+  background-size: 26px 26px;
 }
 
 /* Conteúdo sobre "papel elevado", como os painéis do app. */
@@ -195,7 +197,7 @@
 .md-typeset h3 {
   font-family: var(--pl-display);
   font-weight: 600;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.005em;
   color: var(--pl-ink);
 }
 
@@ -343,7 +345,7 @@
 /* Citações — as "fichas de escopo" das páginas ainda não escritas usam blockquote,
    e são a maior parte do site hoje. Vale destacá-las com a cor institucional. */
 .md-typeset blockquote {
-  border-left: 3px solid var(--pl-green);
+  border-left: 3px solid var(--pl-accent);
   background: var(--pl-panel-3);
   border-radius: 0 var(--pl-r-sm) var(--pl-r-sm) 0;
   color: var(--md-default-fg-color);
