@@ -872,28 +872,14 @@ body.col-resizing .sidebar-resizer::after {
   font-weight: 600;
 }
 
-/* path color carriers */
-.path-local_only {
-  --path: var(--accent);
-  --path-ink: var(--accent-ink);
-}
-.path-pleiades_server {
-  --path: var(--zone-inst);
-  --path-ink: var(--zone-inst-ink);
-}
-.path-pi_provider {
-  --path: var(--zone-ext);
-  --path-ink: var(--zone-ext-ink);
-}
-.path-openai_compat {
-  --path: var(--zone-inst);
-  --path-ink: var(--zone-inst-ink);
-}
-
-/* F16 — portadores de cor da CUSTÓDIA (zona), distintos do mecanismo (rota).
-   Reaproveitam as matizes já estabelecidas: o usuário lê "não sai daqui" em verde,
-   "interno" em azul e "fora" em terracota desde as rotas originais. Como `.pill` lê
-   `--path`, estas classes funcionam com o mesmo componente de pílula. */
+/* ── Portadores de cor da CUSTÓDIA ───────────────────────────────────────────
+   A cor responde "o dado sai daqui?", não "que tecnologia implementa a rota". Os
+   portadores por rota (.path-*) foram aposentados: coincidiam com a custódia em três
+   das quatro rotas e erravam justamente na quarta — `openai_compat` serve tanto um
+   servidor da instituição quanto um serviço em outra jurisdição, e pintava os dois de
+   institucional. Tudo que é pílula lê `--path`, então a troca é de classe, não de
+   componente.
+   ─────────────────────────────────────────────────────────────────────────── */
 .zone-machine {
   --path: var(--accent);
   --path-ink: var(--accent-ink);
@@ -905,6 +891,12 @@ body.col-resizing .sidebar-resizer::after {
 .zone-external {
   --path: var(--zone-ext);
   --path-ink: var(--zone-ext-ink);
+}
+/* Custódia não declarada: cinza deliberado. Um servidor sem zona é exatamente o caso em
+   que qualquer cor seria uma afirmação que ninguém fez. */
+.zone-unknown {
+  --path: var(--muted);
+  --path-ink: var(--ink-soft);
 }
 
 /* F16 — card de provedor na tela de Configurações */

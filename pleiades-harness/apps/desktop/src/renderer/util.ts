@@ -1,5 +1,5 @@
-import { modeForZone, zoneOf } from '@pleiades/contracts';
-import type { InferenceMode, InferencePath, ModelEndpoint, ModelProvider, SecrecyProfile, TrustZone } from '@pleiades/contracts';
+import { modeForZone, zoneOf, zoneOfPath } from '@pleiades/contracts';
+import type { InferenceMode, InferencePath, ModelEndpoint, ModelProvider, SecrecyProfile, Session, TrustZone } from '@pleiades/contracts';
 
 /** Compact pt-BR relative time, right-aligned in the sidebar (§12.3). */
 export function relativeTime(iso: string): string {
@@ -102,8 +102,35 @@ export const ZONE_IMPLICATION: Record<TrustZone, string> = {
     'Sem controle institucional algum. Pode estar em outro país, sob outra jurisdição.',
 };
 
-export function pathClass(path: InferencePath): string {
-  return `path-${path}`;
+/**
+ * Classe portadora da cor da CUSTÓDIA. É esta que colore pílulas, carimbos e itens do
+ * seletor de modelo — não a rota.
+ *
+ * A distinção importa porque o usuário não decide por tecnologia, decide pela pergunta "o
+ * dado sai daqui?". Colorir pela rota ainda dava a resposta certa por acaso em três das
+ * quatro rotas; em `openai_compat` dava a resposta ERRADA, porque a rota é a mesma para um
+ * servidor da instituição e para um serviço em outra jurisdição — só a zona declarada
+ * separa os dois, e a cor dizia "institucional" para ambos.
+ *
+ * Zona desconhecida vira `zone-unknown` (cinza) em vez de cair num palpite: um servidor sem
+ * custódia declarada é exatamente o caso em que afirmar cor seria mentir.
+ */
+export function zoneClass(zone: TrustZone | null | undefined): string {
+  return zone ? `zone-${zone}` : 'zone-unknown';
+}
+
+/**
+ * Custódia efetiva de uma conversa. As rotas fixas já a determinam; `openai_compat` não,
+ * então é preciso achar o endpoint pelo model_id para ler a zona declarada.
+ */
+export function zoneOfSession(
+  session: Pick<Session, 'inference_path' | 'model'>,
+  models: ModelEndpoint[],
+): TrustZone | null {
+  const fromPath = zoneOfPath(session.inference_path);
+  if (fromPath) return fromPath;
+  const endpoint = models.find((m) => m.model_id === session.model);
+  return endpoint ? zoneOf(endpoint) : null;
 }
 
 /**
@@ -155,10 +182,31 @@ export function isSmallModelForAnalysis(model: ModelEndpoint | null | undefined)
   return false;
 }
 
+/**
+ * Nome de cor gravado (personas F1, workspaces F19) → token do tema.
+ *
+ * O mapa é explícito, e não uma interpolação do nome dentro do `var()`, por dois motivos.
+ * O primeiro é que estes nomes são DADO PERSISTIDO: uma persona salva como "green" continua
+ * "green" no disco, independentemente de como o tema chame aquela cor hoje. O segundo é que
+ * a forma interpolada já quebrou uma vez — a renomeação de tokens da identidade
+ * "Observatório" não tinha como enxergar `var(--${color})`, e as cores de persona e de
+ * workspace passaram a resolver vazio sem nenhum erro.
+ *
+ * Aponta para a paleta DECORATIVA (--tint-*), nunca para as matizes semânticas: a cor de um
+ * avatar não pode competir em urgência com a cor de uma custódia ou de um bloqueio.
+ */
+const PALETTE_TOKEN: Record<string, string> = {
+  violet: 'var(--tint-violet)',
+  blue: 'var(--tint-blue)',
+  green: 'var(--tint-green)',
+  amber: 'var(--tint-amber)',
+  terracotta: 'var(--tint-terracotta)',
+  red: 'var(--tint-red)',
+};
+
 /** Cor da persona (F1) → var do tema. Nomes fora da paleta caem no violeta. */
 export function personaColorVar(color: string): string {
-  const known = new Set(['violet', 'blue', 'green', 'amber', 'terracotta', 'red']);
-  return `var(--${known.has(color) ? color : 'violet'})`;
+  return PALETTE_TOKEN[color] ?? PALETTE_TOKEN.violet!;
 }
 
 /**
@@ -169,8 +217,7 @@ export const WORKSPACE_COLORS = ['slate', 'violet', 'blue', 'green', 'amber', 't
 
 /** Cor do Workspace → var do tema. Fora da paleta (e no `slate`), cai no cinza do tema. */
 export function workspaceColorVar(color: string): string {
-  const known = new Set(['violet', 'blue', 'green', 'amber', 'terracotta', 'red']);
-  return known.has(color) ? `var(--${color})` : 'var(--muted)';
+  return PALETTE_TOKEN[color] ?? 'var(--muted)';
 }
 
 /** Nome de arquivo seguro a partir de um título (export JSON de templates/personas). */

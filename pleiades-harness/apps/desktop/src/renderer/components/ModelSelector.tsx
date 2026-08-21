@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, Lock, Search } from 'lucide-react';
 import { isEndpointAllowed, zoneOf, type ModelEndpoint, type ModelProvider } from '@pleiades/contracts';
 import { useActiveProject, useActiveSession, useApp } from '../store';
-import { PATH_LABEL, ZONE_LABEL, modeForEndpoint, pathClass } from '../util';
+import { PATH_LABEL, ZONE_LABEL, modeForEndpoint, zoneClass, zoneOfSession } from '../util';
 
 const GROUP_ORDER: { provider: ModelProvider; label: string }[] = [
   { provider: 'local', label: 'Local · Ollama (Pi direto)' },
@@ -83,7 +83,7 @@ export function ModelSelector(): JSX.Element | null {
   return (
     <div className="selector" ref={ref}>
       <button
-        className={`selector-btn ${pathClass(session.inference_path)}`}
+        className={`selector-btn ${zoneClass(zoneOfSession(session, models))}`}
         title={`${current?.display_name ?? session.model} · ${PATH_LABEL[session.inference_path]}`}
         onClick={() => setOpen((o) => !o)}
       >
@@ -152,13 +152,14 @@ function ModelOption({
   const path = m.inference_path;
   const governed = m.approved_centrally && path === 'pleiades_server';
   const reason = blocked ?? m.blocked_reason;
-  // F16 — a custódia é o que decide onde o modelo pode ser usado, então ela é mostrada
-  // explicitamente nos modelos de provedor configurado (nas rotas fixas ela é redundante
-  // com o rótulo da própria rota).
-  const zone = m.provider_id ? zoneOf(m) : null;
+  // A custódia efetiva SEMPRE existe para colorir (nas rotas fixas ela vem da própria
+  // rota); o que só vale para provedor configurado é EXIBIR a pílula de zona — nas rotas
+  // fixas ela seria redundante com o rótulo da rota (F16).
+  const custody = zoneOf(m);
+  const zone = m.provider_id ? custody : null;
   return (
     <button
-      className={`model-opt ${pathClass(path)}`}
+      className={`model-opt ${zoneClass(custody)}`}
       data-active={active}
       disabled={!m.available || !!blocked}
       onClick={onPick}

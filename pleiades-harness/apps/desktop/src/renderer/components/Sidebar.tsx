@@ -22,7 +22,7 @@ import {
 import { SecrecyProfile } from '@pleiades/contracts';
 import type { Project, ServiceStatus, Session } from '@pleiades/contracts';
 import { useApp } from '../store';
-import { fullTimestamp, relativeTime, pathClass } from '../util';
+import { fullTimestamp, relativeTime, zoneClass, zoneOfSession } from '../util';
 import { PathPill, SecrecyDot, StatusDot, useEscapeToClose } from './common';
 import { NewProjectModal } from './NewProjectModal';
 import { ExportProjectModal, ImportProjectModal } from './ProjectBundle';
@@ -783,9 +783,12 @@ function SessionRow({
   onClick: () => void;
   menu?: React.ReactNode;
 }): JSX.Element {
+  // A custódia de uma conversa em `openai_compat` só existe no endpoint, não na sessão.
+  const { models } = useApp();
+  const zone = zoneOfSession(s, models);
   return (
     <div
-      className={`session-row ${pathClass(s.inference_path)}`}
+      className={`session-row ${zoneClass(zone)}`}
       data-active={active}
       role="button"
       tabIndex={0}
@@ -815,7 +818,7 @@ function SessionRow({
         {relativeTime(s.last_activity_at)}
       </span>
       <span className="spath">
-        <PathPill path={s.inference_path} xs />
+        <PathPill path={s.inference_path} zone={zone} xs />
         <span
           className="mono"
           style={{ fontSize: 10.5, color: 'var(--faint)' }}

@@ -1,18 +1,26 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AtSign, BookOpen, CornerDownLeft, FileText, Paperclip, Plus, ShieldCheck, Square, TriangleAlert, X } from 'lucide-react';
-import type { FileMention, ImageAttachment, PromptTemplate, WorkspaceFile } from '@pleiades/contracts';
+import { AtSign, BookOpen, CornerDownLeft, FileText, Paperclip, Plus, ShieldAlert, ShieldCheck, Square, TriangleAlert, X } from 'lucide-react';
+import type { FileMention, ImageAttachment, PromptTemplate, TrustZone, WorkspaceFile } from '@pleiades/contracts';
 import { getClient } from '../client';
 import { ImageThumb, putImageDataUrl } from '../imageAttachments';
 import { useActiveProject, useActiveSession, useApp } from '../store';
-import { PATH_IMPLICATION, pathClass } from '../util';
+import { PATH_LABEL, ZONE_IMPLICATION, ZONE_LABEL, zoneClass, zoneOfSession } from '../util';
 import { ContextMeter } from './Handoff';
 import { ModelSelector } from './ModelSelector';
 import { TemplateFormModal, effectiveFields } from './TemplateForm';
 
-const PATH_SHORT_LABEL: Record<string, string> = {
-  local_only: 'Local',
-  pleiades_server: 'Governado',
-  pi_provider: 'Externo',
+/**
+ * O chip ao lado de Enviar é a última coisa que o usuário lê antes de o conteúdo sair — e
+ * portanto o lugar onde a pergunta certa é "o dado sai daqui?", não "que rota é esta".
+ * Por isso ele passou a rotular a CUSTÓDIA. A rota continua no tooltip, para o suporte.
+ *
+ * O mapa por rota que existia aqui não tinha entrada para `openai_compat`: nessa rota o
+ * chip aparecia em branco, justamente a rota em que a custódia não é óbvia.
+ */
+const ZONE_SHORT_LABEL: Record<TrustZone, string> = {
+  machine: 'Local',
+  institutional: 'Institucional',
+  external: 'Externo',
 };
 
 /* Rascunho por conversa: texto + menções + imagens coladas sobrevivem à troca
@@ -207,6 +215,7 @@ export function Composer(): JSX.Element {
   }, [templates, tplPicker.query]);
 
   const path = session?.inference_path ?? 'local_only';
+  const zone = session ? zoneOfSession(session, models) : 'machine';
   const nonLocal = path !== 'local_only';
 
   // F11 — bloqueio explícito quando a rota/modelo não aceita imagem (§7 da spec): nunca
@@ -617,9 +626,17 @@ export function Composer(): JSX.Element {
                 </button>
               )}
             </div>
-            <span className={`send-hint ${pathClass(path)}`} title={PATH_IMPLICATION[path]} aria-label={PATH_IMPLICATION[path]}>
-              <ShieldCheck size={13} aria-hidden="true" />
-              {PATH_SHORT_LABEL[path]}
+            <span
+              className={`send-hint ${zoneClass(zone)}`}
+              title={
+                zone
+                  ? `${ZONE_LABEL[zone]} · via ${PATH_LABEL[path]}\n${ZONE_IMPLICATION[zone]}`
+                  : `${PATH_LABEL[path]}\nCustódia não declarada para este servidor — declare-a em Configurações › Provedores antes de enviar conteúdo sensível.`
+              }
+              aria-label={zone ? `Custódia: ${ZONE_LABEL[zone]}` : 'Custódia não declarada'}
+            >
+              {zone === 'external' ? <ShieldAlert size={13} aria-hidden="true" /> : <ShieldCheck size={13} aria-hidden="true" />}
+              {zone ? ZONE_SHORT_LABEL[zone] : 'Custódia?'}
             </span>
             {generating ? (
               <button className="btn stop" onClick={stop} title="Parar geração">

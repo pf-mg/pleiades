@@ -18,7 +18,7 @@ import {
 } from '@pleiades/contracts';
 import { useActiveProject, useActiveSession, useApp } from '../store';
 import { getClient } from '../client';
-import { SECRECY_LABEL, fullTimestamp, isSmallModelForAnalysis, modeForEndpoint, personaColorVar } from '../util';
+import { SECRECY_LABEL, fullTimestamp, isSmallModelForAnalysis, modeForEndpoint, personaColorVar, zoneOfSession } from '../util';
 import { PathPill, useEscapeToClose } from './common';
 import { Message } from './Message';
 import { Composer } from './Composer';
@@ -449,7 +449,7 @@ export function Conversation(): JSX.Element {
                       locked={list.length > 0}
                     />
                     {resourceStatus && <ResourceStatusChip status={resourceStatus} />}
-                    <PathPill path={session.inference_path} xs />
+                    <PathPill path={session.inference_path} zone={zoneOfSession(session, models)} xs />
                     <span
                       className="tag storage-policy-tag"
                       title="Política de armazenamento da conversa"

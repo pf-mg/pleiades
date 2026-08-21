@@ -30,21 +30,7 @@ import {
 import { ExportBundleModal, ImportBundleModal } from './ResourceBundle';
 import { CopyToWorkspaceButton, WorkspacesTab, WORKSPACES_TAB_DESC } from './Workspaces';
 import { ProvidersSection } from './ProvidersSection';
-import {
-  type AppSettings,
-  type ImportableSkill,
-  type ModelEndpoint,
-  type PiRuntimeUpdateInfo,
-  PROVIDER_KEY_OPTIONS,
-  type ServiceStatus,
-  type SkillInstallSource,
-  type SkillPackage,
-  type SystemStatus,
-  type ToolConfigStatus,
-  type ToolPackage,
-  type ToolRequirementsResult,
-  type PromptInjectionScanResult,
-} from '@pleiades/contracts';
+import { PROVIDER_KEY_OPTIONS, type AppSettings, type ImportableSkill, type ModelEndpoint, type PiRuntimeUpdateInfo, type PromptInjectionScanResult, type ServiceStatus, type SkillInstallSource, type SkillPackage, type SystemStatus, type ToolConfigStatus, type ToolPackage, type ToolRequirementsResult, zoneOf } from '@pleiades/contracts';
 import { getClient, isElectron } from '../client';
 import { useApp, type SkillsTab } from '../store';
 import { LoginTerminal } from './LoginTerminal';
@@ -268,7 +254,7 @@ function GovItem({ m }: { m: ModelEndpoint }): JSX.Element {
           {m.approved_centrally ? <CircleCheck size={13} /> : <CircleSlash size={13} />} central
         </span>
       </div>
-      <PathPill path={m.inference_path} xs />
+      <PathPill path={m.inference_path} zone={zoneOf(m)} xs />
     </div>
   );
 }
