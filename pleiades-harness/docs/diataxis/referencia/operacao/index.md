@@ -1,7 +1,7 @@
 ---
 type: "Index"
 title: "Referência — operação"
-description: "Variáveis de ambiente, arquivos em disco e comandos npm do PLEIADES Harness."
+description: "Variáveis de ambiente, arquivos em disco e comandos npm do PLEIADES Desktop."
 tags: ["reference", "operacao", "cli", "configuracao"]
 timestamp: "2026-08-03T00:00:00-03:00"
 diataxis: "reference"

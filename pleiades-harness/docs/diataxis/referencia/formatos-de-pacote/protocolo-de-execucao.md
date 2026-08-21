@@ -1,7 +1,7 @@
 ---
 type: "Reference"
 title: "Protocolo de execução"
-description: "Contrato de execução de ferramentas no PLEIADES Harness: stdin, stdout, códigos de saída, segredos e artefatos."
+description: "Contrato de execução de ferramentas no PLEIADES Desktop: stdin, stdout, códigos de saída, segredos e artefatos."
 tags: ["reference", "protocolo", "f7", "artefatos"]
 timestamp: "2026-08-03T00:00:00-03:00"
 diataxis: "reference"

@@ -1,7 +1,7 @@
 ---
 type: "How-to Guide"
 title: "Usar um vault Obsidian como base de conhecimento"
-description: "Como registrar um vault Obsidian no PLEIADES Harness em modo compatível ou como fonte de uma wiki companheira."
+description: "Como registrar um vault Obsidian no PLEIADES Desktop em modo compatível ou como fonte de uma wiki companheira."
 tags: ["how-to", "obsidian", "okf", "wikilinks"]
 timestamp: "2026-08-03T00:00:00-03:00"
 diataxis: "how-to"

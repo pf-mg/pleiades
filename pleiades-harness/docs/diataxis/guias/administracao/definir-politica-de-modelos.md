@@ -1,7 +1,7 @@
 ---
 type: "How-to Guide"
 title: "Definir a política de modelos permitidos"
-description: "Como a whitelist dupla do PLEIADES Harness combina política central e escolha local para definir os modelos selecionáveis."
+description: "Como a whitelist dupla do PLEIADES Desktop combina política central e escolha local para definir os modelos selecionáveis."
 tags: ["how-to", "governanca", "modelos", "whitelist"]
 timestamp: "2026-08-03T00:00:00-03:00"
 diataxis: "how-to"

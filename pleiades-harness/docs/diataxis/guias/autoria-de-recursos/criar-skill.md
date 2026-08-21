@@ -1,7 +1,7 @@
 ---
 type: "How-to Guide"
 title: "Criar e instalar uma skill"
-description: "Como escrever um SKILL.md, instalá-lo no Pi isolado e ativá-lo numa conversa do PLEIADES Harness."
+description: "Como escrever um SKILL.md, instalá-lo no Pi isolado e ativá-lo numa conversa do PLEIADES Desktop."
 tags: ["how-to", "skills", "skill-md", "pi", "autoria"]
 timestamp: "2026-08-05T00:00:00-03:00"
 diataxis: "how-to"

@@ -1,7 +1,7 @@
 ---
 type: "How-to Guide"
 title: "Distribuir um pacote de domínio"
-description: "Como montar e distribuir um conjunto coerente de recursos para uma área de atuação no PLEIADES Harness."
+description: "Como montar e distribuir um conjunto coerente de recursos para uma área de atuação no PLEIADES Desktop."
 tags: ["how-to", "pacotes", "dominio", "distribuicao"]
 timestamp: "2026-08-03T00:00:00-03:00"
 diataxis: "how-to"

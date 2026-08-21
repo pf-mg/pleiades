@@ -1,7 +1,7 @@
 ---
 type: "Index"
 title: "Guias — conhecimento"
-description: "Como registrar e manter bases de conhecimento OKF no PLEIADES Harness, incluindo vaults Obsidian e validação estrutural."
+description: "Como registrar e manter bases de conhecimento OKF no PLEIADES Desktop, incluindo vaults Obsidian e validação estrutural."
 tags: ["how-to", "okf", "wiki", "obsidian", "conhecimento"]
 timestamp: "2026-08-03T00:00:00-03:00"
 diataxis: "how-to"

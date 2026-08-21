@@ -1,7 +1,7 @@
 ---
 type: "Reference"
 title: "`tool.json` — manifesto de ferramenta"
-description: "Descrição completa dos campos do manifesto de ferramenta do PLEIADES Harness."
+description: "Descrição completa dos campos do manifesto de ferramenta do PLEIADES Desktop."
 tags: ["reference", "tool.json", "f7", "manifesto"]
 timestamp: "2026-08-03T00:00:00-03:00"
 diataxis: "reference"

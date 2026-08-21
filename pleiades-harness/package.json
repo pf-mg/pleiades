@@ -2,7 +2,7 @@
   "name": "pleiades-harness",
   "version": "0.1.0",
   "private": true,
-  "description": "PLEIADES Desktop Harness — Electron/TypeScript desktop interface for the PLEIADES chatbot and agentic harness (spec: desktop-harness-requirements-v3b.md)",
+  "description": "PLEIADES Desktop — Electron/TypeScript desktop interface for the PLEIADES chatbot and agentic harness (spec: desktop-harness-requirements-v3b.md)",
   "license": "UNLICENSED",
   "workspaces": [
     "packages/*",

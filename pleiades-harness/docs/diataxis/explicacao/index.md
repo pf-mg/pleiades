@@ -1,7 +1,7 @@
 ---
 type: "Index"
 title: "Explicação"
-description: "Discussões sobre por que o PLEIADES Harness é como é: governança, sigilo, conhecimento OKF, Pi embutido e pacotes de domínio."
+description: "Discussões sobre por que o PLEIADES Desktop é como é: governança, sigilo, conhecimento OKF, Pi embutido e pacotes de domínio."
 tags: ["explanation", "arquitetura", "governanca", "decisoes"]
 timestamp: "2026-08-03T00:00:00-03:00"
 diataxis: "explanation"

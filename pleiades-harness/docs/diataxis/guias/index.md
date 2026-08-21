@@ -1,7 +1,7 @@
 ---
 type: "Index"
 title: "Guias"
-description: "Guias práticos do PLEIADES Harness, agrupados por situação: instalação e conexão, trabalho cotidiano, conhecimento, autoria de recursos, administração e contribuição."
+description: "Guias práticos do PLEIADES Desktop, agrupados por situação: instalação e conexão, trabalho cotidiano, conhecimento, autoria de recursos, administração e contribuição."
 tags: ["how-to", "guias", "receitas"]
 timestamp: "2026-08-05T00:00:00-03:00"
 diataxis: "how-to"

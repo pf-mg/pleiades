@@ -1,4 +1,4 @@
-# Features do PLEIADES Harness — mapa, estado e ordem de implementação
+# Features do PLEIADES Desktop — mapa, estado e ordem de implementação
 
 **Status:** índice vivo — reconciliado em 2026-08-05
 **Data:** 2026-07-03 (revisão de conteúdo: 2026-08-05)

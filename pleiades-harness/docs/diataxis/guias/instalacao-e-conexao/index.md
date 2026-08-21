@@ -1,7 +1,7 @@
 ---
 type: "Index"
 title: "Guias — instalação e conexão"
-description: "Como instalar o PLEIADES Harness e conectá-lo a modelos locais, servidores OpenAI-compat, ao PLEIADES Server e a provedores de assinatura."
+description: "Como instalar o PLEIADES Desktop e conectá-lo a modelos locais, servidores OpenAI-compat, ao PLEIADES Server e a provedores de assinatura."
 tags: ["how-to", "instalacao", "modelos", "servidor", "openai-compat"]
 timestamp: "2026-08-05T00:00:00-03:00"
 diataxis: "how-to"

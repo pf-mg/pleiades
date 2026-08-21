@@ -1,7 +1,7 @@
 ---
 type: "Reference"
 title: "Bridge `window.pleiades` (applets)"
-description: "API v1 disponível para applets do PLEIADES Harness e as restrições da superfície de execução."
+description: "API v1 disponível para applets do PLEIADES Desktop e as restrições da superfície de execução."
 tags: ["reference", "applets", "f13", "api"]
 timestamp: "2026-08-03T00:00:00-03:00"
 diataxis: "reference"

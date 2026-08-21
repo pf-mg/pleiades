@@ -1,4 +1,4 @@
-# Memorando de decisão: runtime do PLEIADES Desktop Harness (Python vs Node/TS)
+# Memorando de decisão: runtime do PLEIADES Desktop (Python vs Node/TS)
 
 Data: 2026-06-24 (status revisado em 2026-07-25)
 Status: **decidido — Opção B (Node/TypeScript + Electron)**. Documento histórico: registra

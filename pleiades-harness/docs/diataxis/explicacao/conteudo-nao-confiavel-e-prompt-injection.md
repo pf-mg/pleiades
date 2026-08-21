@@ -1,7 +1,7 @@
 ---
 type: "Explanation"
 title: "Conteúdo não confiável e prompt injection"
-description: "Por que todo conteúdo lido pelo PLEIADES Harness é tratado como dado e nunca como instrução."
+description: "Por que todo conteúdo lido pelo PLEIADES Desktop é tratado como dado e nunca como instrução."
 tags: ["explanation", "seguranca", "prompt-injection", "f8"]
 timestamp: "2026-08-03T00:00:00-03:00"
 diataxis: "explanation"

@@ -84,7 +84,7 @@
     "from_name": {
       "type": "string",
       "description": "Nome exibido do remetente",
-      "default": "Pleiades Harness"
+      "default": "Pleiades Desktop"
     }
   },
   "execution": {

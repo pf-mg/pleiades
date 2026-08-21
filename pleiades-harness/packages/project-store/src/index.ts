@@ -1159,7 +1159,7 @@ export class ProjectStore {
         smtp_port: { type: 'integer', description: 'Porta (587 = STARTTLS)', default: 587, required: false, secret: false },
         smtp_user: { type: 'string', description: 'Usuário/remetente', required: true, secret: false },
         smtp_password: { type: 'string', description: 'Senha (para Gmail, senha de app)', required: true, secret: true },
-        from_name: { type: 'string', description: 'Nome do remetente', default: 'Pleiades Harness', required: false, secret: false },
+        from_name: { type: 'string', description: 'Nome do remetente', default: 'Pleiades Desktop', required: false, secret: false },
       }),
     ];
 

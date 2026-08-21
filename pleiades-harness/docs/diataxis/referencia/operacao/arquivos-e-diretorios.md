@@ -1,7 +1,7 @@
 ---
 type: "Reference"
 title: "Arquivos e diretórios em disco"
-description: "O que o PLEIADES Harness grava em disco: store, settings, cofre de segredos e estado isolado do Pi."
+description: "O que o PLEIADES Desktop grava em disco: store, settings, cofre de segredos e estado isolado do Pi."
 tags: ["reference", "operacao", "persistencia", "arquivos"]
 timestamp: "2026-08-05T00:00:00-03:00"
 diataxis: "reference"

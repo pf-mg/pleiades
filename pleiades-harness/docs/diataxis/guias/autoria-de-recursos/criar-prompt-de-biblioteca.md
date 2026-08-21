@@ -1,7 +1,7 @@
 ---
 type: "How-to Guide"
 title: "Criar um prompt de biblioteca com parâmetros"
-description: "Como transformar um prompt recorrente em template parametrizado reutilizável na biblioteca do PLEIADES Harness."
+description: "Como transformar um prompt recorrente em template parametrizado reutilizável na biblioteca do PLEIADES Desktop."
 tags: ["how-to", "prompts", "templates", "f2"]
 timestamp: "2026-08-03T00:00:00-03:00"
 diataxis: "how-to"

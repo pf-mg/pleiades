@@ -1,7 +1,7 @@
 ---
 type: "Reference"
 title: "Formato de recurso exportável"
-description: "Estrutura dos arquivos de exportação de personas, prompts, skills e ferramentas do PLEIADES Harness."
+description: "Estrutura dos arquivos de exportação de personas, prompts, skills e ferramentas do PLEIADES Desktop."
 tags: ["reference", "export", "f9", "formatos"]
 timestamp: "2026-08-05T00:00:00-03:00"
 diataxis: "reference"

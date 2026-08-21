@@ -1,7 +1,7 @@
 ---
 type: "How-to Guide"
 title: "Conectar modelos locais (Ollama)"
-description: "Como disponibilizar modelos locais no PLEIADES Harness via Ollama e entender a lista de modelos elegíveis."
+description: "Como disponibilizar modelos locais no PLEIADES Desktop via Ollama e entender a lista de modelos elegíveis."
 tags: ["how-to", "ollama", "local_only", "modelos"]
 timestamp: "2026-08-03T00:00:00-03:00"
 diataxis: "how-to"

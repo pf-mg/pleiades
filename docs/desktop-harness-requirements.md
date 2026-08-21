@@ -1,4 +1,4 @@
-# Especificacao de Requisitos: PLEIADES Desktop Harness
+# Especificacao de Requisitos: PLEIADES Desktop
 
 Data: 2026-06-24
 Status: **histórico — superado pela v3b.** Mantido para registro do racional original.
@@ -7,7 +7,7 @@ Produto: substituto evolutivo do PLEIADES Node
 
 ## 1. Resumo executivo
 
-O PLEIADES Desktop Harness sera um aplicativo desktop para substituir e ampliar o papel atual do PLEIADES Node. Alem de registrar a workstation como nodo de inferencia, expor modelos locais e enviar resultados ao PLEIADES Server, o aplicativo devera oferecer uma experiencia interativa inspirada em ferramentas como Codex, Claude Code e Claude Cowork: conversas persistentes, trabalho sobre arquivos locais, execucao controlada de ferramentas, agentes assistidos, politicas de permissao e roteamento entre inferencia local e inferencia distribuida.
+O PLEIADES Desktop sera um aplicativo desktop para substituir e ampliar o papel atual do PLEIADES Node. Alem de registrar a workstation como nodo de inferencia, expor modelos locais e enviar resultados ao PLEIADES Server, o aplicativo devera oferecer uma experiencia interativa inspirada em ferramentas como Codex, Claude Code e Claude Cowork: conversas persistentes, trabalho sobre arquivos locais, execucao controlada de ferramentas, agentes assistidos, politicas de permissao e roteamento entre inferencia local e inferencia distribuida.
 
 A aplicacao deve preservar a premissa central do PLEIADES: inferencia institucional governada, sigilo por padrao e uso de recursos locais ou distribuidos sem envio indevido de dados sensiveis para nuvens publicas.
 

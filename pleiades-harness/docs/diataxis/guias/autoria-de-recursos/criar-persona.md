@@ -1,7 +1,7 @@
 ---
 type: "How-to Guide"
 title: "Criar uma persona (interlocutor restrito)"
-description: "Como definir uma persona no PLEIADES Harness com instruções, teto de sigilo e recursos associados."
+description: "Como definir uma persona no PLEIADES Desktop com instruções, teto de sigilo e recursos associados."
 tags: ["how-to", "personas", "skills", "f1"]
 timestamp: "2026-08-05T00:00:00-03:00"
 diataxis: "how-to"

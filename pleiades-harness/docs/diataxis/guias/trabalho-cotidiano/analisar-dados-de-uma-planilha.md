@@ -1,7 +1,7 @@
 ---
 type: "How-to Guide"
 title: "Analisar uma planilha ou CSV"
-description: "Como usar a análise de dados do PLEIADES Harness para consultar arquivos tabulares com SQL e obter tabelas e gráficos."
+description: "Como usar a análise de dados do PLEIADES Desktop para consultar arquivos tabulares com SQL e obter tabelas e gráficos."
 tags: ["how-to", "dados", "duckdb", "graficos"]
 timestamp: "2026-08-03T00:00:00-03:00"
 diataxis: "how-to"

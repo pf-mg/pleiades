@@ -2,7 +2,7 @@
 
 Protótipo inicial do Workspace descrito em
 [`../../../cyber-workspace.md`](../../../cyber-workspace.md). Ele exercita apenas as
-superfícies públicas já existentes no PLEIADES Harness; nenhum arquivo do Core precisa ser
+superfícies públicas já existentes no PLEIADES Desktop; nenhum arquivo do Core precisa ser
 alterado para usá-lo.
 
 ## O que esta versão entrega
