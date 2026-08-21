@@ -738,7 +738,7 @@ function ResourceStatusChip({
         display: 'inline-flex',
         gap: 4,
         alignItems: 'center',
-        borderColor: status.issues.length > 0 ? 'var(--amber)' : undefined,
+        borderColor: status.issues.length > 0 ? 'var(--warn)' : undefined,
       }}
       title={title}
     >

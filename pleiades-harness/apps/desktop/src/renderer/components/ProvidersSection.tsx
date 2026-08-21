@@ -182,7 +182,7 @@ export function ProvidersSection(): JSX.Element {
                 {ZONE_LABEL[p.trust_zone]}
               </span>
               {p.suspended_reason && (
-                <span className="pill xs" style={{ '--path': 'var(--red)' } as React.CSSProperties}>
+                <span className="pill xs" style={{ '--path': 'var(--danger)' } as React.CSSProperties}>
                   <Lock size={10} /> suspenso
                 </span>
               )}
@@ -393,7 +393,7 @@ function ProviderForm({
                   <span className="zc-title">{ZONE_LABEL[zone]}</span>
                   <span className="zc-desc">{ZONE_IMPLICATION[zone]}</span>
                   {disabled && (
-                    <span className="zc-desc" style={{ color: 'var(--red)' }}>
+                    <span className="zc-desc" style={{ color: 'var(--danger)' }}>
                       Indisponível: exige endereço de loopback (127.0.0.1, ::1 ou localhost).
                     </span>
                   )}
@@ -477,7 +477,7 @@ function ProviderForm({
         </div>
       )}
       {testResult && (
-        <p style={{ fontSize: 12, marginTop: 10, color: testResult.ok ? 'var(--green)' : 'var(--red)' }}>
+        <p style={{ fontSize: 12, marginTop: 10, color: testResult.ok ? 'var(--accent)' : 'var(--danger)' }}>
           {testResult.ok ? '✓ ' : '✗ '}
           {testResult.detail}
         </p>

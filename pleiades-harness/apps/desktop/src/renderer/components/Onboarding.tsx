@@ -56,7 +56,7 @@ export function Onboarding(): JSX.Element {
         <div className="detect">
           {detect.map((d) => (
             <div className="dt" key={d.label}>
-              {d.ok ? <CheckCircle2 size={18} color="var(--green)" /> : <XCircle size={18} color="var(--faint)" />}
+              {d.ok ? <CheckCircle2 size={18} color="var(--accent)" /> : <XCircle size={18} color="var(--faint)" />}
               <div className="dt-l">
                 <b>{d.label}</b>
                 <span>{d.detail}</span>

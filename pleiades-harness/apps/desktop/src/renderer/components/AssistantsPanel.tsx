@@ -294,13 +294,13 @@ export function SecrecyBadge({ profile }: { profile: SecrecyProfile }): JSX.Elem
 function secrecyHue(profile: SecrecyProfile): string {
   switch (profile) {
     case 'local_strict':
-      return 'var(--green)';
+      return 'var(--accent)';
     case 'institutional_internal':
-      return 'var(--blue)';
+      return 'var(--zone-inst)';
     case 'pi_subscriptions_allowed':
-      return 'var(--terracotta)';
+      return 'var(--zone-ext)';
     default:
-      return 'var(--amber)';
+      return 'var(--warn)';
   }
 }
 
@@ -519,7 +519,7 @@ function IconPicker({ icon, color, onPick }: { icon: string; color: string; onPi
                   border: 'none',
                   borderRadius: 6,
                   cursor: 'pointer',
-                  background: e === icon ? 'color-mix(in srgb, var(--green) 18%, transparent)' : 'transparent',
+                  background: e === icon ? 'color-mix(in srgb, var(--accent) 18%, transparent)' : 'transparent',
                 }}
               >
                 {e}
@@ -743,7 +743,7 @@ function PersonaEditorModal({
                 ))}
               </select>
               {defaultModelBlocked && (
-                <span style={{ fontSize: 11, color: 'var(--amber-ink)', marginTop: 4 }}>
+                <span style={{ fontSize: 11, color: 'var(--warn-ink)', marginTop: 4 }}>
                   ⚠ O modelo padrão anterior ficou acima do teto de sigilo e foi desmarcado.
                 </span>
               )}
@@ -761,7 +761,7 @@ function PersonaEditorModal({
               onChange={(e) => setSystemPrompt(e.target.value)}
               disabled={readOnly}
               placeholder={'Você é um classificador de documentos… Para cada texto recebido:\n1. …'}
-              style={{ fontFamily: 'var(--mono, monospace)', fontSize: 12.5 }}
+              style={{ fontFamily: 'var(--font-mono)', fontSize: 12.5 }}
             />
           </div>
 
@@ -913,7 +913,7 @@ function PersonaEditorModal({
               </div>
             )}
             {knowledgeLoadError && (
-              <span style={{ fontSize: 11, color: 'var(--amber-ink)', marginTop: 4 }}>
+              <span style={{ fontSize: 11, color: 'var(--warn-ink)', marginTop: 4 }}>
                 Algumas bases não puderam ser carregadas.
               </span>
             )}

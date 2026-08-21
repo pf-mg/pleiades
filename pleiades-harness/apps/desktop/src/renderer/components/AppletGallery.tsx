@@ -115,7 +115,7 @@ export function AppletGalleryOverlay({
                   <span style={{ display: 'flex', gap: 6, marginTop: 6, flexWrap: 'wrap' }}>
                     <span className="tag" style={{ fontSize: 10 }}>applet</span>
                     {a.category && <span className="tag" style={{ fontSize: 10 }}>{a.category}</span>}
-                    <span className="tag" style={{ fontSize: 10, color: risky ? 'var(--amber-ink)' : undefined }}>
+                    <span className="tag" style={{ fontSize: 10, color: risky ? 'var(--warn-ink)' : undefined }}>
                       {a.permissions.filesystem === 'none'
                         ? 'sem arquivos'
                         : a.permissions.filesystem === 'workspace_read'
@@ -128,7 +128,7 @@ export function AppletGalleryOverlay({
                       </span>
                     )}
                     {reason && (
-                      <span style={{ fontSize: 11, color: 'var(--amber-ink)' }}>{reason}</span>
+                      <span style={{ fontSize: 11, color: 'var(--warn-ink)' }}>{reason}</span>
                     )}
                   </span>
                 </span>

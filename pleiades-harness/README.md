@@ -168,9 +168,9 @@ third-party site opened inside the product:
 - **Palette** — [`pleiades.css`](docs-theme/assets/pleiades/pleiades.css) mirrors the light and
   dark tokens from `src/renderer/styles/theme.css`. Values there are **copied, not invented**;
   if a token changes in the renderer, change it here too.
-- **Fonts** — Fraunces (headings), Hanken Grotesk (body), JetBrains Mono (code), self-hosted
-  in `docs-theme/assets/pleiades/fonts/` from the `@fontsource*` packages. Self-hosting is a
-  requirement, not a preference: the help window runs under a no-network CSP.
+- **Fonts** — IBM Plex Sans Condensed (headings), IBM Plex Sans (body), IBM Plex Mono (code),
+  self-hosted in `docs-theme/assets/pleiades/fonts/` from the `@fontsource*` packages.
+  Self-hosting is a requirement, not a preference: the help window runs under a no-network CSP.
 - **Logo** — `apps/desktop/build/icon.svg`, copied (not symlinked, so clean checkouts and CI
   work). One `theme.logo` value feeds both the header and the hamburger drawer.
 - **Code blocks** — they use the app's own recipe (`color-mix` of ink over panel, plus a

@@ -149,7 +149,7 @@ export function ExportProjectModal({ project, onClose }: { project: Project; onC
         alignItems: 'flex-start',
         padding: '10px 12px',
         cursor: 'pointer',
-        borderColor: mode === value ? 'var(--green)' : undefined,
+        borderColor: mode === value ? 'var(--accent)' : undefined,
       }}
     >
       <input type="radio" checked={mode === value} onChange={() => setMode(value)} style={{ marginTop: 3 }} />
@@ -181,7 +181,7 @@ export function ExportProjectModal({ project, onClose }: { project: Project; onC
         <div className="modal-body">
           {done ? (
             <div className="card" style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
-              <CheckCircle2 size={18} style={{ color: 'var(--ok, #2e7d32)', flexShrink: 0, marginTop: 2 }} />
+              <CheckCircle2 size={18} style={{ color: 'var(--ok)', flexShrink: 0, marginTop: 2 }} />
               <div style={{ fontSize: 13 }}>
                 <b>Projeto exportado.</b>
                 <p style={{ margin: '4px 0 0', fontSize: 12 }}>
@@ -214,7 +214,7 @@ export function ExportProjectModal({ project, onClose }: { project: Project; onC
                   Incluir assistentes, prompts, skills e ferramentas que o caso usa
                 </label>
                 {!includeResources && (
-                  <p style={{ margin: '0 0 0 24px', fontSize: 12, color: 'var(--warn, #a15c00)' }}>
+                  <p style={{ margin: '0 0 0 24px', fontSize: 12, color: 'var(--warn)' }}>
                     Sem eles, as conversas chegam do outro lado apontando para recursos que podem não existir lá.
                   </p>
                 )}
@@ -225,7 +225,7 @@ export function ExportProjectModal({ project, onClose }: { project: Project; onC
                   </label>
                 )}
                 {mode === 'full' && includeGit && (
-                  <p style={{ margin: '0 0 0 24px', fontSize: 12, color: 'var(--warn, #a15c00)' }}>
+                  <p style={{ margin: '0 0 0 24px', fontSize: 12, color: 'var(--warn)' }}>
                     O histórico contém tudo o que já esteve na pasta, inclusive o que foi apagado depois.
                   </p>
                 )}
@@ -243,8 +243,8 @@ export function ExportProjectModal({ project, onClose }: { project: Project; onC
               </label>
 
               {sensivel && (
-                <div className="card" style={{ display: 'flex', gap: 10, alignItems: 'flex-start', borderColor: 'var(--warn, #a15c00)' }}>
-                  <ShieldAlert size={17} style={{ color: 'var(--warn, #a15c00)', flexShrink: 0, marginTop: 2 }} />
+                <div className="card" style={{ display: 'flex', gap: 10, alignItems: 'flex-start', borderColor: 'var(--warn)' }}>
+                  <ShieldAlert size={17} style={{ color: 'var(--warn)', flexShrink: 0, marginTop: 2 }} />
                   <div style={{ fontSize: 12 }}>
                     <b>Este projeto é de sigilo {project.secrecy_profile === 'local_strict' ? 'estrito' : 'institucional'}.</b>
                     <p style={{ margin: '4px 0 0' }}>
@@ -257,7 +257,7 @@ export function ExportProjectModal({ project, onClose }: { project: Project; onC
               )}
 
               {error && (
-                <div className="card" style={{ borderColor: 'var(--danger, #b3261e)', fontSize: 12, marginTop: 10 }}>
+                <div className="card" style={{ borderColor: 'var(--danger)', fontSize: 12, marginTop: 10 }}>
                   {error}
                 </div>
               )}
@@ -414,7 +414,7 @@ export function ImportProjectModal({ onClose }: { onClose: () => void }): JSX.El
                   Disponível apenas no aplicativo desktop.
                 </p>
               )}
-              {error && <p style={{ color: 'var(--danger, #b3261e)', fontSize: 12, margin: '8px 0 0' }}>{error}</p>}
+              {error && <p style={{ color: 'var(--danger)', fontSize: 12, margin: '8px 0 0' }}>{error}</p>}
             </div>
           ) : (
             <>
@@ -451,7 +451,7 @@ export function ImportProjectModal({ onClose }: { onClose: () => void }): JSX.El
 
               {preview.warnings.length > 0 && (
                 <div className="card" style={{ display: 'flex', gap: 10, alignItems: 'flex-start', marginBottom: 14 }}>
-                  <AlertTriangle size={17} style={{ color: 'var(--warn, #a15c00)', flexShrink: 0, marginTop: 2 }} />
+                  <AlertTriangle size={17} style={{ color: 'var(--warn)', flexShrink: 0, marginTop: 2 }} />
                   <ul style={{ margin: 0, paddingLeft: 16, fontSize: 12 }}>
                     {preview.warnings.map((w) => (
                       <li key={w}>{w}</li>
@@ -461,7 +461,7 @@ export function ImportProjectModal({ onClose }: { onClose: () => void }): JSX.El
               )}
 
               {preview.project_policy_diff.length > 0 && (
-                <div className="card" style={{ marginBottom: 14, borderColor: 'var(--warn, #a15c00)' }}>
+                <div className="card" style={{ marginBottom: 14, borderColor: 'var(--warn)' }}>
                   <span className="eyebrow" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                     <ShieldAlert size={13} /> A governança do pacote difere da desta máquina
                   </span>
@@ -530,7 +530,7 @@ export function ImportProjectModal({ onClose }: { onClose: () => void }): JSX.El
                           <span style={{ color: 'var(--muted)' }}> · {c.message_count} mensagem(ns)</span>
                         </span>
                         {note && (
-                          <span className="tag" style={note.warn ? { color: 'var(--warn, #a15c00)' } : undefined}>
+                          <span className="tag" style={note.warn ? { color: 'var(--warn)' } : undefined}>
                             {note.text}
                           </span>
                         )}
@@ -559,7 +559,7 @@ export function ImportProjectModal({ onClose }: { onClose: () => void }): JSX.El
               </div>
 
               {error && (
-                <div className="card" style={{ borderColor: 'var(--danger, #b3261e)', fontSize: 12, marginTop: 10 }}>
+                <div className="card" style={{ borderColor: 'var(--danger)', fontSize: 12, marginTop: 10 }}>
                   {error}
                 </div>
               )}
@@ -605,7 +605,7 @@ function ImportProjectSummary({ result }: { result: ProjectBundleImportResult })
   return (
     <div className="stack" style={{ gap: 10 }}>
       <div className="card" style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
-        <CheckCircle2 size={18} style={{ color: 'var(--ok, #2e7d32)', flexShrink: 0, marginTop: 2 }} />
+        <CheckCircle2 size={18} style={{ color: 'var(--ok)', flexShrink: 0, marginTop: 2 }} />
         <div style={{ fontSize: 13 }}>
           <b>Projeto "{result.project.name}" importado.</b>
           <p style={{ margin: '4px 0 0', fontSize: 12 }}>
@@ -620,7 +620,7 @@ function ImportProjectSummary({ result }: { result: ProjectBundleImportResult })
       </div>
 
       {result.errors.length > 0 && (
-        <div className="card" style={{ borderColor: 'var(--danger, #b3261e)' }}>
+        <div className="card" style={{ borderColor: 'var(--danger)' }}>
           <span className="eyebrow">Erros</span>
           <ul style={{ margin: '6px 0 0', paddingLeft: 18, fontSize: 12 }}>
             {result.errors.map((e) => (
@@ -634,7 +634,7 @@ function ImportProjectSummary({ result }: { result: ProjectBundleImportResult })
 
       {result.missing_data_files.length > 0 && (
         <div className="card" style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
-          <AlertTriangle size={17} style={{ color: 'var(--warn, #a15c00)', flexShrink: 0, marginTop: 2 }} />
+          <AlertTriangle size={17} style={{ color: 'var(--warn)', flexShrink: 0, marginTop: 2 }} />
           <div style={{ fontSize: 12 }}>
             <b>{result.missing_data_files.length} fonte(s) de dados sem arquivo.</b>
             <p style={{ margin: '4px 0 0' }}>
@@ -647,7 +647,7 @@ function ImportProjectSummary({ result }: { result: ProjectBundleImportResult })
 
       {result.missing_references.length > 0 && (
         <div className="card" style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
-          <AlertTriangle size={17} style={{ color: 'var(--warn, #a15c00)', flexShrink: 0, marginTop: 2 }} />
+          <AlertTriangle size={17} style={{ color: 'var(--warn)', flexShrink: 0, marginTop: 2 }} />
           <div style={{ fontSize: 12 }}>
             <b>{result.missing_references.length} referência(s) não encontrada(s).</b>
             <p style={{ margin: '4px 0 0' }}>

@@ -210,7 +210,7 @@ export function WorkspaceSwitcher(): JSX.Element | null {
                 <b>{ws.name}</b>
                 {ws.description && <span className="mo-sub">{ws.description}</span>}
               </span>
-              {ws.workspace_id === activeWorkspace.workspace_id ? <Check size={15} color="var(--green)" /> : <span />}
+              {ws.workspace_id === activeWorkspace.workspace_id ? <Check size={15} color="var(--accent)" /> : <span />}
             </button>
           ))}
           {filtered.length === 0 && <div className="pop-empty">Nenhum workspace encontrado para “{query}”.</div>}
@@ -697,7 +697,7 @@ function WorkspaceCard({
                 {ws.slug}
               </span>
               {active && (
-                <span className="tag" style={{ color: 'var(--green-ink)' }}>
+                <span className="tag" style={{ color: 'var(--accent-ink)' }}>
                   <Check size={12} /> ativo
                 </span>
               )}
@@ -900,7 +900,7 @@ function DeleteWorkspaceDialog({ ws, onClose }: { ws: Workspace; onClose: () => 
                   {/* F19 Fase 2 §7 — a única linha desta lista que destrói CONTEÚDO do usuário:
                       as pastas de projeto sobrevivem logo abaixo, estas não. Merece o destaque. */}
                   {check.knowledge_bundles > 0 && (
-                    <li style={{ color: 'var(--red-ink)' }}>
+                    <li style={{ color: 'var(--danger-ink)' }}>
                       <b>
                         {n(check.knowledge_bundles, 'wiki do ambiente', 'wikis do ambiente')} — com as
                         páginas escritas {check.knowledge_bundles === 1 ? 'nela' : 'nelas'}
@@ -929,7 +929,7 @@ function DeleteWorkspaceDialog({ ws, onClose }: { ws: Workspace; onClose: () => 
                   </div>
                 )}
               </div>
-              <p style={{ fontSize: 13, color: 'var(--red-ink)', margin: 0 }}>Esta ação não pode ser desfeita.</p>
+              <p style={{ fontSize: 13, color: 'var(--danger-ink)', margin: 0 }}>Esta ação não pode ser desfeita.</p>
             </>
           )}
           {error && <div className="install-error">{error}</div>}
@@ -1070,7 +1070,7 @@ export function CopyToWorkspaceButton({
               );
             })}
           {error && (
-            <div className="pop-empty" style={{ color: 'var(--red-ink)' }}>
+            <div className="pop-empty" style={{ color: 'var(--danger-ink)' }}>
               {error}
             </div>
           )}

@@ -267,8 +267,8 @@ export function PromptsPanel(): JSX.Element {
 function areaChip(on: boolean): React.CSSProperties {
   return {
     cursor: 'pointer',
-    border: on ? '1px solid var(--blue)' : undefined,
-    color: on ? 'var(--blue)' : undefined,
+    border: on ? '1px solid var(--zone-inst)' : undefined,
+    color: on ? 'var(--zone-inst)' : undefined,
   };
 }
 
@@ -305,14 +305,14 @@ function TemplateCard({
             </span>
           )}
           {needsProject && (
-            <span className="tag" style={{ fontSize: 10, color: 'var(--amber-ink)' }}>
+            <span className="tag" style={{ fontSize: 10, color: 'var(--warn-ink)' }}>
               requer projeto
             </span>
           )}
           {problems.length > 0 && (
             <span
               className="tag"
-              style={{ fontSize: 10, color: 'var(--red-ink, var(--amber-ink))', display: 'inline-flex', alignItems: 'center', gap: 4 }}
+              style={{ fontSize: 10, color: 'var(--danger-ink, var(--warn-ink))', display: 'inline-flex', alignItems: 'center', gap: 4 }}
               title={problems.map((f) => f.message).join('\n\n')}
             >
               <AlertTriangle size={11} />
@@ -476,7 +476,7 @@ function TemplateEditorModal({
               value={body}
               onChange={(e) => setBody(e.target.value)}
               placeholder={'Você é um analista… Classifique o arquivo {{arquivo}} nas categorias {{categorias}}.'}
-              style={{ fontFamily: 'var(--mono, monospace)', fontSize: 12.5 }}
+              style={{ fontFamily: 'var(--font-mono)', fontSize: 12.5 }}
             />
           </div>
 
@@ -499,7 +499,7 @@ function TemplateEditorModal({
               <div
                 className="banner"
                 key={`${f.code}:${f.target}`}
-                style={f.severity === 'error' ? { borderColor: 'var(--red, #b91c1c)' } : undefined}
+                style={f.severity === 'error' ? { borderColor: 'var(--danger)' } : undefined}
               >
                 <AlertTriangle size={16} style={{ flexShrink: 0 }} />
                 <span>{f.message}</span>
@@ -519,7 +519,7 @@ function TemplateEditorModal({
                         value={f.name}
                         onChange={(e) => patchField(i, { name: slugifyFieldName(e.target.value) })}
                         placeholder="nome_do_campo"
-                        style={{ fontFamily: 'var(--mono, monospace)', fontSize: 12 }}
+                        style={{ fontFamily: 'var(--font-mono)', fontSize: 12 }}
                         title="Identificador usado em {{...}} no corpo"
                       />
                       <input
@@ -577,7 +577,7 @@ function TemplateEditorModal({
                       )}
                     </div>
                     {orphan && (
-                      <span style={{ fontSize: 11, color: 'var(--amber-ink)' }}>
+                      <span style={{ fontSize: 11, color: 'var(--warn-ink)' }}>
                         ⚠ Este campo não aparece como {'{{' + (f.name || '…') + '}}'} no corpo — não entrará no formulário.
                       </span>
                     )}

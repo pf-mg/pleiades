@@ -142,27 +142,45 @@ function storageBucketKey(s: AppletUseSession): string {
 /**
  * Subconjunto dos tokens do design system (styles/theme.css) exposto ao applet como
  * `--pleiades-*`. Applets bem-comportados usam as variáveis e ficam com cara nativa.
+ *
+ * Mantido em sincronia manual com theme.css — é o preço de o applet rodar num
+ * `BrowserView` isolado, sem acesso ao CSS do renderer. Ao mexer na paleta lá,
+ * mexa aqui. Os nomes antigos (`green`, `blue`, `terracotta`, `amber`, `red`,
+ * `paper`) continuam publicados como apelidos para não quebrar applets já escritos;
+ * apontam para os valores novos, então esses applets mudam de cor junto com o app.
  */
 const THEME_VARS: Record<'light' | 'dark', Record<string, string>> = {
   light: {
-    paper: '#f3efe4', panel: '#fbf9f2', 'panel-2': '#f6f2e7', raise: '#fffdf7',
-    ink: '#1b2620', 'ink-soft': '#3a463e', muted: '#6a766c', faint: '#9aa298',
-    line: '#d9d0bd', 'line-soft': '#e6dfce',
-    green: '#1d6f52', 'green-ink': '#0d3d2c', blue: '#2f5f93', violet: '#6a4d9c',
-    amber: '#b9751a', terracotta: '#b1543a', red: '#a4342b', 'on-accent': '#fbf7ec',
-    'font-ui': "'Hanken Grotesk', 'Avenir Next', system-ui, sans-serif",
-    'font-mono': "'JetBrains Mono', ui-monospace, Menlo, monospace",
-    'r-sm': '7px', 'r-md': '10px', 'r-lg': '14px',
+    ground: '#e8ecee', panel: '#f5f8f9', 'panel-2': '#dde4e7', raise: '#ffffff',
+    ink: '#0f181c', 'ink-soft': '#33454c', muted: '#4e6169', faint: '#74858c',
+    line: '#c6d0d4', 'line-soft': '#d7dee1',
+    accent: '#0b6d82', 'accent-ink': '#064e5e',
+    'zone-inst': '#3b4cb8', 'zone-ext': '#8e5a0c',
+    warn: '#8e5a0c', danger: '#a33228', ok: '#0a7154', change: '#5b47a8',
+    'on-accent': '#f2f7f8',
+    'font-ui': "'IBM Plex Sans Variable', 'IBM Plex Sans', system-ui, sans-serif",
+    'font-display': "'IBM Plex Sans Condensed', system-ui, sans-serif",
+    'font-mono': "'IBM Plex Mono', ui-monospace, Menlo, monospace",
+    'r-sm': '3px', 'r-md': '4px', 'r-lg': '6px',
+    // apelidos legados
+    paper: '#e8ecee', green: '#0b6d82', 'green-ink': '#064e5e', blue: '#3b4cb8',
+    violet: '#5b47a8', amber: '#8e5a0c', terracotta: '#8e5a0c', red: '#a33228',
   },
   dark: {
-    paper: '#14181a', panel: '#1a2022', 'panel-2': '#1e2528', raise: '#222a2d',
-    ink: '#e9ead8', 'ink-soft': '#cdd0c0', muted: '#8e978c', faint: '#69716a',
-    line: '#313a3b', 'line-soft': '#2a3233',
-    green: '#58b78c', 'green-ink': '#9fe0c0', blue: '#6fa3da', violet: '#ab8fe0',
-    amber: '#e0a153', terracotta: '#e08a6c', red: '#e07a6e', 'on-accent': '#0d1512',
-    'font-ui': "'Hanken Grotesk', 'Avenir Next', system-ui, sans-serif",
-    'font-mono': "'JetBrains Mono', ui-monospace, Menlo, monospace",
-    'r-sm': '7px', 'r-md': '10px', 'r-lg': '14px',
+    ground: '#0e1418', panel: '#161e23', 'panel-2': '#1d272c', raise: '#212c32',
+    ink: '#dee7ea', 'ink-soft': '#b1c0c6', muted: '#7c8f96', faint: '#5d6e75',
+    line: '#2a363c', 'line-soft': '#222c31',
+    accent: '#45bad2', 'accent-ink': '#9fe2f0',
+    'zone-inst': '#8b9aea', 'zone-ext': '#dfa352',
+    warn: '#dfa352', danger: '#e67d6c', ok: '#4fc79e', change: '#a99ae8',
+    'on-accent': '#08161a',
+    'font-ui': "'IBM Plex Sans Variable', 'IBM Plex Sans', system-ui, sans-serif",
+    'font-display': "'IBM Plex Sans Condensed', system-ui, sans-serif",
+    'font-mono': "'IBM Plex Mono', ui-monospace, Menlo, monospace",
+    'r-sm': '3px', 'r-md': '4px', 'r-lg': '6px',
+    // apelidos legados
+    paper: '#0e1418', green: '#45bad2', 'green-ink': '#9fe2f0', blue: '#8b9aea',
+    violet: '#a99ae8', amber: '#dfa352', terracotta: '#dfa352', red: '#e67d6c',
   },
 };
 

@@ -173,7 +173,7 @@ function ModelOption({
           {m.context_window && <span>{(m.context_window / 1000).toFixed(0)}k ctx</span>}
           {zone && <span className={`pill xs zone-${zone}`}>{ZONE_LABEL[zone]}</span>}
           {reason && (
-            <span style={{ color: 'var(--red)', display: 'inline-flex', gap: 3, alignItems: 'center' }}>
+            <span style={{ color: 'var(--danger)', display: 'inline-flex', gap: 3, alignItems: 'center' }}>
               <Lock size={11} /> {reason}
             </span>
           )}
