@@ -1,7 +1,7 @@
 /**
- * AssistantsPanel — galeria e editor de personas (F1, RF-016/RF-017).
+ * PersonasPanel — galeria e editor de personas (F1, RF-016/RF-017).
  *
- * Persona = assistente restrito: instruções de sistema + teto de sigilo + recursos +
+ * Persona = interlocutor restrito: instruções de sistema + teto de sigilo + recursos +
  * quebra-gelos (spec docs/feature-f1-personas.md). "Conversar" cria conversa avulsa já
  * com a persona; em conversas de projeto a persona é escolhida no cabeçalho da thread.
  * Ordenação alfabética + busca (decisão §11.3); export/import JSON (F9 fase 1) espelha
@@ -43,7 +43,7 @@ const SECRECY_HELP: Record<SecrecyProfile, string> = {
   mixed_controlled: 'Todas as rotas, com confirmação antes de conteúdo sair da máquina.',
 };
 
-export function AssistantsPanel(): JSX.Element {
+export function PersonasPanel(): JSX.Element {
   const { personas, projects, deletePersona, importPersonas, startPersonaChat } = useApp();
   const [search, setSearch] = useState('');
   const [editor, setEditor] = useState<{ draft: SavePersonaInput; readOnly: boolean } | null>(null);
@@ -73,8 +73,8 @@ export function AssistantsPanel(): JSX.Element {
   const exportOne = (persona: Persona): void => {
     if (persona.enabled_skill_ids.length > 0 || persona.enabled_tool_ids.length > 0 || persona.knowledge_bundle_ids.length > 0) {
       window.alert(persona.knowledge_bundle_ids.length > 0
-        ? 'Este assistente depende de bases de projeto. Use “Exportar projeto” para preservar as wikis e seus vínculos.'
-        : 'Este assistente possui dependências. Use o pacote de recursos para incluir skills e ferramentas automaticamente.');
+        ? 'Esta persona depende de bases de projeto. Use “Exportar projeto” para preservar as wikis e seus vínculos.'
+        : 'Esta persona possui dependências. Use o pacote de recursos para incluir skills e ferramentas automaticamente.');
       return;
     }
     downloadJson(`${slugify(persona.name, 'persona')}.pleiades-personas.json`, serializePersonas([persona]));
@@ -85,10 +85,10 @@ export function AssistantsPanel(): JSX.Element {
     const own = personas.filter((p) => p.origin !== 'system');
     if (own.length === 0) return;
     if (own.some((p) => p.enabled_skill_ids.length > 0 || p.enabled_tool_ids.length > 0 || p.knowledge_bundle_ids.length > 0)) {
-      window.alert('Há assistentes com dependências. Use um pacote de recursos — ou “Exportar projeto” quando houver bases OKF associadas.');
+      window.alert('Há personas com dependências. Use um pacote de recursos — ou “Exportar projeto” quando houver bases OKF associadas.');
       return;
     }
-    downloadJson('assistentes.pleiades-personas.json', serializePersonas(own));
+    downloadJson('personas.pleiades-personas.json', serializePersonas(own));
   };
 
   const onImportFile = async (file: File | undefined): Promise<void> => {
@@ -114,9 +114,9 @@ export function AssistantsPanel(): JSX.Element {
         <div className="row-between">
           <div className="pv-head">
             <span className="eyebrow">{APP_EYEBROW}</span>
-            <h2>Assistentes</h2>
+            <h2>Personas</h2>
             <p>
-              Personas são assistentes restritos: instruções próprias, teto de sigilo, skills,
+              Cada persona tem instruções próprias, teto de sigilo, skills,
               ferramentas e bases de conhecimento — com trilha de auditoria.
             </p>
           </div>
@@ -155,7 +155,7 @@ export function AssistantsPanel(): JSX.Element {
             {personas.length === 0 ? (
               <>
                 Nenhuma persona ainda. Crie com <b>Nova persona</b>: dê instruções, um teto de
-                sigilo e recursos opcionais — e converse com um assistente sob medida.
+                sigilo e recursos opcionais — e converse com uma persona sob medida.
               </>
             ) : (
               'Nenhuma persona corresponde à busca.'
@@ -164,13 +164,13 @@ export function AssistantsPanel(): JSX.Element {
         ) : (
           <>
             <PersonaGroup
-              title="Assistentes do usuário"
+              title="Personas do usuário"
               hint="Criados por você — edite, duplique ou exclua livremente."
               personas={userPersonas}
               emptyText={
                 personas.some((p) => p.origin !== 'system')
-                  ? 'Nenhum assistente do usuário corresponde à busca.'
-                  : 'Você ainda não criou assistentes. Use "Nova persona" acima (ou duplique um do sistema).'
+                  ? 'Nenhuma persona do usuário corresponde à busca.'
+                  : 'Você ainda não criou personas. Use "Nova persona" acima (ou duplique um do sistema).'
               }
               renderCard={(p) => (
                 <PersonaCard
@@ -187,7 +187,7 @@ export function AssistantsPanel(): JSX.Element {
             />
             {systemPersonas.length > 0 && (
               <PersonaGroup
-                title="Assistentes do sistema"
+                title="Personas do sistema"
                 hint="Embutidos no PLEIADES: somente leitura. Duplique para criar uma versão editável."
                 personas={systemPersonas}
                 renderCard={(p) => (
@@ -224,7 +224,7 @@ export function AssistantsPanel(): JSX.Element {
   );
 }
 
-/** Seção de assistentes com título e dica; renderiza os cards ou um texto de vazio. */
+/** Seção de personas com título e dica; renderiza os cards ou um texto de vazio. */
 function PersonaGroup({
   title,
   hint,
@@ -294,13 +294,13 @@ export function SecrecyBadge({ profile }: { profile: SecrecyProfile }): JSX.Elem
 function secrecyHue(profile: SecrecyProfile): string {
   switch (profile) {
     case 'local_strict':
-      return 'var(--green)';
+      return 'var(--accent)';
     case 'institutional_internal':
-      return 'var(--blue)';
+      return 'var(--zone-inst)';
     case 'pi_subscriptions_allowed':
-      return 'var(--terracotta)';
+      return 'var(--zone-ext)';
     default:
-      return 'var(--amber)';
+      return 'var(--warn)';
   }
 }
 
@@ -519,7 +519,7 @@ function IconPicker({ icon, color, onPick }: { icon: string; color: string; onPi
                   border: 'none',
                   borderRadius: 6,
                   cursor: 'pointer',
-                  background: e === icon ? 'color-mix(in srgb, var(--green) 18%, transparent)' : 'transparent',
+                  background: e === icon ? 'color-mix(in srgb, var(--accent) 18%, transparent)' : 'transparent',
                 }}
               >
                 {e}
@@ -658,10 +658,10 @@ function PersonaEditorModal({
     <div className="scrim" onMouseDown={onClose}>
       <div className="modal" style={{ width: 'min(860px, 100%)' }} onMouseDown={(e) => e.stopPropagation()}>
         <div className="modal-head">
-          <h3>{readOnly ? 'Ver assistente do sistema' : draft.persona_id ? 'Editar persona' : 'Nova persona'}</h3>
+          <h3>{readOnly ? 'Ver persona do sistema' : draft.persona_id ? 'Editar persona' : 'Nova persona'}</h3>
           <p>
             {readOnly
-              ? 'Assistente embutido do PLEIADES: somente leitura. Para uma versão sua, feche e use "Duplicar".'
+              ? 'Persona embutida do PLEIADES: somente leitura. Para uma versão sua, feche e use "Duplicar".'
               : 'As instruções valem nos dois caminhos (chat direto e agêntico via Pi). Cada resposta registra o hash da versão usada — editar aqui não altera conversas passadas.'}
           </p>
         </div>
@@ -743,7 +743,7 @@ function PersonaEditorModal({
                 ))}
               </select>
               {defaultModelBlocked && (
-                <span style={{ fontSize: 11, color: 'var(--amber-ink)', marginTop: 4 }}>
+                <span style={{ fontSize: 11, color: 'var(--warn-ink)', marginTop: 4 }}>
                   ⚠ O modelo padrão anterior ficou acima do teto de sigilo e foi desmarcado.
                 </span>
               )}
@@ -761,7 +761,7 @@ function PersonaEditorModal({
               onChange={(e) => setSystemPrompt(e.target.value)}
               disabled={readOnly}
               placeholder={'Você é um classificador de documentos… Para cada texto recebido:\n1. …'}
-              style={{ fontFamily: 'var(--mono, monospace)', fontSize: 12.5 }}
+              style={{ fontFamily: 'var(--font-mono)', fontSize: 12.5 }}
             />
           </div>
 
@@ -913,7 +913,7 @@ function PersonaEditorModal({
               </div>
             )}
             {knowledgeLoadError && (
-              <span style={{ fontSize: 11, color: 'var(--amber-ink)', marginTop: 4 }}>
+              <span style={{ fontSize: 11, color: 'var(--warn-ink)', marginTop: 4 }}>
                 Algumas bases não puderam ser carregadas.
               </span>
             )}

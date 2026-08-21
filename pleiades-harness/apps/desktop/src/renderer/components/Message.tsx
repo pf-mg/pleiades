@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
-import { BookMarked, BookOpen, Check, Copy, FileText, Paperclip, Trash2 } from 'lucide-react';
+import { BookMarked, BookOpen, Check, ChevronRight, Copy, FileText, Paperclip, Trash2 } from 'lucide-react';
 import type { ApprovalScope, KnowledgeBundle, KnowledgePageMode, KnowledgePageProposal, KnowledgePageType } from '@pleiades/contracts';
 import { isWorkspaceKnowledgeBundle } from '@pleiades/contracts';
 import { ImageThumb } from '../imageAttachments';
 import { getClient } from '../client';
 import { useActiveSession, useApp, useEffectiveShowAgentSteps, type UiMessage } from '../store';
-import { durationBetween, fullTimestamp, messageTimestamp, personaColorVar } from '../util';
-import { Md, PathPill, WorkspaceFileActions, isReadableDoc, useEscapeToClose, type FileReferenceContext } from './common';
+import { PATH_IMPLICATION, PATH_LABEL, durationBetween, fullTimestamp, messageTimestamp, pathClass, personaColorVar } from '../util';
+import { Md, WorkspaceFileActions, isReadableDoc, useEscapeToClose, type FileReferenceContext } from './common';
 import { bundleSourceLabels } from './wikiDoc';
 import { ChartCard, DataTableCard, DiffCard, ImageCard, PermissionCard, ToolCallCard } from './artifacts';
 
@@ -192,6 +192,116 @@ function MessageTime({ m, isUser }: { m: UiMessage; isUser: boolean }): JSX.Elem
   );
 }
 
+/**
+ * Carimbo de execução — o componente-assinatura do Pleiades.
+ *
+ * A procedência de um turno era uma pílula discreta ao lado do nome, competindo por espaço
+ * com o título. Aqui ela é estrutura fixa da calha: sempre presente, sempre no mesmo lugar,
+ * em mono, com a cor da camada de custódia na régua da esquerda. Fechado mostra o que se
+ * decide de relance — onde rodou, qual modelo, quanto levou. Aberto vira a trilha de
+ * auditoria completa, que antes só existia espalhada por tooltips.
+ *
+ * Só usa campos que já vêm no `ChatMessage`: nada aqui é inventado para a tela.
+ */
+function ExecutionStamp({
+  m,
+  personaName,
+  personaTint,
+}: {
+  m: UiMessage;
+  /** Nome da persona vigente no turno, quando houver. O hash identifica a versão do prompt. */
+  personaName: string | null;
+  /** Cor da persona, para ela continuar reconhecível de relance depois de sair do cabeçalho. */
+  personaTint: string | null;
+}): JSX.Element | null {
+  const [open, setOpen] = useState(false);
+  if (!m.inference_path && !m.model) return null;
+
+  const path = m.inference_path;
+  const duration = m.completed_at ? durationBetween(m.created_at, m.completed_at) : null;
+  const steps = m.tool_call_ids.length;
+  const sources = m.bundle_sources?.length ?? 0;
+
+  return (
+    <div className={`stamp ${path ? pathClass(path) : ''}`}>
+      <button
+        className="stamp-toggle"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+        title={path ? PATH_IMPLICATION[path] : 'Detalhes da execução'}
+      >
+        <ChevronRight size={11} className="stamp-caret" aria-hidden="true" />
+        <span className="stamp-zone">{path ? PATH_LABEL[path] : 'Execução'}</span>
+      </button>
+
+      {m.model && (
+        <div className="stamp-row">
+          <span className="stamp-k">modelo</span>
+          <span className="stamp-v" title={m.model}>{m.model}</span>
+        </div>
+      )}
+      {duration && (
+        <div className="stamp-row">
+          <span className="stamp-k">duração</span>
+          <span className="stamp-v">{duration}</span>
+        </div>
+      )}
+
+      {open && (
+        <div className="stamp-more">
+          {path && (
+            <div className="stamp-row wrap">
+              <span className="stamp-k">custódia</span>
+              <span className="stamp-v">{PATH_IMPLICATION[path]}</span>
+            </div>
+          )}
+          {personaName && (
+            <div className="stamp-row wrap">
+              <span className="stamp-k">persona</span>
+              <span className="stamp-v" style={personaTint ? { color: personaTint } : undefined}>
+                {personaName}
+                {m.persona_prompt_hash && ` · sha256 ${m.persona_prompt_hash.slice(0, 12)}…`}
+              </span>
+            </div>
+          )}
+          <div className="stamp-row wrap">
+            <span className="stamp-k">início</span>
+            <span className="stamp-v">{fullTimestamp(m.created_at)}</span>
+          </div>
+          {m.completed_at && (
+            <div className="stamp-row wrap">
+              <span className="stamp-k">fim</span>
+              <span className="stamp-v">{fullTimestamp(m.completed_at)}</span>
+            </div>
+          )}
+          {steps > 0 && (
+            <div className="stamp-row">
+              <span className="stamp-k">etapas</span>
+              <span className="stamp-v">{steps}</span>
+            </div>
+          )}
+          {sources > 0 && (
+            <div className="stamp-row">
+              <span className="stamp-k">fontes</span>
+              <span className="stamp-v">{sources}</span>
+            </div>
+          )}
+          {m.startup_notice && (
+            <div className="stamp-row wrap">
+              <span className="stamp-k">cwd</span>
+              <span className="stamp-v">{m.startup_notice.cwd}</span>
+            </div>
+          )}
+          <div className="stamp-row wrap">
+            <span className="stamp-k">id</span>
+            <span className="stamp-v">{m.message_id}</span>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function Message({
   m,
   fileContext,
@@ -232,9 +342,14 @@ export function Message({
   if (m.role === 'system') {
     return (
       <div className="msg system">
-        <div className="handoff-note">
-          <div className="hn-head eyebrow">Resumo de transição</div>
-          <Md fileContext={fileContext}>{m.content}</Md>
+        <div className="msg-gutter">
+          <div className="msg-who">Sistema</div>
+        </div>
+        <div className="msg-body">
+          <div className="handoff-note">
+            <div className="hn-head eyebrow">Resumo de transição</div>
+            <Md fileContext={fileContext}>{m.content}</Md>
+          </div>
         </div>
       </div>
     );
@@ -242,35 +357,23 @@ export function Message({
 
   return (
     <div className={`msg ${isUser ? 'user' : 'assistant'}`}>
-      <div className="who">
-        <span className="av">{isUser ? 'V' : 'P'}</span>
-        {isUser ? 'Você' : 'PLEIADES'}
-        {!isUser && m.inference_path && <PathPill path={m.inference_path} xs />}
-        {!isUser && withPersona && (
-          <span
-            className="tag"
-            style={{
-              fontSize: 10,
-              borderColor: persona ? `color-mix(in srgb, ${personaColorVar(persona.color)} 45%, transparent)` : undefined,
-              background: persona ? `color-mix(in srgb, ${personaColorVar(persona.color)} 10%, transparent)` : undefined,
-            }}
-            title={
-              m.persona_prompt_hash
-                ? `Resposta gerada com persona · versão do prompt: sha256 ${m.persona_prompt_hash.slice(0, 12)}…`
-                : 'Resposta gerada com persona'
-            }
-          >
-            {persona ? `${persona.icon} ${persona.name}` : 'persona'}
-          </span>
-        )}
-        {!isUser && m.model && (
-          <span className="mono" style={{ fontSize: 10.5, color: 'var(--faint)' }}>
-            {m.model}
-          </span>
-        )}
+      {/* Calha: quem falou, quando, e — no turno do assistente — o carimbo de execução.
+          Tudo o que é METADADO vive aqui; a coluna da direita é só o que foi dito. Antes
+          esses itens dividiam uma linha com o nome e o primeiro a sumir num título longo
+          era justamente a procedência. */}
+      <div className="msg-gutter">
+        <div className="msg-who">{isUser ? 'Você' : 'PLEIADES'}</div>
         <MessageTime m={m} isUser={isUser} />
+        {!isUser && (
+          <ExecutionStamp
+            m={m}
+            personaName={withPersona ? (persona ? `${persona.icon} ${persona.name}` : 'persona') : null}
+            personaTint={persona ? personaColorVar(persona.color) : null}
+          />
+        )}
       </div>
 
+      <div className="msg-body">
       <div className="bubble">
         {waitingGoverned ? (
           <span className="progress-line">
@@ -398,9 +501,15 @@ export function Message({
         </div>
       )}
 
+      </div>
+
+      {/* Blocos largos ficam FORA da coluna do texto: atravessam a linha inteira, calha
+          inclusive. Tabela, gráfico e cartão de aprovação são a saída mais larga que o
+          produto gera — prendê-los à medida de leitura era o defeito da bolha. */}
+
       {/* agentic artifacts attached to an assistant turn */}
       {!isUser && ((showAgentSteps && m.tool_call_ids.length > 0) || m.permission_request_ids.length > 0 || m.diff_proposal_id) && (
-        <div style={{ display: 'grid', gap: 10, marginTop: 2 }}>
+        <div className="msg-wide">
           {showAgentSteps &&
             m.tool_call_ids.map((id) => {
               const tc = toolCalls[id];
@@ -429,7 +538,7 @@ export function Message({
 
       {/* F4 — artefatos de dados (tabela/gráfico): saída PRIMÁRIA, sempre visível (não sob showAgentSteps) */}
       {!isUser && m.artifact_ids.length > 0 && (
-        <div style={{ display: 'grid', gap: 10, marginTop: 8 }}>
+        <div className="msg-wide">
           {m.artifact_ids.map((id) => {
             const a = artifacts[id];
             if (!a) return null;
@@ -588,7 +697,7 @@ function SaveLearningModal({ projectId, messageId, onClose }: { projectId: strin
                   )}
                 </select>
                 {selectedBundle && isWorkspaceKnowledgeBundle(selectedBundle) && (
-                  <span style={{ fontSize: 11.5, color: 'var(--amber-ink)', marginTop: 4 }}>
+                  <span style={{ fontSize: 11.5, color: 'var(--warn-ink)', marginTop: 4 }}>
                     Esta página passa a valer para todos os projetos deste workspace, inclusive os futuros.
                   </span>
                 )}

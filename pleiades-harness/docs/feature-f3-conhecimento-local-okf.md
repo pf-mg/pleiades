@@ -121,7 +121,7 @@ o usuário perceber a base como parte viva do projeto, não como uma configuraç
 
 **Como** usuário que trabalha em uma pasta de projeto com códigos, documentos, dados ou
 análises, **quero** criar ou registrar uma wiki de conhecimento dentro dessa pasta,
-**para** que o assistente saiba onde estão os conceitos, decisões e referências que
+**para** que o PLEIADES saiba onde estão os conceitos, decisões e referências que
 devem orientar as conversas daquele projeto.
 
 **Fluxo esperado**
@@ -152,7 +152,7 @@ como `docs/wiki/`, mas não bloquear o uso de `docs/`.
 
 **Como** usuário que já tem uma pasta com PDFs, DOCX, Markdown, planilhas explicativas
 ou normativos, **quero** pedir "Gerar wiki desta pasta", **para** converter um acervo
-solto em uma estrutura consultável pelo assistente sem abandonar meus arquivos originais.
+solto em uma estrutura consultável pelo PLEIADES sem abandonar meus arquivos originais.
 
 **Caso especial importante: vault Obsidian.** Um vault Obsidian já é uma wiki pessoal em
 Markdown, com links internos, tags e organização própria. Nesse caso, o objetivo não deve
@@ -233,7 +233,7 @@ reescrever tudo manualmente.
 #### US-04 — Consultar conhecimento em uma conversa de projeto
 
 **Como** usuário fazendo uma pergunta em uma conversa de projeto, **quero** que o
-assistente consulte automaticamente a wiki ativa quando a pergunta depender do acervo,
+PLEIADES consulte automaticamente a wiki ativa quando a pergunta depender do acervo,
 **para** receber respostas fundamentadas sem precisar anexar os mesmos arquivos a cada
 turno.
 
@@ -249,7 +249,7 @@ turno.
 **Critérios de aceite**
 
 - A resposta cita arquivos da wiki por caminho relativo.
-- Se a wiki não contiver a resposta, o assistente declara a ausência em vez de inventar.
+- Se a wiki não contiver a resposta, o PLEIADES declara a ausência em vez de inventar.
 - O usuário consegue abrir cada fonte citada em um clique.
 - Os tool calls mostram o caminho de navegação usado pelo agente.
 
@@ -326,7 +326,7 @@ sempre disponível.
 para o primeiro MVP de consumo de wiki.
 
 **Como** usuário responsável por manter uma base confiável, **quero** validar a wiki,
-**para** encontrar problemas estruturais antes que o assistente use informação
+**para** encontrar problemas estruturais antes que o PLEIADES use informação
 desorganizada ou incompleta.
 
 **Fluxo esperado**
@@ -1206,10 +1206,10 @@ funcionalidade precisa ser repensada — o resto do apêndice é só engenharia.
 
 **O problema que ela resolve.** Um perito acumula material de referência ao longo dos
 anos: legislação, normas técnicas, modelos de laudo, procedimentos, jurisprudência. Hoje,
-para o assistente usar esse material numa conversa, é preciso anexar os arquivos um a um,
-a cada pergunta — e o assistente não tem como saber o que existe no acervo nem onde
+para o PLEIADES usar esse material numa conversa, é preciso anexar os arquivos um a um,
+a cada pergunta — e o PLEIADES não tem como saber o que existe no acervo nem onde
 procurar. A ideia do F3 é transformar esse acervo numa **apostila organizada que o
-assistente sabe consultar sozinho**.
+PLEIADES sabe consultar sozinho**.
 
 **O formato da apostila.** A apostila é simplesmente uma pasta de arquivos de texto no
 computador do perito, organizada segundo uma convenção simples (um padrão aberto recém-
@@ -1220,14 +1220,14 @@ uma pequena Wikipédia particular. Nada disso exige programa especial: são arqu
 comuns, legíveis por qualquer pessoa, que podem ser guardados, copiados e versionados
 como qualquer documento.
 
-**Como o assistente usa a apostila.** Aqui está a diferença em relação ao que se faz
+**Como o PLEIADES usa a apostila.** Aqui está a diferença em relação ao que se faz
 normalmente com "busca inteligente" em documentos. Em vez de picar todos os documentos em
 pedacinhos e tentar adivinhar quais pedaços são relevantes (a abordagem comum, que
 costuma misturar trechos de origens diferentes e produzir respostas confusas), o
-assistente faz o que uma pessoa faria com uma apostila bem organizada: **abre o sumário,
+PLEIADES faz o que uma pessoa faria com uma apostila bem organizada: **abre o sumário,
 vê quais capítulos interessam, abre só esses capítulos e segue as referências cruzadas
 quando precisa aprofundar**. Ele lê de verdade os textos que consulta, e só os que
-consulta. O aplicativo já tem tudo o que o assistente precisa para fazer isso — a
+consulta. O aplicativo já tem tudo o que o PLEIADES precisa para fazer isso — a
 capacidade de abrir e ler arquivos da pasta do projeto já existe e funciona hoje; o que o
 F3 acrescenta é ensiná-lo *quando* e *como* consultar a apostila.
 
@@ -1238,16 +1238,16 @@ F3 acrescenta é ensiná-lo *quando* e *como* consultar a apostila.
    aponta a pasta da apostila e dá um nome ("Legislação Ambiental", por exemplo). O
    aplicativo confere se a pasta tem o sumário na raiz e passa a exibi-la como um
    cartão nessa aba.
-2. **Conversar normalmente.** Daí em diante, nas conversas daquele projeto, o assistente
+2. **Conversar normalmente.** Daí em diante, nas conversas daquele projeto, o PLEIADES
    sabe que a apostila existe e recebe uma orientação fixa: "para perguntas sobre esse
    conteúdo, comece pelo sumário, siga os links, leia só o necessário, cite os arquivos
    que usar — e se a resposta não estiver lá, diga que não está". O perito não precisa
    anexar nada nem fazer nada de diferente: só perguntar.
-3. **Ver a consulta acontecendo.** Enquanto o assistente trabalha, o perito vê na
+3. **Ver a consulta acontecendo.** Enquanto o PLEIADES trabalha, o perito vê na
    conversa os passos dele — "abrindo o sumário", "lendo o arquivo tal" — do mesmo jeito
    que já vê os passos de outras tarefas do aplicativo. Não é caixa-preta.
 4. **Conferir as fontes.** Ao final da resposta aparece um bloco **"📚 Fontes"** listando
-   exatamente os arquivos da apostila que o assistente leu para responder, com link
+   exatamente os arquivos da apostila que o PLEIADES leu para responder, com link
    clicável para abrir cada um. Para trabalho pericial isso é essencial: a resposta vem
    com rastro verificável, e o perito confere a fonte em um clique.
 5. **(Mais adiante) Verificar a saúde da apostila.** Um botão "Validar" avisa sobre
@@ -1256,7 +1256,7 @@ F3 acrescenta é ensiná-lo *quando* e *como* consultar a apostila.
    organização — não de conteúdo.
 6. **(Mais adiante ainda, o recurso mais valioso) Gerar a apostila automaticamente.**
    O perito aponta uma pasta cheia de PDFs e documentos acumulados e pede "gerar wiki
-   desta pasta". O assistente lê documento por documento e monta um **rascunho** de
+   desta pasta". O PLEIADES lê documento por documento e monta um **rascunho** de
    apostila: um arquivo-resumo por assunto, sumários, links cruzados, cada resumo
    apontando para o documento original. O perito revisa o rascunho antes de adotá-lo —
    nada vira referência oficial sem passar pelos olhos dele. Depois, quando chegarem
@@ -1273,12 +1273,12 @@ F3 acrescenta é ensiná-lo *quando* e *como* consultar a apostila.
   conteúdo do acervo precisa sair do computador.
 - Se o projeto usa um modelo remoto, o aplicativo **avisa antes** que trechos da apostila
   podem ser enviados ao provedor externo, como já faz com os demais conteúdos.
-- O assistente só enxerga o que foi cadastrado; toda consulta fica registrada e visível.
-- Se a resposta não está na apostila, o assistente deve **dizer isso** em vez de
+- O PLEIADES só enxerga o que foi cadastrado; toda consulta fica registrada e visível.
+- Se a resposta não está na apostila, o PLEIADES deve **dizer isso** em vez de
   inventar — e o teste de aceitação da funcionalidade cobra exatamente esse
   comportamento.
 
-**Em uma frase:** o F3 dá ao perito uma estante de apostilas organizadas que o assistente
+**Em uma frase:** o F3 dá ao perito uma estante de apostilas organizadas que o PLEIADES
 consulta como um estagiário meticuloso — abrindo o sumário, lendo só o que interessa e
 mostrando de onde tirou cada afirmação.
 

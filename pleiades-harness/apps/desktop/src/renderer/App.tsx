@@ -7,7 +7,7 @@ import { NodePanel, SkillsPanel } from './components/Panels';
 import { SettingsPanel } from './components/SettingsPanel';
 import { PromptsPanel } from './components/PromptsPanel';
 import { RoutinesPanel } from './components/RoutinesPanel';
-import { AssistantsPanel } from './components/AssistantsPanel';
+import { PersonasPanel } from './components/PersonasPanel';
 import { Toast } from './components/common';
 import { WikiReader } from './components/WikiReader';
 import { useApp } from './store';
@@ -38,7 +38,7 @@ export function App(): JSX.Element {
           borda por FORA da coluna, que tem overflow:hidden e a barra de rolagem da lista. */}
       {view === 'conversa' && <SidebarResizer />}
       {view === 'conversa' && <Conversation />}
-      {view === 'assistentes' && <AssistantsPanel />}
+      {view === 'personas' && <PersonasPanel />}
       {view === 'prompts' && <PromptsPanel />}
       {view === 'rotinas' && <RoutinesPanel />}
       {view === 'nodo' && <NodePanel />}

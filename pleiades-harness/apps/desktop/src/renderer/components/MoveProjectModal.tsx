@@ -145,7 +145,7 @@ export function MoveProjectModal({ project, onClose }: { project: Project; onClo
               )}
 
               {check && check.blockers.length > 0 && (
-                <div className="card" style={{ marginBottom: 14, borderColor: 'var(--danger, #b3261e)' }}>
+                <div className="card" style={{ marginBottom: 14, borderColor: 'var(--danger)' }}>
                   <span className="eyebrow" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                     <AlertTriangle size={13} /> Não dá para mover assim
                   </span>
@@ -159,7 +159,7 @@ export function MoveProjectModal({ project, onClose }: { project: Project; onClo
 
               {check && check.warnings.length > 0 && (
                 <div className="card" style={{ display: 'flex', gap: 10, alignItems: 'flex-start', marginBottom: 14 }}>
-                  <AlertTriangle size={17} style={{ color: 'var(--warn, #a15c00)', flexShrink: 0, marginTop: 2 }} />
+                  <AlertTriangle size={17} style={{ color: 'var(--warn)', flexShrink: 0, marginTop: 2 }} />
                   <ul style={{ margin: 0, paddingLeft: 16, fontSize: 12 }}>
                     {check.warnings.map((w) => (
                       <li key={w}>{w}</li>
@@ -168,7 +168,7 @@ export function MoveProjectModal({ project, onClose }: { project: Project; onClo
                 </div>
               )}
 
-              {error && <p style={{ color: 'var(--danger, #b3261e)', fontSize: 12, margin: 0 }}>{error}</p>}
+              {error && <p style={{ color: 'var(--danger)', fontSize: 12, margin: 0 }}>{error}</p>}
             </>
           )}
         </div>
@@ -192,7 +192,7 @@ function MoveSummary({ result }: { result: ProjectMoveResult }): JSX.Element {
   return (
     <div className="stack" style={{ gap: 10 }}>
       <div className="card" style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
-        <CheckCircle2 size={18} style={{ color: 'var(--ok, #2e7d32)', flexShrink: 0, marginTop: 2 }} />
+        <CheckCircle2 size={18} style={{ color: 'var(--ok)', flexShrink: 0, marginTop: 2 }} />
         <div style={{ fontSize: 13 }}>
           <b>"{result.project.name}" agora está em:</b>
           <p className="mono" style={{ margin: '4px 0 0', fontSize: 12, wordBreak: 'break-all' }}>
@@ -209,7 +209,7 @@ function MoveSummary({ result }: { result: ProjectMoveResult }): JSX.Element {
       </div>
       {result.warnings.length > 0 && (
         <div className="card" style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
-          <AlertTriangle size={17} style={{ color: 'var(--warn, #a15c00)', flexShrink: 0, marginTop: 2 }} />
+          <AlertTriangle size={17} style={{ color: 'var(--warn)', flexShrink: 0, marginTop: 2 }} />
           <ul style={{ margin: 0, paddingLeft: 16, fontSize: 12 }}>
             {result.warnings.map((w) => (
               <li key={w}>{w}</li>

@@ -509,7 +509,7 @@ export function Composer(): JSX.Element {
                     onClick={() => chooseTemplate(t)}
                   >
                     <span className="ac-row">
-                      <BookOpen size={15} color="var(--blue)" />
+                      <BookOpen size={15} color="var(--zone-inst)" />
                       <span className="acn">{t.title}</span>
                     </span>
                     <span className="acp">{t.area || t.description}</span>
@@ -536,7 +536,7 @@ export function Composer(): JSX.Element {
                     onClick={() => choose(f)}
                   >
                     <span className="ac-row">
-                      <FileText size={15} color="var(--blue)" />
+                      <FileText size={15} color="var(--zone-inst)" />
                       <span className="acn">{f.name}</span>
                     </span>
                     <span className="acp">{f.relative_path}</span>

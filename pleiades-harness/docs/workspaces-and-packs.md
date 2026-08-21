@@ -8,7 +8,7 @@
 (`packages/contracts`, `packages/project-store`, `apps/desktop`). Foram corrigidos: a colisão
 do termo `workspace` com dois usos já existentes (§1.1), a contradição entre registry único e
 versões divergentes (§5/§11), o conflito entre isolamento de credenciais e o critério de
-migração (§2.1/§33), a semântica de `active_assistant` (§16), a definição de workspace vazio
+migração (§2.1/§33), a semântica de `active_persona` (§16), a definição de workspace vazio
 (§29), o arquivamento (§30), o formato da API (§31) e a camada onde o isolamento é aplicado
 (§34). Foi acrescentado o faseamento (§36), que separa o que é barato do que é subsistema novo.
 
@@ -91,7 +91,7 @@ Workspace não deve ser apenas um filtro visual.
 
 A troca de Workspace altera efetivamente:
 
-- assistentes;
+- personas;
 - prompts;
 - skills;
 - tools;
@@ -422,9 +422,9 @@ secrets:
 
 # 7. Conteúdo de um Pack
 
-## 7.1 Assistants
+## 7.1 Personas
 
-Assistentes especializados.
+Personas especializadas.
 
 Exemplo:
 
@@ -435,7 +435,7 @@ Data Analyst
 Document Analyst
 ```
 
-Um Pack pode disponibilizar assistentes, mas não deve substituir automaticamente o assistente ativo de um Workspace existente.
+Um Pack pode disponibilizar personas, mas não deve substituir automaticamente a persona ativa de um Workspace existente.
 
 ---
 
@@ -754,9 +754,9 @@ IDs iguais com versões incompatíveis geram conflito explícito.
 
 ---
 
-## Assistants
+## Personas
 
-O Workspace escolhe explicitamente seu assistente ativo.
+O Workspace escolhe explicitamente sua persona ativa.
 
 Um Pack pode sugerir um default somente durante a criação do Workspace.
 
@@ -798,7 +798,7 @@ description: Investigação de crimes cibernéticos
 
 builtin: false
 
-active_assistant:
+active_persona:
   id: org.pleiades.cyber/cyber-investigator
 
 packs:
@@ -814,20 +814,20 @@ created_at: ...
 updated_at: ...
 ```
 
-## 16.1 Semântica de `active_assistant`
+## 16.1 Semântica de `active_persona`
 
-`active_assistant` é **sugestão inicial, não restrição**.
+`active_persona` é **sugestão inicial, não restrição**.
 
 Hoje a persona é escolhida por conversa e travada após a primeira mensagem
-(`Session.persona_id`); projetos não têm persona padrão. `active_assistant` do Workspace
+(`Session.persona_id`); projetos não têm persona padrão. `active_persona` do Workspace
 preenche o seletor ao criar uma conversa nova e nada mais — o usuário continua podendo
 escolher outra persona entre as disponíveis no Workspace.
 
 O que **é** restrição já existe e continua valendo: `Persona.secrecy_ceiling` (a persona nunca
 roda em rota mais permissiva que o teto declarado) e a política efetiva do §15.
 
-Um Pack pode sugerir um assistente default **apenas durante a criação do Workspace** (§15).
-Habilitar um Pack num Workspace existente nunca troca o `active_assistant` (§7.1).
+Uma Pack pode sugerir uma persona default **apenas durante a criação do Workspace** (§15).
+Habilitar um Pack num Workspace existente nunca troca a `active_persona` (§7.1).
 
 ## 16.2 Estado de `builtin`
 
@@ -1356,7 +1356,7 @@ Duplicar copia:
 
 ```text
 Packs habilitados e suas versões
-Assistente ativo
+Persona ativa
 Settings e políticas do Workspace
 Recursos locais (prompts, personas, skills e tools locais)
 Vínculos de secret (as referências, nunca os valores — §7.7)

@@ -41,7 +41,7 @@ a ferramenta não é oferecida ao modelo e o card mostra "requer configuração"
 
 ## Exemplo de uso
 
-Pergunte ao assistente:
+Pergunte ao PLEIADES:
 
 > Envie um e-mail para fulano@example.com com o assunto "Relatório semanal"
 > resumindo os pontos que discutimos acima.

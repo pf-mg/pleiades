@@ -13,7 +13,7 @@ audiencia: "autor-de-recursos, usuario"
 > **Ficha de escopo.** Página proposta, ainda não escrita. Este bloco define o que ela
 > deve conter e desaparece quando o texto final for redigido.
 
-**Pergunta do leitor:** *Já uso esta ferramenta no terminal. Dá para o assistente usá-la também?*
+**Pergunta do leitor:** *Já uso esta ferramenta no terminal. Dá para o PLEIADES usá-la também?*
 
 ## O que esta página deve conter
 

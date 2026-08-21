@@ -114,11 +114,11 @@ export function TemplateLinkModal({
 
           <div className="form-field">
             <label>URL</label>
-            <textarea readOnly rows={2} value={url} style={{ fontFamily: 'var(--mono, monospace)', fontSize: 12 }} />
+            <textarea readOnly rows={2} value={url} style={{ fontFamily: 'var(--font-mono)', fontSize: 12 }} />
           </div>
           <div className="form-field">
             <label>Para colar em HTML</label>
-            <textarea readOnly rows={2} value={snippet} style={{ fontFamily: 'var(--mono, monospace)', fontSize: 12 }} />
+            <textarea readOnly rows={2} value={snippet} style={{ fontFamily: 'var(--font-mono)', fontSize: 12 }} />
           </div>
         </div>
         <div className="modal-foot">

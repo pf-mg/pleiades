@@ -118,7 +118,7 @@ export function EditProjectModal({
           <div className="form-field" ref={knowledgeRef}>
             <label>Conhecimento (wikis)</label>
             <p style={{ color: 'var(--faint)', fontSize: 12, margin: '2px 0 6px' }}>
-              Pastas Markdown que o assistente consulta nas conversas deste projeto. Registrar e remover
+              Pastas Markdown que o PLEIADES consulta nas conversas deste projeto. Registrar e remover
               aplicam na hora, independentemente do botão Salvar.
             </p>
             <KnowledgeSection owner={{ kind: 'project', project }} />

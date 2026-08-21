@@ -257,7 +257,7 @@ function GovItem({ m }: { m: ModelEndpoint }): JSX.Element {
           <span className="mono">{m.runtime}</span>
           {m.size_label && <span>{m.size_label}</span>}
           {m.context_window && <span>{(m.context_window / 1000).toFixed(0)}k ctx</span>}
-          {m.blocked_reason && <span style={{ color: 'var(--red)' }}>{m.blocked_reason}</span>}
+          {m.blocked_reason && <span style={{ color: 'var(--danger)' }}>{m.blocked_reason}</span>}
         </div>
       </div>
       <div className="dual">
@@ -350,7 +350,7 @@ function ServicesTab(): JSX.Element {
         </div>
       ))}
       <div className="card" style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-        <KeyRound size={18} color="var(--green)" />
+        <KeyRound size={18} color="var(--accent)" />
         <div style={{ fontSize: 12.5, color: 'var(--ink-soft)' }}>
           <b>node_id</b> <span className="mono">{status.node.node_id}</span> — inferência usa Application
           API Key (<span className="mono">node_console</span>); Node Token nunca autoriza chat.
@@ -377,7 +377,7 @@ const SKILLS_TAB_DESC: Record<SkillsTab, string> = {
   ferramentas:
     'Ferramentas com manifesto tool.json (function calling gerenciado pelo harness), isoladas em ~/.pleiades/pi-home/agent/tools. Quem executa é o harness, com permissões, logs e validações.',
   pacotes:
-    'Um pacote de recursos leva um conjunto coerente — assistente, prompts, skills, ferramentas e as wikis do ambiente — de uma máquina para outra em um único arquivo. Nada aqui altera as skills e ferramentas já instaladas até você concluir uma importação.',
+    'Um pacote de recursos leva um conjunto coerente — persona, prompts, skills, ferramentas e as wikis do ambiente — de uma máquina para outra em um único arquivo. Nada aqui altera as skills e ferramentas já instaladas até você concluir uma importação.',
   workspaces: WORKSPACES_TAB_DESC,
 };
 
@@ -509,7 +509,7 @@ function BundleTab({ onExport, onImport }: { onExport: () => void; onImport: () 
               Exportar pacote
             </h3>
             <p style={{ margin: 0, color: 'var(--muted)', fontSize: 13, maxWidth: '60ch' }}>
-              Escolha o assistente, os prompts, as skills, as ferramentas e as wikis do ambiente que
+              Escolha a persona, os prompts, as skills, as ferramentas e as wikis do ambiente que
               devem viajar juntos e gere um único arquivo. Nada é removido daqui.
             </p>
           </div>
@@ -550,7 +550,7 @@ function ToolPermissionTags({ tool }: { tool: ToolPackage }): JSX.Element {
   return (
     <>
       {permissions.filesystem === 'workspace_write' ? (
-        <span className="tag" style={{ color: 'var(--amber-ink)' }}>
+        <span className="tag" style={{ color: 'var(--warn-ink)' }}>
           <ShieldAlert size={12} /> escrita no workspace
         </span>
       ) : (
@@ -559,7 +559,7 @@ function ToolPermissionTags({ tool }: { tool: ToolPackage }): JSX.Element {
         </span>
       )}
       {permissions.network && (
-        <span className="tag" style={{ color: 'var(--amber-ink)' }}>
+        <span className="tag" style={{ color: 'var(--warn-ink)' }}>
           <ShieldAlert size={12} /> rede
         </span>
       )}
@@ -592,13 +592,13 @@ function ToolRequirementsStatus({ toolId }: { toolId: string }): JSX.Element {
   }
   if (result.ok) {
     return (
-      <span style={{ fontSize: 11.5, color: 'var(--green-ink)', display: 'inline-flex', gap: 4, alignItems: 'center' }}>
+      <span style={{ fontSize: 11.5, color: 'var(--accent-ink)', display: 'inline-flex', gap: 4, alignItems: 'center' }}>
         <CircleCheck size={12} /> requisitos ok
       </span>
     );
   }
   return (
-    <span style={{ fontSize: 11.5, color: 'var(--amber-ink)', display: 'grid', gap: 2 }}>
+    <span style={{ fontSize: 11.5, color: 'var(--warn-ink)', display: 'grid', gap: 2 }}>
       {result.issues.map((issue) => (
         <span key={issue}>{issue}</span>
       ))}
@@ -679,12 +679,12 @@ function ToolConfigSection({ tool }: { tool: ToolPackage }): JSX.Element | null 
           <ChevronRight size={12} style={{ transform: open ? 'rotate(90deg)' : 'none', transition: 'transform .2s' }} />
         </button>
         {status.missing.length > 0 && (
-          <span className="tag" style={{ color: 'var(--amber-ink)' }}>
+          <span className="tag" style={{ color: 'var(--warn-ink)' }}>
             <ShieldAlert size={12} /> requer configuração: {status.missing.join(', ')}
           </span>
         )}
         {status.missing.length === 0 && (
-          <span style={{ fontSize: 11.5, color: 'var(--green-ink)', display: 'inline-flex', gap: 4, alignItems: 'center' }}>
+          <span style={{ fontSize: 11.5, color: 'var(--accent-ink)', display: 'inline-flex', gap: 4, alignItems: 'center' }}>
             <CircleCheck size={12} /> configurada
           </span>
         )}
@@ -803,7 +803,7 @@ function ToolCard({ tool }: { tool: ToolPackage }): JSX.Element {
         )}
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 6, flexWrap: 'wrap' }}>
           <ToolPermissionTags tool={tool} />
-          <span className="tag" style={{ color: 'var(--amber-ink)' }}>
+          <span className="tag" style={{ color: 'var(--warn-ink)' }}>
             <ShieldAlert size={12} /> {tool.signature_status === 'unsigned' ? 'sem assinatura' : tool.signature_status}
           </span>
           <span className="mono" style={{ fontSize: 11, color: 'var(--faint)' }}>
@@ -871,7 +871,7 @@ function ManifestScanWarning({
   verb?: string;
 }): JSX.Element {
   return (
-    <div className="install-error" style={{ borderColor: 'var(--amber, #d97706)' }}>
+    <div className="install-error" style={{ borderColor: 'var(--warn)' }}>
       <ShieldAlert size={14} style={{ flexShrink: 0, marginTop: 1 }} />
       <span>
         {verb}, mas o manifesto tem sinais de <b>prompt injection</b> (risco {scan.risk}).
@@ -1077,7 +1077,7 @@ function SkillCard({ sk }: { sk: SkillPackage }): JSX.Element {
     const ok = window.confirm(
       `Atualizar "${sk.name}" (versão ${sk.version}) reinstalando ${origem}:\n\n${sk.source.location}\n\n` +
         'A pasta instalada será substituída — edições feitas nela se perdem. ' +
-        `O estado (${sk.enabled ? 'habilitada' : 'desabilitada'}) e os vínculos com assistentes e ` +
+        `O estado (${sk.enabled ? 'habilitada' : 'desabilitada'}) e os vínculos com personas e ` +
         'conversas são mantidos.',
     );
     if (!ok) return;
@@ -1131,11 +1131,11 @@ function SkillCard({ sk }: { sk: SkillPackage }): JSX.Element {
           )}
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 6, flexWrap: 'wrap' }}>
             {sk.signature_status === 'valid' ? (
-              <span className="tag" style={{ color: 'var(--green-ink)' }}>
+              <span className="tag" style={{ color: 'var(--accent-ink)' }}>
                 <ShieldCheck size={12} /> assinado
               </span>
             ) : (
-              <span className="tag" style={{ color: 'var(--amber-ink)' }}>
+              <span className="tag" style={{ color: 'var(--warn-ink)' }}>
                 <ShieldAlert size={12} /> {sk.signature_status === 'unsigned' ? 'sem assinatura' : 'origem desconhecida'}
               </span>
             )}
@@ -1218,7 +1218,7 @@ function SkillCard({ sk }: { sk: SkillPackage }): JSX.Element {
           style={
             status.tone === 'error'
               ? undefined
-              : { marginTop: 10, fontSize: 12.5, color: 'var(--green-ink)' }
+              : { marginTop: 10, fontSize: 12.5, color: 'var(--accent-ink)' }
           }
         >
           {status.tone === 'error' && <ShieldAlert size={14} style={{ flexShrink: 0, marginTop: 1 }} />}
@@ -1371,7 +1371,7 @@ function ImportSkillsForm({ onClose }: { onClose: () => void }): JSX.Element {
         Skills globais da máquina (não usadas pelo Pi embarcado até serem importadas). Importar copia a
         pasta para o diretório isolado do Pi.
       </p>
-      {error && <div className="card" style={{ color: 'var(--danger, #c00)', fontSize: 12 }}>{error}</div>}
+      {error && <div className="card" style={{ color: 'var(--danger)', fontSize: 12 }}>{error}</div>}
       {items === null && <div style={{ color: 'var(--faint)', fontSize: 12 }}>Procurando…</div>}
       {items !== null && items.length === 0 && (
         <div style={{ color: 'var(--faint)', fontSize: 12 }}>

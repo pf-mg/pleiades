@@ -1,7 +1,7 @@
 ---
 type: "How-to Guide"
 title: "Registrar uma wiki de projeto"
-description: "Como registrar uma pasta Markdown como base de conhecimento consultável pelo assistente nas conversas do projeto."
+description: "Como registrar uma pasta Markdown como base de conhecimento consultável pelo PLEIADES nas conversas do projeto."
 tags: ["how-to", "okf", "wiki", "conhecimento"]
 timestamp: "2026-08-03T00:00:00-03:00"
 diataxis: "how-to"
@@ -13,7 +13,7 @@ audiencia: "usuario"
 > **Ficha de escopo.** Página proposta, ainda não escrita. Este bloco define o que ela
 > deve conter e desaparece quando o texto final for redigido.
 
-**Pergunta do leitor:** *Tenho uma pasta de documentos organizados. Como faço o assistente consultá-la sozinho?*
+**Pergunta do leitor:** *Tenho uma pasta de documentos organizados. Como faço o PLEIADES consultá-la sozinho?*
 
 ## O que esta página deve conter
 

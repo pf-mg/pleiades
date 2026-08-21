@@ -738,7 +738,7 @@ function ResourceStatusChip({
         display: 'inline-flex',
         gap: 4,
         alignItems: 'center',
-        borderColor: status.issues.length > 0 ? 'var(--amber)' : undefined,
+        borderColor: status.issues.length > 0 ? 'var(--warn)' : undefined,
       }}
       title={title}
     >
@@ -750,7 +750,7 @@ function ResourceStatusChip({
 
 /**
  * Chip da persona no cabeçalho da thread (F1 §6.0). Em conversa vazia é um seletor
- * ("Sem assistente ▾" → picker); após a primeira mensagem a persona trava e o chip
+ * ("Sem persona ▾" → picker); após a primeira mensagem a persona trava e o chip
  * vira apenas informativo — trocar não é possível (governança/auditoria estáveis).
  */
 function PersonaHeaderChip({
@@ -847,7 +847,7 @@ function PersonaHeaderChip({
           </>
         ) : (
           <>
-            <Bot size={11} /> Sem assistente
+            <Bot size={11} /> Sem persona
           </>
         )}
         <ChevronDown size={11} />
@@ -856,7 +856,7 @@ function PersonaHeaderChip({
         <div className="popover" style={{ width: 320 }}>
           <button className="model-opt" data-active={!persona} onClick={() => void choose(null)}>
             <span className="mo-name">
-              <b>Sem assistente</b>
+              <b>Sem persona</b>
               <span className="mo-sub">conversa padrão, sem instruções extras</span>
             </span>
           </button>

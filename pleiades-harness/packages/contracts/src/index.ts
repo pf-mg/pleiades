@@ -1378,7 +1378,7 @@ export interface WorkspaceFileContent {
 }
 
 /* ────────────────────────────────────────────────────────────────────────────
- * Personas — assistentes restritos (F1, RF-016/RF-017)
+ * Personas — interlocutores restritos (F1, RF-016/RF-017)
  * Spec: docs/feature-f1-personas.md
  * ──────────────────────────────────────────────────────────────────────────── */
 
@@ -2346,7 +2346,7 @@ export interface ResourceBundleImportResult {
 
 /** Rótulo curto por tipo, para a UI de seleção e de preview. */
 export const RESOURCE_BUNDLE_TYPE_LABEL: Record<ResourceBundleItemType, string> = {
-  persona: 'Assistente',
+  persona: 'Persona',
   prompt_template: 'Prompt',
   skill_package: 'Skill',
   tool_package: 'Ferramenta',
@@ -2579,7 +2579,7 @@ export interface ResourceBundleDependencyResolution {
  * referenciar: as **do ambiente** entram no pacote junto, como qualquer outra dependência; as
  * **de projeto** continuam bloqueando o export, porque só o pacote de projeto preserva os
  * vínculos com o caso. Sem essa lista, toda wiki referenciada seria lida como de projeto e um
- * assistente perfeitamente exportável seria recusado.
+ * persona perfeitamente exportável seria recusada.
  */
 export function resolveResourceBundleDependencies(
   selection: ResourceBundleSelection,
@@ -4001,7 +4001,7 @@ export interface PleiadesClient {
    */
   summarizeAndContinue(sessionId: string): Promise<{ from: Session; to: Session }>;
 
-  /** Personas — assistentes restritos (F1). Exportação é client-side via serializePersonas. */
+  /** Personas — interlocutores restritos (F1). Exportação é client-side via serializePersonas. */
   listPersonas(): Promise<Persona[]>;
   /** Cria (sem persona_id) ou atualiza (com persona_id) uma persona. */
   savePersona(input: SavePersonaInput): Promise<Persona>;

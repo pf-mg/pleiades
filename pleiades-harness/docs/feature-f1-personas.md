@@ -1,4 +1,4 @@
-# F1 — Personas (assistentes restritos)
+# F1 — Personas (interlocutores restritos)
 
 **Status:** Fases 1–3 implementadas (verificado em auditoria de código, 2026-07-25;
 recursos de persona ampliados em 2026-08-08):
@@ -23,7 +23,7 @@ Fase 1). Sem fase obrigatória pendente.
 - **Diferencial:** CustomGPT/Gems/Projects fazem isso **fora** do perímetro institucional.
   O harness faria **dentro**: persona local, offline quando preciso, com teto de sigilo e
   trilha de auditoria. Nenhuma ferramenta de mercado oferece essa combinação.
-- Hoje o harness tem sessões e projetos, mas nenhum conceito de "assistente configurado";
+- Hoje o harness tem sessões e projetos, mas nenhum conceito de "interlocutor configurado";
   cada conversa parte do zero.
 
 ## 2. Escopo
@@ -31,7 +31,7 @@ Fase 1). Sem fase obrigatória pendente.
 ### Objetivos
 1. Entidade `Persona` com instruções de sistema, modelo padrão, **teto de sigilo**,
    skills/ferramentas habilitadas e perguntas quebra-gelo.
-2. Galeria de personas (nova view "Assistentes") + criação/edição/duplicação.
+2. Galeria de personas (nova view "Personas") + criação/edição/duplicação.
 3. Conversa com persona: chip visível no cabeçalho e em cada resposta; instruções
    aplicadas nos dois caminhos (chat simples via Ollama e agêntico via Pi).
 4. Governança: política efetiva = **a mais restritiva** entre teto da persona, perfil do
@@ -151,7 +151,7 @@ Persistência: seção `personas` em `~/.pleiades/store.json`.
    de conversa vazia com os quebra-gelos visíveis.
 2. **Seletor no cabeçalho da thread vazia:** o `+` da Sidebar segue criando conversa
    sem persona (avulsa ou de projeto). Enquanto a conversa está vazia, o cabeçalho
-   mostra um chip "Sem assistente ▾" com picker de personas. **Após a primeira mensagem
+   mostra um chip "Sem persona ▾" com picker de personas. **Após a primeira mensagem
    enviada, a persona trava** — uma conversa tem no máximo uma persona, do início ao
    fim (política efetiva estável; o hash por mensagem cobre edições da persona entre
    turnos, não trocas de persona).
@@ -164,7 +164,7 @@ caso com menos UI; promover se houver demanda).
 
 ### 6.1 Telas
 
-1. **Nova view "Assistentes" no Rail:** galeria de cards (ícone, nome, descrição, teto de
+1. **Nova view "Personas" no Rail:** galeria de cards (ícone, nome, descrição, teto de
    sigilo como selo colorido — mesma linguagem visual dos caminhos de inferência),
    botão "Conversar" em cada card.
 2. **Editor de persona:** campos básicos + editor markdown do `system_prompt` (com
@@ -212,7 +212,7 @@ caso com menos UI; promover se houver demanda).
 **Primeira entrega = Fases 1+2+3** (decisão §11.4): a governança é o diferencial da
 feature — persona sem teto de sigilo aplicado seria só um CustomGPT local.
 
-1. **Fase 1 — núcleo:** contrato + store + view Assistentes + editor + chat simples com
+1. **Fase 1 — núcleo:** contrato + store + view Personas + editor + chat simples com
    system prompt (Ollama). Persona funcional para conversa não agêntica.
 2. **Fase 2 — Pi:** `--append-system-prompt` + `--skill` no `piArgs()` + hash por mensagem.
 3. **Fase 3 — governança fina:** teto de sigilo aplicado no ModelSelector (interseção,

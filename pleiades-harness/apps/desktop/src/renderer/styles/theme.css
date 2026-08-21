@@ -1,27 +1,54 @@
 /* ============================================================================
    PLEIADES Harness — design tokens & base.
-   Identity: warm "paper" ground, forest-green primary, editorial serif display.
-   Evolved from pleiades-chatbot-v2.html so the desktop app keeps brand continuity.
-   Four inference paths each carry a distinct hue (local=green, server=blue,
-   openai-compat=blue, pi=terracotta); red is reserved for blocked/danger.
+
+   Identidade: "Observatório". Grafite azulado de céu noturno, acento
+   petróleo-estelar, família IBM Plex inteira, campo de pontos no lugar da grade.
+   Escuro é o tema de referência; o claro é "papel de plotagem" — cinza-azulado
+   frio, deliberadamente nunca creme.
+
+   Por que mudou: o app nasceu do mesmo template do GearCase e compartilhava com
+   ele papel creme, verde-floresta, Fraunces e cantos de 10-14px. Aqui a marca
+   volta para o que já estava no ícone (build/icon.svg é um asterismo) e para o
+   que o produto de fato faz: observar um aglomerado de nodos sob governança.
+
+   Cor por CAMADA DE GOVERNANÇA, não por tecnologia — o usuário decide pela
+   pergunta "o dado sai daqui?", não pelo mecanismo que implementa a rota:
+
+     --accent / --zone-machine  petróleo  interno, nada sai da máquina
+     --zone-inst                índigo    institucional, fica na instituição
+     --zone-ext                 âmbar     externo, sai da instituição
+     --danger                   vermelho  bloqueado / destrutivo
+
+   --warn compartilha a matiz de --zone-ext de propósito: no Pleiades o âmbar
+   sempre significa "atenção, algo sai do controle habitual". São dois tokens
+   porque são dois significados, e podem divergir depois sem caçar usos.
    ============================================================================ */
 
 :root {
-  --font-display: 'Fraunces Variable', Fraunces, Georgia, 'Times New Roman', serif;
-  --font-ui: 'Hanken Grotesk Variable', 'Hanken Grotesk', 'Avenir Next', system-ui, sans-serif;
-  --font-mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
+  /* ── tipografia ────────────────────────────────────────────────────────── */
+  /* Uma superfamília só, nas três larguras. Plex é tipografia de infraestrutura
+     e tem cobertura completa de pt-BR; usar Condensed/Sans/Mono da mesma família
+     é em si o gesto de identidade — o oposto do trio serifa+grotesca+mono. */
+  --font-display: 'IBM Plex Sans Condensed', 'IBM Plex Sans Variable', system-ui, sans-serif;
+  --font-ui: 'IBM Plex Sans Variable', 'IBM Plex Sans', system-ui, -apple-system, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
 
-  /* radii / motion */
-  --r-xs: 5px;
-  --r-sm: 7px;
-  --r-md: 10px;
-  --r-lg: 14px;
+  /* ── raios ─────────────────────────────────────────────────────────────── */
+  /* Instrumento, não produto de consumo: quase reto. --r-pill sobrevive só para
+     o que é de fato pílula (interruptor, contador do rail); rótulo usa --r-tag. */
+  --r-xs: 2px;
+  --r-sm: 3px;
+  --r-md: 4px;
+  --r-lg: 6px;
+  --r-tag: 3px;
   --r-pill: 999px;
-  --ease: cubic-bezier(0.22, 1, 0.36, 1); /* ease-out-quart-ish */
-  --ease-soft: cubic-bezier(0.4, 0, 0.2, 1);
-  --dur: 0.2s;
 
-  /* fluid spacing */
+  /* ── movimento ─────────────────────────────────────────────────────────── */
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-soft: cubic-bezier(0.4, 0, 0.2, 1);
+  --dur: 0.16s;
+
+  /* ── espaçamento ───────────────────────────────────────────────────────── */
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -30,93 +57,116 @@
   --space-6: clamp(28px, 3.4vw, 46px);
 }
 
-/* ── Light (default) ─────────────────────────────────────────────────────── */
+/* ── Claro ("papel de plotagem") ──────────────────────────────────────────── */
 :root,
 [data-theme='light'] {
   color-scheme: light;
 
-  --paper: #f3efe4;
-  --panel: #fbf9f2;
-  --panel-2: #f6f2e7;
-  --panel-3: #ece5d4;
-  --raise: #fffdf7;
+  --ground: #e8ecee;
+  --panel: #f5f8f9;
+  --panel-2: #dde4e7;
+  --panel-3: #d2dbdf;
+  --raise: #ffffff;
 
-  --ink: #1b2620;
-  --ink-soft: #3a463e;
-  --muted: #6a766c;
-  --faint: #9aa298;
+  --ink: #0f181c;
+  --ink-soft: #33454c;
+  --muted: #4e6169;
+  --faint: #5b6c73;
 
-  --line: #d9d0bd;
-  --line-soft: #e6dfce;
-  --line-strong: #c8bda6;
+  --line: #c6d0d4;
+  --line-soft: #d7dee1;
+  --line-strong: #aebbc0;
 
-  --green: #1d6f52;
-  --green-ink: #0d3d2c;
-  --green-bright: #2a8a66;
+  --accent: #0b6d82;
+  --accent-ink: #064e5e;
+  --accent-bright: #0e8aa4;
+  --zone-machine: var(--accent);
 
-  --blue: #2f5f93;
-  --blue-ink: #1b3c5e;
-  --violet: #6a4d9c;
-  --violet-ink: #46306f;
-  --amber: #b9751a;
-  --amber-ink: #7e4d0d;
-  --terracotta: #b1543a;
-  --terracotta-ink: #7c3623;
-  --red: #a4342b;
-  --red-ink: #6e211a;
+  --zone-inst: #3b4cb8;
+  --zone-inst-ink: #2a3789;
+  --zone-ext: #8e5a0c;
+  --zone-ext-ink: #6b4308;
 
-  --on-accent: #fbf7ec;
-  --shadow: 0 24px 60px -24px rgba(27, 33, 27, 0.34);
-  --shadow-soft: 0 8px 24px -14px rgba(27, 33, 27, 0.28);
-  --shadow-inset: inset 0 1px 0 rgba(255, 255, 255, 0.5);
+  --warn: #8e5a0c;
+  --warn-ink: #6b4308;
+  --danger: #a33228;
+  --danger-ink: #7a241c;
+  --ok: #0a7154;
+  --change: #5b47a8;
+  --change-ink: #3f3080;
 
-  --grid-line: rgba(27, 38, 32, 0.045);
-  --tint-a: rgba(29, 111, 82, 0.1);
-  --tint-b: rgba(47, 95, 147, 0.08);
+  --on-accent: #f2f7f8;
+  --hover: rgba(15, 24, 28, 0.06);
+
+  /* O terminal embutido continua escuro no tema claro: é a convenção, e o
+     conteúdo dele vem com escapes ANSI pensados para fundo escuro. */
+  --term-bg: #0f181c;
+  --term-fg: #e8ecee;
+
+  --shadow: 0 1px 2px rgba(15, 24, 28, 0.07), 0 14px 34px -24px rgba(15, 24, 28, 0.35);
+  --shadow-soft: 0 1px 2px rgba(15, 24, 28, 0.05), 0 5px 14px -12px rgba(15, 24, 28, 0.3);
+  --shadow-inset: inset 0 1px 0 rgba(255, 255, 255, 0.7);
+
+  --dot: rgba(15, 24, 28, 0.14);
 }
 
-/* ── Dark ────────────────────────────────────────────────────────────────── */
+/* ── Escuro ───────────────────────────────────────────────────────────────────
+   É o tema de referência do desenho, mas ainda não é o padrão do app: a decisão
+   de virar a chave depende do material de oficina, que assume tela clara. Como o
+   store grava data-theme='light' por padrão e a CSP impede aplicar o tema salvo
+   antes da primeira pintura, :root continua claro para não piscar.
+
+   ORDEM IMPORTA: `:root` e `[data-theme='dark']` têm a mesma especificidade
+   (0,1,0), então o bloco escuro precisa vir depois do claro para vencer.
+   ─────────────────────────────────────────────────────────────────────────── */
 [data-theme='dark'] {
   color-scheme: dark;
 
-  --paper: #14181a;
-  --panel: #1a2022;
-  --panel-2: #1e2528;
-  --panel-3: #252d30;
-  --raise: #222a2d;
+  --ground: #0e1418;
+  --panel: #161e23;
+  --panel-2: #1d272c;
+  --panel-3: #253138;
+  --raise: #212c32;
 
-  --ink: #e9ead8;
-  --ink-soft: #cdd0c0;
-  --muted: #8e978c;
-  --faint: #69716a;
+  --ink: #dee7ea;
+  --ink-soft: #b1c0c6;
+  --muted: #93a5ac;
+  --faint: #778890;
 
-  --line: #313a3b;
-  --line-soft: #2a3233;
-  --line-strong: #3d4849;
+  --line: #2a363c;
+  --line-soft: #222c31;
+  --line-strong: #3a4a51;
 
-  --green: #58b78c;
-  --green-ink: #9fe0c0;
-  --green-bright: #6fce9f;
+  --accent: #45bad2;
+  --accent-ink: #9fe2f0;
+  --accent-bright: #6ed3e8;
+  --zone-machine: var(--accent);
 
-  --blue: #6fa3da;
-  --blue-ink: #a9c9ee;
-  --violet: #ab8fe0;
-  --violet-ink: #c9b6f0;
-  --amber: #e0a153;
-  --amber-ink: #f0c489;
-  --terracotta: #e08a6c;
-  --terracotta-ink: #f0b39c;
-  --red: #e07a6e;
-  --red-ink: #f0a89e;
+  --zone-inst: #8b9aea;
+  --zone-inst-ink: #b6c0f4;
+  --zone-ext: #dfa352;
+  --zone-ext-ink: #f0c58c;
 
-  --on-accent: #0d1512;
-  --shadow: 0 30px 70px -30px rgba(0, 0, 0, 0.7);
-  --shadow-soft: 0 10px 28px -16px rgba(0, 0, 0, 0.6);
-  --shadow-inset: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  --warn: #dfa352;
+  --warn-ink: #f0c58c;
+  --danger: #e67d6c;
+  --danger-ink: #f5afa2;
+  --ok: #4fc79e;
+  --change: #a99ae8;
+  --change-ink: #c6bcf1;
 
-  --grid-line: rgba(233, 234, 216, 0.035);
-  --tint-a: rgba(88, 183, 140, 0.1);
-  --tint-b: rgba(111, 163, 218, 0.08);
+  --on-accent: #08161a;
+  --hover: rgba(222, 231, 234, 0.06);
+
+  --term-bg: #0b1114;
+  --term-fg: #dee7ea;
+
+  /* Separação por régua e degrau de fundo, não por borrão. */
+  --shadow: 0 1px 0 rgba(255, 255, 255, 0.03), 0 18px 44px -26px rgba(0, 0, 0, 0.8);
+  --shadow-soft: 0 1px 0 rgba(255, 255, 255, 0.02), 0 6px 18px -14px rgba(0, 0, 0, 0.7);
+  --shadow-inset: inset 0 1px 0 rgba(255, 255, 255, 0.035);
+
+  --dot: rgba(222, 231, 234, 0.1);
 }
 
 * {
@@ -135,12 +185,12 @@ body {
   font-size: 14px;
   line-height: 1.5;
   color: var(--ink);
+  /* Campo de plotagem: pontos nas interseções, não linhas. É a mesma malha em
+     que o aglomerado de nodos é desenhado — textura e componente têm a mesma
+     origem. Sem os halos radiais de antes: eles eram do template creme. */
   background:
-    linear-gradient(90deg, var(--grid-line) 1px, transparent 1px) 0 0 / 44px 44px,
-    linear-gradient(0deg, var(--grid-line) 1px, transparent 1px) 0 0 / 44px 44px,
-    radial-gradient(circle at 86% -4%, var(--tint-a), transparent 32rem),
-    radial-gradient(circle at -6% 96%, var(--tint-b), transparent 36rem),
-    var(--paper);
+    radial-gradient(var(--dot) 1px, transparent 1.2px) 0 0 / 26px 26px,
+    var(--ground);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
   overflow: hidden;
@@ -150,7 +200,9 @@ h1,
 h2,
 h3 {
   margin: 0;
+  font-family: var(--font-display);
   font-weight: 600;
+  letter-spacing: -0.005em;
 }
 
 button,
@@ -162,14 +214,15 @@ select {
 }
 
 ::selection {
-  background: color-mix(in srgb, var(--green) 28%, transparent);
+  background: color-mix(in srgb, var(--accent) 30%, transparent);
 }
 
 /* labels / eyebrows */
 .eyebrow {
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.14em;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.16em;
   text-transform: uppercase;
   color: var(--muted);
 }
@@ -179,7 +232,7 @@ select {
   font-variant-ligatures: none;
 }
 
-/* scrollbars — quiet, tinted to the paper */
+/* scrollbars — discretas, tingidas pelo fundo */
 * {
   scrollbar-width: thin;
   scrollbar-color: var(--line-strong) transparent;
@@ -200,7 +253,7 @@ select {
 }
 
 :focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--green) 70%, transparent);
+  outline: 2px solid color-mix(in srgb, var(--accent) 75%, transparent);
   outline-offset: 2px;
   border-radius: var(--r-xs);
 }

@@ -491,7 +491,7 @@ export function importBundleItem(
         ? (local.find((p) => p.persona_id === item.id) ?? local.find((p) => p.name === item.name))
         : undefined;
     if (target?.origin === 'system') {
-      throw new Error(`"${item.name}" é um assistente do sistema e não pode ser substituído.`);
+      throw new Error(`"${item.name}" é uma persona do sistema e não pode ser substituída.`);
     }
     const { persona_id: _drop, ...fields } = incoming;
     store.savePersona({

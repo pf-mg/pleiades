@@ -1055,7 +1055,7 @@ export class JsonStore {
     return structuredClone(next);
   }
 
-  /* ── personas (F1 — assistentes restritos) ─────────────────────────────────── */
+  /* ── personas (F1 — interlocutores restritos) ─────────────────────────────────── */
   listPersonas(): Persona[] {
     // `workspace_id: null` = persona de sistema, visível em todos os Workspaces.
     return structuredClone((this.state.personas ?? []).filter((p) => this.inActiveWorkspace(p.workspace_id))).sort(

@@ -13,7 +13,7 @@ audiencia: "usuario"
 > **Ficha de escopo.** Página proposta, ainda não escrita. Este bloco define o que ela
 > deve conter e desaparece quando o texto final for redigido.
 
-**Pergunta do leitor:** *A conversa ficou longa e o assistente está perdendo o fio. E agora?*
+**Pergunta do leitor:** *A conversa ficou longa e o PLEIADES está perdendo o fio. E agora?*
 
 ## O que esta página deve conter
 

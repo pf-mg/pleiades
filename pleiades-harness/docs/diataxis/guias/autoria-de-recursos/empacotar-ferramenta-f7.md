@@ -13,7 +13,7 @@ audiencia: "autor-de-recursos"
 > **Ficha de escopo.** Página proposta, ainda não escrita. Este bloco define o que ela
 > deve conter e desaparece quando o texto final for redigido.
 
-**Pergunta do leitor:** *Já tenho um script que funciona. Como o assistente passa a usá-lo?*
+**Pergunta do leitor:** *Já tenho um script que funciona. Como o PLEIADES passa a usá-lo?*
 
 ## O que esta página deve conter
 

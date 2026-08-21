@@ -216,7 +216,7 @@ export function ExportBundleModal({ onClose }: { onClose: () => void }): JSX.Ele
               <Package size={17} /> Exportar pacote de recursos
             </h3>
             <p>
-              Reúne assistentes, prompts, skills, ferramentas e wikis do ambiente num arquivo
+              Reúne personas, prompts, skills, ferramentas e wikis do ambiente num arquivo
               só — o kit pronto para entregar a um colega. Credenciais e configuração de conexão nunca entram no pacote.
             </p>
           </div>
@@ -228,7 +228,7 @@ export function ExportBundleModal({ onClose }: { onClose: () => void }): JSX.Ele
         <div className="modal-body">
           {done ? (
             <div className="card" style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
-              <CheckCircle2 size={18} style={{ color: 'var(--ok, #2e7d32)', flexShrink: 0, marginTop: 2 }} />
+              <CheckCircle2 size={18} style={{ color: 'var(--ok)', flexShrink: 0, marginTop: 2 }} />
               <div>
                 <b>{done.count} recurso(s) exportado(s).</b>
                 <p style={{ margin: '4px 0 0', fontSize: 12, wordBreak: 'break-all' }}>{done.path}</p>
@@ -248,7 +248,7 @@ export function ExportBundleModal({ onClose }: { onClose: () => void }): JSX.Ele
                 />
               </label>
 
-              {section('Assistentes', 'persona_ids', ownPersonas.map((p) => ({ id: p.persona_id, label: `${p.icon} ${p.name}` })), Bot)}
+              {section('Personas', 'persona_ids', ownPersonas.map((p) => ({ id: p.persona_id, label: `${p.icon} ${p.name}` })), Bot)}
               {section('Prompts', 'template_ids', templates.map((t) => ({ id: t.template_id, label: t.title, hint: t.area || undefined })), BookOpen)}
               {section('Skills e workflows', 'skill_package_ids', skills.map((s) => ({ id: s.skill_package_id, label: s.name, hint: `v${s.version}` })), Puzzle)}
               {section('Ferramentas', 'tool_package_ids', tools.map((t) => ({ id: t.tool_package_id, label: t.title || t.name, hint: `v${t.version}` })), Wrench)}
@@ -265,11 +265,11 @@ export function ExportBundleModal({ onClose }: { onClose: () => void }): JSX.Ele
 
               {resourceBundleSelectionSize(dependencies.selection) > resourceBundleSelectionSize(selection) && (
                 <div className="card" style={{ fontSize: 12 }}>
-                  As dependências dos assistentes selecionados serão incluídas automaticamente.
+                  As dependências das personas selecionadas serão incluídas automaticamente.
                 </div>
               )}
               {dependencies.project_knowledge_ids.length > 0 && (
-                <div className="card" style={{ fontSize: 12, borderColor: 'var(--amber)' }}>
+                <div className="card" style={{ fontSize: 12, borderColor: 'var(--warn)' }}>
                   <b>Bases de projeto não cabem neste pacote de recursos.</b> Use “Exportar projeto” para preservar os vínculos com as wikis.
                 </div>
               )}
@@ -280,7 +280,7 @@ export function ExportBundleModal({ onClose }: { onClose: () => void }): JSX.Ele
               )}
 
               {error && (
-                <div className="card" style={{ borderColor: 'var(--danger, #b3261e)', fontSize: 12 }}>
+                <div className="card" style={{ borderColor: 'var(--danger)', fontSize: 12 }}>
                   {error}
                 </div>
               )}
@@ -434,7 +434,7 @@ export function ImportBundleModal({ onClose }: { onClose: () => void }): JSX.Ele
                 </p>
               )}
               {error && (
-                <p style={{ color: 'var(--danger, #b3261e)', fontSize: 12, margin: '8px 0 0' }}>{error}</p>
+                <p style={{ color: 'var(--danger)', fontSize: 12, margin: '8px 0 0' }}>{error}</p>
               )}
             </div>
           ) : (
@@ -472,7 +472,7 @@ export function ImportBundleModal({ onClose }: { onClose: () => void }): JSX.Ele
                         <span style={{ flex: 1 }}>
                           <b>{dependency.title}</b> · v{dependency.version} · {dependency.license}
                         </span>
-                        <span className="tag" style={dependency.state === 'unsupported' ? { color: 'var(--danger, #b3261e)' } : {}}>
+                        <span className="tag" style={dependency.state === 'unsupported' ? { color: 'var(--danger)' } : {}}>
                           {dependency.state === 'installed'
                             ? 'cache verificado'
                             : dependency.state === 'unsupported'
@@ -483,7 +483,7 @@ export function ImportBundleModal({ onClose }: { onClose: () => void }): JSX.Ele
                     ))}
                   </div>
                   {unsupportedRequired.length > 0 && (
-                    <p style={{ color: 'var(--danger, #b3261e)', fontSize: 12, margin: '8px 0 0' }}>
+                    <p style={{ color: 'var(--danger)', fontSize: 12, margin: '8px 0 0' }}>
                       O import está bloqueado: {unsupportedRequired.map((dependency) => dependency.title).join(', ')} não tem artefato para esta plataforma.
                     </p>
                   )}
@@ -491,8 +491,8 @@ export function ImportBundleModal({ onClose }: { onClose: () => void }): JSX.Ele
               )}
 
               {backendNeedsRestart && (
-                <div className="card" style={{ display: 'flex', gap: 10, alignItems: 'flex-start', marginBottom: 14, borderColor: 'var(--warn, #a15c00)' }}>
-                  <AlertTriangle size={17} style={{ color: 'var(--warn, #a15c00)', flexShrink: 0, marginTop: 2 }} />
+                <div className="card" style={{ display: 'flex', gap: 10, alignItems: 'flex-start', marginBottom: 14, borderColor: 'var(--warn)' }}>
+                  <AlertTriangle size={17} style={{ color: 'var(--warn)', flexShrink: 0, marginTop: 2 }} />
                   <div style={{ fontSize: 12 }}>
                     <b>Reinicie o PLEIADES antes de importar.</b>
                     <p style={{ margin: '4px 0 0' }}>
@@ -532,7 +532,7 @@ export function ImportBundleModal({ onClose }: { onClose: () => void }): JSX.Ele
                           {item.version && <span style={{ color: 'var(--muted)' }}> · v{item.version}</span>}
                         </span>
                         {note && (
-                          <span className="tag" style={{ color: 'var(--warn, #a15c00)' }}>
+                          <span className="tag" style={{ color: 'var(--warn)' }}>
                             {note}
                           </span>
                         )}
@@ -562,7 +562,7 @@ export function ImportBundleModal({ onClose }: { onClose: () => void }): JSX.Ele
               </div>
 
               {error && (
-                <div className="card" style={{ borderColor: 'var(--danger, #b3261e)', fontSize: 12, marginTop: 10 }}>
+                <div className="card" style={{ borderColor: 'var(--danger)', fontSize: 12, marginTop: 10 }}>
                   {error}
                 </div>
               )}
@@ -617,7 +617,7 @@ function ImportSummary({ result }: { result: ResourceBundleImportResult }): JSX.
   return (
     <div className="stack" style={{ gap: 10 }}>
       <div className="card" style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
-        <CheckCircle2 size={18} style={{ color: 'var(--ok, #2e7d32)', flexShrink: 0, marginTop: 2 }} />
+        <CheckCircle2 size={18} style={{ color: 'var(--ok)', flexShrink: 0, marginTop: 2 }} />
         <div style={{ fontSize: 13 }}>
           <b>{result.imported.length} importado(s)</b>
           {result.skipped.length > 0 && <> · {result.skipped.length} pulado(s)</>}
@@ -626,7 +626,7 @@ function ImportSummary({ result }: { result: ResourceBundleImportResult }): JSX.
       </div>
 
       {result.errors.length > 0 && (
-        <div className="card" style={{ borderColor: 'var(--danger, #b3261e)' }}>
+        <div className="card" style={{ borderColor: 'var(--danger)' }}>
           <span className="eyebrow">Erros</span>
           <ul style={{ margin: '6px 0 0', paddingLeft: 18, fontSize: 12 }}>
             {result.errors.map((e) => (
@@ -653,13 +653,13 @@ function ImportSummary({ result }: { result: ResourceBundleImportResult }): JSX.
 
       {result.missing_references.length > 0 && (
         <div className="card" style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
-          <AlertTriangle size={17} style={{ color: 'var(--warn, #a15c00)', flexShrink: 0, marginTop: 2 }} />
+          <AlertTriangle size={17} style={{ color: 'var(--warn)', flexShrink: 0, marginTop: 2 }} />
           <div style={{ fontSize: 12 }}>
             <b>{result.missing_references.length} referência(s) não encontrada(s).</b>
             <p style={{ margin: '4px 0 0' }}>
-              Assistentes importados citam skills ou ferramentas que não existem nesta máquina.
+              Personas importadas citam skills ou ferramentas que não existem nesta máquina.
               Eles funcionam mesmo assim — instale os pacotes que faltam ou desmarque as
-              referências na edição do assistente.
+              referências na edição da persona.
             </p>
           </div>
         </div>

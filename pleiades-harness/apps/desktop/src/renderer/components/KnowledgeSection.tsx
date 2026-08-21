@@ -162,7 +162,7 @@ export function KnowledgeSection({
       )}
       {loadError && (
         <div className="card" style={{ textAlign: 'center', marginBottom: 8 }}>
-          <p style={{ color: 'var(--red, #b3462f)', fontSize: 12, lineHeight: 1.5 }}>
+          <p style={{ color: 'var(--danger)', fontSize: 12, lineHeight: 1.5 }}>
             Não foi possível carregar as wikis: {loadError}
           </p>
           <button className="btn ghost sm" style={{ marginTop: 8 }} onClick={() => void reload()}>
@@ -184,7 +184,7 @@ export function KnowledgeSection({
               <>
                 Nenhuma wiki registrada. Aponte uma pasta Markdown do projeto — como{' '}
                 <span className="mono">docs/wiki</span> ou <span className="mono">.llm-wiki</span> — e o
-                assistente passa a consultá-la nas conversas.
+                PLEIADES passa a consultá-la nas conversas.
               </>
             )}
           </p>
@@ -307,7 +307,7 @@ export function KnowledgeSection({
       <p className="ctx-footnote">
         <ShieldCheck size={14} />
         <span>
-          O assistente consulta a wiki pelo sumário, cita os arquivos lidos no bloco 📚 Fontes e
+          O PLEIADES consulta a wiki pelo sumário, cita os arquivos lidos no bloco 📚 Fontes e
           avisa quando a resposta não está na base.
           {isWorkspace && ' Wikis do ambiente entram em todos os projetos, depois das do projeto.'}
         </span>

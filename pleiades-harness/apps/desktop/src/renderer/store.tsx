@@ -47,7 +47,7 @@ import { parseDataArtifact } from '@pleiades/contracts';
 import { getClient } from './client';
 
 // 'nodo' agrega serviços, inventário de modelos e trilha de atividade em abas de uma tela só.
-export type View = 'conversa' | 'assistentes' | 'prompts' | 'rotinas' | 'nodo' | 'skills' | 'config';
+export type View = 'conversa' | 'personas' | 'prompts' | 'rotinas' | 'nodo' | 'skills' | 'config';
 
 /**
  * Abas da tela "Skills & Ferramentas". Vive no store, e não em `Panels.tsx`, porque o seletor
@@ -171,7 +171,7 @@ interface AppState {
   finishOnboarding(): void;
   selectSession(id: string): void;
   newSession(projectId?: string | null): Promise<void>;
-  /** Galeria de Assistentes → "Conversar em projeto": cria a conversa já vinculada. */
+  /** Galeria de Personas → "Conversar em projeto": cria a conversa já vinculada. */
   startPersonaChat(personaId: string, projectId: string): Promise<void>;
   savePersona(input: SavePersonaInput): Promise<Persona>;
   deletePersona(personaId: string): Promise<void>;
