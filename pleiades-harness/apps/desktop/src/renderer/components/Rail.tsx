@@ -6,7 +6,7 @@ import { APP_EYEBROW } from '@shared/brand';
 // Navegação principal (topo). Nodo — serviços, modelos e atividade em abas — fica no rodapé.
 const NAV_TOP: { view: View; label: string; Icon: typeof MessagesSquare }[] = [
   { view: 'conversa', label: 'Conversas', Icon: MessagesSquare },
-  { view: 'assistentes', label: 'Assistentes', Icon: Bot },
+  { view: 'personas', label: 'Personas', Icon: Bot },
   { view: 'prompts', label: 'Prompts', Icon: BookOpen },
   { view: 'rotinas', label: 'Rotinas', Icon: ListChecks },
   { view: 'skills', label: 'Skills', Icon: Puzzle },

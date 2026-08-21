@@ -19,7 +19,7 @@ A Fase 2 deu a uma wiki um segundo dono possível — o Workspace — e resolveu
 manter a mesma pasta registrada em vinte projetos. Ficou faltando o passo anterior: **como
 esse conhecimento chega à máquina**.
 
-Até aqui, um pacote de recursos levava três coisas: assistentes, skills e ferramentas. Quem
+Até aqui, um pacote de recursos levava três coisas: personas, skills e ferramentas. Quem
 recebia um pacote de investigação cibernética instalava as capacidades num clique e, em
 seguida, tinha de instalar a wiki à mão — criar a pasta pela aba Workspaces, abrir no Finder,
 copiar arquivos. O exemplo `cyber-investigation-full` documentava esse segundo procedimento em

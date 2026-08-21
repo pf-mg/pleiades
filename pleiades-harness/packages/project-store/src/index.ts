@@ -652,7 +652,7 @@ export class ProjectStore {
     return structuredClone(next);
   }
 
-  /* ── personas (F1 — assistentes restritos) ─────────────────────────────────── */
+  /* ── personas (F1 — interlocutores restritos) ─────────────────────────────────── */
   listPersonas(): Persona[] {
     return structuredClone(this.personas.filter((p) => this.inActiveWorkspace(p.workspace_id))).sort((a, b) =>
       a.name.localeCompare(b.name, 'pt-BR'),

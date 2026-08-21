@@ -11,7 +11,7 @@ audiencia: "usuario"
 # Trabalho cotidiano
 
 O que se faz com o harness depois que ele está instalado: organizar o trabalho em
-projetos, trazer arquivos para a conversa, revisar o que o assistente propõe escrever e
+projetos, trazer arquivos para a conversa, revisar o que o PLEIADES propõe escrever e
 manter o foco quando a sessão fica longa.
 
 * [Criar um projeto e escolher o perfil de sigilo](criar-projeto-e-perfil-de-sigilo.md)

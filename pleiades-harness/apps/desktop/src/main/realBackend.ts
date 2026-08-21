@@ -3092,7 +3092,7 @@ export function createRealBackend(): Backend {
         throw new Error(`Não é possível exportar: dependências ausentes na origem (${dependencies.missing_package_ids.join(', ')}).`);
       }
       if (dependencies.project_knowledge_ids.length > 0) {
-        throw new Error('O assistente referencia bases de projeto. Use “Exportar projeto” para levar o assistente e as wikis sem quebrar os vínculos.');
+        throw new Error('A persona referencia bases de projeto. Use “Exportar projeto” para levar a persona e as wikis sem quebrar os vínculos.');
       }
       selection = dependencies.selection;
       const personas = allPersonas.filter((p) => selection.persona_ids.includes(p.persona_id));
@@ -3141,7 +3141,7 @@ export function createRealBackend(): Backend {
       store.pushAudit(
         'bundle.export',
         `Pacote de recursos exportado para ${destPath} — ${result.manifest.items.length} item(ns): ` +
-          `${personas.length} assistente(s), ${templates.length} prompt(s), ${skills.length} skill(s), ` +
+          `${personas.length} persona(s), ${templates.length} prompt(s), ${skills.length} skill(s), ` +
           `${tools.length} ferramenta(s), ${knowledge.length} wiki(s) do ambiente`,
         'notice',
       );

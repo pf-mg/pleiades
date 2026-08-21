@@ -211,7 +211,7 @@ export function ExportProjectModal({ project, onClose }: { project: Project; onC
               <div className="stack" style={{ gap: 6, marginBottom: 16 }}>
                 <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13 }}>
                   <input type="checkbox" checked={includeResources} onChange={(e) => setIncludeResources(e.target.checked)} />
-                  Incluir assistentes, prompts, skills e ferramentas que o caso usa
+                  Incluir personas, prompts, skills e ferramentas que o caso usa
                 </label>
                 {!includeResources && (
                   <p style={{ margin: '0 0 0 24px', fontSize: 12, color: 'var(--warn)' }}>
@@ -651,7 +651,7 @@ function ImportProjectSummary({ result }: { result: ProjectBundleImportResult })
           <div style={{ fontSize: 12 }}>
             <b>{result.missing_references.length} referência(s) não encontrada(s).</b>
             <p style={{ margin: '4px 0 0' }}>
-              As conversas citam assistentes, skills ou ferramentas que não existem nesta máquina. Elas
+              As conversas citam personas, skills ou ferramentas que não existem nesta máquina. Elas
               abrem mesmo assim — instale os pacotes que faltam quando precisar deles.
             </p>
           </div>

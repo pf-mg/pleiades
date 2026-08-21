@@ -17,7 +17,7 @@ ferramenta e applet são "um pacote, duas faces" — está em
 
 ## Recursos de conversa
 
-* [Criar uma persona (assistente restrito)](criar-persona.md)
+* [Criar uma persona (interlocutor restrito)](criar-persona.md)
 * [Criar um prompt de biblioteca com parâmetros](criar-prompt-de-biblioteca.md)
 
 ## Capacidades do agente

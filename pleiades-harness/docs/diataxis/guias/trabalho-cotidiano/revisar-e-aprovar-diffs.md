@@ -1,7 +1,7 @@
 ---
 type: "How-to Guide"
 title: "Revisar e aprovar edições propostas (diff)"
-description: "Como ler a proposta de edição do assistente e aceitar ou rejeitar arquivo a arquivo antes de qualquer escrita em disco."
+description: "Como ler a proposta de edição do PLEIADES e aceitar ou rejeitar arquivo a arquivo antes de qualquer escrita em disco."
 tags: ["how-to", "diff", "aprovacao", "gates"]
 timestamp: "2026-08-03T00:00:00-03:00"
 diataxis: "how-to"
@@ -13,7 +13,7 @@ audiencia: "usuario"
 > **Ficha de escopo.** Página proposta, ainda não escrita. Este bloco define o que ela
 > deve conter e desaparece quando o texto final for redigido.
 
-**Pergunta do leitor:** *O assistente quer alterar meus arquivos. Como eu controlo isso?*
+**Pergunta do leitor:** *O PLEIADES quer alterar meus arquivos. Como eu controlo isso?*
 
 ## O que esta página deve conter
 

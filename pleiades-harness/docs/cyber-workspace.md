@@ -7,7 +7,7 @@
 
 > **Protótipo v0.1:** uma composição local, read-only e sem alterações no Core está disponível
 > em [`examples/workspaces/cyber-investigation`](examples/workspaces/cyber-investigation/README.md).
-> Ela implementa assistente, skills, ferramentas determinísticas e template de caso usando
+> Ela implementa persona, skills, ferramentas determinísticas e template de caso usando
 > somente os formatos já aceitos pelo Harness.
 
 ---
@@ -821,7 +821,7 @@ devem ser apresentados na aprovação.
 
 # 18. Assistant: Cyber Investigator
 
-Criar assistente especializado:
+Criar persona especializada:
 
 ```text
 Cyber Investigator

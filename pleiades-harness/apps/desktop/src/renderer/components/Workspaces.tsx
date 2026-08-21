@@ -356,7 +356,7 @@ export function NewWorkspaceModal({ onClose }: { onClose: () => void }): JSX.Ele
         <div className="modal-head">
           <h3>Novo workspace</h3>
           <p>
-            Um ambiente de trabalho separado: projetos, conversas, assistentes, prompts e —
+            Um ambiente de trabalho separado: projetos, conversas, personas, prompts e —
             fisicamente, em disco — as skills e ferramentas instaladas. Nada de um workspace
             aparece no outro.
           </p>
@@ -404,7 +404,7 @@ export function NewWorkspaceModal({ onClose }: { onClose: () => void }): JSX.Ele
                 <span className="radio" />
                 <span className="c-body">
                   <b>Mínimo</b>
-                  <p>Assistentes de sistema e os padrões da instalação. Nada mais.</p>
+                  <p>Personas de sistema e os padrões da instalação. Nada mais.</p>
                 </span>
               </button>
               <button
@@ -418,7 +418,7 @@ export function NewWorkspaceModal({ onClose }: { onClose: () => void }): JSX.Ele
                 <span className="c-body">
                   <b>Duplicar um existente</b>
                   <p>
-                    Copia assistentes, prompts, skills e ferramentas de outro workspace — não
+                    Copia personas, prompts, skills e ferramentas de outro workspace — não
                     copia projetos nem conversas. As cópias ganham identidade própria: editar
                     aqui não muda lá.
                   </p>
@@ -579,7 +579,7 @@ function ColorPicker({ color, onPick }: { color: string; onPick: (c: string) => 
 /* ── Aba de gerenciamento (§9.4) ─────────────────────────────────────────── */
 
 export const WORKSPACES_TAB_DESC =
-  'Cada workspace é um ambiente isolado: projetos, conversas, assistentes, prompts e as skills e ferramentas instaladas. Trocar de workspace troca tudo isso de uma vez.';
+  'Cada workspace é um ambiente isolado: projetos, conversas, personas, prompts e as skills e ferramentas instaladas. Trocar de workspace troca tudo isso de uma vez.';
 
 export function WorkspacesTab(): JSX.Element {
   const { workspaces, activeWorkspace, refreshWorkspaces } = useApp();

@@ -7,7 +7,7 @@ em cache e ativadas apenas no Workspace corrente.
 
 ## O que entra
 
-- assistente **Cyber Investigator Full**;
+- persona **Cyber Investigator Full**;
 - CyberChef 11.3.0 offline, aberto como applet sandboxed e sem rede;
 - API headless `cyberchef_offline` para o Pi executar receitas JSON comuns sem rede;
 - YARA-X 1.19.0 oficial para macOS arm64/x64, Linux glibc arm64/x64 e Windows x64;
