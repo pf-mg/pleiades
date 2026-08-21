@@ -1,7 +1,7 @@
 ---
 type: "Reference"
 title: "Modelos e caminhos de inferência"
-description: "Contratos de modelo, inventário e caminhos de inferência do PLEIADES Harness."
+description: "Contratos de modelo, inventário e caminhos de inferência do PLEIADES Desktop."
 tags: ["reference", "contratos", "modelos", "inferencia"]
 timestamp: "2026-08-05T00:00:00-03:00"
 diataxis: "reference"

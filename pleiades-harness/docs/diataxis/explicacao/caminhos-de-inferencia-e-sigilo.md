@@ -1,7 +1,7 @@
 ---
 type: "Explanation"
 title: "Caminhos de inferência e sigilo"
-description: "Por que o PLEIADES Harness trata a origem da resposta como informação de primeira classe na interface."
+description: "Por que o PLEIADES Desktop trata a origem da resposta como informação de primeira classe na interface."
 tags: ["explanation", "sigilo", "inferencia", "governanca"]
 timestamp: "2026-08-05T00:00:00-03:00"
 diataxis: "explanation"

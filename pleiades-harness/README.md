@@ -1,4 +1,4 @@
-# PLEIADES Desktop Harness
+# PLEIADES Desktop
 
 Desktop interface (Electron + React + TypeScript) for the PLEIADES chatbot and the Pi-based
 agentic harness. Implements the product surface defined in

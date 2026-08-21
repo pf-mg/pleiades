@@ -16,7 +16,7 @@ aberto.
 
 ## 1. Motivação
 
-O PLEIADES Harness processa conteúdo que pode vir de arquivos locais, bases de
+O PLEIADES Desktop processa conteúdo que pode vir de arquivos locais, bases de
 conhecimento, resultados de ferramentas e, em fases futuras, sites/páginas web. Esse
 conteúdo pode conter instruções maliciosas escritas para o modelo, por exemplo:
 

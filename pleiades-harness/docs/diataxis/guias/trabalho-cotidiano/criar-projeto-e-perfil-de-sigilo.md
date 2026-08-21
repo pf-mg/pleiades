@@ -1,7 +1,7 @@
 ---
 type: "How-to Guide"
 title: "Criar um projeto e escolher o perfil de sigilo"
-description: "Como criar um projeto no PLEIADES Harness, apontar a pasta de trabalho e definir sigilo, Git e instruções."
+description: "Como criar um projeto no PLEIADES Desktop, apontar a pasta de trabalho e definir sigilo, Git e instruções."
 tags: ["how-to", "projetos", "sigilo", "git"]
 timestamp: "2026-08-03T00:00:00-03:00"
 diataxis: "how-to"

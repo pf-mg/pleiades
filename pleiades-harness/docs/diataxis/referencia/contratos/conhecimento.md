@@ -1,7 +1,7 @@
 ---
 type: "Reference"
 title: "Conhecimento (`KnowledgeBundle`)"
-description: "Contrato de base de conhecimento do PLEIADES Harness: escopo, origem, filtros, acesso e validação."
+description: "Contrato de base de conhecimento do PLEIADES Desktop: escopo, origem, filtros, acesso e validação."
 tags: ["reference", "contratos", "okf", "conhecimento"]
 timestamp: "2026-08-03T00:00:00-03:00"
 diataxis: "reference"

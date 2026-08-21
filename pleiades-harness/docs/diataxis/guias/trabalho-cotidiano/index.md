@@ -1,7 +1,7 @@
 ---
 type: "Index"
 title: "Guias — trabalho cotidiano"
-description: "Guias do uso diário do PLEIADES Harness: projetos, menções a arquivos, aprovação de diffs, análise de dados e resumo de transição."
+description: "Guias do uso diário do PLEIADES Desktop: projetos, menções a arquivos, aprovação de diffs, análise de dados e resumo de transição."
 tags: ["how-to", "projetos", "arquivos", "diff", "dados"]
 timestamp: "2026-08-03T00:00:00-03:00"
 diataxis: "how-to"

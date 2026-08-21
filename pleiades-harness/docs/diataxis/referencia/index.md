@@ -1,7 +1,7 @@
 ---
 type: "Index"
 title: "Referência"
-description: "Descrição técnica exata das superfícies do PLEIADES Harness: interface, formatos de pacote, contratos de dados e operação."
+description: "Descrição técnica exata das superfícies do PLEIADES Desktop: interface, formatos de pacote, contratos de dados e operação."
 tags: ["reference", "contratos", "formatos", "operacao"]
 timestamp: "2026-08-03T00:00:00-03:00"
 diataxis: "reference"

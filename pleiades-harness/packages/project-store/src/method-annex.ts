@@ -72,7 +72,7 @@ export function buildMethodAnnex(input: MethodAnnexInput): string {
   out.push(`# Anexo de Método — ${project.name}`);
   out.push('');
   out.push(
-    `Relatório de reprodutibilidade gerado automaticamente pelo PLEIADES Harness em ${fmtData(generatedAt)}, ` +
+    `Relatório de reprodutibilidade gerado automaticamente pelo PLEIADES Desktop em ${fmtData(generatedAt)}, ` +
       'a partir dos registros persistidos do projeto. Descreve **como** as conclusões assistidas por IA ' +
       'foram produzidas: modelos e rotas de inferência, arquivos referenciados (com hash), consultas ' +
       'executadas e trilha de versionamento' +

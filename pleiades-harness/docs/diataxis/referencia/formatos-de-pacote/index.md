@@ -1,7 +1,7 @@
 ---
 type: "Index"
 title: "Referência — formatos de pacote"
-description: "Especificação dos formatos de extensão do PLEIADES Harness: SKILL.md, tool.json, protocolo de execução, bridge window.pleiades e pacote de recursos."
+description: "Especificação dos formatos de extensão do PLEIADES Desktop: SKILL.md, tool.json, protocolo de execução, bridge window.pleiades e pacote de recursos."
 tags: ["reference", "skills", "tool.json", "applets", "protocolo", "pacotes"]
 timestamp: "2026-08-05T00:00:00-03:00"
 diataxis: "reference"

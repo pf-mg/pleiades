@@ -1,7 +1,7 @@
 ---
 type: "Explanation"
 title: "Arquitetura desta documentação"
-description: "Por que a documentação do PLEIADES Harness está organizada assim: aplicação do Diátaxis, tratamento do problema bidimensional dos quatro públicos e compatibilidade com o OKF."
+description: "Por que a documentação do PLEIADES Desktop está organizada assim: aplicação do Diátaxis, tratamento do problema bidimensional dos quatro públicos e compatibilidade com o OKF."
 tags: ["diataxis", "arquitetura-da-informacao", "okf", "decisao"]
 timestamp: "2026-08-03T00:00:00-03:00"
 diataxis: "explanation"

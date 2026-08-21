@@ -1,7 +1,7 @@
 ---
 type: "Reference"
 title: "Atalhos e ações"
-description: "Atalhos de teclado e ações disponíveis na interface do PLEIADES Harness."
+description: "Atalhos de teclado e ações disponíveis na interface do PLEIADES Desktop."
 tags: ["reference", "ui", "atalhos"]
 timestamp: "2026-08-05T00:00:00-03:00"
 diataxis: "reference"

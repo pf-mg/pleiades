@@ -1,5 +1,5 @@
 /**
- * @pleiades/contracts — shared, versioned data contracts for the PLEIADES Harness.
+ * @pleiades/contracts — shared, versioned data contracts for the PLEIADES Desktop.
  *
  * Spec: docs/desktop-harness-requirements-v3b.md §14. Contracts are runtime-independent
  * and modeled with zod (parallel to pydantic on the Python server). The HarnessEvent

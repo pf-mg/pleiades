@@ -1,7 +1,7 @@
 ---
 type: "Index"
 title: "Guias — administração"
-description: "Como governar modelos, auditar atividade local e distribuir pacotes de domínio no PLEIADES Harness."
+description: "Como governar modelos, auditar atividade local e distribuir pacotes de domínio no PLEIADES Desktop."
 tags: ["how-to", "governanca", "auditoria", "pacotes"]
 timestamp: "2026-08-03T00:00:00-03:00"
 diataxis: "how-to"

@@ -1,7 +1,7 @@
 ---
 type: "Explanation"
 title: "Governança, permission gates e auditoria"
-description: "Como o PLEIADES Harness pede permissão sem produzir fadiga de confirmação, e o que a trilha de auditoria registra."
+description: "Como o PLEIADES Desktop pede permissão sem produzir fadiga de confirmação, e o que a trilha de auditoria registra."
 tags: ["explanation", "gates", "auditoria", "permissoes"]
 timestamp: "2026-08-03T00:00:00-03:00"
 diataxis: "explanation"

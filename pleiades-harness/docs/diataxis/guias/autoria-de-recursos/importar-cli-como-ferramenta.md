@@ -1,7 +1,7 @@
 ---
 type: "How-to Guide"
 title: "Importar uma CLI existente como ferramenta governada"
-description: "Como transformar um binário já instalado na máquina em ferramenta do PLEIADES Harness sob permission gates."
+description: "Como transformar um binário já instalado na máquina em ferramenta do PLEIADES Desktop sob permission gates."
 tags: ["how-to", "cli", "f12", "adaptadores"]
 timestamp: "2026-08-03T00:00:00-03:00"
 diataxis: "how-to"

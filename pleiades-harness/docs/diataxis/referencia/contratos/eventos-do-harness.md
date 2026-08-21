@@ -1,7 +1,7 @@
 ---
 type: "Reference"
 title: "Eventos do harness (`HarnessEvent`)"
-description: "Catálogo dos eventos traduzidos do Pi para a interface do PLEIADES Harness."
+description: "Catálogo dos eventos traduzidos do Pi para a interface do PLEIADES Desktop."
 tags: ["reference", "contratos", "eventos", "pi"]
 timestamp: "2026-08-05T00:00:00-03:00"
 diataxis: "reference"

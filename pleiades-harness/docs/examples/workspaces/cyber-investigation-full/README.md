@@ -1,6 +1,6 @@
 # Cyber Investigation Full
 
-Workspace operacional de investigação cibernética para o PLEIADES Harness. Diferente do
+Workspace operacional de investigação cibernética para o PLEIADES Desktop. Diferente do
 protótipo `cyber-investigation`, este bundle usa **Pack v2**: dependências de terceiros são
 mostradas no preview, baixadas somente após confirmação, verificadas por SHA-256, mantidas
 em cache e ativadas apenas no Workspace corrente.
@@ -35,7 +35,7 @@ disso o cache verificado é reutilizado, inclusive por outros Workspaces; a ativ
 isolada por Workspace. Não são usados Homebrew, apt, pip, npm global nem alterações no `PATH`
 do usuário.
 
-Em outra máquina, portanto, bastam esta versão do PLEIADES Harness e o bundle. As exceções
+Em outra máquina, portanto, bastam esta versão do PLEIADES Desktop e o bundle. As exceções
 atuais são plataformas sem artefato declarado (Windows arm64 e Linux musl), que aparecem
 como **não suportadas** no preview e bloqueiam o import antes de baixar qualquer coisa.
 

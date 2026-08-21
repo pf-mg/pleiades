@@ -1,7 +1,7 @@
 ---
 type: "How-to Guide"
 title: "Exportar e importar recursos"
-description: "Como levar personas, prompts, skills e ferramentas do PLEIADES Harness de uma máquina para outra."
+description: "Como levar personas, prompts, skills e ferramentas do PLEIADES Desktop de uma máquina para outra."
 tags: ["how-to", "export", "import", "f9"]
 timestamp: "2026-08-05T00:00:00-03:00"
 diataxis: "how-to"

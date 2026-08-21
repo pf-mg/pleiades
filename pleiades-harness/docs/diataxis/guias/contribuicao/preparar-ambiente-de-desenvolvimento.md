@@ -1,7 +1,7 @@
 ---
 type: "How-to Guide"
 title: "Preparar o ambiente de desenvolvimento"
-description: "Como preparar o monorepo do PLEIADES Harness para desenvolvimento: instalação, execução, typecheck e testes."
+description: "Como preparar o monorepo do PLEIADES Desktop para desenvolvimento: instalação, execução, typecheck e testes."
 tags: ["how-to", "desenvolvimento", "monorepo", "testes"]
 timestamp: "2026-08-03T00:00:00-03:00"
 diataxis: "how-to"

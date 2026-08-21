@@ -1,7 +1,7 @@
 ---
 type: "Index"
 title: "Tutoriais"
-description: "Percursos guiados de aprendizado no PLEIADES Harness: conversa governada, projeto com wiki, primeira skill e primeira ferramenta."
+description: "Percursos guiados de aprendizado no PLEIADES Desktop: conversa governada, projeto com wiki, primeira skill e primeira ferramenta."
 tags: ["tutorial", "aprendizado", "onboarding", "skills"]
 timestamp: "2026-08-05T00:00:00-03:00"
 diataxis: "tutorial"

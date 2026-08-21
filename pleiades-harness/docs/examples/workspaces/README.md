@@ -1,7 +1,7 @@
 # Exemplos de Workspaces
 
 Esta pasta reúne composições experimentais de ambientes especializados construídas apenas
-com as superfícies de extensão do PLEIADES Harness.
+com as superfícies de extensão do PLEIADES Desktop.
 
 | Exemplo | Estado | Escopo inicial |
 |---|---|---|

@@ -463,7 +463,7 @@ export function ImportBundleModal({ onClose }: { onClose: () => void }): JSX.Ele
                     <span className="tag">{pack.platform_key}</span>
                   </div>
                   <p style={{ margin: '0 0 8px', color: 'var(--muted)', fontSize: 12 }}>
-                    Nenhum download ocorre no preview. Ao confirmar, o Harness baixa,
+                    Nenhum download ocorre no preview. Ao confirmar, o PLEIADES Desktop baixa,
                     verifica SHA-256 e ativa somente neste Workspace.
                   </p>
                   <div className="stack" style={{ gap: 5 }}>
