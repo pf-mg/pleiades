@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { BookMarked, BookOpen, Check, ChevronRight, Copy, FileText, Paperclip, Trash2 } from 'lucide-react';
-import type { ApprovalScope, KnowledgeBundle, KnowledgePageMode, KnowledgePageProposal, KnowledgePageType } from '@pleiades/contracts';
+import type { ApprovalScope, KnowledgeBundle, KnowledgePageMode, KnowledgePageProposal, KnowledgePageType, TrustZone } from '@pleiades/contracts';
 import { isWorkspaceKnowledgeBundle } from '@pleiades/contracts';
 import { ImageThumb } from '../imageAttachments';
 import { getClient } from '../client';
 import { useActiveSession, useApp, useEffectiveShowAgentSteps, type UiMessage } from '../store';
-import { PATH_IMPLICATION, PATH_LABEL, durationBetween, fullTimestamp, messageTimestamp, pathClass, personaColorVar } from '../util';
+import { PATH_IMPLICATION, PATH_LABEL, durationBetween, fullTimestamp, messageTimestamp, personaColorVar, zoneClass, zoneOfSession } from '../util';
 import { Md, WorkspaceFileActions, isReadableDoc, useEscapeToClose, type FileReferenceContext } from './common';
 import { bundleSourceLabels } from './wikiDoc';
 import { ChartCard, DataTableCard, DiffCard, ImageCard, PermissionCard, ToolCallCard } from './artifacts';
@@ -205,10 +205,13 @@ function MessageTime({ m, isUser }: { m: UiMessage; isUser: boolean }): JSX.Elem
  */
 function ExecutionStamp({
   m,
+  zone,
   personaName,
   personaTint,
 }: {
   m: UiMessage;
+  /** Custódia efetiva do turno — é ela, e não a rota, que dá a cor da régua do carimbo. */
+  zone: TrustZone | null;
   /** Nome da persona vigente no turno, quando houver. O hash identifica a versão do prompt. */
   personaName: string | null;
   /** Cor da persona, para ela continuar reconhecível de relance depois de sair do cabeçalho. */
@@ -223,7 +226,7 @@ function ExecutionStamp({
   const sources = m.bundle_sources?.length ?? 0;
 
   return (
-    <div className={`stamp ${path ? pathClass(path) : ''}`}>
+    <div className={`stamp ${zoneClass(zone)}`}>
       <button
         className="stamp-toggle"
         aria-expanded={open}
@@ -319,6 +322,7 @@ export function Message({
     openTemplateEditor,
     deleteMessagesFrom,
     messages,
+    models,
     personas,
   } = useApp();
   const session = useActiveSession();
@@ -367,6 +371,7 @@ export function Message({
         {!isUser && (
           <ExecutionStamp
             m={m}
+            zone={zoneOfSession({ inference_path: m.inference_path ?? session!.inference_path, model: m.model ?? session!.model }, models)}
             personaName={withPersona ? (persona ? `${persona.icon} ${persona.name}` : 'persona') : null}
             personaTint={persona ? personaColorVar(persona.color) : null}
           />

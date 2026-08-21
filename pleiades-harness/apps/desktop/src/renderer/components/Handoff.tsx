@@ -11,7 +11,7 @@ import {
   HANDOFF_MAX_MESSAGES,
 } from '@pleiades/contracts';
 import { useActiveSession, useApp } from '../store';
-import { PATH_LABEL } from '../util';
+import { PATH_LABEL, zoneOfSession } from '../util';
 import { PathPill, useEscapeToClose } from './common';
 
 /** Uso estimado da janela de contexto da conversa ativa. `null` quando não há o que medir. */
@@ -101,7 +101,7 @@ export function ContextMeter({ draftChars }: { draftChars: number }): JSX.Elemen
  * destino — mesmo modelo/rota, nada sai do perímetro que a sessão já usa.
  */
 export function HandoffModal({ onClose }: { onClose: () => void }): JSX.Element | null {
-  const { messages, summarizeAndContinue } = useApp();
+  const { messages, models, summarizeAndContinue } = useApp();
   const session = useActiveSession();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -158,7 +158,7 @@ export function HandoffModal({ onClose }: { onClose: () => void }): JSX.Element 
               <span>Destino</span>
               <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
                 mesmo modelo e rota — <span className="mono" style={{ fontSize: 12 }}>{session.model}</span>
-                <PathPill path={session.inference_path} xs />
+                <PathPill path={session.inference_path} zone={zoneOfSession(session, models)} xs />
               </span>
             </li>
             <li>

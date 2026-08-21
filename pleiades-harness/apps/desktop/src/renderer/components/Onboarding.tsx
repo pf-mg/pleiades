@@ -10,7 +10,8 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useApp } from '../store';
-import { pathClass } from '../util';
+import { zoneOfPath } from '@pleiades/contracts';
+import { zoneClass } from '../util';
 import { APP_EYEBROW } from '@shared/brand';
 
 export function Onboarding(): JSX.Element {
@@ -32,7 +33,7 @@ export function Onboarding(): JSX.Element {
     { label: 'PLEIADES Server', ok: status?.server.state === 'active', detail: status?.server.detail ?? '—', Icon: Server },
   ];
 
-  const entries: { path: Parameters<typeof pathClass>[0]; Icon: typeof Cpu; title: string; desc: string }[] = [
+  const entries: { path: Parameters<typeof zoneOfPath>[0]; Icon: typeof Cpu; title: string; desc: string }[] = [
     { path: 'local_only', Icon: HardDriveDownload, title: 'Usar só localmente', desc: 'Vai direto à conversa em local_only (Pi → Ollama). Offline, fora da governança central.' },
     { path: 'pleiades_server', Icon: Server, title: 'Conectar a um PLEIADES Server', desc: 'Informe URL + Node Token pela UI; registra o nodo e obtém a Application API Key automaticamente.' },
     { path: 'openai_compat', Icon: Building2, title: 'Conectar um servidor OpenAI-compat', desc: 'Informe URL, chave e a custódia do servidor (institucional ou externo) em Configurações.' },
@@ -67,7 +68,7 @@ export function Onboarding(): JSX.Element {
 
         <div className="entry-list">
           {entries.map((e) => (
-            <button key={e.title} className={`entry ${pathClass(e.path)}`} onClick={finishOnboarding}>
+            <button key={e.title} className={`entry ${zoneClass(zoneOfPath(e.path))}`} onClick={finishOnboarding}>
               <span className="e-ic">
                 <e.Icon size={19} />
               </span>
