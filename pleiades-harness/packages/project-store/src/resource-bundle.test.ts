@@ -195,6 +195,18 @@ describe('writeResourceBundle — zip, e round-trip pelo open', () => {
     expect(() => readBundleManifest(tempDir())).toThrow('bundle.json');
   });
 
+  it('explica formato legado incompatível em vez de mostrar erro genérico', () => {
+    const dir = tempDir();
+    writeFileSync(
+      join(dir, 'bundle.json'),
+      JSON.stringify({ format: 'gearcase-resource-bundle', version: 1, items: [] }),
+      'utf8',
+    );
+    expect(() => readBundleManifest(dir)).toThrow(
+      /bundle\.json incompatível: encontrado formato "gearcase-resource-bundle".*formato antigo Gearcase/,
+    );
+  });
+
   it('erro acionável para caminho inexistente', () => {
     expect(() => openResourceBundle(join(tmpdir(), 'pleiades-nao-existe-kit'))).toThrow('não encontrado');
   });

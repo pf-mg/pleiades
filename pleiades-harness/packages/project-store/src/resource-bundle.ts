@@ -278,7 +278,28 @@ export function readBundleManifest(root: string): ResourceBundleManifest {
   }
   const parsed = ResourceBundleManifest.safeParse(raw);
   if (!parsed.success) {
-    throw new Error(`O arquivo não é um pacote de recursos do PLEIADES (formato ${RESOURCE_BUNDLE_FORMAT} v1).`);
+    const candidate = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : null;
+    const foundFormat = candidate?.format;
+    const foundVersion = candidate?.version;
+    if (foundFormat !== RESOURCE_BUNDLE_FORMAT || foundVersion !== 1) {
+      const found = [
+        `formato ${JSON.stringify(foundFormat ?? '(ausente)')}`,
+        `versão ${JSON.stringify(foundVersion ?? '(ausente)')}`,
+      ].join(', ');
+      const legacyHint =
+        foundFormat === 'gearcase-resource-bundle'
+          ? ' Este pacote usa o formato antigo Gearcase; exporte-o novamente numa versão atual do PLEIADES.'
+          : '';
+      throw new Error(
+        `${RESOURCE_BUNDLE_MANIFEST_FILE} incompatível: encontrado ${found}; ` +
+          `esperado formato "${RESOURCE_BUNDLE_FORMAT}", versão 1.${legacyHint}`,
+      );
+    }
+    const invalidFields = [...new Set(parsed.error.issues.map((issue) => issue.path.join('.') || '(raiz)'))];
+    throw new Error(
+      `${RESOURCE_BUNDLE_MANIFEST_FILE} tem campo(s) inválido(s): ${invalidFields.join(', ')}. ` +
+        'Exporte o pacote novamente ou corrija o manifesto antes de importar.',
+    );
   }
   return parsed.data;
 }
