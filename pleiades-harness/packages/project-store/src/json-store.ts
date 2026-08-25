@@ -720,6 +720,26 @@ export class JsonStore {
   findSessionAnyWorkspace(id: string): Session | undefined {
     return structuredClone(this.state.sessions.find((x) => x.session_id === id));
   }
+  getMessagesAnyWorkspace(sessionId: string): ChatMessage[] {
+    return structuredClone(this.state.messages[sessionId] ?? []);
+  }
+
+  /** Reancora atomicamente um projeto e todo estado que carrega Workspace próprio. */
+  moveProjectToWorkspace(projectId: string, workspaceId: string): void {
+    if (!this.state.workspaces.some((w) => w.workspace_id === workspaceId && !w.archived)) {
+      throw new Error(`Workspace de destino não encontrado ou arquivado: ${workspaceId}`);
+    }
+    const project = this.state.projects.find((p) => p.project_id === projectId);
+    if (!project) return;
+    project.workspace_id = workspaceId;
+    for (const session of this.state.sessions) {
+      if (session.project_id === projectId) session.workspace_id = workspaceId;
+    }
+    for (const event of this.state.audit) {
+      if (event.project_id === projectId) event.workspace_id = workspaceId;
+    }
+    this.persist();
+  }
   findPersonaAnyWorkspace(id: string): Persona | undefined {
     return structuredClone((this.state.personas ?? []).find((p) => p.persona_id === id));
   }

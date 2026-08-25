@@ -3271,8 +3271,7 @@ export function createRealBackend(): Backend {
       const opened = openProjectBundle(path);
       try {
         const data = readProjectBundle(opened.root);
-        // Identidade é global, não do Workspace ativo (F19 §13.1.1): um projeto que vive em
-        // outro ambiente TEM de aparecer como conflito, senão a importação o duplica.
+        // A identidade continua global, mas o destino da importação é sempre o Workspace ativo.
         const local = store.findProjectAnyWorkspace(data.manifest.project_id);
         const projectExists = !!local;
         const otherWorkspace =
@@ -3285,16 +3284,22 @@ export function createRealBackend(): Backend {
         return {
           manifest: data.manifest,
           project_exists: projectExists,
-          session_conflicts: computeSessionConflicts(store, data.sessions),
+          session_conflicts: computeSessionConflicts(
+            {
+              getSession: (id) => store.findSessionAnyWorkspace(id) ?? null,
+              getMessages: (id) => store.getMessagesAnyWorkspace(id),
+            },
+            data.sessions,
+          ),
           resource_conflicts: resourceConflicts,
           project_policy_diff: local ? projectPolicyDifferences(local, data.project) : [],
           warnings: [
             ...importWarnings(data, projectExists),
             ...(otherWorkspace
               ? [
-                  `Este projeto pertence ao workspace "${
+                  `Este projeto está no workspace "${
                     store.getWorkspace(otherWorkspace)?.name ?? otherWorkspace
-                  }". A importação vai atualizá-lo lá, não criar uma cópia aqui.`,
+                  }". A importação vai movê-lo para o workspace ativo.`,
                 ]
               : []),
           ],
@@ -3334,6 +3339,7 @@ export function createRealBackend(): Backend {
 
         const outcome = importProjectBundleData(store, data, {
           rootPath: input.root_path,
+          targetWorkspaceId: store.activeWorkspaceId(),
           sessionResolutions: input.session_resolutions,
           projectResolution: input.project_resolution,
           writeInstructions: (root, text) => writeProjectInstructions(root, text),

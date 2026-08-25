@@ -534,6 +534,8 @@ export interface ProjectBundleImportStore {
    * resultado errado em silêncio, em seis lugares.
    */
   findProjectAnyWorkspace(id: string): Project | undefined;
+  /** Move o subgrafo já existente antes de uma reimportação destinada a outro Workspace. */
+  moveProjectToWorkspace(projectId: string, workspaceId: string): void;
   adoptProject(project: Project): Project;
   adoptSession(session: Session, messages: ChatMessage[]): Session;
   adoptRoutine(routine: Routine): Routine;
@@ -546,6 +548,8 @@ export interface ProjectBundleImportStore {
 export interface ProjectBundleImportInput {
   /** Pasta local do projeto nesta máquina. É ela que reconstrói todo caminho absoluto. */
   rootPath: string;
+  /** Workspace escolhido pelo contexto da importação; no desktop, é sempre o ativo. */
+  targetWorkspaceId?: string;
   /**
    * Por `session_id`. Ausente = `overwrite` (o caso comum: sessão nova, ou divergente que o
    * usuário mandou trazer). `skip` preserva o que está local; `duplicate` cria uma segunda
@@ -588,6 +592,7 @@ export function importProjectBundle(
   input: ProjectBundleImportInput,
 ): ProjectBundleImportOutcome {
   const rootPath = path.resolve(input.rootPath);
+  const targetWorkspaceId = input.targetWorkspaceId ?? data.project.workspace_id;
   const resolutions = input.sessionResolutions ?? {};
   const nextSessionId = input.newSessionId ?? (() => `ses_imp_${Math.random().toString(36).slice(2, 10)}`);
 
@@ -595,10 +600,13 @@ export function importProjectBundle(
   // que é identidade e localização. Sem isto, importar seria uma porta lateral para trocar
   // política de escrita, perfil de sigilo e rota de inferência sem passar por decisão.
   const existing = store.findProjectAnyWorkspace(data.project.project_id);
+  if (existing && existing.workspace_id !== targetWorkspaceId) {
+    store.moveProjectToWorkspace(existing.project_id, targetWorkspaceId);
+  }
   const project =
     existing && (input.projectResolution ?? 'skip') === 'skip'
-      ? store.adoptProject({ ...existing, name: data.project.name, root_path: rootPath })
-      : store.adoptProject({ ...data.project, root_path: rootPath });
+      ? store.adoptProject({ ...existing, workspace_id: targetWorkspaceId, name: data.project.name, root_path: rootPath })
+      : store.adoptProject({ ...data.project, workspace_id: targetWorkspaceId, root_path: rootPath });
 
   if (data.instructions.trim() && input.writeInstructions) {
     input.writeInstructions(rootPath, data.instructions);
@@ -623,6 +631,7 @@ export function importProjectBundle(
           ...session,
           session_id: id,
           project_id: project.project_id,
+          workspace_id: targetWorkspaceId,
           title: `${session.title} (importado)`,
           // A cadeia de continuação (F5) aponta para ids da origem: numa cópia ela mentiria.
           continued_from_session_id: null,
@@ -634,11 +643,15 @@ export function importProjectBundle(
       continue;
     }
     // `project_id` viaja com a sessão; reafirmá-lo protege contra pacote editado à mão.
-    store.adoptSession({ ...session, project_id: project.project_id }, messages);
+    store.adoptSession({ ...session, project_id: project.project_id, workspace_id: targetWorkspaceId }, messages);
     importedSessions.push(session.session_id);
   }
 
-  store.adoptAuditEvents(data.audit);
+  store.adoptAuditEvents(
+    data.audit.map((event) =>
+      event.project_id === project.project_id ? { ...event, workspace_id: targetWorkspaceId } : event,
+    ),
+  );
 
   const missingDataFiles: string[] = [];
   for (const source of data.dataSources) {

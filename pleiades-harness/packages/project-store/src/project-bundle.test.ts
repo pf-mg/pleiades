@@ -515,6 +515,27 @@ describe('reimportação', () => {
     expect(out.skippedSessions).toEqual([seed.session.session_id]);
     expect(destino.listSessions()).toHaveLength(0);
   });
+  it('importa e move o projeto existente para o Workspace ativo', () => {
+    const seed = seedCase();
+    const dest = join(tempDir('pleiades-out-'), 'caso');
+    exportTo(seed, dest);
+
+    const cyber = seed.store.createWorkspace({ name: 'Cyber' });
+    seed.store.setActiveWorkspace(cyber.workspace_id);
+    const data = readProjectBundle(dest);
+    const out = importProjectBundle(seed.store, data, {
+      rootPath: tempDir('pleiades-cyber-'),
+      targetWorkspaceId: seed.store.activeWorkspaceId(),
+    });
+
+    expect(out.project.workspace_id).toBe(cyber.workspace_id);
+    expect(seed.store.listProjects().map((p) => p.project_id)).toContain(seed.project.project_id);
+    expect(seed.store.listSessions().map((s) => s.session_id)).toContain(seed.session.session_id);
+
+    seed.store.setActiveWorkspace('default');
+    expect(seed.store.listProjects().map((p) => p.project_id)).not.toContain(seed.project.project_id);
+    expect(seed.store.listSessions().map((s) => s.session_id)).not.toContain(seed.session.session_id);
+  });
 });
 
 describe('avisos e recusas', () => {
