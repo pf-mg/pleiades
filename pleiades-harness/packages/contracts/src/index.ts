@@ -3028,7 +3028,7 @@ export function resolveBatchInputFiles(tree: WorkspaceFile[], input: BatchInput,
 }
 
 /* ────────────────────────────────────────────────────────────────────────────
- * Gestão de foco — resumo de transição e medidor de contexto (F5, §12A.4)
+ * Gestão de foco — resumo de transição (F5, §12A.4)
  * Spec: docs/feature-f5-resumo-de-transicao.md
  * ──────────────────────────────────────────────────────────────────────────── */
 
@@ -3037,18 +3037,6 @@ export function resolveBatchInputFiles(tree: WorkspaceFile[], input: BatchInput,
  * últimas N mensagens e avisa (F5 §9.3 — decisão do PM; map-reduce fica pós-MVP).
  */
 export const HANDOFF_MAX_MESSAGES = 40;
-
-/** Limiares do medidor de contexto (F5 §4): âmbar em 70%, vermelho/sugestão em 90%. */
-export const CONTEXT_WARN_RATIO = 0.7;
-export const CONTEXT_CRITICAL_RATIO = 0.9;
-
-/**
- * Estimativa MVP de tokens: `ceil(chars / 4)`. Suficiente para orientar o medidor;
- * tokenização exata por modelo não é objetivo (F5 §4).
- */
-export function estimateTokensFromChars(chars: number): number {
-  return Math.ceil(Math.max(0, chars) / 4);
-}
 
 export type HandoffSourceMessage = Pick<ChatMessage, 'role' | 'content' | 'mentions'>;
 

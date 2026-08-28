@@ -1,100 +1,13 @@
 /**
- * F5 — Gestão de foco: medidor de contexto e resumo de transição (handoff).
+ * F5 — Gestão de foco: resumo de transição (handoff).
  * Spec: docs/feature-f5-resumo-de-transicao.md
  */
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { ArrowRight, CornerDownRight } from 'lucide-react';
-import {
-  CONTEXT_CRITICAL_RATIO,
-  CONTEXT_WARN_RATIO,
-  estimateTokensFromChars,
-  HANDOFF_MAX_MESSAGES,
-} from '@pleiades/contracts';
+import { HANDOFF_MAX_MESSAGES } from '@pleiades/contracts';
 import { useActiveSession, useApp } from '../store';
 import { PATH_LABEL, zoneOfSession } from '../util';
 import { PathPill, useEscapeToClose } from './common';
-
-/** Uso estimado da janela de contexto da conversa ativa. `null` quando não há o que medir. */
-export type ContextUsage = {
-  usedTokens: number;
-  capacity: number;
-  pct: number;
-  state: 'ok' | 'warn' | 'critical';
-  tooltip: string;
-};
-
-/**
- * Estimativa de uso do contexto, compartilhada pela barra fina da composer e pela barra de
- * status. Um cálculo só: quando os dois lugares mostram o mesmo número, ele precisa vir da
- * mesma conta — senão divergem no dia em que alguém ajustar a heurística.
- *
- * Devolve `null` quando o `context_window` do modelo é desconhecido (não inventar, §4) ou
- * quando a conversa ainda está vazia.
- */
-export function useContextUsage(draftChars = 0): ContextUsage | null {
-  const { messages, models, personas } = useApp();
-  const session = useActiveSession();
-
-  const list = session ? messages[session.session_id] ?? [] : [];
-  const persona = session?.persona_id
-    ? personas.find((p) => p.persona_id === session.persona_id) ?? null
-    : null;
-
-  const usedTokens = useMemo(() => {
-    let chars = draftChars + (persona?.system_prompt.length ?? 0);
-    for (const m of list) {
-      chars += m.content.length;
-      for (const f of m.mentions) chars += f.size_bytes ?? 0;
-    }
-    return estimateTokensFromChars(chars);
-  }, [list, draftChars, persona?.system_prompt]);
-
-  const capacity = session
-    ? models.find((m) => m.model_id === session.model)?.context_window ?? null
-    : null;
-  if (!session || !capacity || list.length === 0) return null;
-
-  const ratio = usedTokens / capacity;
-  const pct = Math.min(100, Math.round(ratio * 100));
-  const state = ratio > CONTEXT_CRITICAL_RATIO ? 'critical' : ratio > CONTEXT_WARN_RATIO ? 'warn' : 'ok';
-  const tooltip =
-    state === 'ok'
-      ? `Estimativa: ~${usedTokens.toLocaleString('pt-BR')} de ${capacity.toLocaleString('pt-BR')} tokens (${session.model}).`
-      : state === 'warn'
-        ? 'A conversa está ficando longa; a qualidade das respostas pode cair. Considere resumir e continuar em uma nova conversa.'
-        : 'Contexto quase cheio — resuma e continue em uma nova conversa para manter o foco.';
-
-  return { usedTokens, capacity, pct, state, tooltip };
-}
-
-/**
- * Barra fina na composer com a estimativa de uso da janela de contexto do modelo atual.
- * Oculta quando o context_window do modelo é desconhecido (não inventar, §4).
- */
-export function ContextMeter({ draftChars }: { draftChars: number }): JSX.Element | null {
-  const { suggestHandoff } = useApp();
-  const usage = useContextUsage(draftChars);
-  const [showHandoff, setShowHandoff] = useState(false);
-  if (!usage) return null;
-  const { pct, state, tooltip } = usage;
-
-  return (
-    <>
-      <div className="ctx-meter" data-state={state} title={tooltip}>
-        <span className="ctx-track">
-          <span className="ctx-fill" style={{ width: `${pct}%` }} />
-        </span>
-        <span className="ctx-label">~{pct}% do contexto</span>
-        {state === 'critical' && suggestHandoff && (
-          <button className="ctx-cta" onClick={() => setShowHandoff(true)}>
-            Resumir e continuar
-          </button>
-        )}
-      </div>
-      {showHandoff && <HandoffModal onClose={() => setShowHandoff(false)} />}
-    </>
-  );
-}
 
 /**
  * Modal de confirmação do handoff (§5.1): mostra o que será incluído no resumo e o

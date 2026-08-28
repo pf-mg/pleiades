@@ -118,8 +118,6 @@ interface AppState {
   showAgentSteps: boolean;
   /** Override por conversa do toggle de passos; ausência = seguir a configuração do app. */
   stepsOverrides: Record<string, 'show' | 'hide'>;
-  /** F5 fase 3: sugestão proativa de handoff quando o contexto passa de 90% (dispensável). */
-  suggestHandoff: boolean;
   view: View;
   /** Aba corrente de "Skills & Ferramentas" — ver `SkillsTab`. */
   skillsTab: SkillsTab;
@@ -172,7 +170,6 @@ interface AppState {
   setDensity(d: Density): void;
   setShowAgentSteps(v: boolean): void;
   setSessionStepsOverride(sessionId: string, v: 'show' | 'hide' | null): void;
-  setSuggestHandoff(v: boolean): void;
   setView(v: View): void;
   setSkillsTab(t: SkillsTab): void;
   /** Abre "Skills & Ferramentas" já na aba pedida (ex.: "Gerenciar workspaces…"). */
@@ -353,7 +350,6 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
       return {};
     }
   });
-  const [suggestHandoff, setSuggestHandoffState] = useState<boolean>(ls.get('pleiades.suggest_handoff') !== '0');
   const [view, setView] = useState<View>('conversa');
   const [skillsTab, setSkillsTab] = useState<SkillsTab>('skills');
 
@@ -419,11 +415,6 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
       ls.set('pleiades.show_agent_steps.overrides', JSON.stringify(next));
       return next;
     });
-  }, []);
-
-  const setSuggestHandoff = useCallback((v: boolean) => {
-    setSuggestHandoffState(v);
-    ls.set('pleiades.suggest_handoff', v ? '1' : '0');
   }, []);
 
   const finishOnboarding = useCallback(() => {
@@ -1293,7 +1284,6 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
     density,
     showAgentSteps,
     stepsOverrides,
-    suggestHandoff,
     view,
     skillsTab,
     status,
@@ -1326,7 +1316,6 @@ export function AppProvider({ children }: { children: ReactNode }): JSX.Element 
     setDensity,
     setShowAgentSteps,
     setSessionStepsOverride,
-    setSuggestHandoff,
     setView,
     setSkillsTab,
     openSkillsTab,

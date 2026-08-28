@@ -127,7 +127,7 @@ export function SettingsPanel(): JSX.Element {
 
 /* ── Preferências ────────────────────────────────────────────────────────── */
 function PreferencesSection(): JSX.Element {
-  const { theme, setTheme, density, setDensity, showAgentSteps, setShowAgentSteps, suggestHandoff, setSuggestHandoff } = useApp();
+  const { theme, setTheme, density, setDensity, showAgentSteps, setShowAgentSteps } = useApp();
   return (
     <div className="card">
       <SetRow title="Tema" desc="Claro ou escuro nativo.">
@@ -165,20 +165,6 @@ function PreferencesSection(): JSX.Element {
           </button>
           <button data-on={!showAgentSteps} onClick={() => setShowAgentSteps(false)}>
             Ocultar
-          </button>
-        </span>
-      </SetRow>
-      <SetRow
-        title="Sugestão de resumo de transição"
-        desc="Ao passar de 90% do contexto do modelo, sugere resumir e continuar em nova conversa."
-        help="O comando manual no cabeçalho da conversa permanece disponível mesmo com a sugestão desligada."
-      >
-        <span className="seg">
-          <button data-on={suggestHandoff} onClick={() => setSuggestHandoff(true)}>
-            Sugerir
-          </button>
-          <button data-on={!suggestHandoff} onClick={() => setSuggestHandoff(false)}>
-            Não sugerir
           </button>
         </span>
       </SetRow>

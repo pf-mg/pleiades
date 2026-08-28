@@ -5,7 +5,6 @@ import { getClient } from '../client';
 import { ImageThumb, putImageDataUrl } from '../imageAttachments';
 import { useActiveProject, useActiveSession, useApp } from '../store';
 import { PATH_LABEL, ZONE_IMPLICATION, ZONE_LABEL, zoneClass, zoneOfSession } from '../util';
-import { ContextMeter } from './Handoff';
 import { ModelSelector } from './ModelSelector';
 import { TemplateFormModal, effectiveFields } from './TemplateForm';
 
@@ -649,9 +648,6 @@ export function Composer(): JSX.Element {
             )}
           </div>
         </div>
-        <ContextMeter
-          draftChars={text.length + mentions.filter((m) => m.attach).reduce((acc, m) => acc + (m.size_bytes ?? 0), 0)}
-        />
       </div>
       {formTpl && (
         <TemplateFormModal
