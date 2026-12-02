@@ -1,9 +1,31 @@
+# Segredos e ambiente
 .env
-.DS_Store
-*.db
-*.sqlite
-__pycache__/
-.pytest_cache/
 .venv/
 node-config.json
-.playwright-mcp/*.*
+
+# Dependências e artefatos de build
+node_modules/
+dist/
+coverage/
+.vite/
+*.tsbuildinfo
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Dados locais
+*.db
+*.sqlite
+
+# Ferramentas de IA, navegador e editor
+.claude/
+**/.claude/
+.playwright-mcp/
+*.log
+.DS_Store
+
+# Spec workflow (local only)
+.kiro/
+
+# macOS AppleDouble resource-fork files
+._*

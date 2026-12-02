@@ -1,12 +1,24 @@
-from datetime import datetime
+from datetime import datetime, timezone
 from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 from .database import Base
 from .sanitizer import REDACTED
 
 
+# Datetime rule: columns are plain DateTime (no timezone=True), so SQLite drops
+# tzinfo on write and returns NAIVE values (stored as UTC) on read, even when an
+# aware value was saved. Use now() for new values (aware UTC) and always pass
+# values read from the DB through as_aware_utc() before comparing/subtracting.
 def now() -> datetime:
-    return datetime.utcnow()
+    return datetime.now(timezone.utc)
+
+
+def as_aware_utc(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
 
 
 class Application(Base):

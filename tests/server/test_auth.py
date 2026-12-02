@@ -1,6 +1,6 @@
 import sys
 from pathlib import Path
-from datetime import datetime
+from datetime import datetime, timezone
 from fastapi.testclient import TestClient
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -22,7 +22,7 @@ def setup_function():
     db.add(Application(application_id="app-1", name="demo", owner_id="o", system_id="s"))
     create_api_key(db, "app-1", plain_key="plain-app-key")
     db.add(CentralModelWhitelist(model_id="m1", model_name="qwen", display_name="Qwen", status="approved", is_enabled=True))
-    db.add(Node(node_id="n1", node_name="node", local_api_url="http://node", local_api_shared_secret="secret", ollama_safe_to_use=True, last_heartbeat_at=datetime.utcnow()))
+    db.add(Node(node_id="n1", node_name="node", local_api_url="http://node", local_api_shared_secret="secret", ollama_safe_to_use=True, last_heartbeat_at=datetime.now(timezone.utc)))
     db.add(NodeModel(node_id="n1", model_name="qwen", locally_shared=True))
     db.commit()
 

@@ -1,13 +1,12 @@
 import json
 import time
-from datetime import datetime
 from uuid import uuid4
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 from ..auth import AuthContext
 from ..config import get_settings
 from ..model_governance import central_allowed
-from ..models_orm import Application, Job
+from ..models_orm import Application, Job, as_aware_utc, now
 from ..rate_limit import rate_limiter
 from ..sanitizer import REDACTED, redact_if_disabled
 from .node_selector import select_node
@@ -61,12 +60,12 @@ async def dispatch_job(db: Session, job: Job, prompt: str, timeout_seconds: int 
         db.commit()
         return job
     job.status = "running"
-    job.started_at = datetime.utcnow()
+    job.started_at = now()
     job.node_id = node.node_id
     db.commit()
     result = await HttpPushTransport().dispatch(node, job, {"messages": [{"role": "user", "content": prompt}]}, timeout)
-    job.finished_at = datetime.utcnow()
-    job.duration_ms = result.duration_ms or int((time.time() - job.started_at.timestamp()) * 1000)
+    job.finished_at = now()
+    job.duration_ms = result.duration_ms or int((time.time() - as_aware_utc(job.started_at).timestamp()) * 1000)
     if result.ok:
         job.status = "success"
         job.response = redact_if_disabled(result.response_text or "", settings.store_responses)

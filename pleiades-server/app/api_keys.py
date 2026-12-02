@@ -4,7 +4,7 @@ from hashlib import sha256
 from uuid import uuid4
 from sqlalchemy.orm import Session
 from .config import get_settings
-from .models_orm import ApiKey
+from .models_orm import ApiKey, now
 
 
 def hash_api_key(api_key: str) -> str:
@@ -48,9 +48,8 @@ def revoke_key(db: Session, key_id: str, revoked_by: str = "admin") -> bool:
     row = db.get(ApiKey, key_id)
     if not row:
         return False
-    from datetime import datetime
     row.status = "revoked"
-    row.revoked_at = datetime.utcnow()
+    row.revoked_at = now()
     row.revoked_by = revoked_by
     db.commit()
     return True

@@ -1,7 +1,7 @@
-from datetime import datetime, timedelta
+from datetime import timedelta
 from sqlalchemy.orm import Session
 from .config import get_settings
-from .models_orm import CentralModelWhitelist, Node, NodeModel
+from .models_orm import CentralModelWhitelist, Node, NodeModel, as_aware_utc, now
 
 
 ALLOWED_STATUS = {"approved", "testing"}
@@ -10,7 +10,7 @@ ALLOWED_STATUS = {"approved", "testing"}
 def node_state(node: Node) -> str:
     if not node.last_heartbeat_at:
         return "inactive"
-    age = datetime.utcnow() - node.last_heartbeat_at
+    age = now() - as_aware_utc(node.last_heartbeat_at)
     settings = get_settings()
     if age < timedelta(seconds=settings.node_timeout_seconds):
         return "active"

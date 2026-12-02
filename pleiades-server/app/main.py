@@ -1,6 +1,6 @@
-from datetime import datetime
 import json
 import secrets
+from contextlib import asynccontextmanager
 from uuid import uuid4
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -13,24 +13,27 @@ from .config import get_settings
 from .database import SessionLocal, get_db, init_db
 from .logging_config import configure_logging
 from .model_governance import available_models, detected_models
-from .models_orm import ApiKey, Application, CentralModelWhitelist, Job, Node, NodeModel
+from .models_orm import ApiKey, Application, CentralModelWhitelist, Job, Node, NodeModel, as_aware_utc, now
 from .orchestrator.jobs import create_job, dispatch_job
 from .sanitizer import REDACTED, redact_if_disabled
 
 
 configure_logging()
-app = FastAPI(title="PLEIADES Server", version="0.1.0")
-app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
 
-@app.on_event("startup")
-def startup():
+@asynccontextmanager
+async def lifespan(app: FastAPI):
     init_db()
     db = SessionLocal()
     try:
         bootstrap_seed(db)
     finally:
         db.close()
+    yield
+
+
+app = FastAPI(title="PLEIADES Server", version="0.1.0", lifespan=lifespan)
+app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
 
 def job_view(job: Job) -> dict:
@@ -117,7 +120,7 @@ async def openai_chat(request: Request, x_pleiades_async: str | None = Header(No
     completion = {
         "id": row.job_id,
         "object": "chat.completion",
-        "created": int(row.created_at.timestamp()),
+        "created": int(as_aware_utc(row.created_at).timestamp()),
         "model": row.model,
         "choices": [{"index": 0, "message": {"role": "assistant", "content": content}, "finish_reason": "stop"}],
         "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
@@ -156,7 +159,7 @@ def register(payload: dict, ctx: AuthContext = Depends(require_node), db: Sessio
         node.local_api_shared_secret = secrets.token_urlsafe(32)
     node.node_name = payload.get("node_name", node.node_name)
     node.local_api_url = payload.get("local_api_url", node.local_api_url)
-    node.last_heartbeat_at = datetime.utcnow()
+    node.last_heartbeat_at = now()
     sec = payload.get("ollama_security", {})
     node.ollama_safe_to_use = bool(sec.get("safe_to_use", False))
     if not db.get(Node, node_id):
@@ -170,7 +173,7 @@ def heartbeat(payload: dict, ctx: AuthContext = Depends(require_node), db: Sessi
     node = db.get(Node, payload["node_id"])
     if not node:
         raise HTTPException(404, detail={"error": "node_not_registered"})
-    node.last_heartbeat_at = datetime.utcnow()
+    node.last_heartbeat_at = now()
     node.local_api_url = payload.get("local_api_url", node.local_api_url)
     sec = payload.get("ollama_security", {})
     node.ollama_safe_to_use = bool(sec.get("safe_to_use", False))
@@ -184,7 +187,7 @@ def heartbeat(payload: dict, ctx: AuthContext = Depends(require_node), db: Sessi
         nm.locally_available = True
         nm.locally_shared = name in shared
         nm.centrally_allowed = db.query(CentralModelWhitelist).filter(CentralModelWhitelist.model_name == name, CentralModelWhitelist.is_enabled.is_(True)).first() is not None
-        nm.last_seen_at = datetime.utcnow()
+        nm.last_seen_at = now()
     db.commit()
     return {"ok": True, "server_allowed_models": [m["model"] for m in available_models(db)]}
 
@@ -200,7 +203,7 @@ def job_result(job_id: str, payload: dict, ctx: AuthContext = Depends(require_no
     row.status = "success" if payload.get("ok", True) else "failed"
     row.response = redact_if_disabled(payload.get("response", ""), settings.store_responses)
     row.output_size_chars = len(payload.get("response", ""))
-    row.finished_at = datetime.utcnow()
+    row.finished_at = now()
     db.commit()
     return {"ok": True}
 

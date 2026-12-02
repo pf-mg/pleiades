@@ -1,5 +1,5 @@
 import sys
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -36,7 +36,7 @@ async def test_dispatch_cycle_job_push_result(monkeypatch):
     db.add(Application(application_id="app-1", name="demo", owner_id="o", system_id="s"))
     db.add(ApiKey(key_id="key-1", application_id="app-1", key_name="k", key_prefix="p", key_hash="h", scopes="chat:write"))
     db.add(CentralModelWhitelist(model_id="m1", model_name="qwen", display_name="Qwen", status="approved", is_enabled=True))
-    db.add(Node(node_id="n1", node_name="node", local_api_url="http://node", local_api_shared_secret="secret", ollama_safe_to_use=True, last_heartbeat_at=datetime.utcnow()))
+    db.add(Node(node_id="n1", node_name="node", local_api_url="http://node", local_api_shared_secret="secret", ollama_safe_to_use=True, last_heartbeat_at=datetime.now(timezone.utc)))
     db.add(NodeModel(node_id="n1", model_name="qwen", locally_shared=True))
     job = Job(job_id="job-1", application_id="app-1", api_key_id="key-1", owner_id="o", system_id="s", model="qwen", prompt=REDACTED)
     db.add(job)

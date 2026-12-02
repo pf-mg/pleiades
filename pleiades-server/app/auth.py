@@ -1,11 +1,10 @@
 from dataclasses import dataclass
-from datetime import datetime
 from fastapi import Depends, Header, HTTPException
 from sqlalchemy.orm import Session
 from .api_keys import verify_api_key
 from .config import get_settings
 from .database import get_db
-from .models_orm import ApiKey, Application
+from .models_orm import ApiKey, Application, now
 
 
 @dataclass
@@ -40,7 +39,7 @@ def authenticate(authorization: str | None = Header(None), db: Session = Depends
             app = db.get(Application, key.application_id)
             if not app or not app.is_active:
                 break
-            key.last_used_at = datetime.utcnow()
+            key.last_used_at = now()
             db.commit()
             return AuthContext(
                 "application",
