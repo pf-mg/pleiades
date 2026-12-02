@@ -23,7 +23,7 @@
 ## v0.3 — Endurecimento
 - Modo piloto/debug controlado.
 - Scripts de demonstração.
-- README_DEMO completo.
+- Roteiro de demo completo no README.md.
 - TTL e retenção.
 - SECURITY.md final.
 

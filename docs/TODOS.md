@@ -20,6 +20,14 @@ fases 0–3 implementadas em 2026-08-05.*
 > empacotado, levar o `.zip` para o outro Mac e importar lá**. Os diálogos nativos de
 > arquivo são a única parte do fluxo que nunca foi exercitada — o `preview:web` não os tem.
 
+> **Nota de 2026-12 — o harness saiu deste repositório.** O cliente desktop agora é o **Rocket**
+> (repositório separado: <https://github.com/agnoldo/rocket>; contrato com o servidor em
+> [docs/rocket-api-contract.md](rocket-api-contract.md)). A pasta pleiades-harness/ e os
+> docs/desktop-harness-*.md foram removidos; os caminhos citados abaixo com esses prefixos são
+> **referências históricas** e continuam recuperáveis pelo histórico do Git. Os itens do Harness
+> neste inventário (F1–F17, empacotamento, typecheck, documentação) devem ser reavaliados no
+> backlog do Rocket.
+
 ## Como usar
 
 - **P0**: fechar antes de considerar a Community Preview pronta.
@@ -35,27 +43,27 @@ fases 0–3 implementadas em 2026-08-05.*
   extensão `excel` na build empacotada — inclusive o erro acionável em máquina offline — e
   o comportamento com modelo pequeno. O código está pronto (`analysisEngine.ts`,
   `resources/data-tools/*.mjs`, `@duckdb/node-api` já em `asarUnpack`); falta a execução do
-  roteiro. Fonte: [`feature-f4-analise-de-dados.md`](pleiades-harness/docs/feature-f4-analise-de-dados.md) §9.
+  roteiro. Fonte: `feature-f4-analise-de-dados.md` §9.
 - [ ] **Concluir a validação manual do host de applets.** O roteiro do §3 do spike segue
   com todas as caixas desmarcadas: tema, isolamento de Node, bloqueio de rede,
   traversal/`file://`, recursos próprios e `context.get()`. Registrar PASS/FAIL no
-  documento. Fonte: [`spike-f13-applet-host.md`](pleiades-harness/docs/spike-f13-applet-host.md).
+  documento. Fonte: `spike-f13-applet-host.md`.
 - [x] **Reconciliar a documentação-base do Harness com o estado implementado.**
   *(Fechado em 2026-07-25.)* A v3b passou a declarar-se **canônica**; v1, v2 e v3 estão
   marcadas como históricas; o memorando de runtime passou de `para decisão` para
   **decidido — Opção B (Node/TS + Electron)**. Fontes:
-  [`desktop-harness-requirements-v3b.md`](docs/desktop-harness-requirements-v3b.md)
-  e [`desktop-harness-runtime-decision.md`](docs/desktop-harness-runtime-decision.md).
+  `desktop-harness-requirements-v3b.md`
+  e `desktop-harness-runtime-decision.md`.
 - [x] **Eliminar a duplicidade da spec do Pi embutido.** *(Fechado em 2026-07-25.)* A cópia
   em `docs/` era um subconjunto estrito da outra (0 linhas exclusivas, 97 linhas a menos) e
   virou um redirecionamento; a de `pleiades-harness/docs/` é a canônica e registra a
-  implementação. Fontes: [`docs/embedded-pi-spec.md`](docs/embedded-pi-spec.md) e
-  [`pleiades-harness/docs/embedded-pi-spec.md`](pleiades-harness/docs/embedded-pi-spec.md).
+  implementação. Fontes: [`docs/embedded-pi-spec.md`](embedded-pi-spec.md) e
+  `pleiades-harness/docs/embedded-pi-spec.md`.
 - [ ] **Fechar os remanescentes do Harness MVP.** Restam dois: validar
   empacotamento/instaladores nas plataformas piloto (mac/win/linux já declarados no
   `electron-builder.yml`) e avançar o sandbox de SO. *(A tradução de eventos
   estruturados/RPC do Pi está entregue, e a tabela de status do
-  [`pleiades-harness/README.md`](pleiades-harness/README.md) já foi corrigida em 2026-07-25.
+  `pleiades-harness/README.md` já foi corrigida em 2026-07-25.
   O contrato do OpenShift AI saiu da lista em 2026-08-06: a rota foi removida do produto, e
   um endpoint desses é alcançado como provedor `openai_compat` institucional.)*
 
@@ -67,17 +75,17 @@ fases 0–3 implementadas em 2026-08-05.*
   duplicar), "aplicar a todos" e auditoria agregada. Zip implementado sobre `node:zlib`,
   sem dependência nova. **Destrava F10 e a Fase 4 do F13.** Notas e divergências no §11 da
   spec. Fonte:
-  [`feature-f9-exportacao-importacao-de-recursos.md`](pleiades-harness/docs/feature-f9-exportacao-importacao-de-recursos.md).
+  `feature-f9-exportacao-importacao-de-recursos.md`.
 - [ ] **F2 — Fases 3 e 4.** Fases 1+2 entregues. Falta o deep link
   `pleiades://template/<id>?campo=valor` (registro de protocolo no Electron, `open-url` /
   `second-instance`, nunca envia automaticamente) e o assistente de criação
   CAPTEI/CO-STAR por meta-prompting. Fonte:
-  [`feature-f2-biblioteca-de-prompts.md`](pleiades-harness/docs/feature-f2-biblioteca-de-prompts.md) §6–§7.
+  `feature-f2-biblioteca-de-prompts.md` §6–§7.
 - [ ] **F7 — Resolver `python3` no Windows (portabilidade das ferramentas Python).** Todos
   os manifestos de exemplo declaram `"binaries": ["python3"]` e executam
   `command: ["python3", "run.py"]`. No Windows esse nome só existe na instalação da
   Microsoft Store; o instalador do python.org cria `python.exe` e `py.exe`. O diagnóstico
-  em [`tool-requirements.ts:21`](pleiades-harness/packages/project-store/src/tool-requirements.ts)
+  em `tool-requirements.ts:21`
   já cobre as extensões `.exe/.cmd/.bat` e os App Execution Aliases, mas a **execução**
   falha do mesmo jeito. Escopo: resolver o interpretador por plataforma no spawn (aceitar
   `python3` → `python` → `py -3`), ou permitir comando por plataforma no manifesto —
@@ -91,8 +99,8 @@ fases 0–3 implementadas em 2026-08-05.*
   instalável, via bundle F9). Incluir a ferramenta `imagem_converter` — conversão de
   imagens em lote, spec pronta e **não implementada** (o `gerar_imagem` existente é outra
   coisa: texto→imagem via OpenRouter). Fontes:
-  [`feature-f7-ferramentas.md`](pleiades-harness/docs/feature-f7-ferramentas.md) e
-  [`tool-imagem-converter-spec.md`](pleiades-harness/docs/tool-imagem-converter-spec.md).
+  `feature-f7-ferramentas.md` e
+  `tool-imagem-converter-spec.md`.
 - [ ] **F13 — Applets governados, Fases 4–5 e débitos da Fase 3.** Distribuição por
   F9/F10/DomainPack, guia "como escrever um applet" e exemplo vivo; depois, criação
   assistida por IA. Débitos registrados no §17 da própria spec: `infer` resolve sempre
@@ -100,11 +108,11 @@ fases 0–3 implementadas em 2026-08-05.*
   único no main), gate de escrita mostra o *stat* do diff e não o diff completo, applets
   de sistema não entregues (só o `spike-teste` embarca) e não há UI para editar
   `project.default_tool_ids` — hoje só editando `~/.pleiades/store.json`. Fonte:
-  [`feature-f13-applets-governados.md`](pleiades-harness/docs/feature-f13-applets-governados.md).
+  `feature-f13-applets-governados.md`.
 - [ ] **F8 — Prompt injection, além da Fase 1.** A Fase 1 está entregue e ativa por
   padrão. Reavaliar a spec para registrar o estado real e decidir o que vem depois
   (cobertura de novas superfícies conforme F3/F12 avancem, calibragem das heurísticas com
-  uso real). Fonte: [`feature-f8-prompt-injection.md`](pleiades-harness/docs/feature-f8-prompt-injection.md).
+  uso real). Fonte: `feature-f8-prompt-injection.md`.
 
 ## P2 — próximas capacidades, após detalhamento ou dependências
 
@@ -113,28 +121,28 @@ fases 0–3 implementadas em 2026-08-05.*
   wikis globais e composição, linter/qualidade e a fase opcional de embeddings. Antes da
   implementação ampla, fechar as decisões de distribuição, vocabulário pericial, extração
   de PDF, escala, licença do visualizador e integração `llm-wiki-okf`. Fonte:
-  [`feature-f3-conhecimento-local-okf.md`](pleiades-harness/docs/feature-f3-conhecimento-local-okf.md).
+  `feature-f3-conhecimento-local-okf.md`.
 - [ ] **F6 — Rotinas, Fases 2 e 3.** Fases 0 e 1 confirmadas por auditoria de código
   (disparo imediato, agendamento pontual `kind: 'at'`, política de `run_on_next_launch`,
   stop/resume). Fase 2 (recorrência) segue condicionada a demanda real. Fase 3 — qualidade
   de vida — está inteiramente aberta: **não há uma única chamada a `Notification` no
   processo main**, e o relatório semanal não existe. Fonte:
-  [`feature-f6-automacoes.md`](pleiades-harness/docs/feature-f6-automacoes.md) §8.
+  `feature-f6-automacoes.md` §8.
 - [ ] **F10 — Registro de recursos do time.** **Desbloqueado** — o formato de payload que
   faltava é o `ResourceBundleManifest` da F9, agora implementado. Detalhar unidade de
   time, posição da UI, limite de payload e versionamento; então implementar servidor,
   cliente, UI e despublicação. Fonte:
-  [`feature-f10-registro-de-recursos.md`](pleiades-harness/docs/feature-f10-registro-de-recursos.md).
+  `feature-f10-registro-de-recursos.md`.
 - [ ] **F12 — Importação de CLIs, Fases 1–4.** Fase 0 (spike Obsidian read-only)
   entregue; não há nenhum contrato de importação de CLI no código. Contratos/executor sem
   shell, gestão, gates e compartilhamento; fechar antes as decisões do contrato público,
   UI, descoberta por help, readiness de GUI, isolamento, limites e raízes externas. Fonte:
-  [`feature-f12-importacao-de-clis.md`](pleiades-harness/docs/feature-f12-importacao-de-clis.md).
+  `feature-f12-importacao-de-clis.md`.
 - [ ] **F15 — Neuron Skills, Fases 1–3.** Fase 0 entregue como exemplo vivo (pacote de
   duas faces com `neuron_sync` no modo `.eml`). Decidir OAuth/cofre, exportação para F2,
   abertura de URL, representação Markdown e workspace do acervo; depois implementar Gmail
   incremental e a tradução/exportação. Fonte:
-  [`feature-f15-applet-neuron-skills.md`](pleiades-harness/docs/feature-f15-applet-neuron-skills.md).
+  `feature-f15-applet-neuron-skills.md`.
 - [x] **F17 — Exportação/importação de projeto, Fases 0–3.** *(Entregue em 2026-08-05.)*
   Leva um caso inteiro entre instalações — configurações, instruções, conversas, auditoria e
   metadados F3/F4/F6, opcionalmente com os arquivos do workspace — como pasta ou `.zip`,
@@ -144,7 +152,7 @@ fases 0–3 implementadas em 2026-08-05.*
   round-trip entre duas máquinas. Notas nos §14–§16 da spec. **Resta**: oferta de
   `.gitignore` ao importar em repositório (§8.6) e a Fase 4 opcional (encadeamento de hash na
   auditoria). Fonte:
-  [`feature-f17-exportacao-importacao-de-projeto.md`](pleiades-harness/docs/feature-f17-exportacao-importacao-de-projeto.md).
+  `feature-f17-exportacao-importacao-de-projeto.md`.
 - [ ] **Consertar `npm run typecheck` do harness.** O script é `tsc -b`, que procura
   `pleiades-harness/tsconfig.json` — arquivo que não existe e nunca esteve no Git (só
   `tsconfig.base.json` e `apps/desktop/tsconfig.json`). Ou seja, o comando de typecheck do
@@ -155,7 +163,7 @@ fases 0–3 implementadas em 2026-08-05.*
   (`gitInit`, `gitCommit`, `changedFiles`, `hasChanges`). Restam: remotes com credencial
   efêmera e push assistido. A política institucional de commit automático continua sem ser
   fixada na especificação canônica. Fonte:
-  [`feature-git-integration.md`](pleiades-harness/docs/feature-git-integration.md).
+  `feature-git-integration.md`.
 - [ ] **Publicar a documentação no GitHub Pages.** O site já é gerado por MkDocs Material
   a partir de `docs/diataxis/` (`npm run docs:build` → `dist-docs/`), e o build é portátil
   — `use_directory_urls: false`, links relativos, nenhum caminho absoluto — então **serve
@@ -167,8 +175,8 @@ fases 0–3 implementadas em 2026-08-05.*
   contratos internos e caminhos de inferência; publicar é decisão de produto, não de
   infraestrutura. Alternativa se a resposta for não: Pages privado (requer plano pago) ou
   hospedagem interna. Os alvos local e ajuda embutida no Electron já estão entregues.
-  Fonte: [`pleiades-harness/README.md`](pleiades-harness/README.md) §Documentation e
-  [`pleiades-harness/mkdocs.yml`](pleiades-harness/mkdocs.yml).
+  Fonte: `pleiades-harness/README.md` §Documentation e
+  `pleiades-harness/mkdocs.yml`.
 
 ## Decisões necessárias — não iniciar integralmente
 
@@ -191,28 +199,28 @@ fases 0–3 implementadas em 2026-08-05.*
   3. Retenção do `audit.jsonl` por projeto: sem teto (favorece o caso pericial) ou rotação?
   4. O toggle pode ser vetado por política central (RF-017) em `institutional_internal`?
 
-  **Ler antes de retomar:** [`analise-metadados-no-projeto.md`](pleiades-harness/docs/analise-metadados-no-projeto.md)
+  **Ler antes de retomar:** `analise-metadados-no-projeto.md`
   (§5.3 é o risco inegociável — `meta/` fora da fronteira que o Pi lê e escreve, senão o
   agente edita a própria governança) e o §15 da spec da F17, que registra o que já existe e
   pode ser reaproveitado.
 
   Fonte:
-  [`analise-metadados-no-projeto.md`](pleiades-harness/docs/analise-metadados-no-projeto.md).
+  `analise-metadados-no-projeto.md`.
 - [ ] **Pacotes de domínio e edições.** Detalhar extensibilidade de UI, dependências,
   atomicidade de atualização, aceitação parcial de políticas, canais de release e primeira
   demonstração. Fonte:
-  [`pacotes-de-dominio-e-edicoes.md`](pleiades-harness/docs/pacotes-de-dominio-e-edicoes.md).
+  `pacotes-de-dominio-e-edicoes.md`.
 - [ ] **Propostas para servidores públicos.** Selecionar um recorte pequeno por impacto,
   risco, dados disponíveis e patrocinador; o documento atual é brainstorm, não backlog
   comprometido. Fonte:
-  [`propostas-servidores-publicos.md`](pleiades-harness/docs/propostas-servidores-publicos.md).
+  `propostas-servidores-publicos.md`.
 - [ ] **Autoresearch governado.** Reavaliar como demonstração somente após F6/F7/F13 e F8;
   definir orçamento, isolamento, rollback e dataset não sensível. Fonte:
-  [`idea-autoresearch-governado.md`](pleiades-harness/docs/idea-autoresearch-governado.md).
+  `idea-autoresearch-governado.md`.
 - [ ] **Questões institucionais do desktop.** Classificar provedores/subscrições Pi
   permitidos e fixar o padrão de commits automáticos. *(O contrato do OpenShift AI saiu
   daqui em 2026-08-06 junto com a rota.)* Fonte:
-  [`desktop-harness-requirements-v3b.md`](docs/desktop-harness-requirements-v3b.md).
+  `desktop-harness-requirements-v3b.md`.
 
 ## P3 — itens estratégicos explicitamente adiados
 
