@@ -1,0 +1,1949 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <title>Pleiades — Guia de identidade visual</title>
+  <meta name="description" content="Guia de identidade visual do Pleiades: símbolo oficial, logomarca, paleta, tipografia e aplicações.">
+
+  <!-- Tokens (cores, raios, espaçamentos, famílias tipográficas) -->
+  <link rel="stylesheet" href="assets/pleiades-tokens.css">
+
+  <style>
+    /* ---------- Fontes locais (docs/presentations/assets) ---------- */
+    @font-face {
+      font-family: "Fraunces";
+      src: url("../presentations/assets/fraunces-latin-wght-normal.woff2") format("woff2");
+      font-weight: 100 900;
+      font-style: normal;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: "Hanken Grotesk";
+      src: url("../presentations/assets/hanken-grotesk-latin-wght-normal.woff2") format("woff2");
+      font-weight: 100 900;
+      font-style: normal;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: "Hanken Grotesk";
+      src: url("../presentations/assets/hanken-grotesk-latin-wght-italic.woff2") format("woff2");
+      font-weight: 100 900;
+      font-style: italic;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: "JetBrains Mono";
+      src: url("../presentations/assets/jetbrains-mono-latin-400-normal.woff2") format("woff2");
+      font-weight: 400;
+      font-style: normal;
+      font-display: swap;
+    }
+
+    /* ---------- Base ---------- */
+    *, *::before, *::after { box-sizing: border-box; }
+
+    html {
+      color-scheme: dark;
+      scroll-behavior: smooth;
+      scroll-padding-top: 5rem;
+      -webkit-text-size-adjust: 100%;
+      scrollbar-color: var(--color-gray-neutral-2) var(--color-black-bg);
+      scrollbar-width: thin;
+    }
+
+    body {
+      margin: 0;
+      background: var(--color-black-bg);
+      color: var(--color-warm-white);
+      font-family: var(--font-body);
+      font-size: 1.0625rem;
+      line-height: 1.6;
+      overflow-wrap: break-word;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    ::selection { background: var(--color-gold-primary); color: var(--color-black-bg); }
+
+    h1, h2, h3, h4 {
+      font-family: var(--font-display);
+      font-weight: 560;
+      line-height: 1.1;
+      letter-spacing: -0.015em;
+      text-wrap: balance;
+      margin: 0;
+    }
+    p { margin: 0; text-wrap: pretty; }
+    code, .mono, kbd {
+      font-family: var(--font-mono);
+      font-size: 0.9em;
+      font-variant-numeric: tabular-nums;
+    }
+    a { color: var(--color-gold-primary); text-underline-offset: 0.2em; text-decoration-thickness: 1px; }
+    a:hover { color: var(--color-warm-white); }
+
+    :focus-visible {
+      outline: 2px solid var(--color-cyan-accent);
+      outline-offset: 3px;
+      border-radius: var(--radius-sm);
+    }
+
+    .skip-link {
+      position: absolute;
+      left: var(--space-3);
+      top: -4rem;
+      z-index: 20;
+      padding: var(--space-2) var(--space-3);
+      background: var(--color-gold-primary);
+      color: var(--color-black-bg);
+      border-radius: var(--radius-sm);
+      font-weight: 600;
+      text-decoration: none;
+    }
+    .skip-link:focus { top: var(--space-3); }
+    .skip-link:hover, .skip-link:focus { color: var(--color-black-bg); }
+
+    .wrap {
+      width: min(100% - 2 * var(--space-3), 72rem);
+      margin-inline: auto;
+    }
+
+    /* ---------- Grades que nunca geram rolagem horizontal ---------- */
+    .grid-auto {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+      gap: var(--space-4);
+    }
+    .grid-wide {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+      gap: var(--space-4);
+    }
+    .row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--space-3);
+      align-items: center;
+    }
+    .grid-auto > *, .grid-wide > *, .row > * { min-width: 0; }
+    img, svg, video { max-width: 100%; height: auto; }
+
+    /* ---------- Navegação por âncoras ---------- */
+    .site-nav {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      background: var(--color-black-bg);
+      border-bottom: 1px solid var(--color-gray-neutral-2);
+    }
+    .site-nav .wrap {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      column-gap: var(--space-4);
+      row-gap: var(--space-1);
+      padding-block: var(--space-2);
+    }
+    .nav-brand {
+      font-family: var(--font-display);
+      font-size: 1.25rem;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      color: var(--color-warm-white);
+      text-decoration: none;
+      padding-block: var(--space-1);
+    }
+    .nav-brand:hover { color: var(--color-gold-primary); }
+    .nav-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0 var(--space-3);
+      list-style: none;
+      margin: 0;
+      padding: 0;
+    }
+    .nav-list a {
+      display: inline-block;
+      padding: var(--space-2) var(--space-1);
+      font-size: 0.9375rem;
+      color: var(--color-gray-neutral-1);
+      text-decoration: none;
+      border-bottom: 2px solid transparent;
+      transition: color 160ms ease-out, border-color 160ms ease-out;
+    }
+    .nav-list a:hover,
+    .nav-list a:focus-visible {
+      color: var(--color-warm-white);
+      border-bottom-color: var(--color-gold-primary);
+    }
+
+    /* ---------- Abertura ---------- */
+    .hero {
+      position: relative;
+      isolation: isolate;
+      overflow: hidden;
+      padding-block: clamp(4rem, 12vw, 9rem) clamp(3rem, 8vw, 6rem);
+      background: var(--gradient-stellar);
+    }
+    /* Campo de estrelas decorativo: pontos pequenos, sem brilho */
+    .hero::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      background-image:
+        radial-gradient(circle at 78% 22%, var(--color-gold-primary) 0 2.5px, transparent 3px),
+        radial-gradient(circle at 88% 34%, var(--color-warm-white) 0 2px, transparent 2.5px),
+        radial-gradient(circle at 68% 40%, var(--color-warm-white) 0 1.5px, transparent 2px),
+        radial-gradient(circle at 84% 52%, var(--color-gold-primary) 0 3.5px, transparent 4px),
+        radial-gradient(circle at 74% 62%, var(--color-gold-primary) 0 2px, transparent 2.5px),
+        radial-gradient(circle at 92% 66%, var(--color-warm-white) 0 1.5px, transparent 2px),
+        radial-gradient(circle at 62% 24%, var(--color-warm-white) 0 1px, transparent 1.5px);
+      opacity: 0.85;
+    }
+    .hero h1 {
+      font-size: clamp(3.25rem, 11vw, 7rem);
+      font-weight: 500;
+      letter-spacing: -0.03em;
+      line-height: 0.95;
+    }
+    .hero-lead {
+      margin-top: var(--space-4);
+      max-width: 38rem;
+      font-size: clamp(1.125rem, 2.4vw, 1.375rem);
+      color: var(--color-warm-white);
+    }
+    .hero-meta {
+      margin-top: var(--space-5);
+      color: var(--color-gray-neutral-1);
+      font-size: 0.9375rem;
+    }
+    .hero-meta .mono { color: var(--color-gold-primary); }
+
+    /* ---------- Seções ---------- */
+    .section {
+      padding-block: clamp(3rem, 8vw, 6rem);
+      border-top: 1px solid var(--color-gray-neutral-2);
+    }
+    .section-head {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+      gap: var(--space-3) var(--space-5);
+      align-items: end;
+      margin-bottom: var(--space-5);
+    }
+    .section-head h2 {
+      font-size: clamp(2rem, 5vw, 3.25rem);
+      color: var(--color-warm-white);
+    }
+    .section-head h2::after {
+      content: "";
+      display: block;
+      width: 3rem;
+      height: 2px;
+      margin-top: var(--space-3);
+      background: var(--color-gold-primary);
+    }
+    .section-head p {
+      max-width: 38rem;
+      color: var(--color-gray-neutral-1);
+    }
+    .section-body { min-width: 0; }
+
+    /* Seção de aplicações: ritmo diferente das demais, fundo em gradiente sutil */
+    #aplicacoes { background: var(--gradient-stellar); }
+
+    /* ---------- Notas ---------- */
+    .notes {
+      padding-block: clamp(3rem, 8vw, 5rem);
+      border-top: 1px solid var(--color-gold-primary);
+    }
+    .notes h2 { font-size: clamp(1.5rem, 3.5vw, 2rem); }
+    .notes-list {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+      gap: var(--space-4) var(--space-5);
+      margin: var(--space-4) 0 0;
+      padding: 0;
+      list-style: none;
+      max-width: 60rem;
+    }
+    .notes-list li {
+      padding-top: var(--space-3);
+      border-top: 1px solid var(--color-gray-neutral-2);
+      max-width: 34rem;
+    }
+    .notes-list strong { color: var(--color-gold-primary); font-weight: 600; }
+
+    .site-footer {
+      padding-block: var(--space-4);
+      border-top: 1px solid var(--color-gray-neutral-2);
+      color: var(--color-gray-neutral-1);
+      font-size: 0.875rem;
+    }
+
+    /* ---------- Conceitos ---------- */
+    .official { max-width: 36rem; }
+    .concept {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-3);
+      padding: var(--space-3);
+      border: 1px solid var(--color-gold-primary);
+      border-radius: var(--radius-lg);
+      box-shadow: 0 18px 40px -22px rgba(212, 175, 55, 0.45);
+    }
+    .concept-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+    .badge {
+      padding: var(--space-1) var(--space-3);
+      background: var(--color-gold-primary);
+      color: var(--color-black-bg);
+      border-radius: var(--radius-sm);
+      font-size: 0.8125rem;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+    .concept h3 { font-size: 1.5rem; color: var(--color-warm-white); }
+    .concept-modes {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      border-radius: var(--radius-md);
+      overflow: hidden;
+      border: 1px solid var(--color-gray-neutral-2);
+    }
+    .concept-modes figure {
+      position: relative;
+      margin: 0;
+      aspect-ratio: 1 / 1;
+    }
+    .concept-modes svg { display: block; width: 100%; height: 100%; max-width: none; }
+    .mode-dark { background: var(--gradient-stellar); }
+    .mode-light { background: var(--color-light-bg); }
+    .concept-modes figcaption {
+      position: absolute;
+      left: var(--space-2);
+      bottom: var(--space-2);
+      font-family: var(--font-mono);
+      font-size: 0.6875rem;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+    .mode-dark figcaption { color: var(--color-gray-neutral-1); }
+    .mode-light figcaption { color: var(--color-gray-on-light); }
+    .concept-descricao {
+      padding-top: var(--space-3);
+      border-top: 1px solid var(--color-gray-neutral-2);
+      font-size: 0.9375rem;
+      color: var(--color-warm-white);
+    }
+    .sr-only {
+      position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+      overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+    }
+    .svg-defs { position: absolute; width: 0; height: 0; overflow: hidden; }
+
+    /* ---------- Logomarca e símbolo ---------- */
+    .lg-stage {
+      position: relative;
+      display: grid;
+      place-items: center;
+      padding: clamp(1.5rem, 5vw, 3rem) clamp(1rem, 4vw, 2.5rem) 3.25rem;
+      border: 1px solid var(--color-gray-neutral-2);
+      border-radius: var(--radius-lg);
+    }
+    .lg-stage--dark { background: var(--gradient-stellar); }
+    .lg-stage--light { background: var(--color-light-bg); border-color: #D9D5C8; }
+    .lg-stage img { display: block; height: auto; }
+    .lg-stage--h img { width: min(100%, 26rem); }
+    .lg-stage--v img { width: min(70%, 14rem); }
+    .lg-cap {
+      position: absolute;
+      left: var(--space-3);
+      bottom: var(--space-3);
+      font-family: var(--font-mono);
+      font-size: 0.6875rem;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--color-gray-neutral-1);
+    }
+    .lg-stage--light .lg-cap { color: var(--color-gray-on-light); }
+
+    .lg-block { margin-top: var(--space-5); }
+    .lg-block:first-child { margin-top: 0; }
+    .lg-block > h3 {
+      font-size: 1.5rem;
+      margin-bottom: var(--space-2);
+    }
+    .lg-block > p { color: var(--color-gray-neutral-1); max-width: 38rem; margin-bottom: var(--space-4); }
+
+    .lg-rules {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+      gap: var(--space-5);
+      align-items: start;
+    }
+    .cs {
+      position: relative;
+      width: 100%;
+      max-width: 30rem;
+      padding: 6.72%;
+      background: var(--color-black-bg);
+      border: 1px solid var(--color-gold-primary);
+    }
+    /* Caixa = tinta da logomarca no viewBox 0 13 671 157: x 26,5 a 651, y 42,5 a 139,5 (A = 97) */
+    .cs-ink {
+      position: relative;
+      aspect-ratio: 6245 / 970;
+      outline: 1px dashed var(--color-warm-white);
+    }
+    .cs-ink img {
+      position: absolute;
+      display: block;
+      width: 107.45%;
+      max-width: none;
+      height: auto;
+      left: -4.24%;
+      top: -30.4%;
+    }
+    .cs .cs-x {
+      position: absolute;
+      width: 6.72%;
+      aspect-ratio: 1 / 1;
+      display: grid;
+      place-items: center;
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      color: var(--color-gold-primary);
+      background: repeating-linear-gradient(135deg, rgba(212, 175, 55, 0.28) 0 1px, transparent 1px 5px);
+    }
+    .cs .cs-x:nth-of-type(1) { top: 0; left: 0; }
+    .cs .cs-x:nth-of-type(2) { top: 0; right: 0; }
+    .cs .cs-x:nth-of-type(3) { bottom: 0; left: 0; }
+    .cs .cs-x:nth-of-type(4) { bottom: 0; right: 0; }
+    .cs-note { margin-top: var(--space-3); color: var(--color-gray-neutral-1); font-size: 0.9375rem; max-width: 30rem; }
+
+    .lg-spec { margin: 0; display: grid; gap: var(--space-4); }
+    .lg-spec > div { padding-top: var(--space-3); border-top: 1px solid var(--color-gray-neutral-2); }
+    .lg-spec dt {
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--color-gray-neutral-1);
+    }
+    .lg-spec dd { margin: var(--space-1) 0 0; }
+    .lg-spec .big {
+      display: block;
+      font-family: var(--font-display);
+      font-size: clamp(2rem, 6vw, 2.75rem);
+      line-height: 1.05;
+      font-weight: 450;
+      color: var(--color-gold-primary);
+    }
+    .lg-spec .big small { font-family: var(--font-body); font-size: 1rem; color: var(--color-warm-white); font-weight: 400; margin-left: var(--space-1); }
+    .lg-spec p { color: var(--color-gray-neutral-1); font-size: 0.9375rem; margin-top: var(--space-1); max-width: 28rem; }
+
+    .lg-min {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      gap: var(--space-4);
+      margin-top: var(--space-3);
+      padding: var(--space-3);
+      background: var(--color-black-bg);
+      border: 1px solid var(--color-gray-neutral-2);
+      border-radius: var(--radius-md);
+    }
+    .lg-min figure { margin: 0; display: grid; gap: var(--space-2); justify-items: start; }
+    .lg-min img { display: block; height: auto; max-width: none; }
+    .lg-min figcaption { font-family: var(--font-mono); font-size: 0.6875rem; color: var(--color-gray-neutral-1); }
+
+    .sy-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+      gap: var(--space-4);
+    }
+    .sy-grid > * { min-width: 0; }
+    .sy-stage--sym img { width: min(55%, 11rem); }
+
+    .fav-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--space-3) var(--space-5);
+      align-items: flex-end;
+      padding: var(--space-4);
+      border-radius: var(--radius-lg);
+      border: 1px solid var(--color-gray-neutral-2);
+    }
+    .fav-row--light { background: var(--color-light-bg); border-color: #D9D5C8; }
+    .fav-row--dark { background: var(--color-black-bg); }
+    .fav-row figure { margin: 0; display: grid; gap: var(--space-2); justify-items: start; }
+    .fav-row img { display: block; max-width: none; height: auto; }
+    .fav-row figcaption { font-family: var(--font-mono); font-size: 0.75rem; color: var(--color-gray-neutral-1); }
+    .fav-row--light figcaption { color: var(--color-gray-on-light); }
+    .fav-title {
+      flex-basis: 100%;
+      font-family: var(--font-mono);
+      font-size: 0.6875rem;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--color-gray-neutral-1);
+    }
+    .fav-row--light .fav-title { color: var(--color-gray-on-light); }
+
+    .app-icon {
+      position: relative;
+      display: grid;
+      place-items: center;
+      width: var(--s, 10rem);
+      aspect-ratio: 1 / 1;
+      border-radius: 22.37%;
+      background: var(--gradient-stellar);
+      border: 1px solid rgba(245, 241, 232, 0.14);
+      box-shadow: 0 1.25rem 2.5rem -1rem rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(245, 241, 232, 0.12);
+      overflow: hidden;
+    }
+    .app-icon img { display: block; width: 84%; height: auto; max-width: none; }
+    .app-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      gap: var(--space-4);
+      padding: var(--space-5) var(--space-4);
+      border-radius: var(--radius-lg);
+      background: #1A1B1E;
+      border: 1px solid var(--color-gray-neutral-2);
+    }
+    .app-row figure { margin: 0; display: grid; gap: var(--space-2); justify-items: start; }
+    .app-row figcaption { font-family: var(--font-mono); font-size: 0.75rem; color: var(--color-gray-neutral-1); }
+
+    /* ---------- Paleta ---------- */
+    .pal-block { margin-top: var(--space-5); }
+    .pal-block:first-child { margin-top: 0; }
+    .pal-block > h3 { font-size: 1.5rem; margin-bottom: var(--space-2); }
+    .pal-block > h4 {
+      margin: var(--space-4) 0 var(--space-2);
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      font-weight: 400;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--color-gray-neutral-1);
+    }
+    .pal-block > p { color: var(--color-gray-neutral-1); max-width: 40rem; margin-bottom: var(--space-3); }
+    .table-scroll { overflow-x: auto; border: 1px solid var(--color-gray-neutral-2); border-radius: var(--radius-md); }
+    .pal-table { width: 100%; border-collapse: collapse; font-size: 0.9375rem; }
+    .pal-table th, .pal-table td {
+      padding: var(--space-2) var(--space-3);
+      text-align: left;
+      vertical-align: middle;
+      border-bottom: 1px solid var(--color-gray-neutral-2);
+    }
+    .pal-table tbody tr:last-child > * { border-bottom: 0; }
+    .pal-table thead th {
+      font-family: var(--font-mono);
+      font-size: 0.6875rem;
+      font-weight: 400;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--color-gray-neutral-1);
+      white-space: nowrap;
+    }
+    .pal-table tbody th { font-weight: 600; min-width: 11rem; }
+    .pal-table .tok { display: block; font-weight: 400; font-size: 0.75rem; color: var(--color-gray-neutral-1); }
+    .pal-table .num { white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .hex { font-family: var(--font-mono); font-size: 0.875em; color: var(--color-warm-white); user-select: all; }
+    .swatch {
+      display: inline-block;
+      width: 2.5rem;
+      height: 1.75rem;
+      vertical-align: middle;
+      background: var(--sw);
+      border: 1px solid rgba(245, 241, 232, 0.28);
+      border-radius: var(--radius-sm);
+    }
+    .copy-btn {
+      min-height: 2.25rem;
+      padding: var(--space-1) var(--space-3);
+      font: inherit;
+      font-size: 0.8125rem;
+      font-weight: 600;
+      color: var(--color-gold-primary);
+      background: transparent;
+      border: 1px solid var(--color-gold-primary);
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+      transition: background-color 160ms ease-out, color 160ms ease-out;
+    }
+    .copy-btn:hover { background: var(--color-gold-primary); color: var(--color-black-bg); }
+    .copy-btn.copied { background: var(--color-success); border-color: var(--color-success); color: var(--color-black-bg); }
+    .copy-status { min-height: 1.6em; margin-top: var(--space-2); font-size: 0.875rem; color: var(--color-gray-neutral-1); }
+    .copy-fallback { margin-top: var(--space-2); font-size: 0.9375rem; }
+    .copy-fallback[hidden] { display: none; }
+    .copy-fallback code { padding: 0 var(--space-2); background: var(--color-gray-neutral-2); border-radius: var(--radius-sm); user-select: all; }
+    /* ---------- Tipografia ---------- */
+    .type-set { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: var(--space-4); }
+    .type-card { padding: var(--space-3) 0 0; border-top: 1px solid var(--color-gray-neutral-2); display: grid; gap: var(--space-2); align-content: start; }
+    .type-card p { margin: 0; }
+    .type-role { font-family: var(--font-mono); font-size: 0.75rem; letter-spacing: 0.04em; text-transform: uppercase; color: var(--color-gold-primary); }
+    .type-specimen { font-size: clamp(1.75rem, 5vw, 2.5rem); line-height: 1.1; overflow-wrap: anywhere; }
+    .type-display { font-family: var(--font-display); font-weight: 600; }
+    .type-body { font-family: var(--font-body); font-weight: 500; }
+    .type-mono { font-family: var(--font-mono); font-weight: 400; font-size: clamp(1.25rem, 4vw, 1.75rem); }
+    .type-note { color: var(--color-warm-white); font-size: 0.9375rem; }
+    .type-fallback { color: var(--color-gray-neutral-1); font-size: 0.75rem; }
+    .type-scale td:last-child { min-width: 16rem; }
+    .ts-sample { display: block; overflow-wrap: anywhere; }
+    .token-table tbody th { min-width: 12rem; font-weight: 400; }
+    .token-table .tok-group { background: rgba(245, 241, 232, 0.04); }
+    .token-table .tok-group th { font-family: var(--font-mono); font-size: 0.6875rem; font-weight: 400; letter-spacing: 0.04em; text-transform: uppercase; color: var(--color-gold-primary); }
+    .gradient {
+      height: 6rem;
+      border: 1px solid var(--color-gray-neutral-2);
+      border-radius: var(--radius-lg);
+      background: linear-gradient(160deg, var(--gradient-stellar-start), var(--gradient-stellar-end));
+    }
+    .grad-stops { display: flex; flex-wrap: wrap; gap: var(--space-3) var(--space-5); margin-top: var(--space-3); }
+    .grad-stop { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+    .sem-list {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+      gap: var(--space-3);
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+    .sem-card {
+      display: grid;
+      gap: var(--space-2);
+      justify-items: start;
+      padding: var(--space-3);
+      border: 1px solid var(--color-gray-neutral-2);
+      border-top: 3px solid var(--sw);
+      border-radius: var(--radius-md);
+    }
+    .sem-dot { width: 0.75rem; height: 0.75rem; border-radius: 50%; background: var(--sw); }
+    .sem-name { font-weight: 600; }
+    .pair-sample {
+      display: inline-grid;
+      place-items: center;
+      width: 3rem;
+      height: 2rem;
+      font-family: var(--font-display);
+      font-size: 1.125rem;
+      font-weight: 600;
+      color: var(--fg);
+      background: var(--bg);
+      border: 1px solid rgba(245, 241, 232, 0.28);
+      border-radius: var(--radius-sm);
+    }
+    .verdict { font-family: var(--font-mono); font-size: 0.75rem; white-space: nowrap; }
+    .verdict.ok { color: var(--color-success); }
+    .verdict.bad { color: var(--color-error-text); }
+    .verdict.na { color: var(--color-gray-neutral-1); }
+
+    /* ---------- Aplicações (maquetes e componentes) ---------- */
+    .ap-block { margin-top: var(--space-5); }
+    .ap-block:first-child { margin-top: 0; }
+    .ap-block > h3 { font-size: 1.5rem; margin-bottom: var(--space-2); }
+    .ap-block > p { color: var(--color-gray-neutral-1); max-width: 40rem; margin-bottom: var(--space-4); }
+    .ap-stack { display: grid; gap: var(--space-4); }
+    .ap-cap {
+      margin-top: var(--space-2);
+      font-family: var(--font-mono);
+      font-size: 0.6875rem;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--color-gray-neutral-1);
+    }
+
+    /* Temas escopados: só tokens da paleta */
+    .ap-dark {
+      --ap-bg: var(--color-black-bg);
+      --ap-fg: var(--color-warm-white);
+      --ap-muted: var(--color-gray-neutral-1);
+      --ap-line: var(--color-gray-neutral-2);
+      --ap-accent: var(--color-gold-primary);
+      --ap-accent-ink: var(--color-black-bg);
+      --ap-cool: var(--color-cyan-accent);
+      --ap-surface: rgba(245, 241, 232, 0.05);
+      --ap-surface-2: rgba(245, 241, 232, 0.1);
+      --ap-stage: var(--gradient-stellar);
+      --ap-ok: var(--color-success);
+      --ap-warn: var(--color-warning);
+      --ap-bad: var(--color-error-text);
+      --ap-info: var(--color-info);
+    }
+    .ap-light {
+      --ap-bg: var(--color-light-bg);
+      --ap-fg: var(--color-ink-on-light);
+      --ap-muted: var(--color-gray-on-light);
+      --ap-line: #D9D5C8;
+      --ap-accent: var(--color-gold-on-light);
+      --ap-accent-ink: var(--color-light-bg);
+      --ap-cool: var(--color-cyan-on-light);
+      --ap-surface: rgba(26, 27, 30, 0.04);
+      --ap-surface-2: rgba(26, 27, 30, 0.08);
+      --ap-stage: var(--color-light-bg);
+    }
+    .ap-frame {
+      margin: 0;
+      container-type: inline-size;
+      color: var(--ap-fg);
+      background: var(--ap-stage);
+      border: 1px solid var(--ap-line);
+      border-radius: var(--radius-lg);
+      overflow: hidden;
+    }
+
+    /* Componentes (mesmas classes nas maquetes e na vitrine) */
+    .ui-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: var(--space-2);
+      min-height: 2.75rem;
+      padding: 0 var(--space-4);
+      font: 600 0.9375rem/1 var(--font-body);
+      color: var(--ap-fg);
+      background: transparent;
+      border: 1px solid transparent;
+      border-radius: var(--radius-md);
+      white-space: nowrap;
+      transition: background-color 160ms ease-out, color 160ms ease-out, border-color 160ms ease-out;
+    }
+    button.ui-btn { cursor: pointer; }
+    .ui-btn--sm { min-height: 2.25rem; padding: 0 var(--space-3); font-size: 0.875rem; }
+    .ui-btn--primary { background: var(--ap-accent); color: var(--ap-accent-ink); }
+    .ui-btn--primary:is(button):hover { background: var(--ap-fg); color: var(--ap-bg); }
+    .ui-btn--secondary { border-color: var(--ap-accent); color: var(--ap-fg); }
+    .ui-btn--secondary:is(button):hover { background: var(--ap-surface-2); }
+    .ap-frame :focus-visible, .ap-stage :focus-visible { outline-color: var(--ap-cool); }
+
+    .ui-field { display: grid; gap: var(--space-2); }
+    .ui-field label, .ui-label { font-size: 0.875rem; font-weight: 600; color: var(--ap-fg); }
+    .ui-input {
+      width: 100%;
+      min-height: 2.75rem;
+      padding: 0 var(--space-3);
+      font: 400 0.9375rem var(--font-body);
+      color: var(--ap-fg);
+      background: var(--ap-surface);
+      border: 1px solid var(--ap-line);
+      border-radius: var(--radius-md);
+      display: flex;
+      align-items: center;
+    }
+    input.ui-input:hover { border-color: var(--ap-muted); }
+    input.ui-input:focus { border-color: var(--ap-cool); outline: 2px solid var(--ap-cool); outline-offset: 1px; }
+    .ui-input::placeholder, .ui-input .ph { color: var(--ap-muted); opacity: 1; }
+    .ui-hint { font-size: 0.8125rem; color: var(--ap-muted); }
+
+    .ui-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      padding: 0.2rem 0.65rem;
+      font-size: 0.8125rem;
+      font-weight: 600;
+      line-height: 1.4;
+      color: var(--tag);
+      background: color-mix(in srgb, var(--tag) 12%, transparent);
+      border: 1px solid color-mix(in srgb, var(--tag) 45%, transparent);
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+    .ui-tag::before { content: ""; width: 0.45rem; height: 0.45rem; border-radius: 50%; background: var(--tag); }
+    .ui-tag--ok { --tag: var(--ap-ok); }
+    .ui-tag--warn { --tag: var(--ap-warn); }
+    .ui-tag--bad { --tag: var(--ap-bad); }
+    .ui-tag--info { --tag: var(--ap-info); }
+
+    .ui-card {
+      display: grid;
+      gap: var(--space-2);
+      padding: var(--space-4);
+      background: var(--ap-surface);
+      border: 1px solid var(--ap-line);
+      border-radius: var(--radius-lg);
+    }
+    .ui-card-title { font-family: var(--font-display); font-size: 1.25rem; font-weight: 560; line-height: 1.2; }
+    .ui-card-text { color: var(--ap-muted); font-size: 0.9375rem; }
+    .ui-card-meta { font-family: var(--font-mono); font-size: 0.75rem; color: var(--ap-muted); }
+
+    /* Maquete do site */
+    .ap-site { display: grid; gap: clamp(1.5rem, 6cqi, 3.5rem); padding: var(--space-3) var(--space-3) var(--space-5); }
+    .ap-site-nav { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+    .ap-site-nav img { display: block; width: 11rem; height: auto; max-width: none; }
+    .ap-site-links { display: flex; align-items: center; gap: var(--space-4); font-size: 0.9375rem; color: var(--ap-muted); }
+    .ap-site-links .ap-l { display: none; }
+    .ap-hero { position: relative; isolation: isolate; display: grid; gap: var(--space-5); align-items: center; padding-block: var(--space-4); }
+    .ap-dark .ap-hero::before {
+      content: "";
+      position: absolute;
+      inset: -2rem;
+      z-index: -1;
+      background-image:
+        radial-gradient(circle at 56% 12%, var(--color-gold-primary) 0 2px, transparent 2.5px),
+        radial-gradient(circle at 94% 30%, var(--color-warm-white) 0 1.5px, transparent 2px),
+        radial-gradient(circle at 70% 82%, var(--color-gold-primary) 0 1.5px, transparent 2px),
+        radial-gradient(circle at 48% 60%, var(--color-warm-white) 0 1px, transparent 1.5px);
+    }
+    .ap-hero h4 {
+      font-size: clamp(2rem, 8cqi, 3.5rem);
+      font-weight: 500;
+      line-height: 1.02;
+      letter-spacing: -0.025em;
+      color: var(--ap-fg);
+    }
+    .ap-hero h4 em { font-style: italic; color: var(--ap-accent); }
+    .ap-hero .lead { margin-top: var(--space-3); max-width: 32rem; color: var(--ap-fg); font-size: 1.0625rem; }
+    .ap-cta { display: flex; flex-wrap: wrap; gap: var(--space-3); margin-top: var(--space-4); }
+    .ap-peek { display: grid; gap: var(--space-3); padding: var(--space-3); background: var(--ap-surface); border: 1px solid var(--ap-line); border-radius: var(--radius-lg); }
+    .ap-peek .q { justify-self: end; max-width: 85%; padding: var(--space-2) var(--space-3); background: var(--ap-surface-2); border-radius: var(--radius-md); font-size: 0.9375rem; }
+    .ap-peek .a { font-size: 0.9375rem; display: grid; gap: var(--space-2); }
+    .ap-peek .a .mono { color: var(--ap-accent); }
+    .ap-caps { display: grid; gap: 0; margin: 0; }
+    .ap-caps > div { padding: var(--space-3) 0; border-top: 1px solid var(--ap-line); }
+    .ap-caps dt { font-family: var(--font-display); font-size: 1.25rem; font-weight: 560; }
+    .ap-caps dd { margin: var(--space-1) 0 0; color: var(--ap-muted); font-size: 0.9375rem; max-width: 24rem; }
+    @container (min-width: 36rem) {
+      .ap-site-links .ap-l { display: inline; }
+      .ap-site { padding: var(--space-4) var(--space-5) var(--space-5); }
+    }
+    @container (min-width: 52rem) {
+      .ap-hero { grid-template-columns: 1.15fr 1fr; }
+      .ap-caps { grid-template-columns: 1.3fr 1fr 1fr; gap: 0 var(--space-5); }
+      .ap-caps > div:first-child dt { font-size: 1.625rem; }
+    }
+
+    /* Maquete da janela do programa */
+    .ap-win { display: grid; grid-template-rows: auto 1fr; min-height: 30rem; background: var(--ap-bg); }
+    .ap-titlebar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--space-3);
+      padding: var(--space-2) var(--space-3);
+      border-bottom: 1px solid var(--ap-line);
+      background: var(--ap-surface);
+      font-size: 0.8125rem;
+      color: var(--ap-muted);
+    }
+    .ap-titlebar .t { display: flex; align-items: center; gap: var(--space-2); color: var(--ap-fg); font-weight: 600; }
+    .ap-titlebar .t img { display: block; width: 1rem; height: 1rem; max-width: none; }
+    .ap-wc { display: flex; gap: var(--space-4); }
+    .ap-wc svg { display: block; width: 0.625rem; height: 0.625rem; stroke: currentColor; stroke-width: 1.2; fill: none; }
+    .ap-win-body { display: grid; grid-template-rows: auto 1fr; min-height: 0; }
+    .ap-side { display: grid; gap: var(--space-3); align-content: start; padding: var(--space-3); border-bottom: 1px solid var(--ap-line); background: var(--ap-surface); }
+    .ap-side .lbl { font-size: 0.8125rem; color: var(--ap-muted); }
+    .ap-convs { display: grid; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
+    .ap-convs li { padding: var(--space-2) var(--space-3); border: 1px solid transparent; border-radius: var(--radius-md); font-size: 0.875rem; color: var(--ap-muted); }
+    .ap-convs li.on { color: var(--ap-fg); background: var(--ap-surface-2); border-color: var(--ap-line); }
+    .ap-convs .hide-sm { display: none; }
+    .ap-side-foot { display: none; }
+    .ap-chat { display: grid; grid-template-rows: 1fr auto; gap: var(--space-4); padding: var(--space-3); min-width: 0; }
+    .ap-thread { display: grid; gap: var(--space-4); align-content: start; }
+    .ap-msg-u { justify-self: end; max-width: 88%; padding: var(--space-2) var(--space-3); background: var(--ap-surface-2); border: 1px solid var(--ap-line); border-radius: var(--radius-md); font-size: 0.9375rem; }
+    .ap-msg-a { display: grid; grid-template-columns: auto 1fr; gap: var(--space-3); align-items: start; font-size: 0.9375rem; }
+    .ap-msg-a .av { display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: var(--radius-md); background: var(--gradient-stellar); border: 1px solid var(--ap-line); }
+    .ap-msg-a .av img { display: block; width: 1.75rem; height: 1.75rem; max-width: none; }
+    .ap-msg-a .body { display: grid; gap: var(--space-2); min-width: 0; }
+    .ap-src { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+    .ap-src span { padding: 0.15rem 0.6rem; font-family: var(--font-mono); font-size: 0.75rem; color: var(--ap-cool); border: 1px solid var(--ap-line); border-radius: var(--radius-sm); }
+    .ap-composer { display: flex; gap: var(--space-2); align-items: center; }
+    .ap-composer .ui-input { flex: 1; min-width: 0; }
+    @container (min-width: 40rem) {
+      .ap-win-body { grid-template-rows: none; grid-template-columns: 15rem 1fr; }
+      .ap-side { border-bottom: 0; border-right: 1px solid var(--ap-line); min-height: 26rem; grid-template-rows: auto auto 1fr auto; align-content: stretch; }
+      .ap-convs .hide-sm { display: block; }
+      .ap-side-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); align-self: end; font-size: 0.8125rem; color: var(--ap-muted); }
+      .ap-chat { padding: var(--space-4) var(--space-5); }
+    }
+
+    /* Vitrine de componentes */
+    .ap-stage { padding: clamp(1.25rem, 4vw, 2.5rem); background: var(--ap-stage); border: 1px solid var(--ap-line); border-radius: var(--radius-lg); color: var(--ap-fg); }
+    .ap-ui { display: grid; gap: var(--space-5); align-items: start; }
+    .ap-ui-left { display: grid; gap: var(--space-4); }
+    .ap-ui-row { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; }
+    .ap-tags { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+    @media (min-width: 52rem) { .ap-ui { grid-template-columns: 1.1fr 1fr; } }
+
+    /* Maquete de aba de navegador */
+    .ap-browsers { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: var(--space-4); }
+    .ap-browser { border: 1px solid var(--ap-line); border-radius: var(--radius-md); overflow: hidden; background: var(--ap-bg); color: var(--ap-fg); }
+    .ap-strip { display: flex; align-items: flex-end; gap: var(--space-1); padding: var(--space-2) var(--space-2) 0; background: var(--ap-strip); }
+    .ap-dark.ap-browser { --ap-strip: var(--color-black-bg); --ap-tab: var(--gradient-stellar-end); }
+    .ap-light.ap-browser { --ap-strip: #D9D5C8; --ap-tab: var(--color-light-bg); }
+    .ap-tab { display: flex; align-items: center; gap: var(--space-2); min-width: 0; padding: var(--space-2) var(--space-3); font-size: 0.8125rem; border-radius: var(--radius-md) var(--radius-md) 0 0; color: var(--ap-fg); }
+    .ap-tab.on { flex: 0 1 11rem; background: var(--ap-tab); }
+    .ap-tab.off { color: var(--ap-fg); opacity: 1; flex: 0 1 8rem; }
+    .ap-dark .ap-tab.off { color: var(--ap-muted); }
+    .ap-tab img { display: block; width: 16px; height: 16px; max-width: none; flex: none; }
+    .ap-tab span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ap-tab svg { margin-left: auto; width: 0.5rem; height: 0.5rem; stroke: currentColor; stroke-width: 1.4; fill: none; flex: none; }
+    .ap-addr { display: flex; align-items: center; padding: var(--space-2) var(--space-3); background: var(--ap-tab); border-top: 1px solid var(--ap-line); }
+    .ap-addr .url { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: var(--space-1) var(--space-3); font-family: var(--font-mono); font-size: 0.75rem; color: var(--ap-muted); background: var(--ap-bg); border-radius: 999px; }
+
+    /* ---------- Movimento reduzido ---------- */
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation: none !important;
+        transition: none !important;
+        scroll-behavior: auto !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <a class="skip-link" href="#conteudo">Ir para o conteúdo</a>
+
+  <header class="site-nav">
+    <div class="wrap">
+      <a class="nav-brand" href="#topo">Pleiades</a>
+      <nav aria-label="Seções do guia">
+        <ul class="nav-list">
+          <li><a href="#conceitos">Símbolo oficial</a></li>
+          <li><a href="#logomarca">Logomarca</a></li>
+          <li><a href="#simbolo">Símbolo</a></li>
+          <li><a href="#paleta">Paleta</a></li>
+          <li><a href="#tipografia">Tipografia</a></li>
+          <li><a href="#aplicacoes">Aplicações</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <main id="conteudo">
+    <section class="hero" id="topo" aria-labelledby="titulo-guia">
+      <div class="wrap">
+        <h1 id="titulo-guia">Pleiades</h1>
+        <p class="hero-lead">Guia de identidade visual: o símbolo oficial Constelação Fiel, a logomarca, paleta, tipografia e aplicações em site e programa. Preto e dourado, com um toque tecnológico.</p>
+        <p class="hero-meta">Modo escuro como principal, versão para fundo claro. Tokens em <span class="mono">assets/pleiades-tokens.css</span>.</p>
+      </div>
+    </section>
+
+    <!-- ============ SÍMBOLO OFICIAL (Req. 1) ============ -->
+    <section class="section" id="conceitos" aria-labelledby="h-conceitos">
+      <div class="wrap">
+        <div class="section-head">
+          <h2 id="h-conceitos">Símbolo oficial</h2>
+          <p>A Constelação Fiel é a marca aprovada do Pleiades, derivada da disposição das estrelas das Plêiades, as Sete Irmãs. Aparece em modo escuro e em modo claro.</p>
+        </div>
+        <div class="section-body" data-slot="conceitos">
+          <!-- Definições do símbolo oficial: estrela de 4 pontas, filtros de brilho e grupos prontos (unidade = raio 1) -->
+          <svg class="svg-defs" width="0" height="0" aria-hidden="true" focusable="false">
+            <defs>
+              <path id="pv-star" d="M0 -1C0.05 -0.16 0.16 -0.05 1 0C0.16 0.05 0.05 0.16 0 1C-0.05 0.16 -0.16 0.05 -1 0C-0.16 -0.05 -0.05 -0.16 0 -1Z"/>
+              <filter id="pv-blur" x="-150%" y="-150%" width="400%" height="400%"><feGaussianBlur stdDeviation="0.32"/></filter>
+              <filter id="pv-blur-lg" x="-150%" y="-150%" width="400%" height="400%"><feGaussianBlur stdDeviation="0.5"/></filter>
+              <radialGradient id="pv-halo-d"><stop offset="0" stop-color="#F2D675" stop-opacity="0.42"/><stop offset="0.45" stop-color="#D4AF37" stop-opacity="0.16"/><stop offset="1" stop-color="#D4AF37" stop-opacity="0"/></radialGradient>
+              <radialGradient id="pv-halo-l"><stop offset="0" stop-color="#856A1A" stop-opacity="0.26"/><stop offset="0.5" stop-color="#856A1A" stop-opacity="0.09"/><stop offset="1" stop-color="#856A1A" stop-opacity="0"/></radialGradient>
+              <!-- Estrela dourada (Dark / Light) -->
+              <g id="pv-sg-d">
+                <use href="#pv-star" transform="scale(1.55)" fill="#D4AF37" opacity="0.6" filter="url(#pv-blur)"/>
+                <use href="#pv-star" transform="rotate(45) scale(0.5)" fill="#D4AF37" opacity="0.7"/>
+                <use href="#pv-star" fill="#D4AF37"/>
+                <circle r="0.16" fill="#F5F1E8"/>
+              </g>
+              <g id="pv-sg-l">
+                <use href="#pv-star" transform="scale(1.55)" fill="#856A1A" opacity="0.3" filter="url(#pv-blur)"/>
+                <use href="#pv-star" transform="rotate(45) scale(0.5)" fill="#856A1A" opacity="0.7"/>
+                <use href="#pv-star" fill="#856A1A"/>
+                <circle r="0.16" fill="#F7F5F0"/>
+              </g>
+              <!-- Alcyone: estrela dourada mais clara e intensa, com halo dourado suave -->
+              <g id="pv-sc-d">
+                <circle r="2.8" fill="url(#pv-halo-d)"/>
+                <use href="#pv-star" transform="scale(1.5)" fill="#F2D675" opacity="0.7" filter="url(#pv-blur-lg)"/>
+                <use href="#pv-star" transform="rotate(45) scale(0.52)" fill="#F2D675" opacity="0.8"/>
+                <use href="#pv-star" fill="#E8C65A"/>
+                <circle r="1.7" fill="none" stroke="#F2D675" stroke-width="0.05" opacity="0.4"/>
+                <circle r="0.24" fill="#FFF6D6"/>
+              </g>
+              <g id="pv-sc-l">
+                <circle r="2.8" fill="url(#pv-halo-l)"/>
+                <use href="#pv-star" transform="scale(1.5)" fill="#856A1A" opacity="0.32" filter="url(#pv-blur-lg)"/>
+                <use href="#pv-star" transform="rotate(45) scale(0.52)" fill="#856A1A" opacity="0.8"/>
+                <use href="#pv-star" fill="#856A1A"/>
+                <circle r="1.7" fill="none" stroke="#856A1A" stroke-width="0.05" opacity="0.45"/>
+                <circle r="0.24" fill="#F7F5F0"/>
+              </g>
+            </defs>
+          </svg>
+
+          <div class="official">
+
+            <!-- ===== Símbolo oficial: Constelação Fiel ===== -->
+            <article class="concept" id="concept-1" data-approved="true" aria-labelledby="concept-1-nome">
+              <div class="concept-head">
+                <h3 id="concept-1-nome">Constelação Fiel</h3>
+                <span class="badge">Marca aprovada</span>
+              </div>
+                            <div class="concept-modes">
+                <figure class="mode-dark">
+                  <svg viewBox="0 0 200 200" role="img" aria-label="Símbolo oficial, Constelação Fiel, modo escuro: sete estrelas nas posições reais das Plêiades, com Alcyone em dourado mais claro">
+                    <g fill="none" stroke="#D4AF37" stroke-opacity="0.55" stroke-width="0.8" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M35 61 56 76 113 115 169 125"/>
+                      <path d="M24 114 73.5 139 113 115"/>
+                      <path d="M169 125 174 109" stroke-opacity="0.8"/>
+                    </g>
+                    <use href="#pv-sg-d" transform="translate(35 61) scale(9)"/>
+                    <use href="#pv-sg-d" transform="translate(56 76) scale(11)"/>
+                    <use href="#pv-sg-d" transform="translate(24 114) scale(11.5)"/>
+                    <use href="#pv-sg-d" transform="translate(73.5 139) scale(10)"/>
+                    <use href="#pv-sg-d" transform="translate(169 125) scale(11.5)"/>
+                    <use href="#pv-sg-d" transform="translate(174 109) scale(6.5)"/>
+                    <use href="#pv-sc-d" transform="translate(113 115) scale(21)"/>
+                  </svg>
+                  <figcaption>Escuro</figcaption>
+                </figure>
+                <figure class="mode-light">
+                  <svg viewBox="0 0 200 200" role="img" aria-label="Símbolo oficial, Constelação Fiel, modo claro: sete estrelas nas posições reais das Plêiades, com Alcyone em dourado">
+                    <g fill="none" stroke="#856A1A" stroke-opacity="0.6" stroke-width="0.8" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M35 61 56 76 113 115 169 125"/>
+                      <path d="M24 114 73.5 139 113 115"/>
+                      <path d="M169 125 174 109" stroke-opacity="0.8"/>
+                    </g>
+                    <use href="#pv-sg-l" transform="translate(35 61) scale(9)"/>
+                    <use href="#pv-sg-l" transform="translate(56 76) scale(11)"/>
+                    <use href="#pv-sg-l" transform="translate(24 114) scale(11.5)"/>
+                    <use href="#pv-sg-l" transform="translate(73.5 139) scale(10)"/>
+                    <use href="#pv-sg-l" transform="translate(169 125) scale(11.5)"/>
+                    <use href="#pv-sg-l" transform="translate(174 109) scale(6.5)"/>
+                    <use href="#pv-sc-l" transform="translate(113 115) scale(21)"/>
+                  </svg>
+                  <figcaption>Claro</figcaption>
+                </figure>
+              </div>
+              <p class="concept-descricao">Sete estrelas nas posições reais das Plêiades, ligadas por linhas finas. Alcyone, a mais brilhante, ganha dourado mais claro e um halo suave. A marca é reconhecível sem letras, e a mesma geometria serve ao símbolo, ao favicon e à logomarca.</p>
+            </article>
+
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ LOGOMARCA (Req. 2) ============ -->
+    <section class="section" id="logomarca" aria-labelledby="h-logomarca">
+      <div class="wrap">
+        <div class="section-head">
+          <h2 id="h-logomarca">Logomarca</h2>
+          <p>O símbolo oficial combinado ao nome “Pleiades”, nas disposições horizontal e vertical, com área de respiro e largura mínima de uso.</p>
+        </div>
+        <div class="section-body" data-slot="logomarca">
+          <div class="lg-block">
+            <h3>Disposição horizontal</h3>
+            <p>Para cabeçalhos, barras de título e documentos. A Constelação Fiel fica à esquerda e o nome vem à direita, centralizado na altura do símbolo.</p>
+            <div class="grid-wide">
+              <figure class="lg-stage lg-stage--h lg-stage--dark" style="margin:0">
+                <img src="assets/logo-dark.svg" width="671" height="157" alt="Logomarca Pleiades horizontal, modo escuro">
+                <figcaption class="lg-cap">Horizontal · escuro</figcaption>
+              </figure>
+              <figure class="lg-stage lg-stage--h lg-stage--light" style="margin:0">
+                <img src="assets/logo-light.svg" width="671" height="157" alt="Logomarca Pleiades horizontal, modo claro">
+                <figcaption class="lg-cap">Horizontal · claro</figcaption>
+              </figure>
+            </div>
+          </div>
+
+          <div class="lg-block">
+            <h3>Disposição vertical</h3>
+            <p>Para capas, telas de abertura e formatos quadrados, onde a largura é limitada. O nome fica centralizado abaixo do símbolo.</p>
+            <div class="grid-wide">
+              <figure class="lg-stage lg-stage--v lg-stage--dark" style="margin:0">
+                <img src="assets/logo-vertical-dark.svg" width="460" height="330" alt="Logomarca Pleiades vertical, modo escuro">
+                <figcaption class="lg-cap">Vertical · escuro</figcaption>
+              </figure>
+              <figure class="lg-stage lg-stage--v lg-stage--light" style="margin:0">
+                <img src="assets/logo-vertical-light.svg" width="460" height="330" alt="Logomarca Pleiades vertical, modo claro">
+                <figcaption class="lg-cap">Vertical · claro</figcaption>
+              </figure>
+            </div>
+          </div>
+
+          <div class="lg-block">
+            <h3>Respiro e tamanho mínimo</h3>
+            <p>A logomarca precisa de espaço livre ao redor e de uma largura mínima para que as sete estrelas e o nome continuem legíveis.</p>
+            <div class="lg-rules">
+              <div>
+                <div class="cs">
+                  <span class="cs-x" aria-hidden="true">x</span><span class="cs-x" aria-hidden="true">x</span><span class="cs-x" aria-hidden="true">x</span><span class="cs-x" aria-hidden="true">x</span>
+                  <div class="cs-ink"><img src="assets/logo-dark.svg" width="671" height="157" alt="Logomarca horizontal com a área de respiro marcada nos quatro cantos"></div>
+                </div>
+                <p class="cs-note">O contorno tracejado em branco limita a logomarca, da primeira à última estrela e letra. Os quadrados dourados mostram a medida <span class="mono">x</span> de respiro. O ciano não aparece na marca: fica restrito a elementos de interface, como o foco do teclado.</p>
+              </div>
+              <dl class="lg-spec">
+                <div>
+                  <dt>Área de respiro</dt>
+                  <dd><span class="big">x = ½ A</span><p>A é a altura da constelação, da ponta da estrela mais alta à ponta da mais baixa. Mantenha essa margem livre de texto, bordas e outras imagens, nos quatro lados.</p></dd>
+                </div>
+                <div>
+                  <dt>Largura mínima · horizontal</dt>
+                  <dd><span class="big">200 px</span><p>Abaixo disso as sete estrelas deixam de ser distinguíveis. Use o símbolo isolado ou o favicon.</p></dd>
+                </div>
+                <div>
+                  <dt>Largura mínima · vertical</dt>
+                  <dd><span class="big">120 px</span><p>Mesmo critério para a disposição vertical.</p></dd>
+                </div>
+              </dl>
+            </div>
+            <div class="lg-min" aria-label="Larguras mínimas em tamanho real">
+              <figure>
+                <img src="assets/logo-dark.svg" width="200" height="47" alt="Logomarca horizontal em 200 px">
+                <figcaption>200 px</figcaption>
+              </figure>
+              <figure>
+                <img src="assets/logo-vertical-dark.svg" width="120" height="86" alt="Logomarca vertical em 120 px">
+                <figcaption>120 px</figcaption>
+              </figure>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ SÍMBOLO (Req. 3) ============ -->
+    <section class="section" id="simbolo" aria-labelledby="h-simbolo">
+      <div class="wrap">
+        <div class="section-head">
+          <h2 id="h-simbolo">Símbolo</h2>
+          <p>A marca isolada, sem texto, o favicon em 16, 32 e 48 px e o ícone de aplicativo com cantos arredondados sobre fundo escuro.</p>
+        </div>
+        <div class="section-body" data-slot="simbolo">
+          <div class="lg-block">
+            <h3>Símbolo isolado</h3>
+            <p>A Constelação Fiel: sete estrelas nas posições reais das Plêiades, ligadas por linhas finas, com Alcyone em dourado mais claro. Sem texto. Use quando o nome já aparece por perto ou quando o espaço é pequeno.</p>
+            <div class="sy-grid">
+              <figure class="lg-stage lg-stage--dark sy-stage--sym" style="margin:0">
+                <img src="assets/symbol-dark.svg" width="200" height="180" alt="Símbolo Pleiades isolado, modo escuro">
+                <figcaption class="lg-cap">Símbolo · escuro</figcaption>
+              </figure>
+              <figure class="lg-stage lg-stage--light sy-stage--sym" style="margin:0">
+                <img src="assets/symbol-light.svg" width="200" height="180" alt="Símbolo Pleiades isolado, modo claro">
+                <figcaption class="lg-cap">Símbolo · claro</figcaption>
+              </figure>
+            </div>
+          </div>
+
+          <div class="lg-block">
+            <h3>Favicon</h3>
+            <p>Versão simplificada para abas do navegador: linhas mais grossas e estrelas maiores sobre um quadrado de cantos arredondados, para manter as sete estrelas distinguíveis em 16 px. Mostrado em tamanho real.</p>
+            <div class="sy-grid">
+              <div class="fav-row fav-row--dark">
+                <p class="fav-title">Escuro</p>
+                <figure><img src="assets/favicon-dark.svg" width="16" height="16" alt="Favicon em 16 px, modo escuro"><figcaption>16 px</figcaption></figure>
+                <figure><img src="assets/favicon-dark.svg" width="32" height="32" alt="Favicon em 32 px, modo escuro"><figcaption>32 px</figcaption></figure>
+                <figure><img src="assets/favicon-dark.svg" width="48" height="48" alt="Favicon em 48 px, modo escuro"><figcaption>48 px</figcaption></figure>
+              </div>
+              <div class="fav-row fav-row--light">
+                <p class="fav-title">Claro</p>
+                <figure><img src="assets/favicon-light.svg" width="16" height="16" alt="Favicon em 16 px, modo claro"><figcaption>16 px</figcaption></figure>
+                <figure><img src="assets/favicon-light.svg" width="32" height="32" alt="Favicon em 32 px, modo claro"><figcaption>32 px</figcaption></figure>
+                <figure><img src="assets/favicon-light.svg" width="48" height="48" alt="Favicon em 48 px, modo claro"><figcaption>48 px</figcaption></figure>
+              </div>
+            </div>
+          </div>
+
+          <div class="lg-block">
+            <h3>Ícone de aplicativo</h3>
+            <p>O símbolo sobre fundo escuro em gradiente sutil, com cantos arredondados, nos tamanhos de grade, lista e barra de tarefas.</p>
+            <div class="app-row">
+              <figure>
+                <div class="app-icon" style="--s:10rem"><img src="assets/symbol-dark.svg" width="200" height="180" alt="Ícone de aplicativo Pleiades, 160 px"></div>
+                <figcaption>160 px</figcaption>
+              </figure>
+              <figure>
+                <div class="app-icon" style="--s:6rem"><img src="assets/symbol-dark.svg" width="200" height="180" alt="Ícone de aplicativo Pleiades, 96 px"></div>
+                <figcaption>96 px</figcaption>
+              </figure>
+              <figure>
+                <div class="app-icon" style="--s:4rem"><img src="assets/symbol-dark.svg" width="200" height="180" alt="Ícone de aplicativo Pleiades, 64 px"></div>
+                <figcaption>64 px</figcaption>
+              </figure>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ PALETA (Req. 4) ============ -->
+    <section class="section" id="paleta" aria-labelledby="h-paleta">
+      <div class="wrap">
+        <div class="section-head">
+          <h2 id="h-paleta">Paleta</h2>
+          <p>Preto de fundo, dourado como cor de marca e branco-quente para texto. O ciano é só acento de interface (foco, links e dados) e nunca aparece no símbolo, na logomarca nem no favicon. Cada cor traz nome, função e código HEX copiável.</p>
+        </div>
+        <div class="section-body" data-slot="paleta">
+          <!-- Tabela de cores: tr[data-color] com data-name, data-function, data-hex, data-category, data-mode; botão button[data-copy-hex] -->
+          <div class="pal-block">
+            <h3>Cores da paleta</h3>
+            <div class="table-scroll" role="region" aria-label="Tabela de cores da paleta" tabindex="0">
+              <table class="pal-table" id="tabela-cores">
+                <caption class="sr-only">Cores da paleta com nome, função, amostra, código HEX e botão de copiar</caption>
+                <thead>
+                  <tr><th scope="col">Nome</th><th scope="col">Função</th><th scope="col">Amostra</th><th scope="col">HEX</th><th scope="col">Modo</th><th scope="col">Copiar</th></tr>
+                </thead>
+                <tbody>
+              <tr data-color data-name="Preto de fundo" data-function="Fundo principal do modo escuro" data-hex="#0B0C0E" data-category="base" data-mode="dark">
+                <th scope="row">Preto de fundo<span class="tok mono">--color-black-bg</span></th>
+                <td>Fundo principal do modo escuro</td>
+                <td><span class="swatch" style="--sw:#0B0C0E" role="img" aria-label="Amostra de Preto de fundo"></span></td>
+                <td><code class="hex" data-hex-text>#0B0C0E</code></td>
+                <td>Escuro · Base</td>
+                <td><button type="button" class="copy-btn" data-copy-hex="#0B0C0E" aria-label="Copiar #0B0C0E (Preto de fundo)"><span class="copy-label" aria-hidden="true">Copiar</span></button></td>
+              </tr>
+              <tr data-color data-name="Dourado primário" data-function="Cor de marca, ações primárias e destaques" data-hex="#D4AF37" data-category="base" data-mode="dark">
+                <th scope="row">Dourado primário<span class="tok mono">--color-gold-primary</span></th>
+                <td>Cor de marca, ações primárias e destaques</td>
+                <td><span class="swatch" style="--sw:#D4AF37" role="img" aria-label="Amostra de Dourado primário"></span></td>
+                <td><code class="hex" data-hex-text>#D4AF37</code></td>
+                <td>Escuro · Base</td>
+                <td><button type="button" class="copy-btn" data-copy-hex="#D4AF37" aria-label="Copiar #D4AF37 (Dourado primário)"><span class="copy-label" aria-hidden="true">Copiar</span></button></td>
+              </tr>
+              <tr data-color data-name="Ciano de acento" data-function="Acento de interface: foco, links e dados (nunca na marca)" data-hex="#3FD0E0" data-category="base" data-mode="dark">
+                <th scope="row">Ciano de acento<span class="tok mono">--color-cyan-accent</span></th>
+                <td>Acento de interface: foco, links e dados (nunca na marca)</td>
+                <td><span class="swatch" style="--sw:#3FD0E0" role="img" aria-label="Amostra de Ciano de acento"></span></td>
+                <td><code class="hex" data-hex-text>#3FD0E0</code></td>
+                <td>Escuro · Base</td>
+                <td><button type="button" class="copy-btn" data-copy-hex="#3FD0E0" aria-label="Copiar #3FD0E0 (Ciano de acento)"><span class="copy-label" aria-hidden="true">Copiar</span></button></td>
+              </tr>
+              <tr data-color data-name="Branco-quente" data-function="Texto corrente no modo escuro" data-hex="#F5F1E8" data-category="base" data-mode="dark">
+                <th scope="row">Branco-quente<span class="tok mono">--color-warm-white</span></th>
+                <td>Texto corrente no modo escuro</td>
+                <td><span class="swatch" style="--sw:#F5F1E8" role="img" aria-label="Amostra de Branco-quente"></span></td>
+                <td><code class="hex" data-hex-text>#F5F1E8</code></td>
+                <td>Escuro · Base</td>
+                <td><button type="button" class="copy-btn" data-copy-hex="#F5F1E8" aria-label="Copiar #F5F1E8 (Branco-quente)"><span class="copy-label" aria-hidden="true">Copiar</span></button></td>
+              </tr>
+              <tr data-color data-name="Cinza neutro 1" data-function="Texto secundário e legendas" data-hex="#8A8D93" data-category="base" data-mode="dark">
+                <th scope="row">Cinza neutro 1<span class="tok mono">--color-gray-neutral-1</span></th>
+                <td>Texto secundário e legendas</td>
+                <td><span class="swatch" style="--sw:#8A8D93" role="img" aria-label="Amostra de Cinza neutro 1"></span></td>
+                <td><code class="hex" data-hex-text>#8A8D93</code></td>
+                <td>Escuro · Base</td>
+                <td><button type="button" class="copy-btn" data-copy-hex="#8A8D93" aria-label="Copiar #8A8D93 (Cinza neutro 1)"><span class="copy-label" aria-hidden="true">Copiar</span></button></td>
+              </tr>
+              <tr data-color data-name="Cinza neutro 2" data-function="Bordas e divisores (nunca texto)" data-hex="#45484E" data-category="base" data-mode="dark">
+                <th scope="row">Cinza neutro 2<span class="tok mono">--color-gray-neutral-2</span></th>
+                <td>Bordas e divisores (nunca texto)</td>
+                <td><span class="swatch" style="--sw:#45484E" role="img" aria-label="Amostra de Cinza neutro 2"></span></td>
+                <td><code class="hex" data-hex-text>#45484E</code></td>
+                <td>Escuro · Base</td>
+                <td><button type="button" class="copy-btn" data-copy-hex="#45484E" aria-label="Copiar #45484E (Cinza neutro 2)"><span class="copy-label" aria-hidden="true">Copiar</span></button></td>
+              </tr>
+              <tr data-color data-name="Sucesso" data-function="Confirmação e estado concluído" data-hex="#3FAE6A" data-category="semantica" data-mode="dark">
+                <th scope="row">Sucesso<span class="tok mono">--color-success</span></th>
+                <td>Confirmação e estado concluído</td>
+                <td><span class="swatch" style="--sw:#3FAE6A" role="img" aria-label="Amostra de Sucesso"></span></td>
+                <td><code class="hex" data-hex-text>#3FAE6A</code></td>
+                <td>Escuro · Semântica</td>
+                <td><button type="button" class="copy-btn" data-copy-hex="#3FAE6A" aria-label="Copiar #3FAE6A (Sucesso)"><span class="copy-label" aria-hidden="true">Copiar</span></button></td>
+              </tr>
+              <tr data-color data-name="Alerta" data-function="Atenção e ações que pedem cuidado" data-hex="#E0A83F" data-category="semantica" data-mode="dark">
+                <th scope="row">Alerta<span class="tok mono">--color-warning</span></th>
+                <td>Atenção e ações que pedem cuidado</td>
+                <td><span class="swatch" style="--sw:#E0A83F" role="img" aria-label="Amostra de Alerta"></span></td>
+                <td><code class="hex" data-hex-text>#E0A83F</code></td>
+                <td>Escuro · Semântica</td>
+                <td><button type="button" class="copy-btn" data-copy-hex="#E0A83F" aria-label="Copiar #E0A83F (Alerta)"><span class="copy-label" aria-hidden="true">Copiar</span></button></td>
+              </tr>
+              <tr data-color data-name="Erro" data-function="Ícone, borda e preenchimento de erro" data-hex="#D1453B" data-category="semantica" data-mode="dark">
+                <th scope="row">Erro<span class="tok mono">--color-error</span></th>
+                <td>Ícone, borda e preenchimento de erro</td>
+                <td><span class="swatch" style="--sw:#D1453B" role="img" aria-label="Amostra de Erro"></span></td>
+                <td><code class="hex" data-hex-text>#D1453B</code></td>
+                <td>Escuro · Semântica</td>
+                <td><button type="button" class="copy-btn" data-copy-hex="#D1453B" aria-label="Copiar #D1453B (Erro)"><span class="copy-label" aria-hidden="true">Copiar</span></button></td>
+              </tr>
+              <tr data-color data-name="Erro (texto)" data-function="Mensagem de erro como texto sobre fundo escuro" data-hex="#E5584D" data-category="semantica" data-mode="dark">
+                <th scope="row">Erro (texto)<span class="tok mono">--color-error-text</span></th>
+                <td>Mensagem de erro como texto sobre fundo escuro</td>
+                <td><span class="swatch" style="--sw:#E5584D" role="img" aria-label="Amostra de Erro (texto)"></span></td>
+                <td><code class="hex" data-hex-text>#E5584D</code></td>
+                <td>Escuro · Semântica</td>
+                <td><button type="button" class="copy-btn" data-copy-hex="#E5584D" aria-label="Copiar #E5584D (Erro (texto))"><span class="copy-label" aria-hidden="true">Copiar</span></button></td>
+              </tr>
+              <tr data-color data-name="Informação" data-function="Avisos informativos e links neutros" data-hex="#3F8FD0" data-category="semantica" data-mode="dark">
+                <th scope="row">Informação<span class="tok mono">--color-info</span></th>
+                <td>Avisos informativos e links neutros</td>
+                <td><span class="swatch" style="--sw:#3F8FD0" role="img" aria-label="Amostra de Informação"></span></td>
+                <td><code class="hex" data-hex-text>#3F8FD0</code></td>
+                <td>Escuro · Semântica</td>
+                <td><button type="button" class="copy-btn" data-copy-hex="#3F8FD0" aria-label="Copiar #3F8FD0 (Informação)"><span class="copy-label" aria-hidden="true">Copiar</span></button></td>
+              </tr>
+              <tr data-color data-name="Fundo claro" data-function="Fundo principal do modo claro" data-hex="#F7F5F0" data-category="base" data-mode="light">
+                <th scope="row">Fundo claro<span class="tok mono">--color-light-bg</span></th>
+                <td>Fundo principal do modo claro</td>
+                <td><span class="swatch" style="--sw:#F7F5F0" role="img" aria-label="Amostra de Fundo claro"></span></td>
+                <td><code class="hex" data-hex-text>#F7F5F0</code></td>
+                <td>Claro · Base</td>
+                <td><button type="button" class="copy-btn" data-copy-hex="#F7F5F0" aria-label="Copiar #F7F5F0 (Fundo claro)"><span class="copy-label" aria-hidden="true">Copiar</span></button></td>
+              </tr>
+              <tr data-color data-name="Tinta sobre claro" data-function="Texto corrente no modo claro" data-hex="#1A1B1E" data-category="base" data-mode="light">
+                <th scope="row">Tinta sobre claro<span class="tok mono">--color-ink-on-light</span></th>
+                <td>Texto corrente no modo claro</td>
+                <td><span class="swatch" style="--sw:#1A1B1E" role="img" aria-label="Amostra de Tinta sobre claro"></span></td>
+                <td><code class="hex" data-hex-text>#1A1B1E</code></td>
+                <td>Claro · Base</td>
+                <td><button type="button" class="copy-btn" data-copy-hex="#1A1B1E" aria-label="Copiar #1A1B1E (Tinta sobre claro)"><span class="copy-label" aria-hidden="true">Copiar</span></button></td>
+              </tr>
+              <tr data-color data-name="Cinza sobre claro" data-function="Texto secundário no modo claro" data-hex="#5B5E64" data-category="base" data-mode="light">
+                <th scope="row">Cinza sobre claro<span class="tok mono">--color-gray-on-light</span></th>
+                <td>Texto secundário no modo claro</td>
+                <td><span class="swatch" style="--sw:#5B5E64" role="img" aria-label="Amostra de Cinza sobre claro"></span></td>
+                <td><code class="hex" data-hex-text>#5B5E64</code></td>
+                <td>Claro · Base</td>
+                <td><button type="button" class="copy-btn" data-copy-hex="#5B5E64" aria-label="Copiar #5B5E64 (Cinza sobre claro)"><span class="copy-label" aria-hidden="true">Copiar</span></button></td>
+              </tr>
+              <tr data-color data-name="Dourado sobre claro" data-function="Variante do dourado com contraste no modo claro" data-hex="#856A1A" data-category="base" data-mode="light">
+                <th scope="row">Dourado sobre claro<span class="tok mono">--color-gold-on-light</span></th>
+                <td>Variante do dourado com contraste no modo claro</td>
+                <td><span class="swatch" style="--sw:#856A1A" role="img" aria-label="Amostra de Dourado sobre claro"></span></td>
+                <td><code class="hex" data-hex-text>#856A1A</code></td>
+                <td>Claro · Base</td>
+                <td><button type="button" class="copy-btn" data-copy-hex="#856A1A" aria-label="Copiar #856A1A (Dourado sobre claro)"><span class="copy-label" aria-hidden="true">Copiar</span></button></td>
+              </tr>
+              <tr data-color data-name="Ciano sobre claro" data-function="Acento de interface no modo claro (nunca na marca)" data-hex="#0E7480" data-category="base" data-mode="light">
+                <th scope="row">Ciano sobre claro<span class="tok mono">--color-cyan-on-light</span></th>
+                <td>Acento de interface no modo claro (nunca na marca)</td>
+                <td><span class="swatch" style="--sw:#0E7480" role="img" aria-label="Amostra de Ciano sobre claro"></span></td>
+                <td><code class="hex" data-hex-text>#0E7480</code></td>
+                <td>Claro · Base</td>
+                <td><button type="button" class="copy-btn" data-copy-hex="#0E7480" aria-label="Copiar #0E7480 (Ciano sobre claro)"><span class="copy-label" aria-hidden="true">Copiar</span></button></td>
+              </tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="copy-status" id="copy-status" role="status" aria-live="polite"></p>
+            <p class="copy-fallback" id="copy-fallback" hidden>Não foi possível copiar automaticamente. Código selecionado: <code id="copy-fallback-hex" tabindex="-1"></code>. Use Ctrl+C.</p>
+          </div>
+
+          <!-- Gradiente sutil: [data-gradient] com data-start e data-end -->
+          <div class="pal-block">
+            <h3>Gradiente estelar</h3>
+            <p>Gradiente sutil do preto de fundo para um dourado queimado. Serve de fundo de abertura e de blocos de destaque, nunca de texto.</p>
+            <div class="gradient" data-gradient data-start="#0B0C0E" data-end="#2A2410" role="img" aria-label="Gradiente estelar de #0B0C0E para #2A2410"></div>
+            <div class="grad-stops">
+              <div class="grad-stop" data-gradient-stop="start"><span class="swatch" style="--sw:#0B0C0E" aria-hidden="true"></span><span>Início <code class="hex">#0B0C0E</code></span><button type="button" class="copy-btn" data-copy-hex="#0B0C0E" aria-label="Copiar #0B0C0E (início do gradiente)"><span class="copy-label" aria-hidden="true">Copiar</span></button></div>
+              <div class="grad-stop" data-gradient-stop="end"><span class="swatch" style="--sw:#2A2410" aria-hidden="true"></span><span>Fim <code class="hex">#2A2410</code></span><button type="button" class="copy-btn" data-copy-hex="#2A2410" aria-label="Copiar #2A2410 (fim do gradiente)"><span class="copy-label" aria-hidden="true">Copiar</span></button></div>
+            </div>
+          </div>
+
+          <div class="pal-block">
+            <h3>Cores semânticas</h3>
+            <p>Sucesso, alerta, erro e informação. O erro <code class="hex">#D1453B</code> serve só a ícone, borda e preenchimento; como texto, use <code class="hex">#E5584D</code>.</p>
+            <ul class="sem-list">
+            <li class="sem-card" data-semantic data-hex="#3FAE6A" style="--sw:#3FAE6A">
+              <span class="sem-dot" aria-hidden="true"></span>
+              <span class="sem-name">Sucesso</span>
+              <code class="hex">#3FAE6A</code>
+              <button type="button" class="copy-btn" data-copy-hex="#3FAE6A" aria-label="Copiar #3FAE6A (Sucesso)"><span class="copy-label" aria-hidden="true">Copiar</span></button>
+            </li>
+            <li class="sem-card" data-semantic data-hex="#E0A83F" style="--sw:#E0A83F">
+              <span class="sem-dot" aria-hidden="true"></span>
+              <span class="sem-name">Alerta</span>
+              <code class="hex">#E0A83F</code>
+              <button type="button" class="copy-btn" data-copy-hex="#E0A83F" aria-label="Copiar #E0A83F (Alerta)"><span class="copy-label" aria-hidden="true">Copiar</span></button>
+            </li>
+            <li class="sem-card" data-semantic data-hex="#D1453B" style="--sw:#D1453B">
+              <span class="sem-dot" aria-hidden="true"></span>
+              <span class="sem-name">Erro</span>
+              <code class="hex">#D1453B</code>
+              <button type="button" class="copy-btn" data-copy-hex="#D1453B" aria-label="Copiar #D1453B (Erro)"><span class="copy-label" aria-hidden="true">Copiar</span></button>
+            </li>
+            <li class="sem-card" data-semantic data-hex="#E5584D" style="--sw:#E5584D">
+              <span class="sem-dot" aria-hidden="true"></span>
+              <span class="sem-name">Erro (texto)</span>
+              <code class="hex">#E5584D</code>
+              <button type="button" class="copy-btn" data-copy-hex="#E5584D" aria-label="Copiar #E5584D (Erro (texto))"><span class="copy-label" aria-hidden="true">Copiar</span></button>
+            </li>
+            <li class="sem-card" data-semantic data-hex="#3F8FD0" style="--sw:#3F8FD0">
+              <span class="sem-dot" aria-hidden="true"></span>
+              <span class="sem-name">Informação</span>
+              <code class="hex">#3F8FD0</code>
+              <button type="button" class="copy-btn" data-copy-hex="#3F8FD0" aria-label="Copiar #3F8FD0 (Informação)"><span class="copy-label" aria-hidden="true">Copiar</span></button>
+            </li>
+            </ul>
+          </div>
+
+          <div class="pal-block">
+            <h3>Pares de texto e fundo</h3>
+            <p>Razão de contraste calculada pela fórmula WCAG 2.1. Todo texto corrente tem no mínimo 4,5:1, no modo escuro e no modo claro.</p>
+            <h4>Modo escuro</h4>
+            <div class="table-scroll" role="region" aria-label="Pares de contraste do modo escuro" tabindex="0">
+              <table class="pal-table pair-table" id="contraste-escuro">
+                <caption class="sr-only">Pares de texto e fundo no modo escuro com razão de contraste</caption>
+                <thead><tr><th scope="col">Amostra</th><th scope="col">Texto</th><th scope="col">Fundo</th><th scope="col">Contraste</th><th scope="col">Uso</th><th scope="col">Resultado</th></tr></thead>
+                <tbody>
+              <tr data-contrast-pair data-text="#F5F1E8" data-bg="#0B0C0E" data-role="texto-corrente" data-mode="dark" data-ratio="17.36">
+                <td><span class="pair-sample" style="--fg:#F5F1E8;--bg:#0B0C0E">Aa</span></td>
+                <td>Branco-quente <code class="hex">#F5F1E8</code></td>
+                <td>Preto de fundo <code class="hex">#0B0C0E</code></td>
+                <td class="num"><strong>17,36:1</strong></td>
+                <td>Texto corrente (mín. 4,5:1)</td>
+                <td><span class="verdict ok">Passa</span></td>
+              </tr>
+              <tr data-contrast-pair data-text="#F5F1E8" data-bg="#2A2410" data-role="texto-corrente" data-mode="dark" data-ratio="13.72">
+                <td><span class="pair-sample" style="--fg:#F5F1E8;--bg:#2A2410">Aa</span></td>
+                <td>Branco-quente <code class="hex">#F5F1E8</code></td>
+                <td>Fim do gradiente <code class="hex">#2A2410</code></td>
+                <td class="num"><strong>13,72:1</strong></td>
+                <td>Texto corrente (mín. 4,5:1)</td>
+                <td><span class="verdict ok">Passa</span></td>
+              </tr>
+              <tr data-contrast-pair data-text="#D4AF37" data-bg="#0B0C0E" data-role="texto-corrente" data-mode="dark" data-ratio="9.31">
+                <td><span class="pair-sample" style="--fg:#D4AF37;--bg:#0B0C0E">Aa</span></td>
+                <td>Dourado primário <code class="hex">#D4AF37</code></td>
+                <td>Preto de fundo <code class="hex">#0B0C0E</code></td>
+                <td class="num"><strong>9,31:1</strong></td>
+                <td>Texto corrente (mín. 4,5:1)</td>
+                <td><span class="verdict ok">Passa</span></td>
+              </tr>
+              <tr data-contrast-pair data-text="#3FD0E0" data-bg="#0B0C0E" data-role="texto-corrente" data-mode="dark" data-ratio="10.54">
+                <td><span class="pair-sample" style="--fg:#3FD0E0;--bg:#0B0C0E">Aa</span></td>
+                <td>Ciano de acento <code class="hex">#3FD0E0</code></td>
+                <td>Preto de fundo <code class="hex">#0B0C0E</code></td>
+                <td class="num"><strong>10,54:1</strong></td>
+                <td>Texto corrente (mín. 4,5:1)</td>
+                <td><span class="verdict ok">Passa</span></td>
+              </tr>
+              <tr data-contrast-pair data-text="#8A8D93" data-bg="#0B0C0E" data-role="texto-corrente" data-mode="dark" data-ratio="5.88">
+                <td><span class="pair-sample" style="--fg:#8A8D93;--bg:#0B0C0E">Aa</span></td>
+                <td>Cinza neutro 1 <code class="hex">#8A8D93</code></td>
+                <td>Preto de fundo <code class="hex">#0B0C0E</code></td>
+                <td class="num"><strong>5,88:1</strong></td>
+                <td>Texto corrente (mín. 4,5:1)</td>
+                <td><span class="verdict ok">Passa</span></td>
+              </tr>
+              <tr data-contrast-pair data-text="#3FAE6A" data-bg="#0B0C0E" data-role="texto-corrente" data-mode="dark" data-ratio="6.96">
+                <td><span class="pair-sample" style="--fg:#3FAE6A;--bg:#0B0C0E">Aa</span></td>
+                <td>Sucesso <code class="hex">#3FAE6A</code></td>
+                <td>Preto de fundo <code class="hex">#0B0C0E</code></td>
+                <td class="num"><strong>6,96:1</strong></td>
+                <td>Texto corrente (mín. 4,5:1)</td>
+                <td><span class="verdict ok">Passa</span></td>
+              </tr>
+              <tr data-contrast-pair data-text="#E0A83F" data-bg="#0B0C0E" data-role="texto-corrente" data-mode="dark" data-ratio="9.17">
+                <td><span class="pair-sample" style="--fg:#E0A83F;--bg:#0B0C0E">Aa</span></td>
+                <td>Alerta <code class="hex">#E0A83F</code></td>
+                <td>Preto de fundo <code class="hex">#0B0C0E</code></td>
+                <td class="num"><strong>9,17:1</strong></td>
+                <td>Texto corrente (mín. 4,5:1)</td>
+                <td><span class="verdict ok">Passa</span></td>
+              </tr>
+              <tr data-contrast-pair data-text="#3F8FD0" data-bg="#0B0C0E" data-role="texto-corrente" data-mode="dark" data-ratio="5.64">
+                <td><span class="pair-sample" style="--fg:#3F8FD0;--bg:#0B0C0E">Aa</span></td>
+                <td>Informação <code class="hex">#3F8FD0</code></td>
+                <td>Preto de fundo <code class="hex">#0B0C0E</code></td>
+                <td class="num"><strong>5,64:1</strong></td>
+                <td>Texto corrente (mín. 4,5:1)</td>
+                <td><span class="verdict ok">Passa</span></td>
+              </tr>
+              <tr data-contrast-pair data-text="#E5584D" data-bg="#0B0C0E" data-role="texto-corrente" data-mode="dark" data-ratio="5.44">
+                <td><span class="pair-sample" style="--fg:#E5584D;--bg:#0B0C0E">Aa</span></td>
+                <td>Erro (texto) <code class="hex">#E5584D</code></td>
+                <td>Preto de fundo <code class="hex">#0B0C0E</code></td>
+                <td class="num"><strong>5,44:1</strong></td>
+                <td>Texto corrente (mín. 4,5:1)</td>
+                <td><span class="verdict ok">Passa</span></td>
+              </tr>
+              <tr data-contrast-pair data-text="#0B0C0E" data-bg="#D4AF37" data-role="texto-corrente" data-mode="dark" data-ratio="9.31">
+                <td><span class="pair-sample" style="--fg:#0B0C0E;--bg:#D4AF37">Aa</span></td>
+                <td>Preto de fundo <code class="hex">#0B0C0E</code></td>
+                <td>Dourado primário <code class="hex">#D4AF37</code></td>
+                <td class="num"><strong>9,31:1</strong></td>
+                <td>Texto corrente (mín. 4,5:1)</td>
+                <td><span class="verdict ok">Passa</span></td>
+              </tr>
+              <tr data-contrast-pair data-text="#D1453B" data-bg="#0B0C0E" data-role="decorativo" data-mode="dark" data-ratio="4.31">
+                <td><span class="pair-sample" style="--fg:#D1453B;--bg:#0B0C0E">Aa</span></td>
+                <td>Erro (ícone e borda) <code class="hex">#D1453B</code></td>
+                <td>Preto de fundo <code class="hex">#0B0C0E</code></td>
+                <td class="num"><strong>4,31:1</strong></td>
+                <td>Só ícone, borda ou decoração</td>
+                <td><span class="verdict na">Não é texto</span></td>
+              </tr>
+              <tr data-contrast-pair data-text="#45484E" data-bg="#0B0C0E" data-role="decorativo" data-mode="dark" data-ratio="2.13">
+                <td><span class="pair-sample" style="--fg:#45484E;--bg:#0B0C0E">Aa</span></td>
+                <td>Cinza neutro 2 (borda) <code class="hex">#45484E</code></td>
+                <td>Preto de fundo <code class="hex">#0B0C0E</code></td>
+                <td class="num"><strong>2,13:1</strong></td>
+                <td>Só ícone, borda ou decoração</td>
+                <td><span class="verdict na">Não é texto</span></td>
+              </tr>
+                </tbody>
+              </table>
+            </div>
+            <h4>Modo claro</h4>
+            <div class="table-scroll" role="region" aria-label="Pares de contraste do modo claro" tabindex="0">
+              <table class="pal-table pair-table" id="contraste-claro">
+                <caption class="sr-only">Pares de texto e fundo no modo claro com razão de contraste</caption>
+                <thead><tr><th scope="col">Amostra</th><th scope="col">Texto</th><th scope="col">Fundo</th><th scope="col">Contraste</th><th scope="col">Uso</th><th scope="col">Resultado</th></tr></thead>
+                <tbody>
+              <tr data-contrast-pair data-text="#1A1B1E" data-bg="#F7F5F0" data-role="texto-corrente" data-mode="light" data-ratio="15.81">
+                <td><span class="pair-sample" style="--fg:#1A1B1E;--bg:#F7F5F0">Aa</span></td>
+                <td>Tinta sobre claro <code class="hex">#1A1B1E</code></td>
+                <td>Fundo claro <code class="hex">#F7F5F0</code></td>
+                <td class="num"><strong>15,81:1</strong></td>
+                <td>Texto corrente (mín. 4,5:1)</td>
+                <td><span class="verdict ok">Passa</span></td>
+              </tr>
+              <tr data-contrast-pair data-text="#5B5E64" data-bg="#F7F5F0" data-role="texto-corrente" data-mode="light" data-ratio="5.97">
+                <td><span class="pair-sample" style="--fg:#5B5E64;--bg:#F7F5F0">Aa</span></td>
+                <td>Cinza sobre claro <code class="hex">#5B5E64</code></td>
+                <td>Fundo claro <code class="hex">#F7F5F0</code></td>
+                <td class="num"><strong>5,97:1</strong></td>
+                <td>Texto corrente (mín. 4,5:1)</td>
+                <td><span class="verdict ok">Passa</span></td>
+              </tr>
+              <tr data-contrast-pair data-text="#856A1A" data-bg="#F7F5F0" data-role="texto-corrente" data-mode="light" data-ratio="4.73">
+                <td><span class="pair-sample" style="--fg:#856A1A;--bg:#F7F5F0">Aa</span></td>
+                <td>Dourado sobre claro <code class="hex">#856A1A</code></td>
+                <td>Fundo claro <code class="hex">#F7F5F0</code></td>
+                <td class="num"><strong>4,73:1</strong></td>
+                <td>Texto corrente (mín. 4,5:1)</td>
+                <td><span class="verdict ok">Passa</span></td>
+              </tr>
+              <tr data-contrast-pair data-text="#0E7480" data-bg="#F7F5F0" data-role="texto-corrente" data-mode="light" data-ratio="5.03">
+                <td><span class="pair-sample" style="--fg:#0E7480;--bg:#F7F5F0">Aa</span></td>
+                <td>Ciano sobre claro <code class="hex">#0E7480</code></td>
+                <td>Fundo claro <code class="hex">#F7F5F0</code></td>
+                <td class="num"><strong>5,03:1</strong></td>
+                <td>Texto corrente (mín. 4,5:1)</td>
+                <td><span class="verdict ok">Passa</span></td>
+              </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ TIPOGRAFIA (Req. 5) ============ -->
+    <section class="section" id="tipografia" aria-labelledby="h-tipografia">
+      <div class="wrap">
+        <div class="section-head">
+          <h2 id="h-tipografia">Tipografia</h2>
+          <p>Fraunces nos títulos, Hanken Grotesk no texto corrente e JetBrains Mono em código, HEX e dados, com escala tipográfica e tokens de estilo.</p>
+        </div>
+        <div class="section-body" data-slot="tipografia">
+          <!-- Typeface_Set: article[data-typeface] com data-font (display|body|mono) e data-family -->
+          <div class="pal-block">
+            <h3>Conjunto de fontes</h3>
+            <p>Três famílias, cada uma com uma função só. Se uma fonte não carregar, o texto cai para uma fonte genérica da mesma família.</p>
+            <div class="type-set">
+              <article class="type-card" data-typeface data-font="display" data-family="Fraunces" data-role="titulos">
+                <p class="type-role">Títulos</p>
+                <p class="type-specimen type-display" aria-hidden="true">Fraunces</p>
+                <p class="type-note">Serifada variável. Só em títulos e na Logomarca.</p>
+                <p class="type-fallback mono">Alternativa: Georgia, serif</p>
+              </article>
+              <article class="type-card" data-typeface data-font="body" data-family="Hanken Grotesk" data-role="texto">
+                <p class="type-role">Texto corrente</p>
+                <p class="type-specimen type-body" aria-hidden="true">Hanken Grotesk</p>
+                <p class="type-note">Sem serifa. Parágrafos, rótulos, botões e interface.</p>
+                <p class="type-fallback mono">Alternativa: Segoe UI, sans-serif</p>
+              </article>
+              <article class="type-card" data-typeface data-font="mono" data-family="JetBrains Mono" data-role="codigo">
+                <p class="type-role">Código e dados</p>
+                <p class="type-specimen type-mono" aria-hidden="true">JetBrains Mono</p>
+                <p class="type-note">Monoespaçada. Só em código, HEX, tokens e dados.</p>
+                <p class="type-fallback mono">Alternativa: Consolas, monospace</p>
+              </article>
+            </div>
+          </div>
+
+          <!-- Escala tipográfica: tr[data-type-level] com data-size (px), data-weight e data-font -->
+          <div class="pal-block">
+            <h3>Escala tipográfica</h3>
+            <p>Seis níveis, com tamanho em pixels e peso numérico. A amostra de cada linha usa exatamente esses valores.</p>
+            <div class="table-scroll" role="region" aria-label="Escala tipográfica" tabindex="0">
+              <table class="pal-table type-scale" id="escala-tipografica">
+                <caption class="sr-only">Níveis da escala tipográfica com fonte, tamanho em pixels e peso</caption>
+                <thead><tr><th scope="col">Nível</th><th scope="col">Fonte</th><th scope="col">Tamanho</th><th scope="col">Peso</th><th scope="col">Amostra</th></tr></thead>
+                <tbody>
+                  <tr data-type-level="Display" data-size="56" data-weight="600" data-font="display">
+                    <th scope="row">Display</th><td>Fraunces</td><td class="num">56 px</td><td class="num">600</td>
+                    <td><span class="ts-sample" style="font-family:var(--font-display);font-size:56px;font-weight:600;line-height:1.05">Pleiades</span></td>
+                  </tr>
+                  <tr data-type-level="H1" data-size="40" data-weight="600" data-font="display">
+                    <th scope="row">H1</th><td>Fraunces</td><td class="num">40 px</td><td class="num">600</td>
+                    <td><span class="ts-sample" style="font-family:var(--font-display);font-size:40px;font-weight:600;line-height:1.1">Título de página</span></td>
+                  </tr>
+                  <tr data-type-level="H2" data-size="28" data-weight="560" data-font="display">
+                    <th scope="row">H2</th><td>Fraunces</td><td class="num">28 px</td><td class="num">560</td>
+                    <td><span class="ts-sample" style="font-family:var(--font-display);font-size:28px;font-weight:560;line-height:1.15">Título de seção</span></td>
+                  </tr>
+                  <tr data-type-level="Corpo" data-size="17" data-weight="400" data-font="body">
+                    <th scope="row">Corpo</th><td>Hanken Grotesk</td><td class="num">17 px</td><td class="num">400</td>
+                    <td><span class="ts-sample" style="font-family:var(--font-body);font-size:17px;font-weight:400;line-height:1.6">Texto corrente para leitura em blocos longos.</span></td>
+                  </tr>
+                  <tr data-type-level="Legenda" data-size="13" data-weight="500" data-font="body">
+                    <th scope="row">Legenda</th><td>Hanken Grotesk</td><td class="num">13 px</td><td class="num">500</td>
+                    <td><span class="ts-sample" style="font-family:var(--font-body);font-size:13px;font-weight:500;line-height:1.4">Legenda, rótulo e nota de apoio</span></td>
+                  </tr>
+                  <tr data-type-level="Código" data-size="14" data-weight="400" data-font="mono">
+                    <th scope="row">Código</th><td>JetBrains Mono</td><td class="num">14 px</td><td class="num">400</td>
+                    <td><span class="ts-sample" style="font-family:var(--font-mono);font-size:14px;font-weight:400;line-height:1.5">#D4AF37 --space-3</span></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Tokens: tr[data-token] com data-token-name e data-token-value, a partir de assets/pleiades-tokens.css -->
+          <div class="pal-block">
+            <h3>Tokens de estilo</h3>
+            <p>Variáveis CSS para cores, raios de borda, espaçamentos e fontes, publicadas em <a href="assets/pleiades-tokens.css"><code>assets/pleiades-tokens.css</code></a>. Importe esse arquivo no site e no programa para manter os dois iguais.</p>
+            <div class="table-scroll" role="region" aria-label="Lista de tokens CSS" tabindex="0">
+              <table class="pal-table token-table" id="lista-tokens" data-tokens-file="assets/pleiades-tokens.css">
+                <caption class="sr-only">Tokens CSS com nome e valor</caption>
+                <thead><tr><th scope="col">Token</th><th scope="col">Valor</th></tr></thead>
+            <tbody data-token-group="Cores">
+              <tr class="tok-group"><th scope="rowgroup" colspan="2">Cores</th></tr>
+              <tr data-token data-token-name="--color-black-bg" data-token-value="#0B0C0E"><th scope="row"><code>--color-black-bg</code></th><td><code>#0B0C0E</code></td></tr>
+              <tr data-token data-token-name="--color-gold-primary" data-token-value="#D4AF37"><th scope="row"><code>--color-gold-primary</code></th><td><code>#D4AF37</code></td></tr>
+              <tr data-token data-token-name="--color-cyan-accent" data-token-value="#3FD0E0"><th scope="row"><code>--color-cyan-accent</code></th><td><code>#3FD0E0</code></td></tr>
+              <tr data-token data-token-name="--color-warm-white" data-token-value="#F5F1E8"><th scope="row"><code>--color-warm-white</code></th><td><code>#F5F1E8</code></td></tr>
+              <tr data-token data-token-name="--color-gray-neutral-1" data-token-value="#8A8D93"><th scope="row"><code>--color-gray-neutral-1</code></th><td><code>#8A8D93</code></td></tr>
+              <tr data-token data-token-name="--color-gray-neutral-2" data-token-value="#45484E"><th scope="row"><code>--color-gray-neutral-2</code></th><td><code>#45484E</code></td></tr>
+              <tr data-token data-token-name="--color-success" data-token-value="#3FAE6A"><th scope="row"><code>--color-success</code></th><td><code>#3FAE6A</code></td></tr>
+              <tr data-token data-token-name="--color-warning" data-token-value="#E0A83F"><th scope="row"><code>--color-warning</code></th><td><code>#E0A83F</code></td></tr>
+              <tr data-token data-token-name="--color-error" data-token-value="#D1453B"><th scope="row"><code>--color-error</code></th><td><code>#D1453B</code></td></tr>
+              <tr data-token data-token-name="--color-error-text" data-token-value="#E5584D"><th scope="row"><code>--color-error-text</code></th><td><code>#E5584D</code></td></tr>
+              <tr data-token data-token-name="--color-info" data-token-value="#3F8FD0"><th scope="row"><code>--color-info</code></th><td><code>#3F8FD0</code></td></tr>
+              <tr data-token data-token-name="--gradient-stellar-start" data-token-value="#0B0C0E"><th scope="row"><code>--gradient-stellar-start</code></th><td><code>#0B0C0E</code></td></tr>
+              <tr data-token data-token-name="--gradient-stellar-end" data-token-value="#2A2410"><th scope="row"><code>--gradient-stellar-end</code></th><td><code>#2A2410</code></td></tr>
+              <tr data-token data-token-name="--gradient-stellar" data-token-value="linear-gradient( 160deg, var(--gradient-stellar-start), var(--gradient-stellar-end) )"><th scope="row"><code>--gradient-stellar</code></th><td><code>linear-gradient( 160deg, var(--gradient-stellar-start), var(--gradient-stellar-end) )</code></td></tr>
+              <tr data-token data-token-name="--color-light-bg" data-token-value="#F7F5F0"><th scope="row"><code>--color-light-bg</code></th><td><code>#F7F5F0</code></td></tr>
+              <tr data-token data-token-name="--color-ink-on-light" data-token-value="#1A1B1E"><th scope="row"><code>--color-ink-on-light</code></th><td><code>#1A1B1E</code></td></tr>
+              <tr data-token data-token-name="--color-gray-on-light" data-token-value="#5B5E64"><th scope="row"><code>--color-gray-on-light</code></th><td><code>#5B5E64</code></td></tr>
+              <tr data-token data-token-name="--color-gold-on-light" data-token-value="#856A1A"><th scope="row"><code>--color-gold-on-light</code></th><td><code>#856A1A</code></td></tr>
+              <tr data-token data-token-name="--color-cyan-on-light" data-token-value="#0E7480"><th scope="row"><code>--color-cyan-on-light</code></th><td><code>#0E7480</code></td></tr>
+            </tbody>
+            <tbody data-token-group="Raios">
+              <tr class="tok-group"><th scope="rowgroup" colspan="2">Raios</th></tr>
+              <tr data-token data-token-name="--radius-sm" data-token-value="4px"><th scope="row"><code>--radius-sm</code></th><td><code>4px</code></td></tr>
+              <tr data-token data-token-name="--radius-md" data-token-value="8px"><th scope="row"><code>--radius-md</code></th><td><code>8px</code></td></tr>
+              <tr data-token data-token-name="--radius-lg" data-token-value="16px"><th scope="row"><code>--radius-lg</code></th><td><code>16px</code></td></tr>
+            </tbody>
+            <tbody data-token-group="Espaçamentos">
+              <tr class="tok-group"><th scope="rowgroup" colspan="2">Espaçamentos</th></tr>
+              <tr data-token data-token-name="--space-1" data-token-value="4px"><th scope="row"><code>--space-1</code></th><td><code>4px</code></td></tr>
+              <tr data-token data-token-name="--space-2" data-token-value="8px"><th scope="row"><code>--space-2</code></th><td><code>8px</code></td></tr>
+              <tr data-token data-token-name="--space-3" data-token-value="16px"><th scope="row"><code>--space-3</code></th><td><code>16px</code></td></tr>
+              <tr data-token data-token-name="--space-4" data-token-value="24px"><th scope="row"><code>--space-4</code></th><td><code>24px</code></td></tr>
+              <tr data-token data-token-name="--space-5" data-token-value="40px"><th scope="row"><code>--space-5</code></th><td><code>40px</code></td></tr>
+            </tbody>
+            <tbody data-token-group="Tipografia">
+              <tr class="tok-group"><th scope="rowgroup" colspan="2">Tipografia</th></tr>
+              <tr data-token data-token-name="--font-display" data-token-value="&quot;Fraunces&quot;, &quot;Georgia&quot;, serif"><th scope="row"><code>--font-display</code></th><td><code>&quot;Fraunces&quot;, &quot;Georgia&quot;, serif</code></td></tr>
+              <tr data-token data-token-name="--font-body" data-token-value="&quot;Hanken Grotesk&quot;, &quot;Segoe UI&quot;, sans-serif"><th scope="row"><code>--font-body</code></th><td><code>&quot;Hanken Grotesk&quot;, &quot;Segoe UI&quot;, sans-serif</code></td></tr>
+              <tr data-token data-token-name="--font-mono" data-token-value="&quot;JetBrains Mono&quot;, &quot;Consolas&quot;, monospace"><th scope="row"><code>--font-mono</code></th><td><code>&quot;JetBrains Mono&quot;, &quot;Consolas&quot;, monospace</code></td></tr>
+            </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ APLICAÇÕES (Req. 6) ============ -->
+    <section class="section" id="aplicacoes" aria-labelledby="h-aplicacoes">
+      <div class="wrap">
+        <div class="section-head">
+          <h2 id="h-aplicacoes">Aplicações</h2>
+          <p>A identidade em uso: página inicial do site, janela do programa, componentes de interface e aba de navegador com o favicon.</p>
+        </div>
+        <div class="section-body" data-slot="aplicacoes">
+          <!-- ===== Site: página inicial ===== -->
+          <div class="ap-block" id="ap-site">
+            <h3>Site: página inicial</h3>
+            <p>A logomarca no topo, o título em Fraunces com uma palavra em dourado e uma prévia de conversa no lugar de ilustração genérica. A versão clara troca o dourado e o ciano pelas variantes de contraste.</p>
+            <div class="ap-stack">
+              <div>
+                <figure class="ap-frame ap-dark" data-mockup="site-escuro" aria-label="Maquete da página inicial em modo escuro">
+                  <div class="ap-site">
+                    <div class="ap-site-nav">
+                      <img src="assets/logo-dark.svg" width="671" height="157" alt="Pleiades">
+                      <div class="ap-site-links" aria-hidden="true">
+                        <span class="ap-l">Assistentes</span><span class="ap-l">Rotinas</span><span class="ap-l">Skills</span>
+                        <span class="ui-btn ui-btn--secondary ui-btn--sm">Entrar</span>
+                      </div>
+                    </div>
+                    <div class="ap-hero">
+                      <div>
+                        <h4>Um assistente que lê, cruza e <em>explica</em>.</h4>
+                        <p class="lead">Analise planilhas, organize o conhecimento da equipe e agende rotinas, tudo em uma conversa e sempre com as fontes à vista.</p>
+                        <div class="ap-cta" aria-hidden="true">
+                          <span class="ui-btn ui-btn--primary">Começar uma conversa</span>
+                          <span class="ui-btn ui-btn--secondary">Ver como funciona</span>
+                        </div>
+                      </div>
+                      <div class="ap-peek" aria-hidden="true">
+                        <div class="q">Quais contratos vencem neste trimestre?</div>
+                        <div class="a">
+                          <span>Encontrei <span class="mono">14 contratos</span> com vencimento até 30 de setembro. Três deles não têm renovação prevista.</span>
+                          <span class="ap-src"><span>contratos.xlsx</span><span>calendario.pdf</span></span>
+                        </div>
+                      </div>
+                    </div>
+                    <dl class="ap-caps">
+                      <div><dt>Conversa com contexto</dt><dd>O Pleiades guarda o que a equipe já decidiu e responde com base nisso.</dd></div>
+                      <div><dt>Rotinas</dt><dd>Relatórios e verificações que rodam sozinhos, no horário combinado.</dd></div>
+                      <div><dt>Skills</dt><dd>Capacidades novas, instaladas e revisadas pela própria equipe.</dd></div>
+                    </dl>
+                  </div>
+                </figure>
+                <p class="ap-cap">Página inicial · modo escuro</p>
+              </div>
+
+              <div>
+                <figure class="ap-frame ap-light" data-mockup="site-claro" aria-label="Maquete da página inicial em modo claro">
+                  <div class="ap-site">
+                    <div class="ap-site-nav">
+                      <img src="assets/logo-light.svg" width="671" height="157" alt="Pleiades">
+                      <div class="ap-site-links" aria-hidden="true">
+                        <span class="ap-l">Assistentes</span><span class="ap-l">Rotinas</span><span class="ap-l">Skills</span>
+                        <span class="ui-btn ui-btn--secondary ui-btn--sm">Entrar</span>
+                      </div>
+                    </div>
+                    <div class="ap-hero">
+                      <div>
+                        <h4>Um assistente que lê, cruza e <em>explica</em>.</h4>
+                        <p class="lead">Analise planilhas, organize o conhecimento da equipe e agende rotinas, tudo em uma conversa e sempre com as fontes à vista.</p>
+                        <div class="ap-cta" aria-hidden="true">
+                          <span class="ui-btn ui-btn--primary">Começar uma conversa</span>
+                          <span class="ui-btn ui-btn--secondary">Ver como funciona</span>
+                        </div>
+                      </div>
+                      <div class="ap-peek" aria-hidden="true">
+                        <div class="q">Quais contratos vencem neste trimestre?</div>
+                        <div class="a">
+                          <span>Encontrei <span class="mono">14 contratos</span> com vencimento até 30 de setembro. Três deles não têm renovação prevista.</span>
+                          <span class="ap-src"><span>contratos.xlsx</span><span>calendario.pdf</span></span>
+                        </div>
+                      </div>
+                    </div>
+                    <dl class="ap-caps">
+                      <div><dt>Conversa com contexto</dt><dd>O Pleiades guarda o que a equipe já decidiu e responde com base nisso.</dd></div>
+                      <div><dt>Rotinas</dt><dd>Relatórios e verificações que rodam sozinhos, no horário combinado.</dd></div>
+                      <div><dt>Skills</dt><dd>Capacidades novas, instaladas e revisadas pela própria equipe.</dd></div>
+                    </dl>
+                  </div>
+                </figure>
+                <p class="ap-cap">Página inicial · modo claro</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- ===== Programa: janela ===== -->
+          <div class="ap-block" id="ap-programa">
+            <h3>Programa: janela</h3>
+            <p>Barra de título com o símbolo, barra lateral com as conversas e área de conversa com resposta, fontes e campo de envio. Em telas estreitas a barra lateral passa para cima da conversa.</p>
+            <figure class="ap-frame ap-dark" data-mockup="janela-programa" aria-label="Maquete da janela do programa em modo escuro">
+              <div class="ap-win">
+                <div class="ap-titlebar" aria-hidden="true">
+                  <span class="t"><img src="assets/favicon-dark.svg" width="16" height="16" alt="">Pleiades</span>
+                  <span class="ap-wc">
+                    <svg viewBox="0 0 10 10"><path d="M0 5h10"/></svg>
+                    <svg viewBox="0 0 10 10"><rect x="0.6" y="0.6" width="8.8" height="8.8"/></svg>
+                    <svg viewBox="0 0 10 10"><path d="M0.5 0.5l9 9M9.5 0.5l-9 9"/></svg>
+                  </span>
+                </div>
+                <div class="ap-win-body">
+                  <aside class="ap-side" aria-label="Conversas">
+                    <span class="ui-btn ui-btn--secondary ui-btn--sm" aria-hidden="true">Nova conversa</span>
+                    <span class="lbl">Recentes</span>
+                    <ul class="ap-convs">
+                      <li class="on">Resumo da auditoria de março</li>
+                      <li>Conciliação de planilhas</li>
+                      <li class="hide-sm">Normas de arquivamento</li>
+                      <li class="hide-sm">Rotina semanal de relatórios</li>
+                    </ul>
+                    <div class="ap-side-foot"><span class="ui-tag ui-tag--ok">Conectado</span><span>Modelo local</span></div>
+                  </aside>
+                  <div class="ap-chat">
+                    <div class="ap-thread">
+                      <div class="ap-msg-u">Resuma os pontos principais do relatório de auditoria de março.</div>
+                      <div class="ap-msg-a">
+                        <span class="av"><img src="assets/symbol-dark.svg" width="200" height="180" alt=""></span>
+                        <div class="body">
+                          <p>O relatório aponta <span class="mono" style="color:var(--ap-accent)">3 achados</span> relevantes: duas divergências de saldo entre planilhas e um prazo de entrega vencido. Nenhum exige ação imediata.</p>
+                          <div class="ap-src"><span>auditoria-marco.pdf · p. 4</span><span>saldos.xlsx</span></div>
+                        </div>
+                      </div>
+                    </div>
+                    <div class="ap-composer" aria-hidden="true">
+                      <div class="ui-input"><span class="ph">Pergunte algo ao Pleiades</span></div>
+                      <span class="ui-btn ui-btn--primary">Enviar</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </figure>
+          </div>
+
+          <!-- ===== Componentes de UI ===== -->
+          <div class="ap-block" id="ap-componentes">
+            <h3>Componentes de interface</h3>
+            <p>Botão primário, botão secundário, campo de texto, etiquetas de status e cartão, todos nas cores da paleta. O foco do teclado usa o ciano.</p>
+            <div class="ap-stage ap-dark">
+              <div class="ap-ui">
+                <div class="ap-ui-left">
+                  <div class="ap-ui-row">
+                    <button type="button" class="ui-btn ui-btn--primary" data-ui-component="botao-primario">Salvar alterações</button>
+                    <button type="button" class="ui-btn ui-btn--secondary" data-ui-component="botao-secundario">Cancelar</button>
+                  </div>
+                  <div class="ui-field">
+                    <label for="ap-campo">Nome da rotina</label>
+                    <input id="ap-campo" class="ui-input" type="text" placeholder="Ex.: relatório semanal" data-ui-component="campo-texto" autocomplete="off">
+                    <span class="ui-hint">Use um nome que a equipe reconheça.</span>
+                  </div>
+                  <div>
+                    <p class="ui-label" style="margin-bottom:var(--space-2)">Estados</p>
+                    <div class="ap-tags">
+                      <span class="ui-tag ui-tag--ok" data-ui-component="etiqueta-status">Ativa</span>
+                      <span class="ui-tag ui-tag--warn" data-ui-component="etiqueta-status">Em análise</span>
+                      <span class="ui-tag ui-tag--bad" data-ui-component="etiqueta-status">Falhou</span>
+                      <span class="ui-tag ui-tag--info" data-ui-component="etiqueta-status">Agendada</span>
+                    </div>
+                  </div>
+                </div>
+                <article class="ui-card" data-ui-component="cartao">
+                  <span class="ui-tag ui-tag--ok" style="justify-self:start">Verificada</span>
+                  <p class="ui-card-title">Relatório semanal de contratos</p>
+                  <p class="ui-card-text">Cruza a planilha de vigências com o calendário e avisa sobre vencimentos nos próximos 30 dias.</p>
+                  <p class="ui-card-meta">Toda segunda-feira, 08:00</p>
+                </article>
+              </div>
+            </div>
+            <p class="ap-cap">Botões: ouro #D4AF37 com texto #0B0C0E (9,31:1) · secundário com borda dourada e texto #F5F1E8 · erro como texto #E5584D</p>
+          </div>
+
+          <!-- ===== Aba de navegador ===== -->
+          <div class="ap-block" id="ap-aba">
+            <h3>Aba de navegador</h3>
+            <p>O favicon de 16 px ao lado do título “Pleiades”, em barra de abas escura e clara.</p>
+            <div class="ap-browsers">
+              <div>
+                <div class="ap-browser ap-dark" data-mockup="aba-escura" role="img" aria-label="Aba de navegador escura com o favicon e o título Pleiades">
+                  <div class="ap-strip">
+                    <div class="ap-tab on"><img src="assets/favicon-dark.svg" width="16" height="16" alt=""><span>Pleiades</span><svg viewBox="0 0 10 10"><path d="M1 1l8 8M9 1l-8 8"/></svg></div>
+                    <div class="ap-tab off"><span>Nova guia</span></div>
+                  </div>
+                  <div class="ap-addr"><span class="url">pleiades.exemplo.br</span></div>
+                </div>
+                <p class="ap-cap">Aba · modo escuro</p>
+              </div>
+              <div>
+                <div class="ap-browser ap-light" data-mockup="aba-clara" role="img" aria-label="Aba de navegador clara com o favicon e o título Pleiades">
+                  <div class="ap-strip">
+                    <div class="ap-tab on"><img src="assets/favicon-light.svg" width="16" height="16" alt=""><span>Pleiades</span><svg viewBox="0 0 10 10"><path d="M1 1l8 8M9 1l-8 8"/></svg></div>
+                    <div class="ap-tab off"><span>Nova guia</span></div>
+                  </div>
+                  <div class="ap-addr"><span class="url">pleiades.exemplo.br</span></div>
+                </div>
+                <p class="ap-cap">Aba · modo claro</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ NOTAS (Req. 7.3, 9.4) ============ -->
+    <section class="notes" id="notas" aria-labelledby="h-notas">
+      <div class="wrap">
+        <h2 id="h-notas">Notas</h2>
+        <ul class="notes-list">
+          <li>
+            <p><strong>Inspiração cromática.</strong> O preto e o dourado são apenas inspiração de cor. Nenhuma insígnia oficial foi usada, reproduzida ou imitada nesta identidade.</p>
+          </li>
+          <li>
+            <p><strong>Ciano só na interface.</strong> A marca (símbolo, logomarca e favicon) usa apenas tons de dourado. O ciano fica como acento de interface, por exemplo no foco do teclado, em links e em dados, e nunca em estrelas.</p>
+          </li>
+          <li>
+            <p><strong>Ícone atual.</strong> A marca está aprovada e os arquivos oficiais estão em <code>docs/brand/assets/</code>. A marca oficial vive em <code>docs/brand</code>. O ícone antigo <code>docs/presentations/assets/pleiades-icon.svg</code> foi removido. As apresentações usam a marca oficial, e novas apresentações devem usar a identidade nova.</p>
+          </li>
+        </ul>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <p>Pleiades — guia de identidade visual. Documento estático, sem scripts externos nem chamadas de rede.</p>
+    </div>
+  </footer>
+  <script>
+  /* Copiar HEX: navigator.clipboard, depois execCommand('copy'), depois HEX selecionável */
+  (function () {
+    var status = document.getElementById('copy-status');
+    var fb = document.getElementById('copy-fallback');
+    var fbHex = document.getElementById('copy-fallback-hex');
+    function legacyCopy(text) {
+      var ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.top = '0';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      ta.setSelectionRange(0, text.length);
+      var ok = false;
+      try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+      document.body.removeChild(ta);
+      return ok;
+    }
+    function showSelectable(text) {
+      fbHex.textContent = text;
+      fb.hidden = false;
+      var range = document.createRange();
+      range.selectNodeContents(fbHex);
+      var sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+    }
+    function done(btn, text) {
+      fb.hidden = true;
+      status.textContent = text + ' copiado.';
+      var label = btn.querySelector('.copy-label');
+      btn.classList.add('copied');
+      if (label) label.textContent = 'Copiado';
+      setTimeout(function () {
+        btn.classList.remove('copied');
+        if (label) label.textContent = 'Copiar';
+      }, 1200);
+    }
+    function fail(text) {
+      status.textContent = '';
+      showSelectable(text);
+    }
+    document.querySelectorAll('[data-copy-hex]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var text = btn.getAttribute('data-copy-hex');
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(function () {
+            done(btn, text);
+          }, function () {
+            if (legacyCopy(text)) done(btn, text); else fail(text);
+          });
+        } else if (legacyCopy(text)) {
+          done(btn, text);
+        } else {
+          fail(text);
+        }
+      });
+    });
+  })();
+  </script>
+</body>
+</html>

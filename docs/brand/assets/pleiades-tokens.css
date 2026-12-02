@@ -1,0 +1,78 @@
+/*
+ * Pleiades — Design Tokens
+ *
+ * DIREÇÃO DE DESIGN
+ * - Dark_Mode é o modo principal: fundo preto #0B0C0E, dourado #D4AF37 como
+ *   cor de marca e ação, branco-quente #F5F1E8 para texto.
+ * - Ciano (#3FD0E0) é só acento de interface (foco do teclado, links, dados,
+ *   estado ativo). DECISÃO: o ciano não faz parte da marca. Símbolo
+ *   (Constelação Fiel), logomarca e favicon usam apenas tons de dourado,
+ *   inclusive Alcyone. Não é cor de parágrafo nem de fundo de bloco grande.
+ * - Light_Mode usa fundo #F7F5F0 e as variantes "on-light" de dourado e ciano,
+ *   escurecidas para manter contraste >= 4,5:1 sobre o fundo claro.
+ * - Tipografia: Fraunces só em títulos; Hanken Grotesk no texto corrente;
+ *   JetBrains Mono só em código, HEX e dados.
+ * - Evitar: texto com gradiente, brilho (glow) chapado, cartões todos iguais.
+ * - Inspiração cromática (preto e dourado) apenas; nenhuma insígnia oficial.
+ *
+ * CONTRASTE (WCAG 2.1, calculado)
+ *   Dark_Mode, sobre #0B0C0E:
+ *     warm-white 17,36 | gold 9,31 | cyan 10,54 | gray-1 5,88
+ *     success 6,96 | warning 9,17 | info 5,64
+ *     error #D1453B 4,31 (só ícone/borda/preenchimento; texto usa error-text 5,44)
+ *     gray-2 #45484E 2,13 (só bordas e divisores, nunca texto)
+ *   Light_Mode, sobre #F7F5F0:
+ *     ink 15,81 | gray-on-light 5,97 | gold-on-light 4,73 | cyan-on-light 5,03
+ *   Ajuste em relação ao design.md: gold-on-light passou de #8A6D1C (4,498:1,
+ *   abaixo de 4,5) para #856A1A (4,73:1).
+ */
+
+:root {
+  /* Base — Dark_Mode (principal) */
+  --color-black-bg: #0B0C0E;
+  --color-gold-primary: #D4AF37;
+  --color-cyan-accent: #3FD0E0;
+  --color-warm-white: #F5F1E8;
+  --color-gray-neutral-1: #8A8D93; /* texto secundário */
+  --color-gray-neutral-2: #45484E; /* bordas, divisores; não usar como texto */
+
+  /* Semânticas */
+  --color-success: #3FAE6A;
+  --color-warning: #E0A83F;
+  --color-error: #D1453B;      /* ícone, borda, preenchimento */
+  --color-error-text: #E5584D; /* erro como texto sobre fundo escuro (5,44:1) */
+  --color-info: #3F8FD0;
+
+  /* Gradiente sutil */
+  --gradient-stellar-start: #0B0C0E;
+  --gradient-stellar-end: #2A2410;
+  --gradient-stellar: linear-gradient(
+    160deg,
+    var(--gradient-stellar-start),
+    var(--gradient-stellar-end)
+  );
+
+  /* Light_Mode — variantes com contraste >= 4,5:1 sobre o fundo claro */
+  --color-light-bg: #F7F5F0;
+  --color-ink-on-light: #1A1B1E;       /* texto corrente (15,81:1) */
+  --color-gray-on-light: #5B5E64;      /* texto secundário (5,97:1) */
+  --color-gold-on-light: #856A1A;      /* 4,73:1 */
+  --color-cyan-on-light: #0E7480;      /* 5,03:1 */
+
+  /* Raios */
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 16px;
+
+  /* Espaçamentos */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 16px;
+  --space-4: 24px;
+  --space-5: 40px;
+
+  /* Tipografia (com fallback genérico da mesma família) */
+  --font-display: "Fraunces", "Georgia", serif;
+  --font-body: "Hanken Grotesk", "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", "Consolas", monospace;
+}
