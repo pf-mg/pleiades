@@ -10,7 +10,7 @@ from app.runtime.ollama import OllamaRuntime
 
 def test_reject_non_loopback_hosts():
     assert validate_ollama_url("http://0.0.0.0:11434")["host_allowed"] is False
-    assert validate_ollama_url("http://192.168.0.10:11434")["host_allowed"] is False
+    assert validate_ollama_url("http://192.0.2.10:11434")["host_allowed"] is False
     assert validate_ollama_url("http://127.0.0.1:11434")["host_allowed"] is True
 
 

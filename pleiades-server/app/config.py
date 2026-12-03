@@ -1,6 +1,56 @@
+import json
+import logging
+import os
 from functools import lru_cache
+from pathlib import Path
+from typing import Mapping, Optional
+
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_logger = logging.getLogger(__name__)
+
+
+def legacy_map_path() -> Path:
+    """Local mapping file, kept outside Git: ``~/.neutrality/legacy-env.json``."""
+    return Path.home() / ".neutrality" / "legacy-env.json"
+
+
+def load_legacy_map(path: Optional[Path] = None) -> dict:
+    """Load the ``new name -> legacy name`` mapping.
+
+    Returns an empty mapping (no fallback) when the file is missing, unreadable,
+    not valid JSON, or not a flat JSON object of strings. Never logs the contents.
+    """
+    target = path if path is not None else legacy_map_path()
+    try:
+        data = json.loads(Path(target).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return {k: v for k, v in data.items() if isinstance(k, str) and isinstance(v, str) and v}
+
+
+def read_setting(
+    new: str,
+    legacy_map: Optional[Mapping[str, str]] = None,
+    env: Optional[Mapping[str, str]] = None,
+    log: Optional[logging.Logger] = None,
+) -> Optional[str]:
+    """Read a setting; the new variable wins, then the mapped legacy one, else None.
+
+    The deprecation warning names only the new variable.
+    """
+    env = os.environ if env is None else env
+    if env.get(new) is not None:
+        return env[new]
+    mapping = load_legacy_map() if legacy_map is None else legacy_map
+    legacy = mapping.get(new)
+    if legacy and env.get(legacy) is not None:
+        (log or _logger).warning("Deprecated environment variable in use; set %s instead", new)
+        return env[legacy]
+    return None
 
 
 class Settings(BaseSettings):

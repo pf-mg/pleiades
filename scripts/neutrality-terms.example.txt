@@ -1,0 +1,14 @@
+# Neutrality terms file (example, placeholders only).
+#
+# Format:
+#   - One term per line, matched as literal text (no regular expressions).
+#   - Matching is case-insensitive and ignores accents.
+#   - Lines that start with "#" are comments.
+#   - Blank lines are ignored.
+#
+# Do NOT put real terms in this file. Create your own copy OUTSIDE the
+# repository, for example at ~/.neutrality/terms.txt, and point the
+# NEUTRALITY_TERMS_FILE environment variable to it.
+
+example-institution-name
+example-internal-host

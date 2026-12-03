@@ -7,4 +7,13 @@ if ! command -v uv >/dev/null 2>&1; then
 fi
 uv venv --allow-existing
 uv pip install -r pleiades-server/requirements-dev.txt -r pleiades-node/requirements-dev.txt
-PYTHONPATH="pleiades-server:pleiades-node:${PYTHONPATH:-}" uv run pytest -v
+pytest_status=0
+PYTHONPATH="pleiades-server:pleiades-node:${PYTHONPATH:-}" uv run pytest -v || pytest_status=$?
+
+neutrality_status=0
+uv run python scripts/scan-neutrality.py || neutrality_status=$?
+
+if [ "$pytest_status" -ne 0 ]; then
+  exit "$pytest_status"
+fi
+exit "$neutrality_status"

@@ -24,6 +24,10 @@ __pycache__/
 *.log
 .DS_Store
 
+# Neutrality terms (local only)
+.neutrality-terms.local
+.neutrality/
+
 # Spec workflow (local only)
 .kiro/
 

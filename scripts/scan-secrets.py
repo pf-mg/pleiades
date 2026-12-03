@@ -1,8 +1,7 @@
 #!/usr/bin/env python
 """Scan tracked files for leaked credentials and real internal IPs.
 
-Scans every file listed by `git ls-files`, except docs/presentations/** and
-docs/brand/**. Prints only `path:line: <pattern label>`, never the matched value.
+Scans every file listed by `git ls-files`, except docs/brand/**. Prints only `path:line: <pattern label>`, never the matched value.
 Real values (real node token, real IPs) always fail the scan. The `demo-*`\nplaceholders only produce a warning in the allowlisted development files below\nand fail everywhere else. Exits with status 1 on any failure, 0 otherwise.
 
 The real node token is not stored in this file. Only its SHA-256 hash is, and
@@ -16,7 +15,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-EXCLUDED_PREFIXES = ("docs/presentations/", "docs/brand/")
+EXCLUDED_PREFIXES = ("docs/brand/",)
 
 # Development files where the intentional `demo-*` defaults are allowed.
 # Matches only warn; they never fail the scan. Changing these values would
@@ -29,9 +28,6 @@ DEMO_ALLOWLIST = (
     "tests/conftest.py",
     "tests/server/test_auth.py",
     "scripts/test-*.sh",
-    "pleiades-chatbot.html",
-    "pleiades-chatbot-v2.html",
-    "docs/2026-05-15 PLEIADES - Prompt Implementa*v0*.md",  # historical v0 prompt
 )
 DEMO_LABELS = ("demo-admin-key", "demo-node-token")
 
