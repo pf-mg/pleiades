@@ -1,1 +1,1 @@
-from .node_selector import select_node
+from .worker_selector import select_worker

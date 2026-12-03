@@ -1,6 +1,6 @@
 import httpx
 from .base import GenParams, GenResult, RuntimeHealth
-from ..ollama_security import validate_ollama_security
+from ..security import validate_ollama_security
 
 
 class OllamaRuntime:
@@ -15,7 +15,7 @@ class OllamaRuntime:
         return RuntimeHealth(ok=report["safe_to_use"], detail="ok" if report["safe_to_use"] else ",".join(report["warnings"]))
 
     def list_models(self) -> list[str]:
-        with httpx.Client(timeout=10, trust_env=False) as client:
+        with httpx.Client(timeout=5, trust_env=False) as client:
             res = client.get(f"{self.base_url}/api/tags")
             res.raise_for_status()
         return [m["name"] for m in res.json().get("models", [])]

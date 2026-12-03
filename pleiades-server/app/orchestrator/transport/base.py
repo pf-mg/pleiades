@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 from typing import Protocol, Any
-from ...models_orm import Job, Node
+from ...models_orm import Job, Worker
 
 
 @dataclass
@@ -14,5 +14,5 @@ class DispatchResult:
 
 
 class JobTransport(Protocol):
-    async def dispatch(self, node: Node, job: Job, payload: dict, timeout_seconds: int) -> DispatchResult: ...
-    async def health(self, node: Node) -> bool: ...
+    async def dispatch(self, worker: Worker, job: Job, payload: dict, timeout_seconds: int) -> DispatchResult: ...
+    async def health(self, worker: Worker) -> bool: ...

@@ -9,7 +9,7 @@ from ..model_governance import central_allowed
 from ..models_orm import Application, Job, as_aware_utc, now
 from ..rate_limit import rate_limiter
 from ..sanitizer import REDACTED, redact_if_disabled
-from .node_selector import select_node
+from .worker_selector import select_worker
 from .transport.http_push import HttpPushTransport
 
 
@@ -23,14 +23,14 @@ def create_job(db: Session, ctx: AuthContext, model: str, prompt: str, session_i
         raise HTTPException(status_code=400, detail={"error": "model_not_authorized", "message": "Model not authorized by the PLEIADES orchestrator."})
     if len(prompt) > cm.max_input_chars:
         raise HTTPException(status_code=400, detail={"error": "input_too_long", "message": "Input exceeds the configured limit for the requested model."})
-    if not select_node(db, model):
-        raise HTTPException(status_code=503, detail={"error": "model_unavailable", "message": "Model is approved, but no active and safe node is available."})
+    if not select_worker(db, model):
+        raise HTTPException(status_code=503, detail={"error": "model_unavailable", "message": "Model is approved, but no active and safe worker is available."})
     job = Job(
         job_id=f"job-{uuid4().hex[:12]}",
         application_id=ctx.application_id or "admin",
         api_key_id=ctx.api_key_id or "admin",
         application_type=ctx.application_type or "admin",
-        linked_node_id=ctx.linked_node_id,
+        linked_node_id=ctx.linked_worker_id,
         owner_id=ctx.owner_id or "admin",
         system_id=ctx.system_id or "admin",
         session_id=session_id,
@@ -53,17 +53,17 @@ async def dispatch_job(db: Session, job: Job, prompt: str, timeout_seconds: int 
     timeout = cm.default_timeout_seconds if cm else 120
     if timeout_seconds:
         timeout = min(timeout, timeout_seconds)
-    node = select_node(db, job.model)
-    if not node:
+    worker = select_worker(db, job.model)
+    if not worker:
         job.status = "failed"
         job.error_type = "model_unavailable"
         db.commit()
         return job
     job.status = "running"
     job.started_at = now()
-    job.node_id = node.node_id
+    job.node_id = worker.worker_id
     db.commit()
-    result = await HttpPushTransport().dispatch(node, job, {"messages": [{"role": "user", "content": prompt}]}, timeout)
+    result = await HttpPushTransport().dispatch(worker, job, {"messages": [{"role": "user", "content": prompt}]}, timeout)
     job.finished_at = now()
     job.duration_ms = result.duration_ms or int((time.time() - as_aware_utc(job.started_at).timestamp()) * 1000)
     if result.ok:
