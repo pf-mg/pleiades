@@ -53,7 +53,7 @@ const randStr = (len) => {
 // ---------- Property 8 ----------
 
 test('Property 8: detector distingue URLs locais de remotas (≥100 iterações)', () => {
-  const localPrefixes = ['', './', '../', 'assets/', '../presentations/assets/', '#', '/'];
+  const localPrefixes = ['', './', '../', 'assets/', 'assets/fonts/', '#', '/'];
   const remotePrefixes = ['http://', 'https://', 'HTTPS://', '//'];
   const templates = [
     (u) => `<a href="${u}">x</a>`,
@@ -187,27 +187,22 @@ test('notas legais presentes (seção #notas)', () => {
   assert.ok(/<section[^>]*\sid="notas"/.test(html));
 });
 
-test('nota do ícone: ícone antigo removido e apresentações usam a marca oficial', () => {
+test('nota do ícone: ícone antigo removido e marca oficial em docs/brand/assets', () => {
   const start = html.search(/<section[^>]*\sid="notas"/);
   const notes = html.slice(start, html.indexOf('</section>', start));
   assert.ok(notes.includes('docs/brand/assets/'));
   assert.ok(/ícone antigo[\s\S]*foi removido/.test(notes));
-  assert.ok(/apresentações usam a marca oficial/.test(notes));
-  assert.ok(/novas apresentações devem usar a identidade nova/.test(notes));
-  assert.ok(!/mantido nas apresenta/.test(notes));
+  assert.ok(/novos materiais devem usar a identidade nova/i.test(notes));
+  assert.ok(!/presentations|apresenta/i.test(notes));
 });
 
-test('apresentações: ícone antigo não existe e assets ../brand/assets/* referenciados existem', () => {
-  const presDir = join(BRAND_DIR, '..', 'presentations');
-  assert.ok(!existsSync(join(presDir, 'assets', 'pleiades-icon.svg')));
-  const decks = readdirSync(presDir).filter((f) => f.endsWith('.html'));
-  for (const deck of decks) {
-    const text = readFileSync(join(presDir, deck), 'utf8');
-    assert.ok(!text.includes('pleiades-icon.svg'), `${deck} referencia o ícone antigo`);
-    for (const m of text.matchAll(/\.\.\/brand\/assets\/([\w.\-]+)/g)) {
-      assert.ok(existsSync(join(ASSETS_DIR, m[1])), `${deck}: asset inexistente ${m[1]}`);
-    }
+test('fontes locais do guia existem em docs/brand/assets/fonts com nota de licença', () => {
+  const fontsDir = join(ASSETS_DIR, 'fonts');
+  for (const f of ['fraunces-latin-wght-normal.woff2', 'hanken-grotesk-latin-wght-normal.woff2', 'hanken-grotesk-latin-wght-italic.woff2', 'jetbrains-mono-latin-400-normal.woff2', 'LICENSES.md']) {
+    assert.ok(existsSync(join(fontsDir, f)), `fonts/${f} ausente`);
   }
+  assert.match(readFileSync(join(fontsDir, 'LICENSES.md'), 'utf8'), /OFL-1\.1/);
+  assert.doesNotMatch(html, /presentations/);
 });
 
 test('table#lista-tokens lista tokens que existem em pleiades-tokens.css', () => {

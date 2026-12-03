@@ -118,7 +118,7 @@ curl http://127.0.0.1:8000/admin/applications -H "Authorization: Bearer $ADMIN"
 curl -X POST http://127.0.0.1:8000/admin/applications \
   -H "Authorization: Bearer $ADMIN" \
   -H "Content-Type: application/json" \
-  -d '{"name":"siscrim-demo","owner_id":"pf","system_id":"siscrim"}'
+  -d '{"name":"demo-app","owner_id":"acme","system_id":"demo-app"}'
 
 # Create an Application API Key. The response contains api_key in clear text, once.
 APP_ID="app-xxxxxxxxxxxx"
@@ -173,7 +173,7 @@ A model appears in `GET /models` only when all of these hold:
 
 ```bash
 cd pleiades-server
-PLEIADES_ADMIN_API_KEY=<ADMIN_API_KEY> python -m app.cli app create --owner pf --system-id siscrim siscrim
+PLEIADES_ADMIN_API_KEY=<ADMIN_API_KEY> python -m app.cli app create --owner acme --system-id demo-app demo-app
 PLEIADES_ADMIN_API_KEY=<ADMIN_API_KEY> python -m app.cli key create app-id
 PLEIADES_ADMIN_API_KEY=<ADMIN_API_KEY> python -m app.cli model approve qwen2.5:14b --display "Qwen 2.5 14B"
 ```
@@ -211,6 +211,7 @@ Run the shell scripts from the repository root.
 | `scripts/test-node-console.sh` | Exercise the Node console application. |
 | `scripts/test-ollama-security.sh` | Check Ollama exposure and Node security. |
 | `scripts/test-redaction.sh` | Confirm sensitive columns are `REDACTED`. |
+| `scripts/scan-neutrality.py` | Scan tracked files for institutional terms and generic patterns. See [docs/neutrality.md](docs/neutrality.md). |
 | `scripts/scan-secrets.py` | Scan the repository for credential-like values and real addresses. |
 | `scripts/rotate-credentials.py` | Rotate the Node Token and Admin API Key on the production server. |
 | `scripts/check-path.py` | Check which `python` the PATH resolves to and whether the user Scripts directory is on PATH. |
@@ -233,7 +234,10 @@ uv venv --allow-existing
 uv pip install -r pleiades-server/requirements-dev.txt -r pleiades-node/requirements-dev.txt
 $env:PYTHONPATH = "pleiades-server;pleiades-node"
 uv run pytest -v
+uv run python scripts/scan-neutrality.py
 ```
+
+The neutrality scanner reads the local terms list from `NEUTRALITY_TERMS_FILE` (or `~/.neutrality/terms.txt`). Without a list it runs only the generic checks. See [docs/neutrality.md](docs/neutrality.md).
 
 ## v0 limitations
 
@@ -242,9 +246,12 @@ No Alembic, no SSE, no mandatory local gateway, no corporate IAM and no sophisti
 ## More documentation
 
 - [docs/ROADMAP.md](docs/ROADMAP.md)
+- [docs/architecture.md](docs/architecture.md)
+- [docs/decisions.md](docs/decisions.md)
 - [docs/TODOS.md](docs/TODOS.md)
 - [docs/credential-rotation.md](docs/credential-rotation.md)
 - [docs/rocket-api-contract.md](docs/rocket-api-contract.md)
 - [docs/infraestrutura.md](docs/infraestrutura.md)
 - [docs/brand](docs/brand/README.md)
+- [docs/neutrality.md](docs/neutrality.md)
 - [SECURITY.md](SECURITY.md)

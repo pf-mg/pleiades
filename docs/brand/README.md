@@ -6,7 +6,7 @@ Este documento descreve a identidade visual oficial do Pleiades e como aplicá-l
 
 A **Constelação Fiel** foi aprovada definitivamente como símbolo oficial do Pleiades. Os outros conceitos estudados (Monograma Estelar e Glifo Técnico) foram descartados e removidos do guia. Os arquivos oficiais estão em `docs/brand/assets/`.
 
-A marca oficial vive em `docs/brand/assets/`. O ícone antigo `docs/presentations/assets/pleiades-icon.svg` foi removido. As apresentações em `docs/presentations` usam a marca oficial (`../brand/assets/symbol-light.svg`), e novas apresentações devem usar a identidade nova.
+A marca oficial vive em `docs/brand/assets/`. O ícone antigo foi removido. Novos materiais devem usar a identidade nova.
 
 ## Conceito
 
@@ -73,7 +73,7 @@ Todo texto corrente tem contraste mínimo de 4,5:1 (WCAG 2.1).
 
 ## Tipografia
 
-As fontes são carregadas de `docs/presentations/assets/` (arquivos locais).
+As fontes são carregadas de `docs/brand/assets/fonts/` (arquivos locais, licença OFL-1.1, ver `LICENSES.md` na pasta).
 
 | Função | Fonte | Token |
 |---|---|---|
@@ -100,8 +100,12 @@ Escala tipográfica:
 - **Largura mínima:** 200 px para a logomarca horizontal e 120 px para a vertical. Abaixo disso, use o símbolo isolado ou o favicon.
 - **Favicon:** use nos tamanhos 16, 32 e 48 px. Não use o símbolo completo em 16 px.
 - **Ciano:** é somente acento de interface (foco do teclado, links, dados). Nunca aparece no símbolo, na logomarca nem no favicon.
-- **Insígnias oficiais:** a identidade usa preto e dourado apenas como inspiração cromática. Não use brasão, emblema ou logotipo oficial da Polícia Federal, nem imite essas insígnias.
-- **Texto:** o símbolo, a logomarca e o favicon não contêm o texto "Polícia Federal".
+- **Insígnias oficiais:** a identidade usa preto e dourado apenas como inspiração cromática. Sem insígnias ou marcas institucionais de terceiros: não use nem imite brasões, emblemas ou logotipos de outras organizações.
+- **Texto:** o símbolo, a logomarca e o favicon não contêm texto de nomes institucionais de terceiros.
+
+## Marca neutra
+
+No insignia or institutional marks of third parties. The scanner and the local terms list are described in [../neutrality.md](../neutrality.md).
 
 ## Como abrir o guia
 

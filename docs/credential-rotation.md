@@ -98,4 +98,4 @@ The previous node token and admin key (`demo-*` values) are present in the Git h
 - **Redis is published on `0.0.0.0:6379`** on the server. Anyone who can reach the host on that port can reach Redis.
 - **The server API is published on `0.0.0.0:8000`**.
 - Recommendation: bind both ports to the internal interface only (`eth1`), by setting the host address in the compose `ports:` mapping (for example `<INTERNAL_IP>:6379:6379`), and restrict access with a firewall. This change is outside this spec and was not applied.
-- **Not rotated by the script:** `PLEIADES_SERVER_SECRET` and other keys (SISCRIM credentials, the demo application API key). The script only touches `PLEIADES_ADMIN_API_KEY` and `PLEIADES_NODE_TOKEN`. Consider rotating the others by hand, or extending the script, if they were exposed or still use default values.
+- **Not rotated by the script:** `PLEIADES_SERVER_SECRET` and other keys (credentials of connected systems, the demo application API key). The script only touches `PLEIADES_ADMIN_API_KEY` and `PLEIADES_NODE_TOKEN`. Consider rotating the others by hand, or extending the script, if they were exposed or still use default values.
