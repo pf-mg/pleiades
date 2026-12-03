@@ -1,7 +1,7 @@
-// Feature: public-neutrality, ausência de termos institucionais nos ativos de marca
+// Feature: public-neutrality, no institutional terms in the brand assets
 // **Validates: Requirements 5.4, 5.5**
-// Os termos reais vêm do Terms_File (NEUTRALITY_TERMS_FILE ou ~/.neutrality/terms.txt).
-// Os testes de propriedade do detector usam termos sintéticos gerados aqui.
+// The real terms come from the Terms_File (NEUTRALITY_TERMS_FILE ou ~/.neutrality/terms.txt).
+// The detector property tests use synthetic terms generated here.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
@@ -12,8 +12,8 @@ import { homedir } from 'node:os';
 const brandDir = join(dirname(fileURLToPath(import.meta.url)), '..');
 const ITERATIONS = 200;
 
-// Normaliza como o scanner (casefold, sem diacríticos) e também decodifica
-// entidades HTML comuns e colapsa espaços.
+// Normalizes like the scanner (casefold, no diacritics) and also decodes
+// common HTML entities and collapses whitespace.
 function normalize(s) {
   return s
     .replace(/&nbsp;/gi, ' ')
@@ -41,12 +41,12 @@ function resolveTermsPath() {
 
 function loadTerms() {
   const path = resolveTermsPath();
-  if (!path) return { terms: [], reason: 'NEUTRALITY_TERMS_FILE não definido e ~/.neutrality/terms.txt ausente' };
+  if (!path) return { terms: [], reason: 'NEUTRALITY_TERMS_FILE not set and ~/.neutrality/terms.txt missing' };
   let raw;
   try {
     raw = readFileSync(path, 'utf8');
   } catch {
-    return { terms: [], reason: 'arquivo de termos ilegível' };
+    return { terms: [], reason: 'terms file unreadable' };
   }
   const terms = raw
     .split(/\r?\n/)
@@ -54,12 +54,12 @@ function loadTerms() {
     .filter((l) => l && !l.startsWith('#'))
     .map((l) => normalize(l))
     .filter(Boolean);
-  return terms.length ? { terms, reason: '' } : { terms, reason: 'arquivo de termos sem termos' };
+  return terms.length ? { terms, reason: '' } : { terms, reason: 'terms file has no terms' };
 }
 
 const { terms: realTerms, reason: skipReason } = loadTerms();
 
-// ---- Geração aleatória para validar o detector (termos sintéticos) ----
+// ---- Random generation to validate the detector (synthetic terms) ----
 const rnd = (n) => Math.floor(Math.random() * n);
 const pick = (arr) => arr[rnd(arr.length)];
 
@@ -67,9 +67,9 @@ function randomCase(s) {
   return [...s].map((c) => (Math.random() < 0.5 ? c.toUpperCase() : c.toLowerCase())).join('');
 }
 
-const FIRST = ['Zéfiro', 'Zefiro', 'ZÉFIRO', 'ZEFIRO', 'zéfiro', 'zefiro'];
-const SECOND = ['Quartzo', 'QUARTZO', 'quartzo'];
-const SYNTH_TERM = normalize('zefiro quartzo');
+const FIRST = ['Zéphyr', 'Zephyr', 'ZÉPHYR', 'ZEPHYR', 'zéphyr', 'zephyr'];
+const SECOND = ['Quartz', 'QUARTZ', 'quartz'];
+const SYNTH_TERM = normalize('zephyr quartz');
 
 function synthVariant() {
   const sep = pick([' ', '  ', '\n', '\t', ' \u00a0', '&nbsp;']);
@@ -77,54 +77,54 @@ function synthVariant() {
   return Math.random() < 0.5 ? randomCase(text) : text;
 }
 
-const FILLER = ['Pleiades', 'Alcyone', 'estrela', '<title>', '</title>', 'aria-label="', '"', 'quartzo', 'zéfiro', 'Concept', ' ', '\n'];
+const FILLER = ['Pleiades', 'Alcyone', 'star', '<title>', '</title>', 'aria-label="', '"', 'quartz', 'zéphyr', 'Concept', ' ', '\n'];
 function randomText() {
   let out = '';
   for (let i = 0, n = rnd(8); i < n; i++) out += pick(FILLER);
   return out;
 }
 
-test('detector: variações de caixa, acentos e espaços de um termo sintético são detectadas', () => {
+test('detector: case, accent and whitespace variations of a synthetic term are detected', () => {
   for (let i = 0; i < ITERATIONS; i++) {
     const text = randomText() + synthVariant() + randomText();
-    assert.ok(containsTerm(text, [SYNTH_TERM]), `não detectou: ${JSON.stringify(text)}`);
+    assert.ok(containsTerm(text, [SYNTH_TERM]), `not detected: ${JSON.stringify(text)}`);
   }
 });
 
-test('detector: textos sem a expressão completa não são sinalizados', () => {
+test('detector: texts without the full expression are not flagged', () => {
   for (let i = 0; i < ITERATIONS; i++) {
-    const neutral = () => randomText().replace(/quartzo|zéfiro/g, 'x');
-    const text = neutral() + pick(['Zéfiro', 'quartzo']) + ' Pleiades ' + pick(['Quartzo', 'zefiro']) + neutral();
-    assert.ok(!containsTerm(text, [SYNTH_TERM]), `falso positivo: ${JSON.stringify(text)}`);
+    const neutral = () => randomText().replace(/quartz|zéphyr/g, 'x');
+    const text = neutral() + pick(['Zéphyr', 'quartz']) + ' Pleiades ' + pick(['Quartz', 'zephyr']) + neutral();
+    assert.ok(!containsTerm(text, [SYNTH_TERM]), `false positive: ${JSON.stringify(text)}`);
   }
 });
 
-// ---- Blocos de marca do HTML ----
+// ---- Brand blocks in the HTML ----
 const html = readFileSync(join(brandDir, 'pleiades-brand-guide.html'), 'utf8');
 
 const conceptBlocks = [...html.matchAll(/<article\b[^>]*class="concept"[^>]*id="concept-\d+"[\s\S]*?<\/article>/g)].map((m) => m[0]);
 const defsBlocks = [...html.matchAll(/<svg\b[^>]*class="svg-defs"[\s\S]*?<\/svg>/g)].map((m) => m[0]);
 
-test('HTML: encontra o bloco do símbolo oficial (concept-1) e as defs compartilhadas', () => {
+test('HTML: finds the official symbol block (concept-1) and the shared defs', () => {
   assert.equal(conceptBlocks.length, 1);
   assert.match(conceptBlocks[0], /id="concept-1"/);
   assert.ok(defsBlocks.length >= 1);
 });
 
-test('bloco do símbolo oficial e defs do HTML não contêm termos do Terms_File', (t) => {
-  if (!realTerms.length) return t.skip(`sem lista de termos: ${skipReason}`);
+test('official symbol block and HTML defs do not contain Terms_File terms', (t) => {
+  if (!realTerms.length) return t.skip(`no terms list: ${skipReason}`);
   for (const [i, block] of [...conceptBlocks, ...defsBlocks].entries()) {
-    assert.ok(!containsTerm(block, realTerms), `bloco de marca #${i} contém termo configurado`);
+    assert.ok(!containsTerm(block, realTerms), `brand block #${i} contains a configured term`);
   }
 });
 
 // ---- SVGs ----
 const svgFiles = ['symbol', 'favicon', 'logo'].flatMap((n) => ['dark', 'light'].map((t) => `${n}-${t}.svg`));
 
-test('os 6 SVGs (incluindo title e aria-label) não contêm termos do Terms_File', (t) => {
-  if (!realTerms.length) return t.skip(`sem lista de termos: ${skipReason}`);
+test('the 6 SVGs (including title and aria-label) do not contain Terms_File terms', (t) => {
+  if (!realTerms.length) return t.skip(`no terms list: ${skipReason}`);
   for (const f of svgFiles) {
     const svg = readFileSync(join(brandDir, 'assets', f), 'utf8');
-    assert.ok(!containsTerm(svg, realTerms), `${f} contém termo configurado`);
+    assert.ok(!containsTerm(svg, realTerms), `${f} contains a configured term`);
   }
 });

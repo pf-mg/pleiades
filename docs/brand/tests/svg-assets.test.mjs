@@ -1,4 +1,4 @@
-// Feature: pleiades-visual-identity, Property 1: SVGs sem raster embutido
+// Feature: pleiades-visual-identity, Property 1: SVGs without embedded raster
 // **Validates: Requirements 3.6**
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -14,7 +14,7 @@ const SVG_FILES = [
 ];
 const ITERATIONS = 100;
 
-// Detector: true se o SVG contém raster embutido/referenciado.
+// Detector: true if the SVG contains embedded/referenced raster.
 function hasRaster(svg) {
   const s = svg.replace(/<!--[\s\S]*?-->/g, '');
   if (/<image\b/i.test(s)) return true;
@@ -55,14 +55,14 @@ function wrap(children) {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${num()} ${num()}">${children.join('')}</svg>`;
 }
 
-test('detector: SVGs sintéticos vetoriais nunca são sinalizados (≥100 iterações)', () => {
+test('detector: synthetic vector SVGs are never flagged (≥100 iterations)', () => {
   for (let i = 0; i < ITERATIONS; i++) {
     const svg = wrap(Array.from({ length: 1 + rnd(8) }, vectorShape));
     assert.equal(hasRaster(svg), false, svg);
   }
 });
 
-test('detector: SVGs sintéticos com raster sempre são sinalizados (≥100 iterações)', () => {
+test('detector: synthetic SVGs with raster are always flagged (≥100 iterations)', () => {
   for (let i = 0; i < ITERATIONS; i++) {
     const kids = Array.from({ length: rnd(6) }, vectorShape);
     kids.splice(rnd(kids.length + 1), 0, rasterShape());
@@ -71,26 +71,26 @@ test('detector: SVGs sintéticos com raster sempre são sinalizados (≥100 iter
   }
 });
 
-test('Property 1: os 6 SVGs reais não contêm raster embutido', () => {
+test('Property 1: the 6 real SVGs contain no embedded raster', () => {
   for (const name of SVG_FILES) {
     const svg = readFileSync(join(ASSETS_DIR, name), 'utf8');
-    assert.match(svg, /<svg\b/i, `${name} não é um SVG`);
-    assert.equal(hasRaster(svg), false, `${name} contém raster`);
+    assert.match(svg, /<svg\b/i, `${name} is not an SVG`);
+    assert.equal(hasRaster(svg), false, `${name} contains raster`);
   }
 });
 
-test('Property 1: subconjuntos aleatórios dos SVGs reais (≥100 iterações)', () => {
+test('Property 1: random subsets of the real SVGs (≥100 iterations)', () => {
   for (let i = 0; i < ITERATIONS; i++) {
     const name = pick(SVG_FILES);
     const svg = readFileSync(join(ASSETS_DIR, name), 'utf8');
     assert.equal(hasRaster(svg), false, name);
-    // Injetar raster deve ser detectado
+    // Injecting raster must be detected
     const injected = svg.replace(/<\/svg>\s*$/i, rasterShape() + '</svg>');
     assert.equal(hasRaster(injected), true, `${name} + raster`);
   }
 });
 
-// ---------- Req. 3.7: sem ciano/azul nos SVGs de marca ----------
+// ---------- Req. 3.7: no cyan/blue in the brand SVGs ----------
 // **Validates: Requirements 3.7**
 function expandHex(h) {
   return h.length === 3 ? h.split('').map((c) => c + c).join('') : h;
@@ -100,7 +100,7 @@ function hue(hexColor) {
   const v = expandHex(hexColor);
   const [r, g, b] = [0, 2, 4].map((i) => parseInt(v.slice(i, i + 2), 16) / 255);
   const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
-  if (d < 0.08) return null; // neutro
+  if (d < 0.08) return null; // neutral
   let h;
   if (max === r) h = ((g - b) / d) % 6;
   else if (max === g) h = (b - r) / d + 2;
@@ -108,7 +108,7 @@ function hue(hexColor) {
   return (h * 60 + 360) % 360;
 }
 
-// Retorna cores proibidas (ciano/azul) usadas em fill/stroke/stop-color/style.
+// Returns forbidden colors (cyan/blue) used in fill/stroke/stop-color/style.
 function coldColors(svg) {
   const s = svg.replace(/<!--[\s\S]*?-->/g, '');
   const found = [];
@@ -125,7 +125,7 @@ function coldColors(svg) {
   return found;
 }
 
-test('detector 3.7: sinaliza ciano/azul e aceita dourados', () => {
+test('detector 3.7: flags cyan/blue and accepts golds', () => {
   assert.deepEqual(coldColors('<path fill="#3FD0E0"/>'), ['#3fd0e0']);
   assert.deepEqual(coldColors('<stop stop-color="#0E7480"/>'), ['#0e7480']);
   assert.deepEqual(coldColors('<rect stroke="#2255ff"/>'), ['#2255ff']);
@@ -134,10 +134,10 @@ test('detector 3.7: sinaliza ciano/azul e aceita dourados', () => {
   assert.deepEqual(coldColors('<rect fill="#0B0C0E"/><rect fill="#F5F1E8"/>'), []);
 });
 
-test('Req 3.7: os SVGs de docs/brand/assets não usam ciano nem azul', () => {
+test('Req 3.7: the SVGs in docs/brand/assets use neither cyan nor blue', () => {
   for (const name of SVG_FILES) {
     const svg = readFileSync(join(ASSETS_DIR, name), 'utf8');
-    assert.deepEqual(coldColors(svg), [], `${name} usa ciano/azul`);
-    assert.doesNotMatch(svg, /#3FD0E0|#0E7480/i, `${name} contém cor de acento ciano`);
+    assert.deepEqual(coldColors(svg), [], `${name} uses cyan/blue`);
+    assert.doesNotMatch(svg, /#3FD0E0|#0E7480/i, `${name} contains the cyan accent color`);
   }
 });

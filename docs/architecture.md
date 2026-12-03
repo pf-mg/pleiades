@@ -108,3 +108,53 @@ A model is available only when both allow it and a healthy worker (or upstream) 
 ## Data handling
 
 Prompts, responses and file text are redacted by default. Store, log and display are independent switches, all off by default. The LiteLLM spend logs must keep the same default (to be checked in the Phase 2 report).
+
+## Deployment topology (reference)
+
+A generic layout. Names, addresses and ports are placeholders; use the documented defaults for ports.
+
+```mermaid
+flowchart LR
+    subgraph ext["External network"]
+        client["Clients (Rocket desktop, Rocket web)"]
+        gw["Reverse proxy / gateway"]
+    end
+
+    subgraph host["Server host (<SERVER_HOSTNAME>)"]
+        direction TB
+        ifext["External interface<br/><SERVER_IP_EXTERNAL>"]
+        ifint["Internal interface<br/><SERVER_IP>"]
+        subgraph internal["Internal network only"]
+            api["Pleiades server<br/>(default port)"]
+            db[("Database<br/>worker registry, jobs, quotas")]
+        end
+        api --- db
+    end
+
+    subgraph workers["GPU machines (any network with outbound access)"]
+        w1["Worker + runtime<br/>(loopback only)"]
+        w2["Worker + runtime<br/>(loopback only)"]
+    end
+
+    client --> gw --> ifext
+    ifext -.-> api
+    ifint --> api
+    w1 -- "register, pull jobs, heartbeat (outbound)" --> ifint
+    w2 -- "register, pull jobs, heartbeat (outbound)" --> ifint
+```
+
+- The external interface carries the default route and outbound traffic. The internal interface reaches private ranges.
+- Services (API, database, cache) bind to the internal interface only. Publish a service externally only through the gateway.
+- No inventory of real machines is kept in this repository.
+
+### Worker model (pull)
+
+- Each worker registers itself with the server and fetches jobs over an outbound connection. The server never connects to a worker, so workers need no inbound firewall rule.
+- The server stores the worker registry in its database.
+- A worker needs only two settings, both environment variables on the worker itself: the server URL (`PLEIADES_API_URL`) and its token (`PLEIADES_NODE_TOKEN`).
+
+### Open items
+
+1. Keep a GPU inventory (hosts, GPU models, VRAM) outside this repository.
+2. Remove unused services (for example the cache) that listen on all interfaces.
+3. Confirm the role of each network of the server host with the infrastructure team.

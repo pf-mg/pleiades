@@ -1,35 +1,35 @@
 # PLEIADES Security
 
-## REDACTED por padrão
+## REDACTED by default
 
-Na configuração padrão, o PLEIADES mantém colunas para prompt, resposta, texto extraído e payload bruto, mas grava, loga e exibe o valor literal `REDACTED`. Conteúdo real só é habilitado por variáveis explícitas e separadas para armazenamento, logging e exibição.
+In the default configuration, PLEIADES keeps columns for the prompt, response, extracted text and raw payload, but it stores, logs and displays the literal value `REDACTED`. Real content is enabled only through explicit, separate variables for storage, logging and display.
 
-## Credenciais
+## Credentials
 
-- `PLEIADES_ADMIN_API_KEY`: administração do servidor.
-- `PLEIADES_NODE_TOKEN`: registro, heartbeat e resultado operacional de Nodes.
-- Application API Keys: consumo da API de inferência.
+- `PLEIADES_ADMIN_API_KEY`: server administration.
+- `PLEIADES_NODE_TOKEN`: Node registration, heartbeat and operational results.
+- Application API Keys: consumption of the inference API.
 
-Application API Keys não são armazenadas em claro. O banco guarda hash HMAC-SHA256 e prefixo operacional. A chave completa aparece apenas no momento de criação.
+Application API Keys are not stored in plain text. The database keeps an HMAC-SHA256 hash and an operational prefix. The full key appears only once, when it is created.
 
-## Separação Node Token vs Application API Key
+## Node Token vs Application API Key
 
-O Node Token nunca autoriza `/chat` ou `/v1/chat/completions`. Mesmo o Prompt Console do Node usa uma Application API Key própria, criada automaticamente via `POST /node/console-key`, com scopes de consumidor.
+The Node Token never authorizes `/chat` or `/v1/chat/completions`. Even the Node's Prompt Console uses its own Application API Key, created automatically via `POST /node/console-key`, with consumer scopes.
 
-Na v0.1/v0.2, a chave do Prompt Console fica em `~/.pleiades/node-config.json` com permissão `0600` em POSIX. Isso é limitação conhecida; o roadmap prevê keychain/Credential Manager/Secret Service.
+In v0.1/v0.2, the Prompt Console key is stored in `~/.pleiades/node-config.json` with `0600` permissions on POSIX. This is a known limitation; the roadmap plans keychain, Credential Manager and Secret Service support.
 
-## Governança de modelos
+## Model governance
 
-O PLEIADES usa whitelist local do Node e whitelist central do servidor. Um modelo só fica disponível quando é aprovado centralmente e compartilhado por um Node active, seguro e com heartbeat recente.
+PLEIADES uses a local Node whitelist and a central server whitelist. A model becomes available only when it is approved centrally and shared by a Node that is active, safe and has a recent heartbeat.
 
 ## Server ↔ Node
 
-Na v0.1, o servidor usa push HTTP para `POST /local/execute`. Cada Node recebe um `local_api_shared_secret` no registro e o servidor envia `Authorization: Bearer <local_api_shared_secret>`.
+In v0.1, the server pushes over HTTP to `POST /local/execute`. Each Node receives a `local_api_shared_secret` at registration, and the server sends `Authorization: Bearer <local_api_shared_secret>`.
 
-Essa estratégia pressupõe rede institucional em que o servidor alcança a workstation. WAN/NAT ficam para `PullQueueTransport` futuro.
+This strategy assumes a network where the server can reach the workstation. WAN/NAT scenarios are left for a future `PullQueueTransport`.
 
 ## Node ↔ Ollama
 
-O Node só aceita `OLLAMA_URL` em `127.0.0.1` ou `::1`, usa `httpx` com `trust_env=False`, verifica `/api/tags`, tenta validar listeners e processo via `psutil` e bloqueia execução quando o runtime não é seguro em modo estrito.
+The Node accepts `OLLAMA_URL` only on `127.0.0.1` or `::1`, uses `httpx` with `trust_env=False`, checks `/api/tags`, tries to validate listeners and the process via `psutil`, and blocks execution when the runtime is not safe in strict mode.
 
-Essas medidas reduzem riscos óbvios e exposição acidental. Não protegem contra comprometimento total da workstation.
+These measures reduce obvious risks and accidental exposure. They do not protect against a full compromise of the workstation.

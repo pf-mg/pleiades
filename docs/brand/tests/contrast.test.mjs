@@ -1,4 +1,4 @@
-// Feature: pleiades-visual-identity — testes da função de contraste (WCAG 2.x)
+// Feature: pleiades-visual-identity — contrast function tests (WCAG 2.x)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -9,7 +9,7 @@ const HTML_PATH = join(dirname(fileURLToPath(import.meta.url)), '..', 'pleiades-
 
 function hexToRgb(hex) {
   const m = /^#([0-9a-f]{6})$/i.exec(hex);
-  assert.ok(m, `HEX inválido: ${hex}`);
+  assert.ok(m, `Invalid HEX: ${hex}`);
   const n = parseInt(m[1], 16);
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
@@ -35,7 +35,7 @@ function randomHex() {
 
 function parseTable(html, id) {
   const t = new RegExp(`<table[^>]*id="${id}"[\\s\\S]*?</table>`).exec(html);
-  assert.ok(t, `tabela #${id} não encontrada`);
+  assert.ok(t, `table #${id} not found`);
   const rows = [];
   for (const m of t[0].matchAll(/<tr\b([^>]*data-contrast-pair[^>]*)>/g)) {
     const attr = (name) => new RegExp(`data-${name}="([^"]*)"`).exec(m[1])?.[1];
@@ -51,40 +51,40 @@ function parseTable(html, id) {
 }
 
 // **Validates: Requirements 4.5, 4.6, 4.7**
-test('Property 3: contraste é simétrico e limitado entre 1 e 21', () => {
+test('Property 3: contrast is symmetric and bounded between 1 and 21', () => {
   const EPS = 1e-9;
   for (let i = 0; i < 200; i++) {
     const a = randomHex();
     const b = randomHex();
     const r = contrastRatio(a, b);
-    assert.ok(r >= 1 - EPS && r <= 21 + EPS, `fora de [1,21]: ${a} ${b} = ${r}`);
-    assert.ok(Math.abs(r - contrastRatio(b, a)) < EPS, `assimetria: ${a} ${b}`);
-    assert.ok(Math.abs(contrastRatio(a, a) - 1) < EPS, `idêntica ≠ 1: ${a}`);
+    assert.ok(r >= 1 - EPS && r <= 21 + EPS, `outside [1,21]: ${a} ${b} = ${r}`);
+    assert.ok(Math.abs(r - contrastRatio(b, a)) < EPS, `asymmetry: ${a} ${b}`);
+    assert.ok(Math.abs(contrastRatio(a, a) - 1) < EPS, `identical ≠ 1: ${a}`);
   }
   assert.ok(Math.abs(contrastRatio('#000000', '#FFFFFF') - 21) < 1e-9);
 });
 
 // **Validates: Requirements 4.5, 4.6, 4.7**
-test('Property 4: pares de texto corrente atendem ao contraste mínimo por modo', () => {
+test('Property 4: body text pairs meet the minimum contrast per mode', () => {
   const html = readFileSync(HTML_PATH, 'utf8');
-  const dark = parseTable(html, 'contraste-escuro');
-  const light = parseTable(html, 'contraste-claro');
-  assert.equal(dark.length, 12, 'contraste-escuro deve ter 12 pares');
-  assert.equal(light.length, 4, 'contraste-claro deve ter 4 pares');
+  const dark = parseTable(html, 'contrast-dark');
+  const light = parseTable(html, 'contrast-light');
+  assert.equal(dark.length, 12, 'contrast-dark must have 12 pairs');
+  assert.equal(light.length, 4, 'contrast-light must have 4 pairs');
 
   for (const [rows, mode] of [[dark, 'dark'], [light, 'light']]) {
     for (const row of rows) {
-      const label = `${row.text} sobre ${row.bg} (${mode})`;
-      assert.equal(row.mode, mode, `data-mode incorreto: ${label}`);
-      assert.ok(['texto-corrente', 'decorativo'].includes(row.role), `role inválido: ${label}`);
-      assert.match(row.ratio, /^\d+\.\d{2}$/, `data-ratio deve ter 2 casas com ponto: ${label}`);
+      const label = `${row.text} on ${row.bg} (${mode})`;
+      assert.equal(row.mode, mode, `wrong data-mode: ${label}`);
+      assert.ok(['body-text', 'decorative'].includes(row.role), `invalid role: ${label}`);
+      assert.match(row.ratio, /^\d+\.\d{2}$/, `data-ratio must have 2 decimal places with a dot: ${label}`);
       const computed = contrastRatio(row.text, row.bg);
       assert.ok(
         Math.abs(computed - Number(row.ratio)) <= 0.02,
-        `data-ratio inconsistente: ${label} declarado ${row.ratio}, calculado ${computed.toFixed(3)}`
+        `inconsistent data-ratio: ${label} declared ${row.ratio}, computed ${computed.toFixed(3)}`
       );
-      if (row.role === 'texto-corrente') {
-        assert.ok(computed >= 4.5, `texto-corrente abaixo de 4.5: ${label} = ${computed.toFixed(3)}`);
+      if (row.role === 'body-text') {
+        assert.ok(computed >= 4.5, `body-text below 4.5: ${label} = ${computed.toFixed(3)}`);
       }
     }
   }

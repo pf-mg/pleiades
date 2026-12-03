@@ -29,7 +29,7 @@ def bootstrap_seed(db: Session):
                     model_id=f"model-{uuid4().hex[:12]}",
                     model_name=model,
                     display_name=model,
-                    description="Modelo demo autorizado para testes institucionais.",
+                    description="Demo model approved for testing.",
                     status="approved",
                     is_enabled=True,
                 ))

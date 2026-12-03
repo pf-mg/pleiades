@@ -1,9 +1,9 @@
-# Segredos e ambiente
+# Secrets and environment
 .env
 .venv/
 node-config.json
 
-# Dependências e artefatos de build
+# Dependencies and build artifacts
 node_modules/
 dist/
 coverage/
@@ -13,11 +13,11 @@ __pycache__/
 *.pyc
 .pytest_cache/
 
-# Dados locais
+# Local data
 *.db
 *.sqlite
 
-# Ferramentas de IA, navegador e editor
+# AI tools, browser and editor
 .claude/
 **/.claude/
 .playwright-mcp/

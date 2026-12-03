@@ -1,288 +1,288 @@
-# PLEIADES — inventário de tarefas e especificações em aberto
+# PLEIADES — inventory of open tasks and specifications
 
-Atualizado em 2026-07-25. Esta revisão é uma **auditoria do código** contra o inventário
-documental anterior (2026-07-22), não apenas uma releitura dos Markdown. Itens que as
-specs declaravam pendentes mas que já estão implementados foram movidos para a seção
-[Entregue e verificado no código](#entregue-e-verificado-no-código), com a evidência
-(arquivo:linha) que justifica a mudança de estado.
+Updated on 2026-07-25. This revision is an **audit of the code** against the previous
+documentation inventory (2026-07-22), not just a re-read of the Markdown files. Items that the
+specs declared pending but that are already implemented were moved to the section
+[Delivered and verified in the code](#delivered-and-verified-in-the-code), with the evidence
+(file:line) that justifies the change of state.
 
-Onde a spec e o código divergem, **vale o código** — e o item que resta é atualizar a
-spec, não reimplementar.
+Where the spec and the code disagree, **the code wins**, and the remaining item is to update the
+spec, not to reimplement.
 
-*Adição posterior à auditoria: **F17 — Exportação/importação de projeto** — spec escrita e
-fases 0–3 implementadas em 2026-08-05.*
+*Addition after the audit: **F17 — Project export/import** — spec written and
+phases 0–3 implemented on 2026-08-05.*
 
-> **Retomada de trabalho (pausa em 2026-08-05, para continuar de outra máquina).**
-> O próximo item é a **decisão do `.pleiades/meta/`**, na seção
-> [Decisões necessárias](#decisões-necessárias--não-iniciar-integralmente) — está marcada
-> com ⬅️ e traz o resumo de onde a conversa parou e o que ler antes.
-> Pendência prática da F17, que só a máquina real fecha: **exportar um projeto no app
-> empacotado, levar o `.zip` para o outro Mac e importar lá**. Os diálogos nativos de
-> arquivo são a única parte do fluxo que nunca foi exercitada — o `preview:web` não os tem.
+> **Resuming work (paused on 2026-08-05, to continue from another machine).**
+> The next item is the **decision on `.pleiades/meta/`**, in the section
+> [Decisions needed](#decisions-needed--do-not-start-in-full), marked
+> with ⬅️, which summarizes where the conversation stopped and what to read first.
+> A practical F17 follow-up that only the real machine can close: **export a project in the packaged app,
+> take the `.zip` to the other Mac and import it there**. The native file dialogs are the only part
+> of the flow that has never been exercised, since `preview:web` does not have them.
 
-> **Nota de 2026-12 — o harness saiu deste repositório.** O cliente desktop agora é o **Rocket**
-> (repositório separado: <https://github.com/agnoldo/rocket>; contrato com o servidor em
-> [docs/rocket-api-contract.md](rocket-api-contract.md)). A pasta pleiades-harness/ e os
-> docs/desktop-harness-*.md foram removidos; os caminhos citados abaixo com esses prefixos são
-> **referências históricas** e continuam recuperáveis pelo histórico do Git. Os itens do Harness
-> neste inventário (F1–F17, empacotamento, typecheck, documentação) devem ser reavaliados no
-> backlog do Rocket.
+> **Note from 2026-12 — the harness left this repository.** The desktop client is now **Rocket**
+> (separate repository: <https://github.com/agnoldo/rocket>; contract with the server in
+> [docs/rocket-api-contract.md](rocket-api-contract.md)). The pleiades-harness/ folder and the
+> docs/desktop-harness-*.md files were removed; the paths cited below with those prefixes are
+> **historical references** and can still be recovered from Git history. The Harness items
+> in this inventory (F1–F17, packaging, typecheck, documentation) must be reassessed in
+> the Rocket backlog.
 
-## Como usar
+## How to use
 
-- **P0**: fechar antes de considerar a Community Preview pronta.
-- **P1**: próximo ciclo de produto; especificação suficientemente definida.
-- **P2**: importante, mas depende de P1, detalhamento ou evidência de uso.
-- **P3**: aposta futura; não iniciar sem o gatilho indicado.
-- Itens sob **Decisões necessárias** não estão prontos para implementação integral.
+- **P0**: close before considering the Community Preview ready.
+- **P1**: next product cycle; sufficiently defined specification.
+- **P2**: important, but depends on P1, further detailing or evidence of use.
+- **P3**: future bet; do not start without the indicated trigger.
+- Items under **Decisions needed** are not ready for full implementation.
 
-## P0 — fechar validação e consistência da base atual
+## P0 — close validation and consistency of the current base
 
-- [ ] **Validar F4 em ambiente real e build empacotada.** Único item de F4 em aberto: o
-  E2E do loop agêntico com modelo real (`executar_sql` → artefato), o binding DuckDB e a
-  extensão `excel` na build empacotada — inclusive o erro acionável em máquina offline — e
-  o comportamento com modelo pequeno. O código está pronto (`analysisEngine.ts`,
-  `resources/data-tools/*.mjs`, `@duckdb/node-api` já em `asarUnpack`); falta a execução do
-  roteiro. Fonte: `feature-f4-analise-de-dados.md` §9.
-- [ ] **Concluir a validação manual do host de applets.** O roteiro do §3 do spike segue
-  com todas as caixas desmarcadas: tema, isolamento de Node, bloqueio de rede,
-  traversal/`file://`, recursos próprios e `context.get()`. Registrar PASS/FAIL no
-  documento. Fonte: `spike-f13-applet-host.md`.
-- [x] **Reconciliar a documentação-base do Harness com o estado implementado.**
-  *(Fechado em 2026-07-25.)* A v3b passou a declarar-se **canônica**; v1, v2 e v3 estão
-  marcadas como históricas; o memorando de runtime passou de `para decisão` para
-  **decidido — Opção B (Node/TS + Electron)**. Fontes:
+- [ ] **Validate F4 in a real environment and in the packaged build.** The only open F4 item: the
+  E2E of the agentic loop with a real model (`executar_sql` → artifact), the DuckDB binding and the
+  `excel` extension in the packaged build — including the actionable error on an offline machine — and
+  the behavior with a small model. The code is ready (`analysisEngine.ts`,
+  `resources/data-tools/*.mjs`, `@duckdb/node-api` already in `asarUnpack`); the script still has to be
+  run. Source: `feature-f4-analise-de-dados.md` §9.
+- [ ] **Finish the manual validation of the applet host.** The script in §3 of the spike still has
+  all boxes unchecked: theme, Node isolation, network blocking,
+  traversal/`file://`, own resources and `context.get()`. Record PASS/FAIL in the
+  document. Source: `spike-f13-applet-host.md`.
+- [x] **Reconcile the Harness base documentation with the implemented state.**
+  *(Closed on 2026-07-25.)* v3b now declares itself **canonical**; v1, v2 and v3 are
+  marked as historical; the runtime memo went from `for decision` to
+  **decided — Option B (Node/TS + Electron)**. Sources:
   `desktop-harness-requirements-v3b.md`
-  e `desktop-harness-runtime-decision.md`.
-- [x] **Eliminar a duplicidade da spec do Pi embutido.** *(Fechado em 2026-07-25.)* A cópia
-  em `docs/` era um subconjunto estrito da outra (0 linhas exclusivas, 97 linhas a menos) e
-  virou um redirecionamento; a de `pleiades-harness/docs/` é a canônica e registra a
-  implementação. Fontes: [`docs/embedded-pi-spec.md`](embedded-pi-spec.md) e
+  and `desktop-harness-runtime-decision.md`.
+- [x] **Eliminate the duplicate of the embedded Pi spec.** *(Closed on 2026-07-25.)* The copy
+  in `docs/` was a strict subset of the other (0 exclusive lines, 97 lines fewer) and
+  became a redirect; the one in `pleiades-harness/docs/` is canonical and records the
+  implementation. Sources: [`docs/embedded-pi-spec.md`](embedded-pi-spec.md) and
   `pleiades-harness/docs/embedded-pi-spec.md`.
-- [ ] **Fechar os remanescentes do Harness MVP.** Restam dois: validar
-  empacotamento/instaladores nas plataformas piloto (mac/win/linux já declarados no
-  `electron-builder.yml`) e avançar o sandbox de SO. *(A tradução de eventos
-  estruturados/RPC do Pi está entregue, e a tabela de status do
-  `pleiades-harness/README.md` já foi corrigida em 2026-07-25.
-  O contrato do OpenShift AI saiu da lista em 2026-08-06: a rota foi removida do produto, e
-  um endpoint desses é alcançado como provedor `openai_compat` institucional.)*
+- [ ] **Close the remaining Harness MVP items.** Two remain: validate
+  packaging/installers on the pilot platforms (mac/win/linux already declared in
+  `electron-builder.yml`) and advance the OS sandbox. *(The translation of Pi's
+  structured events/RPC is delivered, and the status table in
+  `pleiades-harness/README.md` was already corrected on 2026-07-25.
+  The OpenShift AI contract left the list on 2026-08-06: the route was removed from the product, and
+  such an endpoint is reached as an institutional `openai_compat` provider.)*
 
-## P1 — especificações prontas ou continuações diretas
+## P1 — ready specifications or direct continuations
 
-- [x] **F9 — Pacote de recursos (bundle), Fases 2–4.** *(Entregue em 2026-07-25.)*
-  Exportação e importação de um kit misto (personas + prompts + skills + ferramentas)
-  como pasta ou `.zip`, com preview, resolução de conflito por item (pular/substituir/
-  duplicar), "aplicar a todos" e auditoria agregada. Zip implementado sobre `node:zlib`,
-  sem dependência nova. **Destrava F10 e a Fase 4 do F13.** Notas e divergências no §11 da
-  spec. Fonte:
+- [x] **F9 — Resource bundle, Phases 2–4.** *(Delivered on 2026-07-25.)*
+  Export and import of a mixed kit (personas + prompts + skills + tools)
+  as a folder or `.zip`, with preview, per-item conflict resolution (skip/replace/
+  duplicate), "apply to all" and aggregated audit. Zip implemented on `node:zlib`,
+  with no new dependency. **Unblocks F10 and Phase 4 of F13.** Notes and divergences in §11 of the
+  spec. Source:
   `feature-f9-exportacao-importacao-de-recursos.md`.
-- [ ] **F2 — Fases 3 e 4.** Fases 1+2 entregues. Falta o deep link
-  `pleiades://template/<id>?campo=valor` (registro de protocolo no Electron, `open-url` /
-  `second-instance`, nunca envia automaticamente) e o assistente de criação
-  CAPTEI/CO-STAR por meta-prompting. Fonte:
+- [ ] **F2 — Phases 3 and 4.** Phases 1+2 delivered. Still missing: the deep link
+  `pleiades://template/<id>?field=value` (protocol registration in Electron, `open-url` /
+  `second-instance`, never sends automatically) and the CAPTEI/CO-STAR creation
+  assistant based on meta-prompting. Source:
   `feature-f2-biblioteca-de-prompts.md` §6–§7.
-- [ ] **F7 — Resolver `python3` no Windows (portabilidade das ferramentas Python).** Todos
-  os manifestos de exemplo declaram `"binaries": ["python3"]` e executam
-  `command: ["python3", "run.py"]`. No Windows esse nome só existe na instalação da
-  Microsoft Store; o instalador do python.org cria `python.exe` e `py.exe`. O diagnóstico
-  em `tool-requirements.ts:21`
-  já cobre as extensões `.exe/.cmd/.bat` e os App Execution Aliases, mas a **execução**
-  falha do mesmo jeito. Escopo: resolver o interpretador por plataforma no spawn (aceitar
-  `python3` → `python` → `py -3`), ou permitir comando por plataforma no manifesto —
-  e acrescentar `ffmpeg` ao `INSTALL_HINTS`, hoje sem entrada (cai na dica genérica).
-  Afeta **todas** as ferramentas Python de exemplo, não uma em particular; levantado ao
-  implementar `transcrever_audio`, que documenta a limitação no README e falha com
-  mensagem explícita no Windows.
-- [ ] **F7 — Ferramentas, Fase 4 (biblioteca).** Existem 12 ferramentas de exemplo em
-  `pleiades-harness/docs/examples/tools/`, mas nenhuma é **distribuída** com o app: falta
-  decidir a composição da primeira onda e como ela chega ao usuário (embarcada,
-  instalável, via bundle F9). Incluir a ferramenta `imagem_converter` — conversão de
-  imagens em lote, spec pronta e **não implementada** (o `gerar_imagem` existente é outra
-  coisa: texto→imagem via OpenRouter). Fontes:
-  `feature-f7-ferramentas.md` e
+- [ ] **F7 — Resolve `python3` on Windows (portability of Python tools).** All
+  example manifests declare `"binaries": ["python3"]` and run
+  `command: ["python3", "run.py"]`. On Windows that name only exists in the
+  Microsoft Store installation; the python.org installer creates `python.exe` and `py.exe`. The diagnostic
+  in `tool-requirements.ts:21`
+  already covers the `.exe/.cmd/.bat` extensions and the App Execution Aliases, but the **execution**
+  fails the same way. Scope: resolve the interpreter per platform at spawn (accept
+  `python3` → `python` → `py -3`), or allow a per-platform command in the manifest —
+  and add `ffmpeg` to `INSTALL_HINTS`, which currently has no entry (it falls back to the generic hint).
+  It affects **all** example Python tools, not one in particular; raised while
+  implementing `transcrever_audio`, which documents the limitation in its README and fails with
+  an explicit message on Windows.
+- [ ] **F7 — Tools, Phase 4 (library).** There are 12 example tools in
+  `pleiades-harness/docs/examples/tools/`, but none is **distributed** with the app: it is still necessary to
+  decide the composition of the first wave and how it reaches the user (bundled,
+  installable, via F9 bundle). Include the `imagem_converter` tool — batch image
+  conversion, spec ready and **not implemented** (the existing `gerar_imagem` is something else:
+  text→image via OpenRouter). Sources:
+  `feature-f7-ferramentas.md` and
   `tool-imagem-converter-spec.md`.
-- [ ] **F13 — Applets governados, Fases 4–5 e débitos da Fase 3.** Distribuição por
-  F9/F10/DomainPack, guia "como escrever um applet" e exemplo vivo; depois, criação
-  assistida por IA. Débitos registrados no §17 da própria spec: `infer` resolve sempre
-  rota local (rotas institucionais/Pi dependem de expor a política RF-017 como serviço
-  único no main), gate de escrita mostra o *stat* do diff e não o diff completo, applets
-  de sistema não entregues (só o `spike-teste` embarca) e não há UI para editar
-  `project.default_tool_ids` — hoje só editando `~/.pleiades/store.json`. Fonte:
+- [ ] **F13 — Governed applets, Phases 4–5 and Phase 3 debts.** Distribution through
+  F9/F10/DomainPack, a "how to write an applet" guide and a live example; then AI-assisted
+  creation. Debts recorded in §17 of the spec itself: `infer` always resolves a
+  local route (institutional/Pi routes depend on exposing the RF-017 policy as a single
+  service in main), the write gate shows the diff *stat* and not the full diff, system
+  applets not delivered (only `spike-teste` ships) and there is no UI to edit
+  `project.default_tool_ids` — today only by editing `~/.pleiades/store.json`. Source:
   `feature-f13-applets-governados.md`.
-- [ ] **F8 — Prompt injection, além da Fase 1.** A Fase 1 está entregue e ativa por
-  padrão. Reavaliar a spec para registrar o estado real e decidir o que vem depois
-  (cobertura de novas superfícies conforme F3/F12 avancem, calibragem das heurísticas com
-  uso real). Fonte: `feature-f8-prompt-injection.md`.
+- [ ] **F8 — Prompt injection, beyond Phase 1.** Phase 1 is delivered and enabled by
+  default. Re-evaluate the spec to record the real state and decide what comes next
+  (coverage of new surfaces as F3/F12 advance, calibration of the heuristics with
+  real use). Source: `feature-f8-prompt-injection.md`.
 
-## P2 — próximas capacidades, após detalhamento ou dependências
+## P2 — next capabilities, after detailing or dependencies
 
-- [ ] **F3 — Conhecimento local OKF, Fases 2+.** A Fase 1 (consumo de wiki de projeto)
-  está entregue. Faltam: ingestão/enriquecimento ("Salvar na wiki" a partir da conversa),
-  wikis globais e composição, linter/qualidade e a fase opcional de embeddings. Antes da
-  implementação ampla, fechar as decisões de distribuição, vocabulário pericial, extração
-  de PDF, escala, licença do visualizador e integração `llm-wiki-okf`. Fonte:
+- [ ] **F3 — Local OKF knowledge, Phases 2+.** Phase 1 (consumption of a project wiki)
+  is delivered. Still missing: ingestion/enrichment ("Save to wiki" from the conversation),
+  global wikis and composition, linter/quality and the optional embeddings phase. Before
+  broad implementation, close the decisions on distribution, expert vocabulary, PDF
+  extraction, scale, viewer license and `llm-wiki-okf` integration. Source:
   `feature-f3-conhecimento-local-okf.md`.
-- [ ] **F6 — Rotinas, Fases 2 e 3.** Fases 0 e 1 confirmadas por auditoria de código
-  (disparo imediato, agendamento pontual `kind: 'at'`, política de `run_on_next_launch`,
-  stop/resume). Fase 2 (recorrência) segue condicionada a demanda real. Fase 3 — qualidade
-  de vida — está inteiramente aberta: **não há uma única chamada a `Notification` no
-  processo main**, e o relatório semanal não existe. Fonte:
+- [ ] **F6 — Routines, Phases 2 and 3.** Phases 0 and 1 confirmed by code audit
+  (immediate trigger, one-off scheduling `kind: 'at'`, `run_on_next_launch` policy,
+  stop/resume). Phase 2 (recurrence) remains conditioned on real demand. Phase 3 — quality
+  of life — is entirely open: **there is not a single call to `Notification` in the
+  main process**, and the weekly report does not exist. Source:
   `feature-f6-automacoes.md` §8.
-- [ ] **F10 — Registro de recursos do time.** **Desbloqueado** — o formato de payload que
-  faltava é o `ResourceBundleManifest` da F9, agora implementado. Detalhar unidade de
-  time, posição da UI, limite de payload e versionamento; então implementar servidor,
-  cliente, UI e despublicação. Fonte:
+- [ ] **F10 — Team resource registry.** **Unblocked** — the payload format that
+  was missing is the F9 `ResourceBundleManifest`, now implemented. Detail the
+  team unit, UI position, payload limit and versioning; then implement server,
+  client, UI and unpublishing. Source:
   `feature-f10-registro-de-recursos.md`.
-- [ ] **F12 — Importação de CLIs, Fases 1–4.** Fase 0 (spike Obsidian read-only)
-  entregue; não há nenhum contrato de importação de CLI no código. Contratos/executor sem
-  shell, gestão, gates e compartilhamento; fechar antes as decisões do contrato público,
-  UI, descoberta por help, readiness de GUI, isolamento, limites e raízes externas. Fonte:
+- [ ] **F12 — CLI import, Phases 1–4.** Phase 0 (read-only Obsidian spike)
+  delivered; there is no CLI import contract in the code. Contracts/executor without
+  shell, management, gates and sharing; first close the decisions on the public contract,
+  UI, discovery by help, GUI readiness, isolation, limits and external roots. Source:
   `feature-f12-importacao-de-clis.md`.
-- [ ] **F15 — Neuron Skills, Fases 1–3.** Fase 0 entregue como exemplo vivo (pacote de
-  duas faces com `neuron_sync` no modo `.eml`). Decidir OAuth/cofre, exportação para F2,
-  abertura de URL, representação Markdown e workspace do acervo; depois implementar Gmail
-  incremental e a tradução/exportação. Fonte:
+- [ ] **F15 — Neuron Skills, Phases 1–3.** Phase 0 delivered as a live example (two-sided
+  package with `neuron_sync` in `.eml` mode). Decide OAuth/vault, export to F2,
+  URL opening, Markdown representation and the collection workspace; then implement incremental
+  Gmail and the translation/export. Source:
   `feature-f15-applet-neuron-skills.md`.
-- [x] **F17 — Exportação/importação de projeto, Fases 0–3.** *(Entregue em 2026-08-05.)*
-  Leva um caso inteiro entre instalações — configurações, instruções, conversas, auditoria e
-  metadados F3/F4/F6, opcionalmente com os arquivos do workspace — como pasta ou `.zip`,
-  reaproveitando manifesto, zip e vocabulário de conflito da F9, com bundle F9 embutido dos
-  recursos referenciados. Reimportar atualiza em vez de duplicar; a governança local só é
-  substituída por ato explícito. Telas de exportar/importar na Sidebar. 18 testes de
-  round-trip entre duas máquinas. Notas nos §14–§16 da spec. **Resta**: oferta de
-  `.gitignore` ao importar em repositório (§8.6) e a Fase 4 opcional (encadeamento de hash na
-  auditoria). Fonte:
+- [x] **F17 — Project export/import, Phases 0–3.** *(Delivered on 2026-08-05.)*
+  Carries a whole case between installations — settings, instructions, conversations, audit and
+  F3/F4/F6 metadata, optionally with the workspace files — as a folder or `.zip`,
+  reusing the F9 manifest, zip and conflict vocabulary, with an embedded F9 bundle of the
+  referenced resources. Re-importing updates instead of duplicating; local governance is only
+  replaced by an explicit act. Export/import screens in the Sidebar. 18 round-trip
+  tests between two machines. Notes in §14–§16 of the spec. **Remaining**: offering a
+  `.gitignore` when importing into a repository (§8.6) and the optional Phase 4 (hash chaining in
+  the audit). Source:
   `feature-f17-exportacao-importacao-de-projeto.md`.
-- [ ] **Consertar `npm run typecheck` do harness.** O script é `tsc -b`, que procura
-  `pleiades-harness/tsconfig.json` — arquivo que não existe e nunca esteve no Git (só
-  `tsconfig.base.json` e `apps/desktop/tsconfig.json`). Ou seja, o comando de typecheck do
-  projeto falha antes de verificar qualquer coisa. O que de fato cobre a árvore inteira,
-  incluindo `packages/*/src`, é `npx tsc -p apps/desktop/tsconfig.json --noEmit`. Corrigir o
-  script ou criar o solution file na raiz. Escopo pequeno; achado durante a F17 Fase 0.
-- [ ] **Integração Git — escrita remota.** A fundação de escrita está entregue
-  (`gitInit`, `gitCommit`, `changedFiles`, `hasChanges`). Restam: remotes com credencial
-  efêmera e push assistido. A política institucional de commit automático continua sem ser
-  fixada na especificação canônica. Fonte:
+- [ ] **Fix the harness `npm run typecheck`.** The script is `tsc -b`, which looks for
+  `pleiades-harness/tsconfig.json` — a file that does not exist and was never in Git (only
+  `tsconfig.base.json` and `apps/desktop/tsconfig.json`). That is, the project's typecheck command
+  fails before checking anything. What actually covers the whole tree,
+  including `packages/*/src`, is `npx tsc -p apps/desktop/tsconfig.json --noEmit`. Fix the
+  script or create the solution file at the root. Small scope; found during F17 Phase 0.
+- [ ] **Git integration — remote writes.** The write foundation is delivered
+  (`gitInit`, `gitCommit`, `changedFiles`, `hasChanges`). Remaining: remotes with ephemeral
+  credentials and assisted push. The institutional automatic-commit policy is still not
+  fixed in the canonical specification. Source:
   `feature-git-integration.md`.
-- [ ] **Publicar a documentação no GitHub Pages.** O site já é gerado por MkDocs Material
-  a partir de `docs/diataxis/` (`npm run docs:build` → `dist-docs/`), e o build é portátil
-  — `use_directory_urls: false`, links relativos, nenhum caminho absoluto — então **serve
-  no GitHub Pages sem alteração**. Falta só o workflow do Actions: instalar
-  `requirements-docs.txt`, rodar `docs:build` e publicar `dist-docs/`. Escopo pequeno.
-  *Dependência real, e é a razão de estar em P2:* decidir se esta documentação deve ser
-  **pública**. Hoje o repositório não é (`github.com/agnoldo/pleiades-v0` devolve 404 sem
-  autenticação) e as páginas descrevem superfície de produto,
-  contratos internos e caminhos de inferência; publicar é decisão de produto, não de
-  infraestrutura. Alternativa se a resposta for não: Pages privado (requer plano pago) ou
-  hospedagem interna. Os alvos local e ajuda embutida no Electron já estão entregues.
-  Fonte: `pleiades-harness/README.md` §Documentation e
+- [ ] **Publish the documentation on GitHub Pages.** The site is already generated by MkDocs Material
+  from `docs/diataxis/` (`npm run docs:build` → `dist-docs/`), and the build is portable
+  — `use_directory_urls: false`, relative links, no absolute paths — so it **works
+  on GitHub Pages without changes**. Only the Actions workflow is missing: install
+  `requirements-docs.txt`, run `docs:build` and publish `dist-docs/`. Small scope.
+  *Real dependency, and the reason it is in P2:* decide whether this documentation should be
+  **public**. Today the repository is not (`github.com/agnoldo/pleiades-v0` returns 404 without
+  authentication) and the pages describe product surface,
+  internal contracts and inference paths; publishing is a product decision, not an
+  infrastructure one. Alternative if the answer is no: private Pages (requires a paid plan) or
+  internal hosting. The local targets and the help embedded in Electron are already delivered.
+  Source: `pleiades-harness/README.md` §Documentation and
   `pleiades-harness/mkdocs.yml`.
 
-## Decisões necessárias — não iniciar integralmente
+## Decisions needed — do not start in full
 
-- [ ] **Metadados dentro do projeto (`.pleiades/meta/`).** ⬅️ **PRÓXIMO ITEM — retomado aqui.**
-  *(Trabalho pausado em 2026-08-05 antes de começar; nada foi iniciado, nenhum arquivo tocado.)*
+- [ ] **Metadata inside the project (`.pleiades/meta/`).** ⬅️ **NEXT ITEM — resumed here.**
+  *(Work paused on 2026-08-05 before starting; nothing was begun, no file touched.)*
 
-  **Onde a discussão parou.** Este é o mecanismo irmão da F17, e o que de fato resolve o caso
-  original: pastas de projeto já sincronizadas entre duas máquinas, em que o usuário quer
-  "sentar na outra máquina e continuar". A F17 (entregue) cobre a outra face — a pasta avulsa
-  transportada uma vez. **A Fase 0 comum às duas já está feita** (escrita atômica, cascata de
-  `deleteProject`, escopo de projeto/sessão na auditoria, `projectSubgraph()`), que era a
-  parte cara; e o layout de arquivos do pacote da F17 (`sessions/<id>.json` + `audit.jsonl`,
-  uma sessão por arquivo) foi desenhado de propósito para ser o mesmo do `meta/`. Os
-  `adopt*` do `JsonStore` são exatamente o que a adoção de pasta precisa.
+  **Where the discussion stopped.** This is the sibling mechanism of F17, and the one that actually solves the
+  original case: project folders already synchronized between two machines, where the user wants to
+  "sit down at the other machine and carry on". F17 (delivered) covers the other side — the standalone folder
+  carried once. **The Phase 0 common to both is already done** (atomic writes, cascade of
+  `deleteProject`, project/session scope in the audit, `projectSubgraph()`), which was the
+  expensive part; and the file layout of the F17 package (`sessions/<id>.json` + `audit.jsonl`,
+  one session per file) was designed on purpose to be the same as `meta/`. The
+  `adopt*` methods of `JsonStore` are exactly what folder adoption needs.
 
-  **Quatro decisões pendentes, do §8 da análise** — nenhuma delas é técnica, todas são de
-  produto:
-  1. Nome: `.pleiades/meta/` (recomendado, reaproveita o diretório da F11) ou artefato próprio.
-  2. Sessões avulsas continuam globais, ou passa a existir "mover conversa para projeto"?
-  3. Retenção do `audit.jsonl` por projeto: sem teto (favorece o caso pericial) ou rotação?
-  4. O toggle pode ser vetado por política central (RF-017) em `institutional_internal`?
+  **Four pending decisions, from §8 of the analysis** — none of them technical, all of them
+  product decisions:
+  1. Name: `.pleiades/meta/` (recommended, reuses the F11 directory) or its own artifact.
+  2. Do standalone sessions stay global, or does "move conversation to project" come into existence?
+  3. Retention of the per-project `audit.jsonl`: no cap (favors the expert-report case) or rotation?
+  4. Can the toggle be vetoed by central policy (RF-017) in `institutional_internal`?
 
-  **Ler antes de retomar:** `analise-metadados-no-projeto.md`
-  (§5.3 é o risco inegociável — `meta/` fora da fronteira que o Pi lê e escreve, senão o
-  agente edita a própria governança) e o §15 da spec da F17, que registra o que já existe e
-  pode ser reaproveitado.
+  **Read before resuming:** `analise-metadados-no-projeto.md`
+  (§5.3 is the non-negotiable risk — `meta/` outside the boundary that Pi reads and writes, otherwise the
+  agent edits its own governance) and §15 of the F17 spec, which records what already exists and
+  can be reused.
 
-  Fonte:
+  Source:
   `analise-metadados-no-projeto.md`.
-- [ ] **Pacotes de domínio e edições.** Detalhar extensibilidade de UI, dependências,
-  atomicidade de atualização, aceitação parcial de políticas, canais de release e primeira
-  demonstração. Fonte:
+- [ ] **Domain packs and editions.** Detail UI extensibility, dependencies,
+  update atomicity, partial acceptance of policies, release channels and the first
+  demonstration. Source:
   `pacotes-de-dominio-e-edicoes.md`.
-- [ ] **Propostas para servidores públicos.** Selecionar um recorte pequeno por impacto,
-  risco, dados disponíveis e patrocinador; o documento atual é brainstorm, não backlog
-  comprometido. Fonte:
+- [ ] **Proposals for public servants.** Select a small slice by impact,
+  risk, available data and sponsor; the current document is a brainstorm, not a committed
+  backlog. Source:
   `propostas-servidores-publicos.md`.
-- [ ] **Autoresearch governado.** Reavaliar como demonstração somente após F6/F7/F13 e F8;
-  definir orçamento, isolamento, rollback e dataset não sensível. Fonte:
+- [ ] **Governed autoresearch.** Reassess as a demonstration only after F6/F7/F13 and F8;
+  define budget, isolation, rollback and a non-sensitive dataset. Source:
   `idea-autoresearch-governado.md`.
-- [ ] **Questões institucionais do desktop.** Classificar provedores/subscrições Pi
-  permitidos e fixar o padrão de commits automáticos. *(O contrato do OpenShift AI saiu
-  daqui em 2026-08-06 junto com a rota.)* Fonte:
+- [ ] **Institutional desktop questions.** Classify allowed Pi providers/subscriptions
+  and fix the default for automatic commits. *(The OpenShift AI contract left
+  here on 2026-08-06 together with the route.)* Source:
   `desktop-harness-requirements-v3b.md`.
 
-## P3 — itens estratégicos explicitamente adiados
+## P3 — strategic items explicitly postponed
 
-- [ ] **Auto-update progressivo após a Community Preview.** Atualização assinada, canais
-  Preview/Stable, rollout em ondas e rollback. **Gatilho:** base Preview real, instaladores
-  assinados e pipeline de release estável.
-- [ ] **Worker isolado para lotes normativos grandes.** Subprocesso recuperável para o
-  `NormativeWorkflowService`. **Gatilho:** orçamento de memória/latência excedido em testes
-  de 30/300 pares ou em uso real.
-- [ ] **Publicação separada do PLEIADES Grid.** Repositório próprio, OpenAPI versionado,
-  implantação e compatibilidade com o Harness. **Gatilho:** demanda institucional e parceiro
-  operador após a Preview do Harness.
+- [ ] **Progressive auto-update after the Community Preview.** Signed updates, Preview/Stable
+  channels, staged rollout and rollback. **Trigger:** a real Preview base, signed installers
+  and a stable release pipeline.
+- [ ] **Isolated worker for large normative batches.** Recoverable subprocess for the
+  `NormativeWorkflowService`. **Trigger:** memory/latency budget exceeded in tests
+  with 30/300 pairs or in real use.
+- [ ] **Separate publication of PLEIADES Grid.** Own repository, versioned OpenAPI,
+  deployment and compatibility with the Harness. **Trigger:** institutional demand and an operating
+  partner after the Harness Preview.
 
-## Entregue e verificado no código
+## Delivered and verified in the code
 
-Itens que o inventário de 2026-07-22 listava como pendentes e que a auditoria de
-2026-07-25 encontrou implementados. Onde a spec ainda diz o contrário, **a spec é que
-precisa ser atualizada**.
+Items that the 2026-07-22 inventory listed as pending and that the 2026-07-25
+audit found implemented. Where the spec still says otherwise, **the spec is what
+needs to be updated**.
 
-| Item (estado anterior) | Evidência |
+| Item (previous state) | Evidence |
 |---|---|
-| **Consolidar a UI de projeto** (era P1) | `ContextPanel.tsx:24` — `type Tab = 'arquivos' \| 'git' \| 'dados' \| 'recursos'`; `EditProjectModal.tsx:122` — `KnowledgeSection` movida para a configuração do projeto; `Conversation.tsx:519` — `AppletGalleryOverlay` como launcher. Ambas as specs (`feature-aba-recursos.md`, `feature-conhecimento-config-projeto.md`) estão cumpridas. |
-| **F8 Fase 1** (era P1) | `main/promptInjectionGuard.ts` + `promptInjectionGuard.test.ts`; `realBackend.ts:655` `preflightAttachments`; bloqueio/aviso com `AuditEvent` (`realBackend.ts:690,698`); `promptInjectionMode` em settings com default `block_high` e obrigatório em `local_strict`; controle na UI em `Panels.tsx:1500`. |
-| **F1 Fases 1–3** (era P1) | Contrato `Persona` com `secrecy_ceiling`, `enabled_skill_ids`/`enabled_tool_ids` e personas `origin: 'system'` (`contracts/src/index.ts:938`); `AssistantsPanel.tsx` (711 linhas); CRUD completo no `PleiadesClient`. |
-| **F2 Fases 1+2** (era P1) | `PromptTemplate` + `TemplateForm.tsx` + `PromptsPanel.tsx`; `markTemplateUsed`, "Salvar como template" da conversa, export/import JSON. |
-| **F9 Fase 1** (era P2) | `PERSONA_EXPORT_FORMAT`, `serializePersonas`/`parsePersonasExport` (`contracts/src/index.ts:978`) com testes; botões de export/import em `AssistantsPanel.tsx:68,75`; `importPersonas` no cliente. |
-| **F6 Fases 0 e 1** (auditoria pedida em P2) | `Routine`/`BatchRun`/`BatchSchedule` nos contratos; agendamento pontual e recuperação em `realBackend.ts:1080-1102`; `startBatchRun`/`stopBatchRun`/`resumeBatchRun` no cliente. |
-| **Eventos estruturados/RPC do Pi** (era P0) | `piHarness.ts:529` — `pi --print --mode json --session-dir <dir>`, com parsing linha a linha e tradução em `packages/harness-adapter`. O README ainda marca isto como "⏳ Phase 3". |
-| **Variável do diretório de configuração do Pi** (era P0) | `PI_CODING_AGENT_DIR`, usada no spawn isolado (`piUpdater.ts:105`, `piHarness.ts:624`). |
-| **Git — fundação de escrita/commit** (era P2) | `project-store/src/git.ts:141` `commit()`, `initRepo`, `changedFiles`, `hasChanges`; expostos como `gitInit`/`gitCommit` no `PleiadesClient`. |
-| **F3 Fase 1 — consumo de wiki OKF** (era P2) | `KnowledgeBundle` + `buildOkfNavigationInstructions` nos contratos; `registerKnowledgeBundle` em `realBackend.ts:2055`; ferramentas `obsidian_buscar_notas`, `obsidian_ler_nota`, `obsidian_links_pendentes` e `validar_wiki_okf` em `docs/examples/tools/`. |
-| **F12 Fase 0** (era P2) | Spike Obsidian read-only, registrado no §14A da spec. |
-| **F15 Fase 0** (era P2) | `docs/examples/applets/neuron_skills/` — pacote de duas faces (tool `neuron_sync` modo `.eml` + applet). |
+| **Consolidate the project UI** (was P1) | `ContextPanel.tsx:24` — `type Tab = 'arquivos' \| 'git' \| 'dados' \| 'recursos'`; `EditProjectModal.tsx:122` — `KnowledgeSection` moved to the project configuration; `Conversation.tsx:519` — `AppletGalleryOverlay` as a launcher. Both specs (`feature-aba-recursos.md`, `feature-conhecimento-config-projeto.md`) are fulfilled. |
+| **F8 Phase 1** (was P1) | `main/promptInjectionGuard.ts` + `promptInjectionGuard.test.ts`; `realBackend.ts:655` `preflightAttachments`; block/warning with `AuditEvent` (`realBackend.ts:690,698`); `promptInjectionMode` in settings with default `block_high` and mandatory in `local_strict`; UI control in `Panels.tsx:1500`. |
+| **F1 Phases 1–3** (was P1) | `Persona` contract with `secrecy_ceiling`, `enabled_skill_ids`/`enabled_tool_ids` and `origin: 'system'` personas (`contracts/src/index.ts:938`); `AssistantsPanel.tsx` (711 lines); full CRUD in `PleiadesClient`. |
+| **F2 Phases 1+2** (was P1) | `PromptTemplate` + `TemplateForm.tsx` + `PromptsPanel.tsx`; `markTemplateUsed`, "Save as template" from the conversation, JSON export/import. |
+| **F9 Phase 1** (was P2) | `PERSONA_EXPORT_FORMAT`, `serializePersonas`/`parsePersonasExport` (`contracts/src/index.ts:978`) with tests; export/import buttons in `AssistantsPanel.tsx:68,75`; `importPersonas` in the client. |
+| **F6 Phases 0 and 1** (audit requested in P2) | `Routine`/`BatchRun`/`BatchSchedule` in the contracts; one-off scheduling and recovery in `realBackend.ts:1080-1102`; `startBatchRun`/`stopBatchRun`/`resumeBatchRun` in the client. |
+| **Pi structured events/RPC** (was P0) | `piHarness.ts:529` — `pi --print --mode json --session-dir <dir>`, with line-by-line parsing and translation in `packages/harness-adapter`. The README still marks this as "⏳ Phase 3". |
+| **Pi configuration directory variable** (was P0) | `PI_CODING_AGENT_DIR`, used in the isolated spawn (`piUpdater.ts:105`, `piHarness.ts:624`). |
+| **Git — write/commit foundation** (was P2) | `project-store/src/git.ts:141` `commit()`, `initRepo`, `changedFiles`, `hasChanges`; exposed as `gitInit`/`gitCommit` in `PleiadesClient`. |
+| **F3 Phase 1 — OKF wiki consumption** (was P2) | `KnowledgeBundle` + `buildOkfNavigationInstructions` in the contracts; `registerKnowledgeBundle` in `realBackend.ts:2055`; tools `obsidian_buscar_notas`, `obsidian_ler_nota`, `obsidian_links_pendentes` and `validar_wiki_okf` in `docs/examples/tools/`. |
+| **F12 Phase 0** (was P2) | Read-only Obsidian spike, recorded in §14A of the spec. |
+| **F15 Phase 0** (was P2) | `docs/examples/applets/neuron_skills/` — two-sided package (tool `neuron_sync` in `.eml` mode + applet). |
 
-## Fora do inventário ativo
+## Outside the active inventory
 
-- F5 (resumo de transição), F11 (colar imagem) e `pdf_transformar` estão implementados e
-  sem fase obrigatória pendente. Somam-se a eles, entregues após a revisão anterior: o
-  gerador de anexo de método (`project-store/src/method-annex.ts`), a renderização de
-  fórmulas matemáticas e o applet navegador de arquivos.
-- Os Markdown em `pleiades-harness/docs/examples/` são exemplos/conteúdo de domínio; não
-  foram interpretados como especificações de produto, exceto quando uma spec ativa os
-  referencia como entrega.
-- `ROADMAP.md` descreve a visão histórica ampla; itens acionáveis foram representados
-  acima pelas especificações mais recentes, evitando duplicação.
+- F5 (transition summary), F11 (paste image) and `pdf_transformar` are implemented and
+  have no mandatory pending phase. Added to them, delivered after the previous review: the
+  method annex generator (`project-store/src/method-annex.ts`), the rendering of
+  math formulas and the file browser applet.
+- The Markdown files in `pleiades-harness/docs/examples/` are examples/domain content; they
+  were not interpreted as product specifications, except when an active spec
+  references them as a deliverable.
+- `ROADMAP.md` describes the broad historical vision; actionable items were represented
+  above by the most recent specifications, avoiding duplication.
 
-## Dívida documental — corrigida em 2026-07-25
+## Documentation debt — corrected on 2026-07-25
 
-Nenhum destes mudou o código; todos faziam o repositório mentir sobre si mesmo. Os
-cabeçalhos de status foram reescritos para refletir o estado auditado:
+None of these changed the code; all of them made the repository lie about itself. The
+status headers were rewritten to reflect the audited state:
 
-- `feature-f8-prompt-injection.md` — de "aprovada para implementação posterior" para
-  **Fase 1 implementada e ativa por padrão**.
-- `feature-f1-personas.md` — de "pronta para implementação" para **Fases 1–3
-  implementadas**.
-- `feature-f2-biblioteca-de-prompts.md` — de "pronta para implementação" para **Fases 1+2
-  implementadas; Fases 3 e 4 pendentes**.
-- `feature-aba-recursos.md` e `feature-conhecimento-config-projeto.md` — de "pronta para
-  implementação" para **implementadas**.
-- `pleiades-harness/README.md` — RPC do Pi deixou de aparecer como "⏳ Phase 3".
-- `docs/desktop-harness-requirements-v3b.md` — de rascunho para **canônica**; v1/v2/v3
-  marcadas como históricas; `desktop-harness-runtime-decision.md` de "para decisão" para
-  **decidido (Opção B)**.
-- `docs/embedded-pi-spec.md` — duplicata defasada convertida em redirecionamento para a
-  cópia canônica em `pleiades-harness/docs/`.
+- `feature-f8-prompt-injection.md` — from "approved for later implementation" to
+  **Phase 1 implemented and enabled by default**.
+- `feature-f1-personas.md` — from "ready for implementation" to **Phases 1–3
+  implemented**.
+- `feature-f2-biblioteca-de-prompts.md` — from "ready for implementation" to **Phases 1+2
+  implemented; Phases 3 and 4 pending**.
+- `feature-aba-recursos.md` and `feature-conhecimento-config-projeto.md` — from "ready for
+  implementation" to **implemented**.
+- `pleiades-harness/README.md` — Pi RPC no longer appears as "⏳ Phase 3".
+- `docs/desktop-harness-requirements-v3b.md` — from draft to **canonical**; v1/v2/v3
+  marked as historical; `desktop-harness-runtime-decision.md` from "for decision" to
+  **decided (Option B)**.
+- `docs/embedded-pi-spec.md` — outdated duplicate converted into a redirect to the
+  canonical copy in `pleiades-harness/docs/`.

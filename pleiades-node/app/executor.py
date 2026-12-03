@@ -9,8 +9,8 @@ class NodeExecutor:
 
     def execute(self, model: str, messages: list[dict], timeout_seconds: int = 120) -> dict:
         if model not in self.locally_shared_models:
-            return {"ok": False, "error_type": "model_not_authorized", "message": "Modelo não autorizado neste nodo."}
+            return {"ok": False, "error_type": "model_not_authorized", "message": "Model not authorized on this node."}
         if self.server_allowed_models and model not in self.server_allowed_models:
-            return {"ok": False, "error_type": "model_not_authorized", "message": "Modelo não permitido pelo servidor PLEIADES."}
+            return {"ok": False, "error_type": "model_not_authorized", "message": "Model not allowed by the PLEIADES server."}
         result = self.runtime.generate(model, messages, GenParams(timeout_seconds=timeout_seconds))
         return {"ok": True, "response": result.text, "raw_response": result.raw or {}}

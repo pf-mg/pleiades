@@ -1,5 +1,5 @@
-// Feature: pleiades-visual-identity, Property 6: Toda escala tipográfica tem tamanho e peso definidos
-// **Valida: Requisitos 5.2**
+// Feature: pleiades-visual-identity, Property 6: Every type scale has a defined size and weight
+// **Validates: Requirements 5.2**
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -19,7 +19,7 @@ function parseAttrs(tag) {
 }
 
 function extractLevels(html) {
-  const table = html.match(/<table\b[^>]*\bid="escala-tipografica"[^>]*>[\s\S]*?<\/table>/);
+  const table = html.match(/<table\b[^>]*\bid="type-scale-table"[^>]*>[\s\S]*?<\/table>/);
   if (!table) return null;
   const levels = [];
   for (const m of table[0].matchAll(/<tr\b[^>]*\bdata-type-level="[^"]*"[^>]*>/g)) {
@@ -34,11 +34,11 @@ const isIntStr = (s) => typeof s === 'string' && /^\d+$/.test(s);
 function checkLevel(level) {
   const errors = [];
   const name = level['data-type-level'];
-  if (!name || !name.trim()) errors.push('nome ausente');
-  if (!isIntStr(level['data-size']) || Number(level['data-size']) <= 0) errors.push('data-size inválido');
+  if (!name || !name.trim()) errors.push('missing name');
+  if (!isIntStr(level['data-size']) || Number(level['data-size']) <= 0) errors.push('invalid data-size');
   const w = level['data-weight'];
-  if (!isIntStr(w) || Number(w) < 100 || Number(w) > 900) errors.push('data-weight inválido');
-  if (!FONTS.includes(level['data-font'])) errors.push('data-font inválido');
+  if (!isIntStr(w) || Number(w) < 100 || Number(w) > 900) errors.push('invalid data-weight');
+  if (!FONTS.includes(level['data-font'])) errors.push('invalid data-font');
   return errors;
 }
 
@@ -49,21 +49,21 @@ const randInt = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
 const html = readFileSync(HTML_PATH, 'utf8');
 const levels = extractLevels(html);
 
-test('table#escala-tipografica existe com ≥ 5 níveis', () => {
-  assert.ok(levels, 'table#escala-tipografica não encontrada');
-  assert.ok(levels.length >= MIN_LEVELS, `esperado ≥ ${MIN_LEVELS} níveis, obtido ${levels.length}`);
+test('table#type-scale-table exists with ≥ 5 levels', () => {
+  assert.ok(levels, 'table#type-scale-table not found');
+  assert.ok(levels.length >= MIN_LEVELS, `expected ≥ ${MIN_LEVELS} levels, got ${levels.length}`);
 });
 
-test('Property 6: níveis amostrados têm tamanho e peso inteiros válidos e fonte conhecida', () => {
+test('Property 6: sampled levels have valid integer size and weight and a known font', () => {
   assert.ok(levels && levels.length >= MIN_LEVELS);
   for (let i = 0; i < ITERATIONS; i++) {
     const level = pick(levels);
     const errors = checkLevel(level);
-    assert.deepEqual(errors, [], `nível "${level['data-type-level']}": ${errors.join(', ')}`);
+    assert.deepEqual(errors, [], `level "${level['data-type-level']}": ${errors.join(', ')}`);
   }
 });
 
-test('verificador rejeita níveis sintéticos inválidos e aceita válidos', () => {
+test('checker rejects invalid synthetic levels and accepts valid ones', () => {
   for (let i = 0; i < ITERATIONS; i++) {
     const valid = {
       'data-type-level': 'N' + i,
@@ -85,6 +85,6 @@ test('verificador rejeita níveis sintéticos inválidos e aceita válidos', () 
       case 'font': bad['data-font'] = 'serif'; break;
       case 'name': bad['data-type-level'] = ''; break;
     }
-    assert.ok(checkLevel(bad).length > 0, `deveria rejeitar (${kind})`);
+    assert.ok(checkLevel(bad).length > 0, `should reject (${kind})`);
   }
 });

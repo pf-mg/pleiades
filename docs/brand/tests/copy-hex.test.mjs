@@ -1,4 +1,4 @@
-// Feature: pleiades-visual-identity, Property 5: Todo controle de cópia referencia o HEX correto
+// Feature: pleiades-visual-identity, Property 5: Every copy control references the correct HEX
 // **Validates: Requirements 4.8**
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -22,7 +22,7 @@ const codeHex = (html) => {
 const buttons = (html) =>
   [...html.matchAll(/<button\b[^>]*\sdata-copy-hex="([^"]*)"[^>]*>/g)].map((m) => m[1]);
 
-// Extrai os controles de cópia com o HEX esperado (lista de referências do contexto).
+// Extracts the copy controls with the expected HEX (list of references from the context).
 function extractControls(html) {
   const controls = [];
   for (const m of html.matchAll(/<tr\b[^>]*\sdata-color\b[^>]*>[\s\S]*?<\/tr>/g)) {
@@ -49,7 +49,7 @@ function extractControls(html) {
   return controls;
 }
 
-// Verificador: o HEX do botão é igual (case-insensitive) a todas as referências.
+// Checker: the button HEX equals (case-insensitive) every reference.
 const controlOk = (c) =>
   HEX_RE.test(c.copy) &&
   c.refs.length > 0 &&
@@ -58,8 +58,8 @@ const controlOk = (c) =>
 const html = readFileSync(HTML_PATH, 'utf8');
 const controls = extractControls(html);
 
-// ---------- testes ----------
-test('estrutura: 23 controles de cópia (16 cores, 2 gradiente, 5 semânticos)', () => {
+// ---------- tests ----------
+test('structure: 23 copy controls (16 colors, 2 gradient, 5 semantic)', () => {
   assert.equal(buttons(html).length, 23);
   assert.equal(controls.length, 23);
   assert.equal(controls.filter((c) => c.kind === 'color').length, 16);
@@ -67,16 +67,16 @@ test('estrutura: 23 controles de cópia (16 cores, 2 gradiente, 5 semânticos)',
   assert.equal(controls.filter((c) => c.kind === 'semantic').length, 5);
 });
 
-test('Property 5: botões amostrados aleatoriamente referenciam o HEX correto', () => {
+test('Property 5: randomly sampled buttons reference the correct HEX', () => {
   for (let i = 0; i < ITERATIONS; i++) {
     const c = controls[Math.floor(Math.random() * controls.length)];
-    assert.ok(controlOk(c), `HEX divergente em ${c.kind}: botão ${c.copy}, referências ${c.refs.join(', ')}`);
+    assert.ok(controlOk(c), `HEX mismatch in ${c.kind}: button ${c.copy}, references ${c.refs.join(', ')}`);
   }
-  // varredura completa
-  for (const c of controls) assert.ok(controlOk(c), `HEX divergente em ${c.kind}: ${c.copy}`);
+  // full sweep
+  for (const c of controls) assert.ok(controlOk(c), `HEX mismatch in ${c.kind}: ${c.copy}`);
 });
 
-test('verificador detecta divergências sintéticas', () => {
+test('checker detects synthetic mismatches', () => {
   const rnd = () => '#' + Math.floor(Math.random() * 0x1000000).toString(16).padStart(6, '0').toUpperCase();
   for (let i = 0; i < ITERATIONS; i++) {
     const a = rnd();
@@ -90,13 +90,13 @@ test('verificador detecta divergências sintéticas', () => {
   }
 });
 
-test('extração detecta divergência em HTML sintético', () => {
+test('extraction detects a mismatch in synthetic HTML', () => {
   const bad = `<tr data-color data-hex="#111111"><td><code class="hex">#111111</code></td><td><button data-copy-hex="#222222"></button></td></tr>`;
   const [c] = extractControls(bad);
   assert.ok(!controlOk(c));
 });
 
-test('elementos de status e fallback existem', () => {
+test('status and fallback elements exist', () => {
   assert.match(html, /<p\b[^>]*\bid="copy-status"[^>]*\brole="status"|<p\b[^>]*\brole="status"[^>]*\bid="copy-status"/);
   assert.match(html, /<p\b[^>]*\bid="copy-fallback"[^>]*\bhidden/);
   assert.match(html, /<code\b[^>]*\bid="copy-fallback-hex"/);

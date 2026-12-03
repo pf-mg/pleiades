@@ -73,7 +73,7 @@ def require_application(scope: str):
                 status_code=403,
                 detail={
                     "error": "invalid_credential_type",
-                    "message": "Node Token não autoriza chamadas de inferência. Use uma Application API Key.",
+                    "message": "Node Token does not authorize inference calls. Use an Application API Key.",
                 },
             )
         if ctx.credential_type == "admin":

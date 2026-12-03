@@ -1,123 +1,123 @@
-# Identidade visual do Pleiades
+# Pleiades visual identity
 
-Este documento descreve a identidade visual oficial do Pleiades e como aplicá-la. O guia completo, com exemplos, está em `pleiades-brand-guide.html`.
+This document describes the official Pleiades visual identity and how to apply it. The full guide, with examples, is in `pleiades-brand-guide.html`.
 
-## Decisão de aprovação
+## Approval decision
 
-A **Constelação Fiel** foi aprovada definitivamente como símbolo oficial do Pleiades. Os outros conceitos estudados (Monograma Estelar e Glifo Técnico) foram descartados e removidos do guia. Os arquivos oficiais estão em `docs/brand/assets/`.
+The **Faithful Constellation** was definitively approved as the official Pleiades symbol. The other concepts that were studied (Stellar Monogram and Technical Glyph) were discarded and removed from the guide. The official files are in `docs/brand/assets/`.
 
-A marca oficial vive em `docs/brand/assets/`. O ícone antigo foi removido. Novos materiais devem usar a identidade nova.
+The official brand lives in `docs/brand/assets/`. The old icon was removed. New materials must use the new identity.
 
-## Conceito
+## Concept
 
-O nome vem das Plêiades (as Sete Irmãs), aglomerado estelar da constelação de Touro. O símbolo desenha as sete estrelas nas posições reais do aglomerado, ligadas por linhas finas. **Alcyone**, a estrela mais brilhante, aparece em destaque: dourado mais claro, tamanho maior e um halo suave.
+The name comes from the Pleiades (the Seven Sisters), a star cluster in the constellation Taurus. The symbol draws the seven stars at the real positions of the cluster, joined by thin lines. **Alcyone**, the brightest star, stands out: a lighter gold, a larger size and a soft halo.
 
-Todas as estrelas são douradas. Não há ciano nem azul na marca. A marca é reconhecível sem letras, e a mesma geometria serve ao símbolo, ao favicon e à logomarca.
+All stars are gold. There is no cyan or blue in the brand. The brand is recognizable without letters, and the same geometry serves the symbol, the favicon and the logo.
 
-## Arquivos em `assets/`
+## Files in `assets/`
 
-| Arquivo | Quando usar |
+| File | When to use |
 |---|---|
-| `symbol-dark.svg` | Símbolo isolado sobre fundo escuro. Use quando o nome já aparece por perto ou quando o espaço é pequeno. |
-| `symbol-light.svg` | Símbolo isolado sobre fundo claro. |
-| `favicon-dark.svg` | Aba do navegador e ícones pequenos (16, 32 e 48 px) em contexto escuro. Versão simplificada: linhas mais grossas e estrelas maiores. |
-| `favicon-light.svg` | Favicon em contexto claro. |
-| `logo-dark.svg` | Logomarca horizontal (símbolo + "Pleiades") sobre fundo escuro. Cabeçalhos, documentos, apresentações. |
-| `logo-light.svg` | Logomarca horizontal sobre fundo claro. |
-| `logo-vertical-dark.svg` | Logomarca vertical sobre fundo escuro. Capas e espaços mais altos que largos. |
-| `logo-vertical-light.svg` | Logomarca vertical sobre fundo claro. |
-| `pleiades-tokens.css` | Variáveis CSS de cores, raios, espaçamentos e fontes. Importe no site e no programa para manter a consistência. |
+| `symbol-dark.svg` | Symbol alone on a dark background. Use it when the name already appears nearby or when space is small. |
+| `symbol-light.svg` | Symbol alone on a light background. |
+| `favicon-dark.svg` | Browser tab and small icons (16, 32 and 48 px) in a dark context. Simplified version: thicker lines and larger stars. |
+| `favicon-light.svg` | Favicon in a light context. |
+| `logo-dark.svg` | Horizontal logo (symbol + "Pleiades") on a dark background. Headers, documents, presentations. |
+| `logo-light.svg` | Horizontal logo on a light background. |
+| `logo-vertical-dark.svg` | Vertical logo on a dark background. Covers and spaces that are taller than wide. |
+| `logo-vertical-light.svg` | Vertical logo on a light background. |
+| `pleiades-tokens.css` | CSS variables for colors, radii, spacing and fonts. Import it in the website and in the app to stay consistent. |
 
-O modo escuro é o principal. Use as versões `light` somente sobre fundo claro.
+Dark mode is the primary mode. Use the `light` versions only on a light background.
 
-## Paleta
+## Palette
 
-Valores conforme `assets/pleiades-tokens.css`.
+Values as in `assets/pleiades-tokens.css`.
 
-### Modo escuro
+### Dark mode
 
-| Nome | Token | HEX | Função |
+| Name | Token | HEX | Role |
 |---|---|---|---|
-| Preto de fundo | `--color-black-bg` | `#0B0C0E` | Fundo principal |
-| Dourado primário | `--color-gold-primary` | `#D4AF37` | Cor de marca, ações e destaques |
-| Ciano de acento | `--color-cyan-accent` | `#3FD0E0` | Somente interface: foco, links e dados |
-| Branco-quente | `--color-warm-white` | `#F5F1E8` | Texto corrente |
-| Cinza neutro 1 | `--color-gray-neutral-1` | `#8A8D93` | Texto secundário e legendas |
-| Cinza neutro 2 | `--color-gray-neutral-2` | `#45484E` | Bordas e divisores. Nunca texto |
+| Background black | `--color-black-bg` | `#0B0C0E` | Main background |
+| Primary gold | `--color-gold-primary` | `#D4AF37` | Brand color, actions and highlights |
+| Accent cyan | `--color-cyan-accent` | `#3FD0E0` | Interface only: focus, links and data |
+| Warm white | `--color-warm-white` | `#F5F1E8` | Body text |
+| Neutral gray 1 | `--color-gray-neutral-1` | `#8A8D93` | Secondary text and captions |
+| Neutral gray 2 | `--color-gray-neutral-2` | `#45484E` | Borders and dividers. Never text |
 
-### Semânticas
+### Semantic
 
-| Nome | Token | HEX | Função |
+| Name | Token | HEX | Role |
 |---|---|---|---|
-| Sucesso | `--color-success` | `#3FAE6A` | Confirmação e estado concluído |
-| Alerta | `--color-warning` | `#E0A83F` | Atenção |
-| Erro | `--color-error` | `#D1453B` | Ícone, borda e preenchimento. Não use como texto |
-| Erro (texto) | `--color-error-text` | `#E5584D` | Mensagem de erro como texto sobre fundo escuro |
-| Informação | `--color-info` | `#3F8FD0` | Avisos informativos |
+| Success | `--color-success` | `#3FAE6A` | Confirmation and completed state |
+| Warning | `--color-warning` | `#E0A83F` | Attention |
+| Error | `--color-error` | `#D1453B` | Icon, border and fill. Do not use as text |
+| Error (text) | `--color-error-text` | `#E5584D` | Error message as text on a dark background |
+| Info | `--color-info` | `#3F8FD0` | Informational notices |
 
-### Gradiente
+### Gradient
 
-`--gradient-stellar`: de `#0B0C0E` até `#2A2410`, a 160°.
+`--gradient-stellar`: from `#0B0C0E` to `#2A2410`, at 160°.
 
-### Modo claro
+### Light mode
 
-| Nome | Token | HEX | Função |
+| Name | Token | HEX | Role |
 |---|---|---|---|
-| Fundo claro | `--color-light-bg` | `#F7F5F0` | Fundo principal |
-| Tinta | `--color-ink-on-light` | `#1A1B1E` | Texto corrente |
-| Cinza sobre claro | `--color-gray-on-light` | `#5B5E64` | Texto secundário |
-| Dourado sobre claro | `--color-gold-on-light` | `#856A1A` | Dourado com contraste de 4,73:1 sobre o fundo claro |
-| Ciano sobre claro | `--color-cyan-on-light` | `#0E7480` | Acento de interface, 5,03:1 sobre o fundo claro |
+| Light background | `--color-light-bg` | `#F7F5F0` | Main background |
+| Ink | `--color-ink-on-light` | `#1A1B1E` | Body text |
+| Gray on light | `--color-gray-on-light` | `#5B5E64` | Secondary text |
+| Gold on light | `--color-gold-on-light` | `#856A1A` | Gold with a 4.73:1 contrast on the light background |
+| Cyan on light | `--color-cyan-on-light` | `#0E7480` | Interface accent, 5.03:1 on the light background |
 
-Todo texto corrente tem contraste mínimo de 4,5:1 (WCAG 2.1).
+All body text has a minimum contrast of 4.5:1 (WCAG 2.1).
 
-## Tipografia
+## Typography
 
-As fontes são carregadas de `docs/brand/assets/fonts/` (arquivos locais, licença OFL-1.1, ver `LICENSES.md` na pasta).
+Fonts are loaded from `docs/brand/assets/fonts/` (local files, OFL-1.1 license, see `LICENSES.md` in that folder).
 
-| Função | Fonte | Token |
+| Role | Font | Token |
 |---|---|---|
-| Títulos | Fraunces | `--font-display` |
-| Texto corrente | Hanken Grotesk | `--font-body` |
-| Código, HEX e dados | JetBrains Mono | `--font-mono` |
+| Headings | Fraunces | `--font-display` |
+| Body text | Hanken Grotesk | `--font-body` |
+| Code, HEX and data | JetBrains Mono | `--font-mono` |
 
-Se uma fonte não carregar, o CSS usa Georgia (serifada), Segoe UI (sem serifa) ou Consolas (monoespaçada).
+If a font fails to load, the CSS falls back to Georgia (serif), Segoe UI (sans-serif) or Consolas (monospace).
 
-Escala tipográfica:
+Type scale:
 
-| Nível | Fonte | Tamanho | Peso |
+| Level | Font | Size | Weight |
 |---|---|---|---|
 | Display | Fraunces | 56 px | 600 |
 | H1 | Fraunces | 40 px | 600 |
 | H2 | Fraunces | 28 px | 560 |
-| Corpo | Hanken Grotesk | 17 px | 400 |
-| Legenda | Hanken Grotesk | 13 px | 500 |
-| Código | JetBrains Mono | 14 px | 400 |
+| Body | Hanken Grotesk | 17 px | 400 |
+| Caption | Hanken Grotesk | 13 px | 500 |
+| Code | JetBrains Mono | 14 px | 400 |
 
-## Regras de uso
+## Usage rules
 
-- **Área de respiro:** `x = ½A`, em que `A` é a altura da constelação, da ponta da estrela mais alta à ponta da mais baixa. Mantenha essa margem livre de texto, bordas e outras imagens nos quatro lados.
-- **Largura mínima:** 200 px para a logomarca horizontal e 120 px para a vertical. Abaixo disso, use o símbolo isolado ou o favicon.
-- **Favicon:** use nos tamanhos 16, 32 e 48 px. Não use o símbolo completo em 16 px.
-- **Ciano:** é somente acento de interface (foco do teclado, links, dados). Nunca aparece no símbolo, na logomarca nem no favicon.
-- **Insígnias oficiais:** a identidade usa preto e dourado apenas como inspiração cromática. Sem insígnias ou marcas institucionais de terceiros: não use nem imite brasões, emblemas ou logotipos de outras organizações.
-- **Texto:** o símbolo, a logomarca e o favicon não contêm texto de nomes institucionais de terceiros.
+- **Clear space:** `x = ½A`, where `A` is the height of the constellation, from the tip of the highest star to the tip of the lowest. Keep this margin free of text, borders and other images on all four sides.
+- **Minimum width:** 200 px for the horizontal logo and 120 px for the vertical one. Below that, use the symbol alone or the favicon.
+- **Favicon:** use it at 16, 32 and 48 px. Do not use the full symbol at 16 px.
+- **Cyan:** it is an interface accent only (keyboard focus, links, data). It never appears in the symbol, the logo or the favicon.
+- **Official insignia:** the identity uses black and gold only as a color inspiration. No insignia or institutional marks of third parties: do not use or imitate coats of arms, emblems or logos of other organizations.
+- **Text:** the symbol, the logo and the favicon contain no text with names of third-party institutions.
 
-## Marca neutra
+## Neutral brand
 
 No insignia or institutional marks of third parties. The scanner and the local terms list are described in [../neutrality.md](../neutrality.md).
 
-## Como abrir o guia
+## How to open the guide
 
-O guia é um arquivo HTML estático. Não precisa de servidor nem de build. Dê um duplo clique em `docs/brand/pleiades-brand-guide.html` ou, no PowerShell, na raiz do repositório:
+The guide is a static HTML file. It needs no server and no build. Double-click `docs/brand/pleiades-brand-guide.html` or, in PowerShell, at the repository root:
 
 ```powershell
 Start-Process docs\brand\pleiades-brand-guide.html
 ```
 
-## Como rodar os testes
+## How to run the tests
 
-Os testes usam apenas o Node.js (`node:test`), sem dependências. Na raiz do repositório:
+The tests use only Node.js (`node:test`), with no dependencies. At the repository root:
 
 ```powershell
 node --test "docs/brand/tests/*.test.mjs"

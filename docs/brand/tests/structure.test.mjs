@@ -1,5 +1,5 @@
-// Testes de estrutura e recursos locais do Guia de Marca Pleiades.
-// Executar: node --test docs/brand/tests/structure.test.mjs
+// Structure and local resource tests for the Pleiades Brand Guide.
+// Run: node --test docs/brand/tests/structure.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync, readdirSync } from 'node:fs';
@@ -13,14 +13,14 @@ const tokensCss = readFileSync(join(ASSETS_DIR, 'pleiades-tokens.css'), 'utf8');
 
 // ---------- Helpers ----------
 
-/** Valor remoto: http(s):// ou protocolo relativo (//). */
+/** Remote value: http(s):// or protocol-relative (//). */
 export function isRemote(value) {
   return /^\s*(?:https?:)?\/\//i.test(value);
 }
 
 /**
- * Extrai referências de recursos: atributos href/src, url(...) e @import.
- * Atributos xmlns não são capturados (namespaces XML não são recursos).
+ * Extracts resource references: href/src attributes, url(...) and @import.
+ * xmlns attributes are not captured (XML namespaces are not resources).
  */
 export function extractResourceRefs(text) {
   const refs = [];
@@ -52,7 +52,7 @@ const randStr = (len) => {
 
 // ---------- Property 8 ----------
 
-test('Property 8: detector distingue URLs locais de remotas (≥100 iterações)', () => {
+test('Property 8: detector tells local URLs from remote ones (≥100 iterations)', () => {
   const localPrefixes = ['', './', '../', 'assets/', 'assets/fonts/', '#', '/'];
   const remotePrefixes = ['http://', 'https://', 'HTTPS://', '//'];
   const templates = [
@@ -67,25 +67,25 @@ test('Property 8: detector distingue URLs locais de remotas (≥100 iterações)
     const tpl = templates[randInt(templates.length)];
     const local = localPrefixes[randInt(localPrefixes.length)] + path;
     const remote = remotePrefixes[randInt(remotePrefixes.length)] + randStr(8) + '.com/' + path;
-    assert.deepEqual(remoteRefs(tpl(local)), [], `local marcado como remoto: ${local}`);
-    assert.deepEqual(remoteRefs(tpl(remote)), [remote], `remoto não detectado: ${remote}`);
+    assert.deepEqual(remoteRefs(tpl(local)), [], `local marked as remote: ${local}`);
+    assert.deepEqual(remoteRefs(tpl(remote)), [remote], `remote not detected: ${remote}`);
   }
-  // namespace XML não é recurso
+  // XML namespace is not a resource
   assert.deepEqual(remoteRefs('<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"></svg>'), []);
 });
 
-test('Property 8: HTML, CSS de tokens e SVGs só referenciam recursos locais', () => {
+test('Property 8: HTML, token CSS and SVGs reference local resources only', () => {
   const svgFiles = readdirSync(ASSETS_DIR).filter((f) => f.endsWith('.svg'));
   assert.ok(svgFiles.length >= 6);
-  assert.deepEqual(remoteRefs(html), [], 'HTML com recurso remoto');
-  assert.deepEqual(remoteRefs(tokensCss), [], 'CSS de tokens com recurso remoto');
+  assert.deepEqual(remoteRefs(html), [], 'HTML with remote resource');
+  assert.deepEqual(remoteRefs(tokensCss), [], 'token CSS with remote resource');
   for (const f of svgFiles) {
     const svg = readFileSync(join(ASSETS_DIR, f), 'utf8');
-    assert.deepEqual(remoteRefs(svg), [], `${f} com recurso remoto`);
+    assert.deepEqual(remoteRefs(svg), [], `${f} with remote resource`);
   }
 });
 
-test('Property 8: referências locais de arquivo (href/src/url) existem em disco', () => {
+test('Property 8: local file references (href/src/url) exist on disk', () => {
   const missing = [];
   for (const ref of extractResourceRefs(html)) {
     if (!ref || ref.startsWith('#') || /^(?:data|mailto|tel|javascript):/i.test(ref)) continue;
@@ -96,14 +96,14 @@ test('Property 8: referências locais de arquivo (href/src/url) existem em disco
   assert.deepEqual(missing, []);
 });
 
-// ---------- Exemplos ----------
+// ---------- Examples ----------
 
-test('documento em pt-BR e sem <script src> remoto', () => {
-  assert.match(html, /<html[^>]*\slang="pt-BR"/);
+test('document is in English and has no remote <script src>', () => {
+  assert.match(html, /<html[^>]*\slang="en"/);
   assert.doesNotMatch(html, /<script[^>]*\ssrc\s*=\s*["']?(?:https?:)?\/\//i);
 });
 
-test('símbolo oficial único: article#concept-1[data-approved] com rótulo e descrição ≤ 60 palavras', () => {
+test('single official symbol: article#concept-1[data-approved] with label and description ≤ 60 words', () => {
   const concepts = [...html.matchAll(/<article\b[^>]*>/g)]
     .map((m) => m[0])
     .filter((tag) => /class="[^"]*\bconcept\b[^"]*"/.test(tag));
@@ -112,48 +112,48 @@ test('símbolo oficial único: article#concept-1[data-approved] com rótulo e de
   assert.match(concepts[0], /\sdata-approved="true"/);
   assert.doesNotMatch(html, /\sid="concept-[23]"/);
   assert.doesNotMatch(html, /data-recommended/);
-  assert.doesNotMatch(html, /recomendad|3 op(?:ç|c)(?:õ|o)es/i);
+  assert.doesNotMatch(html, /recommended|3 options/i);
   const start = html.indexOf(concepts[0]);
   const block = html.slice(start, html.indexOf('</article>', start));
-  assert.match(block, /<span[^>]*class="[^"]*\bbadge\b[^"]*"[^>]*>\s*Marca aprovada\s*<\/span>/);
-  const m = block.match(/<p[^>]*class="[^"]*concept-descricao[^"]*"[^>]*>([\s\S]*?)<\/p>/);
-  assert.ok(m, 'concept-1 sem p.concept-descricao');
+  assert.match(block, /<span[^>]*class="[^"]*\bbadge\b[^"]*"[^>]*>\s*Approved mark\s*<\/span>/);
+  const m = block.match(/<p[^>]*class="[^"]*concept-description[^"]*"[^>]*>([\s\S]*?)<\/p>/);
+  assert.ok(m, 'concept-1 without p.concept-description');
   const words = countWords(m[1].replace(/<[^>]+>/g, ' '));
-  assert.ok(words > 0 && words <= 60, `descrição com ${words} palavras`);
+  assert.ok(words > 0 && words <= 60, `description with ${words} words`);
 });
 
-test('Req 1: seção #conceitos "Símbolo oficial" com .official > concept-1 em modo escuro e claro', () => {
-  const start = html.search(/<section[^>]*\sid="conceitos"/);
+test('Req 1: section #concepts "Official symbol" with .official > concept-1 in dark and light mode', () => {
+  const start = html.search(/<section[^>]*\sid="concepts"/);
   assert.ok(start >= 0);
   const section = html.slice(start, html.indexOf('</section>', start));
-  assert.match(section, /<h2[^>]*>\s*Símbolo oficial\s*<\/h2>/);
+  assert.match(section, /<h2[^>]*>\s*Official symbol\s*<\/h2>/);
   const off = section.search(/<div[^>]*class="official"/);
-  assert.ok(off >= 0, 'div.official ausente');
+  assert.ok(off >= 0, 'div.official missing');
   const tail = section.slice(off);
   assert.match(tail, /<article\b[^>]*id="concept-1"[^>]*data-approved="true"/);
   const art = tail.slice(0, tail.indexOf('</article>'));
-  assert.match(art, /Constelação Fiel/);
+  assert.match(art, /Faithful Constellation/);
   assert.match(art, /<figure[^>]*class="mode-dark"/);
   assert.match(art, /<figure[^>]*class="mode-light"/);
 });
 
-test('docs/brand/README.md existe com seções-chave', () => {
+test('docs/brand/README.md exists with key sections', () => {
   const p = join(BRAND_DIR, 'README.md');
   assert.ok(existsSync(p));
   const md = readFileSync(p, 'utf8');
-  for (const h of ['Paleta', 'Tipografia', 'Regras de uso', 'Como abrir o guia', 'Como rodar os testes']) {
-    assert.match(md, new RegExp(`^##\\s+${h}`, 'm'), `README sem seção ${h}`);
+  for (const h of ['Palette', 'Typography', 'Usage rules', 'How to open the guide', 'How to run the tests']) {
+    assert.match(md, new RegExp(`^##\\s+${h}`, 'm'), `README missing section ${h}`);
   }
 });
 
-test('6 SVGs de marca e CSS de tokens existem', () => {
+test('6 brand SVGs and token CSS exist', () => {
   for (const f of ['symbol-dark.svg', 'symbol-light.svg', 'favicon-dark.svg', 'favicon-light.svg', 'logo-dark.svg', 'logo-light.svg', 'pleiades-tokens.css']) {
-    assert.ok(existsSync(join(ASSETS_DIR, f)), `${f} ausente`);
+    assert.ok(existsSync(join(ASSETS_DIR, f)), `${f} missing`);
   }
 });
 
-test('Favicon em 16, 32 e 48 px na seção #simbolo', () => {
-  const start = html.search(/<section[^>]*\sid="simbolo"/);
+test('Favicon at 16, 32 and 48 px in section #symbol', () => {
+  const start = html.search(/<section[^>]*\sid="symbol"/);
   assert.ok(start >= 0);
   const end = html.indexOf('</section>', start);
   const section = html.slice(start, end);
@@ -161,52 +161,52 @@ test('Favicon em 16, 32 e 48 px na seção #simbolo', () => {
   for (const m of section.matchAll(/<img\b[^>]*src="[^"]*favicon-[^"]*"[^>]*>/g)) {
     const w = m[0].match(/\swidth="(\d+)"/);
     const h = m[0].match(/\sheight="(\d+)"/);
-    assert.ok(w && h && w[1] === h[1], `favicon sem tamanho quadrado: ${m[0]}`);
+    assert.ok(w && h && w[1] === h[1], `favicon without a square size: ${m[0]}`);
     sizes.add(Number(w[1]));
   }
-  for (const s of [16, 32, 48]) assert.ok(sizes.has(s), `favicon ${s}px ausente`);
+  for (const s of [16, 32, 48]) assert.ok(sizes.has(s), `favicon ${s}px missing`);
 });
 
-test('5 tipos de componente de UI presentes', () => {
+test('5 UI component types present', () => {
   const found = new Set([...html.matchAll(/\sdata-ui-component="([^"]+)"/g)].map((m) => m[1]));
-  for (const c of ['botao-primario', 'botao-secundario', 'campo-texto', 'etiqueta-status', 'cartao']) {
-    assert.ok(found.has(c), `componente ${c} ausente`);
+  for (const c of ['primary-button', 'secondary-button', 'text-field', 'status-tag', 'card']) {
+    assert.ok(found.has(c), `component ${c} missing`);
   }
 });
 
-test('6 âncoras da navegação com destino existente', () => {
-  const anchors = ['conceitos', 'logomarca', 'simbolo', 'paleta', 'tipografia', 'aplicacoes'];
+test('6 navigation anchors with an existing target', () => {
+  const anchors = ['concepts', 'logo', 'symbol', 'palette', 'typography', 'applications'];
   const nav = html.match(/<nav\b[\s\S]*?<\/nav>/)[0];
   for (const a of anchors) {
-    assert.ok(nav.includes(`href="#${a}"`), `nav sem #${a}`);
-    assert.ok(hasId(a), `destino #${a} inexistente`);
+    assert.ok(nav.includes(`href="#${a}"`), `nav missing #${a}`);
+    assert.ok(hasId(a), `target #${a} does not exist`);
   }
 });
 
-test('notas legais presentes (seção #notas)', () => {
-  assert.ok(/<section[^>]*\sid="notas"/.test(html));
+test('legal notes present (section #notes)', () => {
+  assert.ok(/<section[^>]*\sid="notes"/.test(html));
 });
 
-test('nota do ícone: ícone antigo removido e marca oficial em docs/brand/assets', () => {
-  const start = html.search(/<section[^>]*\sid="notas"/);
+test('icon note: old icon removed and official brand in docs/brand/assets', () => {
+  const start = html.search(/<section[^>]*\sid="notes"/);
   const notes = html.slice(start, html.indexOf('</section>', start));
   assert.ok(notes.includes('docs/brand/assets/'));
-  assert.ok(/ícone antigo[\s\S]*foi removido/.test(notes));
-  assert.ok(/novos materiais devem usar a identidade nova/i.test(notes));
+  assert.ok(/old icon[\s\S]*was removed/.test(notes));
+  assert.ok(/new materials must use the new identity/i.test(notes));
   assert.ok(!/presentations|apresenta/i.test(notes));
 });
 
-test('fontes locais do guia existem em docs/brand/assets/fonts com nota de licença', () => {
+test('local guide fonts exist in docs/brand/assets/fonts with a license note', () => {
   const fontsDir = join(ASSETS_DIR, 'fonts');
   for (const f of ['fraunces-latin-wght-normal.woff2', 'hanken-grotesk-latin-wght-normal.woff2', 'hanken-grotesk-latin-wght-italic.woff2', 'jetbrains-mono-latin-400-normal.woff2', 'LICENSES.md']) {
-    assert.ok(existsSync(join(fontsDir, f)), `fonts/${f} ausente`);
+    assert.ok(existsSync(join(fontsDir, f)), `fonts/${f} missing`);
   }
   assert.match(readFileSync(join(fontsDir, 'LICENSES.md'), 'utf8'), /OFL-1\.1/);
   assert.doesNotMatch(html, /presentations/);
 });
 
-test('table#lista-tokens lista tokens que existem em pleiades-tokens.css', () => {
-  const start = html.search(/<table[^>]*\sid="lista-tokens"/);
+test('table#token-list lists tokens that exist in pleiades-tokens.css', () => {
+  const start = html.search(/<table[^>]*\sid="token-list"/);
   assert.ok(start >= 0);
   const table = html.slice(start, html.indexOf('</table>', start));
   const rows = [...table.matchAll(/<tr\b[^>]*\sdata-token(?:\s|=|>)[^>]*>/g)].map((m) => m[0]);
@@ -214,7 +214,7 @@ test('table#lista-tokens lista tokens que existem em pleiades-tokens.css', () =>
   const defined = new Set([...tokensCss.matchAll(/(--[\w-]+)\s*:/g)].map((m) => m[1]));
   for (const row of rows) {
     const name = row.match(/\sdata-token-name="([^"]+)"/)?.[1];
-    assert.ok(name, `linha sem data-token-name: ${row}`);
-    assert.ok(defined.has(name), `${name} não definido em pleiades-tokens.css`);
+    assert.ok(name, `row without data-token-name: ${row}`);
+    assert.ok(defined.has(name), `${name} not defined in pleiades-tokens.css`);
   }
 });

@@ -1,17 +1,17 @@
 <!DOCTYPE html>
-<html lang="pt-BR">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark light">
-  <title>Pleiades — Guia de identidade visual</title>
-  <meta name="description" content="Guia de identidade visual do Pleiades: símbolo oficial, logomarca, paleta, tipografia e aplicações.">
+  <title>Pleiades — Visual identity guide</title>
+  <meta name="description" content="Pleiades visual identity guide: official symbol, logo, palette, typography and applications.">
 
-  <!-- Tokens (cores, raios, espaçamentos, famílias tipográficas) -->
+  <!-- Tokens (colors, radii, spacing, font families) -->
   <link rel="stylesheet" href="assets/pleiades-tokens.css">
 
   <style>
-    /* ---------- Fontes locais (docs/brand/assets/fonts) ---------- */
+    /* ---------- Local fonts (docs/brand/assets/fonts) ---------- */
     @font-face {
       font-family: "Fraunces";
       src: url("assets/fonts/fraunces-latin-wght-normal.woff2") format("woff2");
@@ -109,7 +109,7 @@
       margin-inline: auto;
     }
 
-    /* ---------- Grades que nunca geram rolagem horizontal ---------- */
+    /* ---------- Grids that never cause horizontal scrolling ---------- */
     .grid-auto {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
@@ -129,7 +129,7 @@
     .grid-auto > *, .grid-wide > *, .row > * { min-width: 0; }
     img, svg, video { max-width: 100%; height: auto; }
 
-    /* ---------- Navegação por âncoras ---------- */
+    /* ---------- Anchor navigation ---------- */
     .site-nav {
       position: sticky;
       top: 0;
@@ -179,7 +179,7 @@
       border-bottom-color: var(--color-gold-primary);
     }
 
-    /* ---------- Abertura ---------- */
+    /* ---------- Hero ---------- */
     .hero {
       position: relative;
       isolation: isolate;
@@ -187,7 +187,7 @@
       padding-block: clamp(4rem, 12vw, 9rem) clamp(3rem, 8vw, 6rem);
       background: var(--gradient-stellar);
     }
-    /* Campo de estrelas decorativo: pontos pequenos, sem brilho */
+    /* Decorative star field: small dots, no glow */
     .hero::before {
       content: "";
       position: absolute;
@@ -222,7 +222,7 @@
     }
     .hero-meta .mono { color: var(--color-gold-primary); }
 
-    /* ---------- Seções ---------- */
+    /* ---------- Sections ---------- */
     .section {
       padding-block: clamp(3rem, 8vw, 6rem);
       border-top: 1px solid var(--color-gray-neutral-2);
@@ -252,10 +252,10 @@
     }
     .section-body { min-width: 0; }
 
-    /* Seção de aplicações: ritmo diferente das demais, fundo em gradiente sutil */
-    #aplicacoes { background: var(--gradient-stellar); }
+    /* Applications section: different rhythm from the others, subtle gradient background */
+    #applications { background: var(--gradient-stellar); }
 
-    /* ---------- Notas ---------- */
+    /* ---------- Notes ---------- */
     .notes {
       padding-block: clamp(3rem, 8vw, 5rem);
       border-top: 1px solid var(--color-gold-primary);
@@ -284,7 +284,7 @@
       font-size: 0.875rem;
     }
 
-    /* ---------- Conceitos ---------- */
+    /* ---------- Concepts ---------- */
     .official { max-width: 36rem; }
     .concept {
       display: flex;
@@ -333,7 +333,7 @@
     }
     .mode-dark figcaption { color: var(--color-gray-neutral-1); }
     .mode-light figcaption { color: var(--color-gray-on-light); }
-    .concept-descricao {
+    .concept-description {
       padding-top: var(--space-3);
       border-top: 1px solid var(--color-gray-neutral-2);
       font-size: 0.9375rem;
@@ -345,7 +345,7 @@
     }
     .svg-defs { position: absolute; width: 0; height: 0; overflow: hidden; }
 
-    /* ---------- Logomarca e símbolo ---------- */
+    /* ---------- Logo and symbol ---------- */
     .lg-stage {
       position: relative;
       display: grid;
@@ -393,7 +393,7 @@
       background: var(--color-black-bg);
       border: 1px solid var(--color-gold-primary);
     }
-    /* Caixa = tinta da logomarca no viewBox 0 13 671 157: x 26,5 a 651, y 42,5 a 139,5 (A = 97) */
+    /* Box = logo ink in viewBox 0 13 671 157: x 26.5 to 651, y 42.5 to 139.5 (A = 97) */
     .cs-ink {
       position: relative;
       aspect-ratio: 6245 / 970;
@@ -520,7 +520,7 @@
     .app-row figure { margin: 0; display: grid; gap: var(--space-2); justify-items: start; }
     .app-row figcaption { font-family: var(--font-mono); font-size: 0.75rem; color: var(--color-gray-neutral-1); }
 
-    /* ---------- Paleta ---------- */
+    /* ---------- Palette ---------- */
     .pal-block { margin-top: var(--space-5); }
     .pal-block:first-child { margin-top: 0; }
     .pal-block > h3 { font-size: 1.5rem; margin-bottom: var(--space-2); }
@@ -584,7 +584,7 @@
     .copy-fallback { margin-top: var(--space-2); font-size: 0.9375rem; }
     .copy-fallback[hidden] { display: none; }
     .copy-fallback code { padding: 0 var(--space-2); background: var(--color-gray-neutral-2); border-radius: var(--radius-sm); user-select: all; }
-    /* ---------- Tipografia ---------- */
+    /* ---------- Typography ---------- */
     .type-set { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: var(--space-4); }
     .type-card { padding: var(--space-3) 0 0; border-top: 1px solid var(--color-gray-neutral-2); display: grid; gap: var(--space-2); align-content: start; }
     .type-card p { margin: 0; }
@@ -645,7 +645,7 @@
     .verdict.bad { color: var(--color-error-text); }
     .verdict.na { color: var(--color-gray-neutral-1); }
 
-    /* ---------- Aplicações (maquetes e componentes) ---------- */
+    /* ---------- Applications (mockups and components) ---------- */
     .ap-block { margin-top: var(--space-5); }
     .ap-block:first-child { margin-top: 0; }
     .ap-block > h3 { font-size: 1.5rem; margin-bottom: var(--space-2); }
@@ -660,7 +660,7 @@
       color: var(--color-gray-neutral-1);
     }
 
-    /* Temas escopados: só tokens da paleta */
+    /* Scoped themes: palette tokens only */
     .ap-dark {
       --ap-bg: var(--color-black-bg);
       --ap-fg: var(--color-warm-white);
@@ -699,7 +699,7 @@
       overflow: hidden;
     }
 
-    /* Componentes (mesmas classes nas maquetes e na vitrine) */
+    /* Components (same classes in the mockups and the showcase) */
     .ui-btn {
       display: inline-flex;
       align-items: center;
@@ -774,7 +774,7 @@
     .ui-card-text { color: var(--ap-muted); font-size: 0.9375rem; }
     .ui-card-meta { font-family: var(--font-mono); font-size: 0.75rem; color: var(--ap-muted); }
 
-    /* Maquete do site */
+    /* Site mockup */
     .ap-site { display: grid; gap: clamp(1.5rem, 6cqi, 3.5rem); padding: var(--space-3) var(--space-3) var(--space-5); }
     .ap-site-nav { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
     .ap-site-nav img { display: block; width: 11rem; height: auto; max-width: none; }
@@ -820,7 +820,7 @@
       .ap-caps > div:first-child dt { font-size: 1.625rem; }
     }
 
-    /* Maquete da janela do programa */
+    /* App window mockup */
     .ap-win { display: grid; grid-template-rows: auto 1fr; min-height: 30rem; background: var(--ap-bg); }
     .ap-titlebar {
       display: flex;
@@ -864,7 +864,7 @@
       .ap-chat { padding: var(--space-4) var(--space-5); }
     }
 
-    /* Vitrine de componentes */
+    /* Component showcase */
     .ap-stage { padding: clamp(1.25rem, 4vw, 2.5rem); background: var(--ap-stage); border: 1px solid var(--ap-line); border-radius: var(--radius-lg); color: var(--ap-fg); }
     .ap-ui { display: grid; gap: var(--space-5); align-items: start; }
     .ap-ui-left { display: grid; gap: var(--space-4); }
@@ -872,7 +872,7 @@
     .ap-tags { display: flex; flex-wrap: wrap; gap: var(--space-2); }
     @media (min-width: 52rem) { .ap-ui { grid-template-columns: 1.1fr 1fr; } }
 
-    /* Maquete de aba de navegador */
+    /* Browser tab mockup */
     .ap-browsers { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: var(--space-4); }
     .ap-browser { border: 1px solid var(--ap-line); border-radius: var(--radius-md); overflow: hidden; background: var(--ap-bg); color: var(--ap-fg); }
     .ap-strip { display: flex; align-items: flex-end; gap: var(--space-1); padding: var(--space-2) var(--space-2) 0; background: var(--ap-strip); }
@@ -888,7 +888,7 @@
     .ap-addr { display: flex; align-items: center; padding: var(--space-2) var(--space-3); background: var(--ap-tab); border-top: 1px solid var(--ap-line); }
     .ap-addr .url { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: var(--space-1) var(--space-3); font-family: var(--font-mono); font-size: 0.75rem; color: var(--ap-muted); background: var(--ap-bg); border-radius: 999px; }
 
-    /* ---------- Movimento reduzido ---------- */
+    /* ---------- Reduced motion ---------- */
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after {
         animation: none !important;
@@ -899,42 +899,42 @@
   </style>
 </head>
 <body>
-  <a class="skip-link" href="#conteudo">Ir para o conteúdo</a>
+  <a class="skip-link" href="#content">Skip to content</a>
 
   <header class="site-nav">
     <div class="wrap">
-      <a class="nav-brand" href="#topo">Pleiades</a>
-      <nav aria-label="Seções do guia">
+      <a class="nav-brand" href="#top">Pleiades</a>
+      <nav aria-label="Guide sections">
         <ul class="nav-list">
-          <li><a href="#conceitos">Símbolo oficial</a></li>
-          <li><a href="#logomarca">Logomarca</a></li>
-          <li><a href="#simbolo">Símbolo</a></li>
-          <li><a href="#paleta">Paleta</a></li>
-          <li><a href="#tipografia">Tipografia</a></li>
-          <li><a href="#aplicacoes">Aplicações</a></li>
+          <li><a href="#concepts">Official symbol</a></li>
+          <li><a href="#logo">Logo</a></li>
+          <li><a href="#symbol">Symbol</a></li>
+          <li><a href="#palette">Palette</a></li>
+          <li><a href="#typography">Typography</a></li>
+          <li><a href="#applications">Applications</a></li>
         </ul>
       </nav>
     </div>
   </header>
 
-  <main id="conteudo">
-    <section class="hero" id="topo" aria-labelledby="titulo-guia">
+  <main id="content">
+    <section class="hero" id="top" aria-labelledby="guide-title">
       <div class="wrap">
-        <h1 id="titulo-guia">Pleiades</h1>
-        <p class="hero-lead">Guia de identidade visual: o símbolo oficial Constelação Fiel, a logomarca, paleta, tipografia e aplicações em site e programa. Preto e dourado, com um toque tecnológico.</p>
-        <p class="hero-meta">Modo escuro como principal, versão para fundo claro. Tokens em <span class="mono">assets/pleiades-tokens.css</span>.</p>
+        <h1 id="guide-title">Pleiades</h1>
+        <p class="hero-lead">Visual identity guide: the official Faithful Constellation symbol, the logo, palette, typography and applications on the website and in the app. Black and gold, with a technical touch.</p>
+        <p class="hero-meta">Dark mode first, with a version for light backgrounds. Tokens in <span class="mono">assets/pleiades-tokens.css</span>.</p>
       </div>
     </section>
 
-    <!-- ============ SÍMBOLO OFICIAL (Req. 1) ============ -->
-    <section class="section" id="conceitos" aria-labelledby="h-conceitos">
+    <!-- ============ OFFICIAL SYMBOL (Req. 1) ============ -->
+    <section class="section" id="concepts" aria-labelledby="h-concepts">
       <div class="wrap">
         <div class="section-head">
-          <h2 id="h-conceitos">Símbolo oficial</h2>
-          <p>A Constelação Fiel é a marca aprovada do Pleiades, derivada da disposição das estrelas das Plêiades, as Sete Irmãs. Aparece em modo escuro e em modo claro.</p>
+          <h2 id="h-concepts">Official symbol</h2>
+          <p>The Faithful Constellation is the approved Pleiades mark, derived from the arrangement of the stars of the Pleiades, the Seven Sisters. It appears in dark mode and in light mode.</p>
         </div>
-        <div class="section-body" data-slot="conceitos">
-          <!-- Definições do símbolo oficial: estrela de 4 pontas, filtros de brilho e grupos prontos (unidade = raio 1) -->
+        <div class="section-body" data-slot="concepts">
+          <!-- Official symbol definitions: 4-point star, glow filters and ready-made groups (unit = radius 1) -->
           <svg class="svg-defs" width="0" height="0" aria-hidden="true" focusable="false">
             <defs>
               <path id="pv-star" d="M0 -1C0.05 -0.16 0.16 -0.05 1 0C0.16 0.05 0.05 0.16 0 1C-0.05 0.16 -0.16 0.05 -1 0C-0.16 -0.05 -0.05 -0.16 0 -1Z"/>
@@ -942,7 +942,7 @@
               <filter id="pv-blur-lg" x="-150%" y="-150%" width="400%" height="400%"><feGaussianBlur stdDeviation="0.5"/></filter>
               <radialGradient id="pv-halo-d"><stop offset="0" stop-color="#F2D675" stop-opacity="0.42"/><stop offset="0.45" stop-color="#D4AF37" stop-opacity="0.16"/><stop offset="1" stop-color="#D4AF37" stop-opacity="0"/></radialGradient>
               <radialGradient id="pv-halo-l"><stop offset="0" stop-color="#856A1A" stop-opacity="0.26"/><stop offset="0.5" stop-color="#856A1A" stop-opacity="0.09"/><stop offset="1" stop-color="#856A1A" stop-opacity="0"/></radialGradient>
-              <!-- Estrela dourada (Dark / Light) -->
+              <!-- Gold star (Dark / Light) -->
               <g id="pv-sg-d">
                 <use href="#pv-star" transform="scale(1.55)" fill="#D4AF37" opacity="0.6" filter="url(#pv-blur)"/>
                 <use href="#pv-star" transform="rotate(45) scale(0.5)" fill="#D4AF37" opacity="0.7"/>
@@ -955,7 +955,7 @@
                 <use href="#pv-star" fill="#856A1A"/>
                 <circle r="0.16" fill="#F7F5F0"/>
               </g>
-              <!-- Alcyone: estrela dourada mais clara e intensa, com halo dourado suave -->
+              <!-- Alcyone: lighter, more intense gold star with a soft gold halo -->
               <g id="pv-sc-d">
                 <circle r="2.8" fill="url(#pv-halo-d)"/>
                 <use href="#pv-star" transform="scale(1.5)" fill="#F2D675" opacity="0.7" filter="url(#pv-blur-lg)"/>
@@ -977,15 +977,15 @@
 
           <div class="official">
 
-            <!-- ===== Símbolo oficial: Constelação Fiel ===== -->
-            <article class="concept" id="concept-1" data-approved="true" aria-labelledby="concept-1-nome">
+            <!-- ===== Official symbol: Faithful Constellation ===== -->
+            <article class="concept" id="concept-1" data-approved="true" aria-labelledby="concept-1-name">
               <div class="concept-head">
-                <h3 id="concept-1-nome">Constelação Fiel</h3>
-                <span class="badge">Marca aprovada</span>
+                <h3 id="concept-1-name">Faithful Constellation</h3>
+                <span class="badge">Approved mark</span>
               </div>
                             <div class="concept-modes">
                 <figure class="mode-dark">
-                  <svg viewBox="0 0 200 200" role="img" aria-label="Símbolo oficial, Constelação Fiel, modo escuro: sete estrelas nas posições reais das Plêiades, com Alcyone em dourado mais claro">
+                  <svg viewBox="0 0 200 200" role="img" aria-label="Official symbol, Faithful Constellation, dark mode: seven stars at the real positions of the Pleiades, with Alcyone in a lighter gold">
                     <g fill="none" stroke="#D4AF37" stroke-opacity="0.55" stroke-width="0.8" stroke-linecap="round" stroke-linejoin="round">
                       <path d="M35 61 56 76 113 115 169 125"/>
                       <path d="M24 114 73.5 139 113 115"/>
@@ -999,10 +999,10 @@
                     <use href="#pv-sg-d" transform="translate(174 109) scale(6.5)"/>
                     <use href="#pv-sc-d" transform="translate(113 115) scale(21)"/>
                   </svg>
-                  <figcaption>Escuro</figcaption>
+                  <figcaption>Dark</figcaption>
                 </figure>
                 <figure class="mode-light">
-                  <svg viewBox="0 0 200 200" role="img" aria-label="Símbolo oficial, Constelação Fiel, modo claro: sete estrelas nas posições reais das Plêiades, com Alcyone em dourado">
+                  <svg viewBox="0 0 200 200" role="img" aria-label="Official symbol, Faithful Constellation, light mode: seven stars at the real positions of the Pleiades, with Alcyone in gold">
                     <g fill="none" stroke="#856A1A" stroke-opacity="0.6" stroke-width="0.8" stroke-linecap="round" stroke-linejoin="round">
                       <path d="M35 61 56 76 113 115 169 125"/>
                       <path d="M24 114 73.5 139 113 115"/>
@@ -1016,10 +1016,10 @@
                     <use href="#pv-sg-l" transform="translate(174 109) scale(6.5)"/>
                     <use href="#pv-sc-l" transform="translate(113 115) scale(21)"/>
                   </svg>
-                  <figcaption>Claro</figcaption>
+                  <figcaption>Light</figcaption>
                 </figure>
               </div>
-              <p class="concept-descricao">Sete estrelas nas posições reais das Plêiades, ligadas por linhas finas. Alcyone, a mais brilhante, ganha dourado mais claro e um halo suave. A marca é reconhecível sem letras, e a mesma geometria serve ao símbolo, ao favicon e à logomarca.</p>
+              <p class="concept-description">Seven stars at the real positions of the Pleiades, joined by thin lines. Alcyone, the brightest, gets a lighter gold and a soft halo. The mark is recognizable without letters, and the same geometry serves the symbol, the favicon and the logo.</p>
             </article>
 
           </div>
@@ -1027,77 +1027,77 @@
       </div>
     </section>
 
-    <!-- ============ LOGOMARCA (Req. 2) ============ -->
-    <section class="section" id="logomarca" aria-labelledby="h-logomarca">
+    <!-- ============ LOGO (Req. 2) ============ -->
+    <section class="section" id="logo" aria-labelledby="h-logo">
       <div class="wrap">
         <div class="section-head">
-          <h2 id="h-logomarca">Logomarca</h2>
-          <p>O símbolo oficial combinado ao nome “Pleiades”, nas disposições horizontal e vertical, com área de respiro e largura mínima de uso.</p>
+          <h2 id="h-logo">Logo</h2>
+          <p>The official symbol combined with the name “Pleiades”, in horizontal and vertical layouts, with clear space and a minimum usage width.</p>
         </div>
-        <div class="section-body" data-slot="logomarca">
+        <div class="section-body" data-slot="logo">
           <div class="lg-block">
-            <h3>Disposição horizontal</h3>
-            <p>Para cabeçalhos, barras de título e documentos. A Constelação Fiel fica à esquerda e o nome vem à direita, centralizado na altura do símbolo.</p>
+            <h3>Horizontal layout</h3>
+            <p>For headers, title bars and documents. The Faithful Constellation sits on the left and the name comes on the right, centered on the height of the symbol.</p>
             <div class="grid-wide">
               <figure class="lg-stage lg-stage--h lg-stage--dark" style="margin:0">
-                <img src="assets/logo-dark.svg" width="671" height="157" alt="Logomarca Pleiades horizontal, modo escuro">
-                <figcaption class="lg-cap">Horizontal · escuro</figcaption>
+                <img src="assets/logo-dark.svg" width="671" height="157" alt="Pleiades horizontal logo, dark mode">
+                <figcaption class="lg-cap">Horizontal · dark</figcaption>
               </figure>
               <figure class="lg-stage lg-stage--h lg-stage--light" style="margin:0">
-                <img src="assets/logo-light.svg" width="671" height="157" alt="Logomarca Pleiades horizontal, modo claro">
-                <figcaption class="lg-cap">Horizontal · claro</figcaption>
+                <img src="assets/logo-light.svg" width="671" height="157" alt="Pleiades horizontal logo, light mode">
+                <figcaption class="lg-cap">Horizontal · light</figcaption>
               </figure>
             </div>
           </div>
 
           <div class="lg-block">
-            <h3>Disposição vertical</h3>
-            <p>Para capas, telas de abertura e formatos quadrados, onde a largura é limitada. O nome fica centralizado abaixo do símbolo.</p>
+            <h3>Vertical layout</h3>
+            <p>For covers, splash screens and square formats, where width is limited. The name is centered below the symbol.</p>
             <div class="grid-wide">
               <figure class="lg-stage lg-stage--v lg-stage--dark" style="margin:0">
-                <img src="assets/logo-vertical-dark.svg" width="460" height="330" alt="Logomarca Pleiades vertical, modo escuro">
-                <figcaption class="lg-cap">Vertical · escuro</figcaption>
+                <img src="assets/logo-vertical-dark.svg" width="460" height="330" alt="Pleiades vertical logo, dark mode">
+                <figcaption class="lg-cap">Vertical · dark</figcaption>
               </figure>
               <figure class="lg-stage lg-stage--v lg-stage--light" style="margin:0">
-                <img src="assets/logo-vertical-light.svg" width="460" height="330" alt="Logomarca Pleiades vertical, modo claro">
-                <figcaption class="lg-cap">Vertical · claro</figcaption>
+                <img src="assets/logo-vertical-light.svg" width="460" height="330" alt="Pleiades vertical logo, light mode">
+                <figcaption class="lg-cap">Vertical · light</figcaption>
               </figure>
             </div>
           </div>
 
           <div class="lg-block">
-            <h3>Respiro e tamanho mínimo</h3>
-            <p>A logomarca precisa de espaço livre ao redor e de uma largura mínima para que as sete estrelas e o nome continuem legíveis.</p>
+            <h3>Clear space and minimum size</h3>
+            <p>The logo needs free space around it and a minimum width so that the seven stars and the name stay legible.</p>
             <div class="lg-rules">
               <div>
                 <div class="cs">
                   <span class="cs-x" aria-hidden="true">x</span><span class="cs-x" aria-hidden="true">x</span><span class="cs-x" aria-hidden="true">x</span><span class="cs-x" aria-hidden="true">x</span>
-                  <div class="cs-ink"><img src="assets/logo-dark.svg" width="671" height="157" alt="Logomarca horizontal com a área de respiro marcada nos quatro cantos"></div>
+                  <div class="cs-ink"><img src="assets/logo-dark.svg" width="671" height="157" alt="Horizontal logo with the clear space marked at the four corners"></div>
                 </div>
-                <p class="cs-note">O contorno tracejado em branco limita a logomarca, da primeira à última estrela e letra. Os quadrados dourados mostram a medida <span class="mono">x</span> de respiro. O ciano não aparece na marca: fica restrito a elementos de interface, como o foco do teclado.</p>
+                <p class="cs-note">The dashed white outline bounds the logo, from the first star and letter to the last. The gold squares show the clear-space measure <span class="mono">x</span>. Cyan does not appear in the brand: it is restricted to interface elements, such as keyboard focus.</p>
               </div>
               <dl class="lg-spec">
                 <div>
-                  <dt>Área de respiro</dt>
-                  <dd><span class="big">x = ½ A</span><p>A é a altura da constelação, da ponta da estrela mais alta à ponta da mais baixa. Mantenha essa margem livre de texto, bordas e outras imagens, nos quatro lados.</p></dd>
+                  <dt>Clear space</dt>
+                  <dd><span class="big">x = ½ A</span><p>A is the height of the constellation, from the tip of the highest star to the tip of the lowest. Keep this margin free of text, borders and other images, on all four sides.</p></dd>
                 </div>
                 <div>
-                  <dt>Largura mínima · horizontal</dt>
-                  <dd><span class="big">200 px</span><p>Abaixo disso as sete estrelas deixam de ser distinguíveis. Use o símbolo isolado ou o favicon.</p></dd>
+                  <dt>Minimum width · horizontal</dt>
+                  <dd><span class="big">200 px</span><p>Below this the seven stars are no longer distinguishable. Use the symbol alone or the favicon.</p></dd>
                 </div>
                 <div>
-                  <dt>Largura mínima · vertical</dt>
-                  <dd><span class="big">120 px</span><p>Mesmo critério para a disposição vertical.</p></dd>
+                  <dt>Minimum width · vertical</dt>
+                  <dd><span class="big">120 px</span><p>Same criterion for the vertical layout.</p></dd>
                 </div>
               </dl>
             </div>
-            <div class="lg-min" aria-label="Larguras mínimas em tamanho real">
+            <div class="lg-min" aria-label="Minimum widths at actual size">
               <figure>
-                <img src="assets/logo-dark.svg" width="200" height="47" alt="Logomarca horizontal em 200 px">
+                <img src="assets/logo-dark.svg" width="200" height="47" alt="Horizontal logo at 200 px">
                 <figcaption>200 px</figcaption>
               </figure>
               <figure>
-                <img src="assets/logo-vertical-dark.svg" width="120" height="86" alt="Logomarca vertical em 120 px">
+                <img src="assets/logo-vertical-dark.svg" width="120" height="86" alt="Vertical logo at 120 px">
                 <figcaption>120 px</figcaption>
               </figure>
             </div>
@@ -1106,62 +1106,62 @@
       </div>
     </section>
 
-    <!-- ============ SÍMBOLO (Req. 3) ============ -->
-    <section class="section" id="simbolo" aria-labelledby="h-simbolo">
+    <!-- ============ SYMBOL (Req. 3) ============ -->
+    <section class="section" id="symbol" aria-labelledby="h-symbol">
       <div class="wrap">
         <div class="section-head">
-          <h2 id="h-simbolo">Símbolo</h2>
-          <p>A marca isolada, sem texto, o favicon em 16, 32 e 48 px e o ícone de aplicativo com cantos arredondados sobre fundo escuro.</p>
+          <h2 id="h-symbol">Symbol</h2>
+          <p>The mark alone, without text, the favicon at 16, 32 and 48 px, and the app icon with rounded corners on a dark background.</p>
         </div>
-        <div class="section-body" data-slot="simbolo">
+        <div class="section-body" data-slot="symbol">
           <div class="lg-block">
-            <h3>Símbolo isolado</h3>
-            <p>A Constelação Fiel: sete estrelas nas posições reais das Plêiades, ligadas por linhas finas, com Alcyone em dourado mais claro. Sem texto. Use quando o nome já aparece por perto ou quando o espaço é pequeno.</p>
+            <h3>Symbol alone</h3>
+            <p>The Faithful Constellation: seven stars at the real positions of the Pleiades, joined by thin lines, with Alcyone in a lighter gold. No text. Use it when the name already appears nearby or when space is small.</p>
             <div class="sy-grid">
               <figure class="lg-stage lg-stage--dark sy-stage--sym" style="margin:0">
-                <img src="assets/symbol-dark.svg" width="200" height="180" alt="Símbolo Pleiades isolado, modo escuro">
-                <figcaption class="lg-cap">Símbolo · escuro</figcaption>
+                <img src="assets/symbol-dark.svg" width="200" height="180" alt="Pleiades symbol alone, dark mode">
+                <figcaption class="lg-cap">Symbol · dark</figcaption>
               </figure>
               <figure class="lg-stage lg-stage--light sy-stage--sym" style="margin:0">
-                <img src="assets/symbol-light.svg" width="200" height="180" alt="Símbolo Pleiades isolado, modo claro">
-                <figcaption class="lg-cap">Símbolo · claro</figcaption>
+                <img src="assets/symbol-light.svg" width="200" height="180" alt="Pleiades symbol alone, light mode">
+                <figcaption class="lg-cap">Symbol · light</figcaption>
               </figure>
             </div>
           </div>
 
           <div class="lg-block">
             <h3>Favicon</h3>
-            <p>Versão simplificada para abas do navegador: linhas mais grossas e estrelas maiores sobre um quadrado de cantos arredondados, para manter as sete estrelas distinguíveis em 16 px. Mostrado em tamanho real.</p>
+            <p>Simplified version for browser tabs: thicker lines and larger stars on a rounded square, to keep the seven stars distinguishable at 16 px. Shown at actual size.</p>
             <div class="sy-grid">
               <div class="fav-row fav-row--dark">
-                <p class="fav-title">Escuro</p>
-                <figure><img src="assets/favicon-dark.svg" width="16" height="16" alt="Favicon em 16 px, modo escuro"><figcaption>16 px</figcaption></figure>
-                <figure><img src="assets/favicon-dark.svg" width="32" height="32" alt="Favicon em 32 px, modo escuro"><figcaption>32 px</figcaption></figure>
-                <figure><img src="assets/favicon-dark.svg" width="48" height="48" alt="Favicon em 48 px, modo escuro"><figcaption>48 px</figcaption></figure>
+                <p class="fav-title">Dark</p>
+                <figure><img src="assets/favicon-dark.svg" width="16" height="16" alt="Favicon at 16 px, dark mode"><figcaption>16 px</figcaption></figure>
+                <figure><img src="assets/favicon-dark.svg" width="32" height="32" alt="Favicon at 32 px, dark mode"><figcaption>32 px</figcaption></figure>
+                <figure><img src="assets/favicon-dark.svg" width="48" height="48" alt="Favicon at 48 px, dark mode"><figcaption>48 px</figcaption></figure>
               </div>
               <div class="fav-row fav-row--light">
-                <p class="fav-title">Claro</p>
-                <figure><img src="assets/favicon-light.svg" width="16" height="16" alt="Favicon em 16 px, modo claro"><figcaption>16 px</figcaption></figure>
-                <figure><img src="assets/favicon-light.svg" width="32" height="32" alt="Favicon em 32 px, modo claro"><figcaption>32 px</figcaption></figure>
-                <figure><img src="assets/favicon-light.svg" width="48" height="48" alt="Favicon em 48 px, modo claro"><figcaption>48 px</figcaption></figure>
+                <p class="fav-title">Light</p>
+                <figure><img src="assets/favicon-light.svg" width="16" height="16" alt="Favicon at 16 px, light mode"><figcaption>16 px</figcaption></figure>
+                <figure><img src="assets/favicon-light.svg" width="32" height="32" alt="Favicon at 32 px, light mode"><figcaption>32 px</figcaption></figure>
+                <figure><img src="assets/favicon-light.svg" width="48" height="48" alt="Favicon at 48 px, light mode"><figcaption>48 px</figcaption></figure>
               </div>
             </div>
           </div>
 
           <div class="lg-block">
-            <h3>Ícone de aplicativo</h3>
-            <p>O símbolo sobre fundo escuro em gradiente sutil, com cantos arredondados, nos tamanhos de grade, lista e barra de tarefas.</p>
+            <h3>App icon</h3>
+            <p>The symbol on a dark background with a subtle gradient, with rounded corners, at grid, list and taskbar sizes.</p>
             <div class="app-row">
               <figure>
-                <div class="app-icon" style="--s:10rem"><img src="assets/symbol-dark.svg" width="200" height="180" alt="Ícone de aplicativo Pleiades, 160 px"></div>
+                <div class="app-icon" style="--s:10rem"><img src="assets/symbol-dark.svg" width="200" height="180" alt="Pleiades app icon, 160 px"></div>
                 <figcaption>160 px</figcaption>
               </figure>
               <figure>
-                <div class="app-icon" style="--s:6rem"><img src="assets/symbol-dark.svg" width="200" height="180" alt="Ícone de aplicativo Pleiades, 96 px"></div>
+                <div class="app-icon" style="--s:6rem"><img src="assets/symbol-dark.svg" width="200" height="180" alt="Pleiades app icon, 96 px"></div>
                 <figcaption>96 px</figcaption>
               </figure>
               <figure>
-                <div class="app-icon" style="--s:4rem"><img src="assets/symbol-dark.svg" width="200" height="180" alt="Ícone de aplicativo Pleiades, 64 px"></div>
+                <div class="app-icon" style="--s:4rem"><img src="assets/symbol-dark.svg" width="200" height="180" alt="Pleiades app icon, 64 px"></div>
                 <figcaption>64 px</figcaption>
               </figure>
             </div>
@@ -1170,352 +1170,352 @@
       </div>
     </section>
 
-    <!-- ============ PALETA (Req. 4) ============ -->
-    <section class="section" id="paleta" aria-labelledby="h-paleta">
+    <!-- ============ PALETTE (Req. 4) ============ -->
+    <section class="section" id="palette" aria-labelledby="h-palette">
       <div class="wrap">
         <div class="section-head">
-          <h2 id="h-paleta">Paleta</h2>
-          <p>Preto de fundo, dourado como cor de marca e branco-quente para texto. O ciano é só acento de interface (foco, links e dados) e nunca aparece no símbolo, na logomarca nem no favicon. Cada cor traz nome, função e código HEX copiável.</p>
+          <h2 id="h-palette">Palette</h2>
+          <p>Background black, gold as the brand color and warm white for text. Cyan is an interface accent only (focus, links and data) and never appears in the symbol, the logo or the favicon. Each color comes with a name, a role and a copyable HEX code.</p>
         </div>
-        <div class="section-body" data-slot="paleta">
-          <!-- Tabela de cores: tr[data-color] com data-name, data-function, data-hex, data-category, data-mode; botão button[data-copy-hex] -->
+        <div class="section-body" data-slot="palette">
+          <!-- Color table: tr[data-color] with data-name, data-function, data-hex, data-category, data-mode; button[data-copy-hex] -->
           <div class="pal-block">
-            <h3>Cores da paleta</h3>
-            <div class="table-scroll" role="region" aria-label="Tabela de cores da paleta" tabindex="0">
-              <table class="pal-table" id="tabela-cores">
-                <caption class="sr-only">Cores da paleta com nome, função, amostra, código HEX e botão de copiar</caption>
+            <h3>Palette colors</h3>
+            <div class="table-scroll" role="region" aria-label="Palette color table" tabindex="0">
+              <table class="pal-table" id="color-table">
+                <caption class="sr-only">Palette colors with name, role, swatch, HEX code and copy button</caption>
                 <thead>
-                  <tr><th scope="col">Nome</th><th scope="col">Função</th><th scope="col">Amostra</th><th scope="col">HEX</th><th scope="col">Modo</th><th scope="col">Copiar</th></tr>
+                  <tr><th scope="col">Name</th><th scope="col">Role</th><th scope="col">Swatch</th><th scope="col">HEX</th><th scope="col">Mode</th><th scope="col">Copy</th></tr>
                 </thead>
                 <tbody>
-              <tr data-color data-name="Preto de fundo" data-function="Fundo principal do modo escuro" data-hex="#0B0C0E" data-category="base" data-mode="dark">
-                <th scope="row">Preto de fundo<span class="tok mono">--color-black-bg</span></th>
-                <td>Fundo principal do modo escuro</td>
-                <td><span class="swatch" style="--sw:#0B0C0E" role="img" aria-label="Amostra de Preto de fundo"></span></td>
+              <tr data-color data-name="Background black" data-function="Main background in dark mode" data-hex="#0B0C0E" data-category="base" data-mode="dark">
+                <th scope="row">Background black<span class="tok mono">--color-black-bg</span></th>
+                <td>Main background in dark mode</td>
+                <td><span class="swatch" style="--sw:#0B0C0E" role="img" aria-label="Swatch of Background black"></span></td>
                 <td><code class="hex" data-hex-text>#0B0C0E</code></td>
-                <td>Escuro · Base</td>
-                <td><button type="button" class="copy-btn" data-copy-hex="#0B0C0E" aria-label="Copiar #0B0C0E (Preto de fundo)"><span class="copy-label" aria-hidden="true">Copiar</span></button></td>
+                <td>Dark · Base</td>
+                <td><button type="button" class="copy-btn" data-copy-hex="#0B0C0E" aria-label="Copy #0B0C0E (Background black)"><span class="copy-label" aria-hidden="true">Copy</span></button></td>
               </tr>
-              <tr data-color data-name="Dourado primário" data-function="Cor de marca, ações primárias e destaques" data-hex="#D4AF37" data-category="base" data-mode="dark">
-                <th scope="row">Dourado primário<span class="tok mono">--color-gold-primary</span></th>
-                <td>Cor de marca, ações primárias e destaques</td>
-                <td><span class="swatch" style="--sw:#D4AF37" role="img" aria-label="Amostra de Dourado primário"></span></td>
+              <tr data-color data-name="Primary gold" data-function="Brand color, primary actions and highlights" data-hex="#D4AF37" data-category="base" data-mode="dark">
+                <th scope="row">Primary gold<span class="tok mono">--color-gold-primary</span></th>
+                <td>Brand color, primary actions and highlights</td>
+                <td><span class="swatch" style="--sw:#D4AF37" role="img" aria-label="Swatch of Primary gold"></span></td>
                 <td><code class="hex" data-hex-text>#D4AF37</code></td>
-                <td>Escuro · Base</td>
-                <td><button type="button" class="copy-btn" data-copy-hex="#D4AF37" aria-label="Copiar #D4AF37 (Dourado primário)"><span class="copy-label" aria-hidden="true">Copiar</span></button></td>
+                <td>Dark · Base</td>
+                <td><button type="button" class="copy-btn" data-copy-hex="#D4AF37" aria-label="Copy #D4AF37 (Primary gold)"><span class="copy-label" aria-hidden="true">Copy</span></button></td>
               </tr>
-              <tr data-color data-name="Ciano de acento" data-function="Acento de interface: foco, links e dados (nunca na marca)" data-hex="#3FD0E0" data-category="base" data-mode="dark">
-                <th scope="row">Ciano de acento<span class="tok mono">--color-cyan-accent</span></th>
-                <td>Acento de interface: foco, links e dados (nunca na marca)</td>
-                <td><span class="swatch" style="--sw:#3FD0E0" role="img" aria-label="Amostra de Ciano de acento"></span></td>
+              <tr data-color data-name="Accent cyan" data-function="Interface accent: focus, links and data (never in the brand)" data-hex="#3FD0E0" data-category="base" data-mode="dark">
+                <th scope="row">Accent cyan<span class="tok mono">--color-cyan-accent</span></th>
+                <td>Interface accent: focus, links and data (never in the brand)</td>
+                <td><span class="swatch" style="--sw:#3FD0E0" role="img" aria-label="Swatch of Accent cyan"></span></td>
                 <td><code class="hex" data-hex-text>#3FD0E0</code></td>
-                <td>Escuro · Base</td>
-                <td><button type="button" class="copy-btn" data-copy-hex="#3FD0E0" aria-label="Copiar #3FD0E0 (Ciano de acento)"><span class="copy-label" aria-hidden="true">Copiar</span></button></td>
+                <td>Dark · Base</td>
+                <td><button type="button" class="copy-btn" data-copy-hex="#3FD0E0" aria-label="Copy #3FD0E0 (Accent cyan)"><span class="copy-label" aria-hidden="true">Copy</span></button></td>
               </tr>
-              <tr data-color data-name="Branco-quente" data-function="Texto corrente no modo escuro" data-hex="#F5F1E8" data-category="base" data-mode="dark">
-                <th scope="row">Branco-quente<span class="tok mono">--color-warm-white</span></th>
-                <td>Texto corrente no modo escuro</td>
-                <td><span class="swatch" style="--sw:#F5F1E8" role="img" aria-label="Amostra de Branco-quente"></span></td>
+              <tr data-color data-name="Warm white" data-function="Body text in dark mode" data-hex="#F5F1E8" data-category="base" data-mode="dark">
+                <th scope="row">Warm white<span class="tok mono">--color-warm-white</span></th>
+                <td>Body text in dark mode</td>
+                <td><span class="swatch" style="--sw:#F5F1E8" role="img" aria-label="Swatch of Warm white"></span></td>
                 <td><code class="hex" data-hex-text>#F5F1E8</code></td>
-                <td>Escuro · Base</td>
-                <td><button type="button" class="copy-btn" data-copy-hex="#F5F1E8" aria-label="Copiar #F5F1E8 (Branco-quente)"><span class="copy-label" aria-hidden="true">Copiar</span></button></td>
+                <td>Dark · Base</td>
+                <td><button type="button" class="copy-btn" data-copy-hex="#F5F1E8" aria-label="Copy #F5F1E8 (Warm white)"><span class="copy-label" aria-hidden="true">Copy</span></button></td>
               </tr>
-              <tr data-color data-name="Cinza neutro 1" data-function="Texto secundário e legendas" data-hex="#8A8D93" data-category="base" data-mode="dark">
-                <th scope="row">Cinza neutro 1<span class="tok mono">--color-gray-neutral-1</span></th>
-                <td>Texto secundário e legendas</td>
-                <td><span class="swatch" style="--sw:#8A8D93" role="img" aria-label="Amostra de Cinza neutro 1"></span></td>
+              <tr data-color data-name="Neutral gray 1" data-function="Secondary text and captions" data-hex="#8A8D93" data-category="base" data-mode="dark">
+                <th scope="row">Neutral gray 1<span class="tok mono">--color-gray-neutral-1</span></th>
+                <td>Secondary text and captions</td>
+                <td><span class="swatch" style="--sw:#8A8D93" role="img" aria-label="Swatch of Neutral gray 1"></span></td>
                 <td><code class="hex" data-hex-text>#8A8D93</code></td>
-                <td>Escuro · Base</td>
-                <td><button type="button" class="copy-btn" data-copy-hex="#8A8D93" aria-label="Copiar #8A8D93 (Cinza neutro 1)"><span class="copy-label" aria-hidden="true">Copiar</span></button></td>
+                <td>Dark · Base</td>
+                <td><button type="button" class="copy-btn" data-copy-hex="#8A8D93" aria-label="Copy #8A8D93 (Neutral gray 1)"><span class="copy-label" aria-hidden="true">Copy</span></button></td>
               </tr>
-              <tr data-color data-name="Cinza neutro 2" data-function="Bordas e divisores (nunca texto)" data-hex="#45484E" data-category="base" data-mode="dark">
-                <th scope="row">Cinza neutro 2<span class="tok mono">--color-gray-neutral-2</span></th>
-                <td>Bordas e divisores (nunca texto)</td>
-                <td><span class="swatch" style="--sw:#45484E" role="img" aria-label="Amostra de Cinza neutro 2"></span></td>
+              <tr data-color data-name="Neutral gray 2" data-function="Borders and dividers (never text)" data-hex="#45484E" data-category="base" data-mode="dark">
+                <th scope="row">Neutral gray 2<span class="tok mono">--color-gray-neutral-2</span></th>
+                <td>Borders and dividers (never text)</td>
+                <td><span class="swatch" style="--sw:#45484E" role="img" aria-label="Swatch of Neutral gray 2"></span></td>
                 <td><code class="hex" data-hex-text>#45484E</code></td>
-                <td>Escuro · Base</td>
-                <td><button type="button" class="copy-btn" data-copy-hex="#45484E" aria-label="Copiar #45484E (Cinza neutro 2)"><span class="copy-label" aria-hidden="true">Copiar</span></button></td>
+                <td>Dark · Base</td>
+                <td><button type="button" class="copy-btn" data-copy-hex="#45484E" aria-label="Copy #45484E (Neutral gray 2)"><span class="copy-label" aria-hidden="true">Copy</span></button></td>
               </tr>
-              <tr data-color data-name="Sucesso" data-function="Confirmação e estado concluído" data-hex="#3FAE6A" data-category="semantica" data-mode="dark">
-                <th scope="row">Sucesso<span class="tok mono">--color-success</span></th>
-                <td>Confirmação e estado concluído</td>
-                <td><span class="swatch" style="--sw:#3FAE6A" role="img" aria-label="Amostra de Sucesso"></span></td>
+              <tr data-color data-name="Success" data-function="Confirmation and completed state" data-hex="#3FAE6A" data-category="semantic" data-mode="dark">
+                <th scope="row">Success<span class="tok mono">--color-success</span></th>
+                <td>Confirmation and completed state</td>
+                <td><span class="swatch" style="--sw:#3FAE6A" role="img" aria-label="Swatch of Success"></span></td>
                 <td><code class="hex" data-hex-text>#3FAE6A</code></td>
-                <td>Escuro · Semântica</td>
-                <td><button type="button" class="copy-btn" data-copy-hex="#3FAE6A" aria-label="Copiar #3FAE6A (Sucesso)"><span class="copy-label" aria-hidden="true">Copiar</span></button></td>
+                <td>Dark · Semantic</td>
+                <td><button type="button" class="copy-btn" data-copy-hex="#3FAE6A" aria-label="Copy #3FAE6A (Success)"><span class="copy-label" aria-hidden="true">Copy</span></button></td>
               </tr>
-              <tr data-color data-name="Alerta" data-function="Atenção e ações que pedem cuidado" data-hex="#E0A83F" data-category="semantica" data-mode="dark">
-                <th scope="row">Alerta<span class="tok mono">--color-warning</span></th>
-                <td>Atenção e ações que pedem cuidado</td>
-                <td><span class="swatch" style="--sw:#E0A83F" role="img" aria-label="Amostra de Alerta"></span></td>
+              <tr data-color data-name="Warning" data-function="Attention and actions that call for care" data-hex="#E0A83F" data-category="semantic" data-mode="dark">
+                <th scope="row">Warning<span class="tok mono">--color-warning</span></th>
+                <td>Attention and actions that call for care</td>
+                <td><span class="swatch" style="--sw:#E0A83F" role="img" aria-label="Swatch of Warning"></span></td>
                 <td><code class="hex" data-hex-text>#E0A83F</code></td>
-                <td>Escuro · Semântica</td>
-                <td><button type="button" class="copy-btn" data-copy-hex="#E0A83F" aria-label="Copiar #E0A83F (Alerta)"><span class="copy-label" aria-hidden="true">Copiar</span></button></td>
+                <td>Dark · Semantic</td>
+                <td><button type="button" class="copy-btn" data-copy-hex="#E0A83F" aria-label="Copy #E0A83F (Warning)"><span class="copy-label" aria-hidden="true">Copy</span></button></td>
               </tr>
-              <tr data-color data-name="Erro" data-function="Ícone, borda e preenchimento de erro" data-hex="#D1453B" data-category="semantica" data-mode="dark">
-                <th scope="row">Erro<span class="tok mono">--color-error</span></th>
-                <td>Ícone, borda e preenchimento de erro</td>
-                <td><span class="swatch" style="--sw:#D1453B" role="img" aria-label="Amostra de Erro"></span></td>
+              <tr data-color data-name="Error" data-function="Error icon, border and fill" data-hex="#D1453B" data-category="semantic" data-mode="dark">
+                <th scope="row">Error<span class="tok mono">--color-error</span></th>
+                <td>Error icon, border and fill</td>
+                <td><span class="swatch" style="--sw:#D1453B" role="img" aria-label="Swatch of Error"></span></td>
                 <td><code class="hex" data-hex-text>#D1453B</code></td>
-                <td>Escuro · Semântica</td>
-                <td><button type="button" class="copy-btn" data-copy-hex="#D1453B" aria-label="Copiar #D1453B (Erro)"><span class="copy-label" aria-hidden="true">Copiar</span></button></td>
+                <td>Dark · Semantic</td>
+                <td><button type="button" class="copy-btn" data-copy-hex="#D1453B" aria-label="Copy #D1453B (Error)"><span class="copy-label" aria-hidden="true">Copy</span></button></td>
               </tr>
-              <tr data-color data-name="Erro (texto)" data-function="Mensagem de erro como texto sobre fundo escuro" data-hex="#E5584D" data-category="semantica" data-mode="dark">
-                <th scope="row">Erro (texto)<span class="tok mono">--color-error-text</span></th>
-                <td>Mensagem de erro como texto sobre fundo escuro</td>
-                <td><span class="swatch" style="--sw:#E5584D" role="img" aria-label="Amostra de Erro (texto)"></span></td>
+              <tr data-color data-name="Error (text)" data-function="Error message as text on a dark background" data-hex="#E5584D" data-category="semantic" data-mode="dark">
+                <th scope="row">Error (text)<span class="tok mono">--color-error-text</span></th>
+                <td>Error message as text on a dark background</td>
+                <td><span class="swatch" style="--sw:#E5584D" role="img" aria-label="Swatch of Error (text)"></span></td>
                 <td><code class="hex" data-hex-text>#E5584D</code></td>
-                <td>Escuro · Semântica</td>
-                <td><button type="button" class="copy-btn" data-copy-hex="#E5584D" aria-label="Copiar #E5584D (Erro (texto))"><span class="copy-label" aria-hidden="true">Copiar</span></button></td>
+                <td>Dark · Semantic</td>
+                <td><button type="button" class="copy-btn" data-copy-hex="#E5584D" aria-label="Copy #E5584D (Error (text))"><span class="copy-label" aria-hidden="true">Copy</span></button></td>
               </tr>
-              <tr data-color data-name="Informação" data-function="Avisos informativos e links neutros" data-hex="#3F8FD0" data-category="semantica" data-mode="dark">
-                <th scope="row">Informação<span class="tok mono">--color-info</span></th>
-                <td>Avisos informativos e links neutros</td>
-                <td><span class="swatch" style="--sw:#3F8FD0" role="img" aria-label="Amostra de Informação"></span></td>
+              <tr data-color data-name="Info" data-function="Informational notices and neutral links" data-hex="#3F8FD0" data-category="semantic" data-mode="dark">
+                <th scope="row">Info<span class="tok mono">--color-info</span></th>
+                <td>Informational notices and neutral links</td>
+                <td><span class="swatch" style="--sw:#3F8FD0" role="img" aria-label="Swatch of Info"></span></td>
                 <td><code class="hex" data-hex-text>#3F8FD0</code></td>
-                <td>Escuro · Semântica</td>
-                <td><button type="button" class="copy-btn" data-copy-hex="#3F8FD0" aria-label="Copiar #3F8FD0 (Informação)"><span class="copy-label" aria-hidden="true">Copiar</span></button></td>
+                <td>Dark · Semantic</td>
+                <td><button type="button" class="copy-btn" data-copy-hex="#3F8FD0" aria-label="Copy #3F8FD0 (Info)"><span class="copy-label" aria-hidden="true">Copy</span></button></td>
               </tr>
-              <tr data-color data-name="Fundo claro" data-function="Fundo principal do modo claro" data-hex="#F7F5F0" data-category="base" data-mode="light">
-                <th scope="row">Fundo claro<span class="tok mono">--color-light-bg</span></th>
-                <td>Fundo principal do modo claro</td>
-                <td><span class="swatch" style="--sw:#F7F5F0" role="img" aria-label="Amostra de Fundo claro"></span></td>
+              <tr data-color data-name="Light background" data-function="Main background in light mode" data-hex="#F7F5F0" data-category="base" data-mode="light">
+                <th scope="row">Light background<span class="tok mono">--color-light-bg</span></th>
+                <td>Main background in light mode</td>
+                <td><span class="swatch" style="--sw:#F7F5F0" role="img" aria-label="Swatch of Light background"></span></td>
                 <td><code class="hex" data-hex-text>#F7F5F0</code></td>
-                <td>Claro · Base</td>
-                <td><button type="button" class="copy-btn" data-copy-hex="#F7F5F0" aria-label="Copiar #F7F5F0 (Fundo claro)"><span class="copy-label" aria-hidden="true">Copiar</span></button></td>
+                <td>Light · Base</td>
+                <td><button type="button" class="copy-btn" data-copy-hex="#F7F5F0" aria-label="Copy #F7F5F0 (Light background)"><span class="copy-label" aria-hidden="true">Copy</span></button></td>
               </tr>
-              <tr data-color data-name="Tinta sobre claro" data-function="Texto corrente no modo claro" data-hex="#1A1B1E" data-category="base" data-mode="light">
-                <th scope="row">Tinta sobre claro<span class="tok mono">--color-ink-on-light</span></th>
-                <td>Texto corrente no modo claro</td>
-                <td><span class="swatch" style="--sw:#1A1B1E" role="img" aria-label="Amostra de Tinta sobre claro"></span></td>
+              <tr data-color data-name="Ink on light" data-function="Body text in light mode" data-hex="#1A1B1E" data-category="base" data-mode="light">
+                <th scope="row">Ink on light<span class="tok mono">--color-ink-on-light</span></th>
+                <td>Body text in light mode</td>
+                <td><span class="swatch" style="--sw:#1A1B1E" role="img" aria-label="Swatch of Ink on light"></span></td>
                 <td><code class="hex" data-hex-text>#1A1B1E</code></td>
-                <td>Claro · Base</td>
-                <td><button type="button" class="copy-btn" data-copy-hex="#1A1B1E" aria-label="Copiar #1A1B1E (Tinta sobre claro)"><span class="copy-label" aria-hidden="true">Copiar</span></button></td>
+                <td>Light · Base</td>
+                <td><button type="button" class="copy-btn" data-copy-hex="#1A1B1E" aria-label="Copy #1A1B1E (Ink on light)"><span class="copy-label" aria-hidden="true">Copy</span></button></td>
               </tr>
-              <tr data-color data-name="Cinza sobre claro" data-function="Texto secundário no modo claro" data-hex="#5B5E64" data-category="base" data-mode="light">
-                <th scope="row">Cinza sobre claro<span class="tok mono">--color-gray-on-light</span></th>
-                <td>Texto secundário no modo claro</td>
-                <td><span class="swatch" style="--sw:#5B5E64" role="img" aria-label="Amostra de Cinza sobre claro"></span></td>
+              <tr data-color data-name="Gray on light" data-function="Secondary text in light mode" data-hex="#5B5E64" data-category="base" data-mode="light">
+                <th scope="row">Gray on light<span class="tok mono">--color-gray-on-light</span></th>
+                <td>Secondary text in light mode</td>
+                <td><span class="swatch" style="--sw:#5B5E64" role="img" aria-label="Swatch of Gray on light"></span></td>
                 <td><code class="hex" data-hex-text>#5B5E64</code></td>
-                <td>Claro · Base</td>
-                <td><button type="button" class="copy-btn" data-copy-hex="#5B5E64" aria-label="Copiar #5B5E64 (Cinza sobre claro)"><span class="copy-label" aria-hidden="true">Copiar</span></button></td>
+                <td>Light · Base</td>
+                <td><button type="button" class="copy-btn" data-copy-hex="#5B5E64" aria-label="Copy #5B5E64 (Gray on light)"><span class="copy-label" aria-hidden="true">Copy</span></button></td>
               </tr>
-              <tr data-color data-name="Dourado sobre claro" data-function="Variante do dourado com contraste no modo claro" data-hex="#856A1A" data-category="base" data-mode="light">
-                <th scope="row">Dourado sobre claro<span class="tok mono">--color-gold-on-light</span></th>
-                <td>Variante do dourado com contraste no modo claro</td>
-                <td><span class="swatch" style="--sw:#856A1A" role="img" aria-label="Amostra de Dourado sobre claro"></span></td>
+              <tr data-color data-name="Gold on light" data-function="Gold variant with contrast in light mode" data-hex="#856A1A" data-category="base" data-mode="light">
+                <th scope="row">Gold on light<span class="tok mono">--color-gold-on-light</span></th>
+                <td>Gold variant with contrast in light mode</td>
+                <td><span class="swatch" style="--sw:#856A1A" role="img" aria-label="Swatch of Gold on light"></span></td>
                 <td><code class="hex" data-hex-text>#856A1A</code></td>
-                <td>Claro · Base</td>
-                <td><button type="button" class="copy-btn" data-copy-hex="#856A1A" aria-label="Copiar #856A1A (Dourado sobre claro)"><span class="copy-label" aria-hidden="true">Copiar</span></button></td>
+                <td>Light · Base</td>
+                <td><button type="button" class="copy-btn" data-copy-hex="#856A1A" aria-label="Copy #856A1A (Gold on light)"><span class="copy-label" aria-hidden="true">Copy</span></button></td>
               </tr>
-              <tr data-color data-name="Ciano sobre claro" data-function="Acento de interface no modo claro (nunca na marca)" data-hex="#0E7480" data-category="base" data-mode="light">
-                <th scope="row">Ciano sobre claro<span class="tok mono">--color-cyan-on-light</span></th>
-                <td>Acento de interface no modo claro (nunca na marca)</td>
-                <td><span class="swatch" style="--sw:#0E7480" role="img" aria-label="Amostra de Ciano sobre claro"></span></td>
+              <tr data-color data-name="Cyan on light" data-function="Interface accent in light mode (never in the brand)" data-hex="#0E7480" data-category="base" data-mode="light">
+                <th scope="row">Cyan on light<span class="tok mono">--color-cyan-on-light</span></th>
+                <td>Interface accent in light mode (never in the brand)</td>
+                <td><span class="swatch" style="--sw:#0E7480" role="img" aria-label="Swatch of Cyan on light"></span></td>
                 <td><code class="hex" data-hex-text>#0E7480</code></td>
-                <td>Claro · Base</td>
-                <td><button type="button" class="copy-btn" data-copy-hex="#0E7480" aria-label="Copiar #0E7480 (Ciano sobre claro)"><span class="copy-label" aria-hidden="true">Copiar</span></button></td>
+                <td>Light · Base</td>
+                <td><button type="button" class="copy-btn" data-copy-hex="#0E7480" aria-label="Copy #0E7480 (Cyan on light)"><span class="copy-label" aria-hidden="true">Copy</span></button></td>
               </tr>
                 </tbody>
               </table>
             </div>
             <p class="copy-status" id="copy-status" role="status" aria-live="polite"></p>
-            <p class="copy-fallback" id="copy-fallback" hidden>Não foi possível copiar automaticamente. Código selecionado: <code id="copy-fallback-hex" tabindex="-1"></code>. Use Ctrl+C.</p>
+            <p class="copy-fallback" id="copy-fallback" hidden>Could not copy automatically. Selected code: <code id="copy-fallback-hex" tabindex="-1"></code>. Press Ctrl+C.</p>
           </div>
 
-          <!-- Gradiente sutil: [data-gradient] com data-start e data-end -->
+          <!-- Subtle gradient: [data-gradient] with data-start and data-end -->
           <div class="pal-block">
-            <h3>Gradiente estelar</h3>
-            <p>Gradiente sutil do preto de fundo para um dourado queimado. Serve de fundo de abertura e de blocos de destaque, nunca de texto.</p>
-            <div class="gradient" data-gradient data-start="#0B0C0E" data-end="#2A2410" role="img" aria-label="Gradiente estelar de #0B0C0E para #2A2410"></div>
+            <h3>Stellar gradient</h3>
+            <p>Subtle gradient from the background black to a burnt gold. Used as the hero background and for highlight blocks, never for text.</p>
+            <div class="gradient" data-gradient data-start="#0B0C0E" data-end="#2A2410" role="img" aria-label="Stellar gradient from #0B0C0E to #2A2410"></div>
             <div class="grad-stops">
-              <div class="grad-stop" data-gradient-stop="start"><span class="swatch" style="--sw:#0B0C0E" aria-hidden="true"></span><span>Início <code class="hex">#0B0C0E</code></span><button type="button" class="copy-btn" data-copy-hex="#0B0C0E" aria-label="Copiar #0B0C0E (início do gradiente)"><span class="copy-label" aria-hidden="true">Copiar</span></button></div>
-              <div class="grad-stop" data-gradient-stop="end"><span class="swatch" style="--sw:#2A2410" aria-hidden="true"></span><span>Fim <code class="hex">#2A2410</code></span><button type="button" class="copy-btn" data-copy-hex="#2A2410" aria-label="Copiar #2A2410 (fim do gradiente)"><span class="copy-label" aria-hidden="true">Copiar</span></button></div>
+              <div class="grad-stop" data-gradient-stop="start"><span class="swatch" style="--sw:#0B0C0E" aria-hidden="true"></span><span>Start <code class="hex">#0B0C0E</code></span><button type="button" class="copy-btn" data-copy-hex="#0B0C0E" aria-label="Copy #0B0C0E (gradient start)"><span class="copy-label" aria-hidden="true">Copy</span></button></div>
+              <div class="grad-stop" data-gradient-stop="end"><span class="swatch" style="--sw:#2A2410" aria-hidden="true"></span><span>End <code class="hex">#2A2410</code></span><button type="button" class="copy-btn" data-copy-hex="#2A2410" aria-label="Copy #2A2410 (gradient end)"><span class="copy-label" aria-hidden="true">Copy</span></button></div>
             </div>
           </div>
 
           <div class="pal-block">
-            <h3>Cores semânticas</h3>
-            <p>Sucesso, alerta, erro e informação. O erro <code class="hex">#D1453B</code> serve só a ícone, borda e preenchimento; como texto, use <code class="hex">#E5584D</code>.</p>
+            <h3>Semantic colors</h3>
+            <p>Success, warning, error and info. The error <code class="hex">#D1453B</code> is for icons, borders and fills only; as text, use <code class="hex">#E5584D</code>.</p>
             <ul class="sem-list">
             <li class="sem-card" data-semantic data-hex="#3FAE6A" style="--sw:#3FAE6A">
               <span class="sem-dot" aria-hidden="true"></span>
-              <span class="sem-name">Sucesso</span>
+              <span class="sem-name">Success</span>
               <code class="hex">#3FAE6A</code>
-              <button type="button" class="copy-btn" data-copy-hex="#3FAE6A" aria-label="Copiar #3FAE6A (Sucesso)"><span class="copy-label" aria-hidden="true">Copiar</span></button>
+              <button type="button" class="copy-btn" data-copy-hex="#3FAE6A" aria-label="Copy #3FAE6A (Success)"><span class="copy-label" aria-hidden="true">Copy</span></button>
             </li>
             <li class="sem-card" data-semantic data-hex="#E0A83F" style="--sw:#E0A83F">
               <span class="sem-dot" aria-hidden="true"></span>
-              <span class="sem-name">Alerta</span>
+              <span class="sem-name">Warning</span>
               <code class="hex">#E0A83F</code>
-              <button type="button" class="copy-btn" data-copy-hex="#E0A83F" aria-label="Copiar #E0A83F (Alerta)"><span class="copy-label" aria-hidden="true">Copiar</span></button>
+              <button type="button" class="copy-btn" data-copy-hex="#E0A83F" aria-label="Copy #E0A83F (Warning)"><span class="copy-label" aria-hidden="true">Copy</span></button>
             </li>
             <li class="sem-card" data-semantic data-hex="#D1453B" style="--sw:#D1453B">
               <span class="sem-dot" aria-hidden="true"></span>
-              <span class="sem-name">Erro</span>
+              <span class="sem-name">Error</span>
               <code class="hex">#D1453B</code>
-              <button type="button" class="copy-btn" data-copy-hex="#D1453B" aria-label="Copiar #D1453B (Erro)"><span class="copy-label" aria-hidden="true">Copiar</span></button>
+              <button type="button" class="copy-btn" data-copy-hex="#D1453B" aria-label="Copy #D1453B (Error)"><span class="copy-label" aria-hidden="true">Copy</span></button>
             </li>
             <li class="sem-card" data-semantic data-hex="#E5584D" style="--sw:#E5584D">
               <span class="sem-dot" aria-hidden="true"></span>
-              <span class="sem-name">Erro (texto)</span>
+              <span class="sem-name">Error (text)</span>
               <code class="hex">#E5584D</code>
-              <button type="button" class="copy-btn" data-copy-hex="#E5584D" aria-label="Copiar #E5584D (Erro (texto))"><span class="copy-label" aria-hidden="true">Copiar</span></button>
+              <button type="button" class="copy-btn" data-copy-hex="#E5584D" aria-label="Copy #E5584D (Error (text))"><span class="copy-label" aria-hidden="true">Copy</span></button>
             </li>
             <li class="sem-card" data-semantic data-hex="#3F8FD0" style="--sw:#3F8FD0">
               <span class="sem-dot" aria-hidden="true"></span>
-              <span class="sem-name">Informação</span>
+              <span class="sem-name">Info</span>
               <code class="hex">#3F8FD0</code>
-              <button type="button" class="copy-btn" data-copy-hex="#3F8FD0" aria-label="Copiar #3F8FD0 (Informação)"><span class="copy-label" aria-hidden="true">Copiar</span></button>
+              <button type="button" class="copy-btn" data-copy-hex="#3F8FD0" aria-label="Copy #3F8FD0 (Info)"><span class="copy-label" aria-hidden="true">Copy</span></button>
             </li>
             </ul>
           </div>
 
           <div class="pal-block">
-            <h3>Pares de texto e fundo</h3>
-            <p>Razão de contraste calculada pela fórmula WCAG 2.1. Todo texto corrente tem no mínimo 4,5:1, no modo escuro e no modo claro.</p>
-            <h4>Modo escuro</h4>
-            <div class="table-scroll" role="region" aria-label="Pares de contraste do modo escuro" tabindex="0">
-              <table class="pal-table pair-table" id="contraste-escuro">
-                <caption class="sr-only">Pares de texto e fundo no modo escuro com razão de contraste</caption>
-                <thead><tr><th scope="col">Amostra</th><th scope="col">Texto</th><th scope="col">Fundo</th><th scope="col">Contraste</th><th scope="col">Uso</th><th scope="col">Resultado</th></tr></thead>
+            <h3>Text and background pairs</h3>
+            <p>Contrast ratio computed with the WCAG 2.1 formula. All body text has at least 4.5:1, in dark mode and in light mode.</p>
+            <h4>Dark mode</h4>
+            <div class="table-scroll" role="region" aria-label="Dark mode contrast pairs" tabindex="0">
+              <table class="pal-table pair-table" id="contrast-dark">
+                <caption class="sr-only">Text and background pairs in dark mode with contrast ratio</caption>
+                <thead><tr><th scope="col">Swatch</th><th scope="col">Text</th><th scope="col">Background</th><th scope="col">Contrast</th><th scope="col">Use</th><th scope="col">Result</th></tr></thead>
                 <tbody>
-              <tr data-contrast-pair data-text="#F5F1E8" data-bg="#0B0C0E" data-role="texto-corrente" data-mode="dark" data-ratio="17.36">
+              <tr data-contrast-pair data-text="#F5F1E8" data-bg="#0B0C0E" data-role="body-text" data-mode="dark" data-ratio="17.36">
                 <td><span class="pair-sample" style="--fg:#F5F1E8;--bg:#0B0C0E">Aa</span></td>
-                <td>Branco-quente <code class="hex">#F5F1E8</code></td>
-                <td>Preto de fundo <code class="hex">#0B0C0E</code></td>
-                <td class="num"><strong>17,36:1</strong></td>
-                <td>Texto corrente (mín. 4,5:1)</td>
-                <td><span class="verdict ok">Passa</span></td>
+                <td>Warm white <code class="hex">#F5F1E8</code></td>
+                <td>Background black <code class="hex">#0B0C0E</code></td>
+                <td class="num"><strong>17.36:1</strong></td>
+                <td>Body text (min. 4.5:1)</td>
+                <td><span class="verdict ok">Pass</span></td>
               </tr>
-              <tr data-contrast-pair data-text="#F5F1E8" data-bg="#2A2410" data-role="texto-corrente" data-mode="dark" data-ratio="13.72">
+              <tr data-contrast-pair data-text="#F5F1E8" data-bg="#2A2410" data-role="body-text" data-mode="dark" data-ratio="13.72">
                 <td><span class="pair-sample" style="--fg:#F5F1E8;--bg:#2A2410">Aa</span></td>
-                <td>Branco-quente <code class="hex">#F5F1E8</code></td>
-                <td>Fim do gradiente <code class="hex">#2A2410</code></td>
-                <td class="num"><strong>13,72:1</strong></td>
-                <td>Texto corrente (mín. 4,5:1)</td>
-                <td><span class="verdict ok">Passa</span></td>
+                <td>Warm white <code class="hex">#F5F1E8</code></td>
+                <td>Gradient end <code class="hex">#2A2410</code></td>
+                <td class="num"><strong>13.72:1</strong></td>
+                <td>Body text (min. 4.5:1)</td>
+                <td><span class="verdict ok">Pass</span></td>
               </tr>
-              <tr data-contrast-pair data-text="#D4AF37" data-bg="#0B0C0E" data-role="texto-corrente" data-mode="dark" data-ratio="9.31">
+              <tr data-contrast-pair data-text="#D4AF37" data-bg="#0B0C0E" data-role="body-text" data-mode="dark" data-ratio="9.31">
                 <td><span class="pair-sample" style="--fg:#D4AF37;--bg:#0B0C0E">Aa</span></td>
-                <td>Dourado primário <code class="hex">#D4AF37</code></td>
-                <td>Preto de fundo <code class="hex">#0B0C0E</code></td>
-                <td class="num"><strong>9,31:1</strong></td>
-                <td>Texto corrente (mín. 4,5:1)</td>
-                <td><span class="verdict ok">Passa</span></td>
+                <td>Primary gold <code class="hex">#D4AF37</code></td>
+                <td>Background black <code class="hex">#0B0C0E</code></td>
+                <td class="num"><strong>9.31:1</strong></td>
+                <td>Body text (min. 4.5:1)</td>
+                <td><span class="verdict ok">Pass</span></td>
               </tr>
-              <tr data-contrast-pair data-text="#3FD0E0" data-bg="#0B0C0E" data-role="texto-corrente" data-mode="dark" data-ratio="10.54">
+              <tr data-contrast-pair data-text="#3FD0E0" data-bg="#0B0C0E" data-role="body-text" data-mode="dark" data-ratio="10.54">
                 <td><span class="pair-sample" style="--fg:#3FD0E0;--bg:#0B0C0E">Aa</span></td>
-                <td>Ciano de acento <code class="hex">#3FD0E0</code></td>
-                <td>Preto de fundo <code class="hex">#0B0C0E</code></td>
-                <td class="num"><strong>10,54:1</strong></td>
-                <td>Texto corrente (mín. 4,5:1)</td>
-                <td><span class="verdict ok">Passa</span></td>
+                <td>Accent cyan <code class="hex">#3FD0E0</code></td>
+                <td>Background black <code class="hex">#0B0C0E</code></td>
+                <td class="num"><strong>10.54:1</strong></td>
+                <td>Body text (min. 4.5:1)</td>
+                <td><span class="verdict ok">Pass</span></td>
               </tr>
-              <tr data-contrast-pair data-text="#8A8D93" data-bg="#0B0C0E" data-role="texto-corrente" data-mode="dark" data-ratio="5.88">
+              <tr data-contrast-pair data-text="#8A8D93" data-bg="#0B0C0E" data-role="body-text" data-mode="dark" data-ratio="5.88">
                 <td><span class="pair-sample" style="--fg:#8A8D93;--bg:#0B0C0E">Aa</span></td>
-                <td>Cinza neutro 1 <code class="hex">#8A8D93</code></td>
-                <td>Preto de fundo <code class="hex">#0B0C0E</code></td>
-                <td class="num"><strong>5,88:1</strong></td>
-                <td>Texto corrente (mín. 4,5:1)</td>
-                <td><span class="verdict ok">Passa</span></td>
+                <td>Neutral gray 1 <code class="hex">#8A8D93</code></td>
+                <td>Background black <code class="hex">#0B0C0E</code></td>
+                <td class="num"><strong>5.88:1</strong></td>
+                <td>Body text (min. 4.5:1)</td>
+                <td><span class="verdict ok">Pass</span></td>
               </tr>
-              <tr data-contrast-pair data-text="#3FAE6A" data-bg="#0B0C0E" data-role="texto-corrente" data-mode="dark" data-ratio="6.96">
+              <tr data-contrast-pair data-text="#3FAE6A" data-bg="#0B0C0E" data-role="body-text" data-mode="dark" data-ratio="6.96">
                 <td><span class="pair-sample" style="--fg:#3FAE6A;--bg:#0B0C0E">Aa</span></td>
-                <td>Sucesso <code class="hex">#3FAE6A</code></td>
-                <td>Preto de fundo <code class="hex">#0B0C0E</code></td>
-                <td class="num"><strong>6,96:1</strong></td>
-                <td>Texto corrente (mín. 4,5:1)</td>
-                <td><span class="verdict ok">Passa</span></td>
+                <td>Success <code class="hex">#3FAE6A</code></td>
+                <td>Background black <code class="hex">#0B0C0E</code></td>
+                <td class="num"><strong>6.96:1</strong></td>
+                <td>Body text (min. 4.5:1)</td>
+                <td><span class="verdict ok">Pass</span></td>
               </tr>
-              <tr data-contrast-pair data-text="#E0A83F" data-bg="#0B0C0E" data-role="texto-corrente" data-mode="dark" data-ratio="9.17">
+              <tr data-contrast-pair data-text="#E0A83F" data-bg="#0B0C0E" data-role="body-text" data-mode="dark" data-ratio="9.17">
                 <td><span class="pair-sample" style="--fg:#E0A83F;--bg:#0B0C0E">Aa</span></td>
-                <td>Alerta <code class="hex">#E0A83F</code></td>
-                <td>Preto de fundo <code class="hex">#0B0C0E</code></td>
-                <td class="num"><strong>9,17:1</strong></td>
-                <td>Texto corrente (mín. 4,5:1)</td>
-                <td><span class="verdict ok">Passa</span></td>
+                <td>Warning <code class="hex">#E0A83F</code></td>
+                <td>Background black <code class="hex">#0B0C0E</code></td>
+                <td class="num"><strong>9.17:1</strong></td>
+                <td>Body text (min. 4.5:1)</td>
+                <td><span class="verdict ok">Pass</span></td>
               </tr>
-              <tr data-contrast-pair data-text="#3F8FD0" data-bg="#0B0C0E" data-role="texto-corrente" data-mode="dark" data-ratio="5.64">
+              <tr data-contrast-pair data-text="#3F8FD0" data-bg="#0B0C0E" data-role="body-text" data-mode="dark" data-ratio="5.64">
                 <td><span class="pair-sample" style="--fg:#3F8FD0;--bg:#0B0C0E">Aa</span></td>
-                <td>Informação <code class="hex">#3F8FD0</code></td>
-                <td>Preto de fundo <code class="hex">#0B0C0E</code></td>
-                <td class="num"><strong>5,64:1</strong></td>
-                <td>Texto corrente (mín. 4,5:1)</td>
-                <td><span class="verdict ok">Passa</span></td>
+                <td>Info <code class="hex">#3F8FD0</code></td>
+                <td>Background black <code class="hex">#0B0C0E</code></td>
+                <td class="num"><strong>5.64:1</strong></td>
+                <td>Body text (min. 4.5:1)</td>
+                <td><span class="verdict ok">Pass</span></td>
               </tr>
-              <tr data-contrast-pair data-text="#E5584D" data-bg="#0B0C0E" data-role="texto-corrente" data-mode="dark" data-ratio="5.44">
+              <tr data-contrast-pair data-text="#E5584D" data-bg="#0B0C0E" data-role="body-text" data-mode="dark" data-ratio="5.44">
                 <td><span class="pair-sample" style="--fg:#E5584D;--bg:#0B0C0E">Aa</span></td>
-                <td>Erro (texto) <code class="hex">#E5584D</code></td>
-                <td>Preto de fundo <code class="hex">#0B0C0E</code></td>
-                <td class="num"><strong>5,44:1</strong></td>
-                <td>Texto corrente (mín. 4,5:1)</td>
-                <td><span class="verdict ok">Passa</span></td>
+                <td>Error (text) <code class="hex">#E5584D</code></td>
+                <td>Background black <code class="hex">#0B0C0E</code></td>
+                <td class="num"><strong>5.44:1</strong></td>
+                <td>Body text (min. 4.5:1)</td>
+                <td><span class="verdict ok">Pass</span></td>
               </tr>
-              <tr data-contrast-pair data-text="#0B0C0E" data-bg="#D4AF37" data-role="texto-corrente" data-mode="dark" data-ratio="9.31">
+              <tr data-contrast-pair data-text="#0B0C0E" data-bg="#D4AF37" data-role="body-text" data-mode="dark" data-ratio="9.31">
                 <td><span class="pair-sample" style="--fg:#0B0C0E;--bg:#D4AF37">Aa</span></td>
-                <td>Preto de fundo <code class="hex">#0B0C0E</code></td>
-                <td>Dourado primário <code class="hex">#D4AF37</code></td>
-                <td class="num"><strong>9,31:1</strong></td>
-                <td>Texto corrente (mín. 4,5:1)</td>
-                <td><span class="verdict ok">Passa</span></td>
+                <td>Background black <code class="hex">#0B0C0E</code></td>
+                <td>Primary gold <code class="hex">#D4AF37</code></td>
+                <td class="num"><strong>9.31:1</strong></td>
+                <td>Body text (min. 4.5:1)</td>
+                <td><span class="verdict ok">Pass</span></td>
               </tr>
-              <tr data-contrast-pair data-text="#D1453B" data-bg="#0B0C0E" data-role="decorativo" data-mode="dark" data-ratio="4.31">
+              <tr data-contrast-pair data-text="#D1453B" data-bg="#0B0C0E" data-role="decorative" data-mode="dark" data-ratio="4.31">
                 <td><span class="pair-sample" style="--fg:#D1453B;--bg:#0B0C0E">Aa</span></td>
-                <td>Erro (ícone e borda) <code class="hex">#D1453B</code></td>
-                <td>Preto de fundo <code class="hex">#0B0C0E</code></td>
-                <td class="num"><strong>4,31:1</strong></td>
-                <td>Só ícone, borda ou decoração</td>
-                <td><span class="verdict na">Não é texto</span></td>
+                <td>Error (icon and border) <code class="hex">#D1453B</code></td>
+                <td>Background black <code class="hex">#0B0C0E</code></td>
+                <td class="num"><strong>4.31:1</strong></td>
+                <td>Icon, border or decoration only</td>
+                <td><span class="verdict na">Not text</span></td>
               </tr>
-              <tr data-contrast-pair data-text="#45484E" data-bg="#0B0C0E" data-role="decorativo" data-mode="dark" data-ratio="2.13">
+              <tr data-contrast-pair data-text="#45484E" data-bg="#0B0C0E" data-role="decorative" data-mode="dark" data-ratio="2.13">
                 <td><span class="pair-sample" style="--fg:#45484E;--bg:#0B0C0E">Aa</span></td>
-                <td>Cinza neutro 2 (borda) <code class="hex">#45484E</code></td>
-                <td>Preto de fundo <code class="hex">#0B0C0E</code></td>
-                <td class="num"><strong>2,13:1</strong></td>
-                <td>Só ícone, borda ou decoração</td>
-                <td><span class="verdict na">Não é texto</span></td>
+                <td>Neutral gray 2 (border) <code class="hex">#45484E</code></td>
+                <td>Background black <code class="hex">#0B0C0E</code></td>
+                <td class="num"><strong>2.13:1</strong></td>
+                <td>Icon, border or decoration only</td>
+                <td><span class="verdict na">Not text</span></td>
               </tr>
                 </tbody>
               </table>
             </div>
-            <h4>Modo claro</h4>
-            <div class="table-scroll" role="region" aria-label="Pares de contraste do modo claro" tabindex="0">
-              <table class="pal-table pair-table" id="contraste-claro">
-                <caption class="sr-only">Pares de texto e fundo no modo claro com razão de contraste</caption>
-                <thead><tr><th scope="col">Amostra</th><th scope="col">Texto</th><th scope="col">Fundo</th><th scope="col">Contraste</th><th scope="col">Uso</th><th scope="col">Resultado</th></tr></thead>
+            <h4>Light mode</h4>
+            <div class="table-scroll" role="region" aria-label="Light mode contrast pairs" tabindex="0">
+              <table class="pal-table pair-table" id="contrast-light">
+                <caption class="sr-only">Text and background pairs in light mode with contrast ratio</caption>
+                <thead><tr><th scope="col">Swatch</th><th scope="col">Text</th><th scope="col">Background</th><th scope="col">Contrast</th><th scope="col">Use</th><th scope="col">Result</th></tr></thead>
                 <tbody>
-              <tr data-contrast-pair data-text="#1A1B1E" data-bg="#F7F5F0" data-role="texto-corrente" data-mode="light" data-ratio="15.81">
+              <tr data-contrast-pair data-text="#1A1B1E" data-bg="#F7F5F0" data-role="body-text" data-mode="light" data-ratio="15.81">
                 <td><span class="pair-sample" style="--fg:#1A1B1E;--bg:#F7F5F0">Aa</span></td>
-                <td>Tinta sobre claro <code class="hex">#1A1B1E</code></td>
-                <td>Fundo claro <code class="hex">#F7F5F0</code></td>
-                <td class="num"><strong>15,81:1</strong></td>
-                <td>Texto corrente (mín. 4,5:1)</td>
-                <td><span class="verdict ok">Passa</span></td>
+                <td>Ink on light <code class="hex">#1A1B1E</code></td>
+                <td>Light background <code class="hex">#F7F5F0</code></td>
+                <td class="num"><strong>15.81:1</strong></td>
+                <td>Body text (min. 4.5:1)</td>
+                <td><span class="verdict ok">Pass</span></td>
               </tr>
-              <tr data-contrast-pair data-text="#5B5E64" data-bg="#F7F5F0" data-role="texto-corrente" data-mode="light" data-ratio="5.97">
+              <tr data-contrast-pair data-text="#5B5E64" data-bg="#F7F5F0" data-role="body-text" data-mode="light" data-ratio="5.97">
                 <td><span class="pair-sample" style="--fg:#5B5E64;--bg:#F7F5F0">Aa</span></td>
-                <td>Cinza sobre claro <code class="hex">#5B5E64</code></td>
-                <td>Fundo claro <code class="hex">#F7F5F0</code></td>
-                <td class="num"><strong>5,97:1</strong></td>
-                <td>Texto corrente (mín. 4,5:1)</td>
-                <td><span class="verdict ok">Passa</span></td>
+                <td>Gray on light <code class="hex">#5B5E64</code></td>
+                <td>Light background <code class="hex">#F7F5F0</code></td>
+                <td class="num"><strong>5.97:1</strong></td>
+                <td>Body text (min. 4.5:1)</td>
+                <td><span class="verdict ok">Pass</span></td>
               </tr>
-              <tr data-contrast-pair data-text="#856A1A" data-bg="#F7F5F0" data-role="texto-corrente" data-mode="light" data-ratio="4.73">
+              <tr data-contrast-pair data-text="#856A1A" data-bg="#F7F5F0" data-role="body-text" data-mode="light" data-ratio="4.73">
                 <td><span class="pair-sample" style="--fg:#856A1A;--bg:#F7F5F0">Aa</span></td>
-                <td>Dourado sobre claro <code class="hex">#856A1A</code></td>
-                <td>Fundo claro <code class="hex">#F7F5F0</code></td>
-                <td class="num"><strong>4,73:1</strong></td>
-                <td>Texto corrente (mín. 4,5:1)</td>
-                <td><span class="verdict ok">Passa</span></td>
+                <td>Gold on light <code class="hex">#856A1A</code></td>
+                <td>Light background <code class="hex">#F7F5F0</code></td>
+                <td class="num"><strong>4.73:1</strong></td>
+                <td>Body text (min. 4.5:1)</td>
+                <td><span class="verdict ok">Pass</span></td>
               </tr>
-              <tr data-contrast-pair data-text="#0E7480" data-bg="#F7F5F0" data-role="texto-corrente" data-mode="light" data-ratio="5.03">
+              <tr data-contrast-pair data-text="#0E7480" data-bg="#F7F5F0" data-role="body-text" data-mode="light" data-ratio="5.03">
                 <td><span class="pair-sample" style="--fg:#0E7480;--bg:#F7F5F0">Aa</span></td>
-                <td>Ciano sobre claro <code class="hex">#0E7480</code></td>
-                <td>Fundo claro <code class="hex">#F7F5F0</code></td>
-                <td class="num"><strong>5,03:1</strong></td>
-                <td>Texto corrente (mín. 4,5:1)</td>
-                <td><span class="verdict ok">Passa</span></td>
+                <td>Cyan on light <code class="hex">#0E7480</code></td>
+                <td>Light background <code class="hex">#F7F5F0</code></td>
+                <td class="num"><strong>5.03:1</strong></td>
+                <td>Body text (min. 4.5:1)</td>
+                <td><span class="verdict ok">Pass</span></td>
               </tr>
                 </tbody>
               </table>
@@ -1525,48 +1525,48 @@
       </div>
     </section>
 
-    <!-- ============ TIPOGRAFIA (Req. 5) ============ -->
-    <section class="section" id="tipografia" aria-labelledby="h-tipografia">
+    <!-- ============ TYPOGRAPHY (Req. 5) ============ -->
+    <section class="section" id="typography" aria-labelledby="h-typography">
       <div class="wrap">
         <div class="section-head">
-          <h2 id="h-tipografia">Tipografia</h2>
-          <p>Fraunces nos títulos, Hanken Grotesk no texto corrente e JetBrains Mono em código, HEX e dados, com escala tipográfica e tokens de estilo.</p>
+          <h2 id="h-typography">Typography</h2>
+          <p>Fraunces for headings, Hanken Grotesk for body text and JetBrains Mono for code, HEX and data, with a type scale and style tokens.</p>
         </div>
-        <div class="section-body" data-slot="tipografia">
-          <!-- Typeface_Set: article[data-typeface] com data-font (display|body|mono) e data-family -->
+        <div class="section-body" data-slot="typography">
+          <!-- Typeface_Set: article[data-typeface] with data-font (display|body|mono) and data-family -->
           <div class="pal-block">
-            <h3>Conjunto de fontes</h3>
-            <p>Três famílias, cada uma com uma função só. Se uma fonte não carregar, o texto cai para uma fonte genérica da mesma família.</p>
+            <h3>Font set</h3>
+            <p>Three families, each with a single role. If a font fails to load, the text falls back to a generic font of the same family.</p>
             <div class="type-set">
-              <article class="type-card" data-typeface data-font="display" data-family="Fraunces" data-role="titulos">
-                <p class="type-role">Títulos</p>
+              <article class="type-card" data-typeface data-font="display" data-family="Fraunces" data-role="headings">
+                <p class="type-role">Headings</p>
                 <p class="type-specimen type-display" aria-hidden="true">Fraunces</p>
-                <p class="type-note">Serifada variável. Só em títulos e na Logomarca.</p>
-                <p class="type-fallback mono">Alternativa: Georgia, serif</p>
+                <p class="type-note">Variable serif. Only in headings and in the logo.</p>
+                <p class="type-fallback mono">Fallback: Georgia, serif</p>
               </article>
-              <article class="type-card" data-typeface data-font="body" data-family="Hanken Grotesk" data-role="texto">
-                <p class="type-role">Texto corrente</p>
+              <article class="type-card" data-typeface data-font="body" data-family="Hanken Grotesk" data-role="text">
+                <p class="type-role">Body text</p>
                 <p class="type-specimen type-body" aria-hidden="true">Hanken Grotesk</p>
-                <p class="type-note">Sem serifa. Parágrafos, rótulos, botões e interface.</p>
-                <p class="type-fallback mono">Alternativa: Segoe UI, sans-serif</p>
+                <p class="type-note">Sans-serif. Paragraphs, labels, buttons and interface.</p>
+                <p class="type-fallback mono">Fallback: Segoe UI, sans-serif</p>
               </article>
-              <article class="type-card" data-typeface data-font="mono" data-family="JetBrains Mono" data-role="codigo">
-                <p class="type-role">Código e dados</p>
+              <article class="type-card" data-typeface data-font="mono" data-family="JetBrains Mono" data-role="code">
+                <p class="type-role">Code and data</p>
                 <p class="type-specimen type-mono" aria-hidden="true">JetBrains Mono</p>
-                <p class="type-note">Monoespaçada. Só em código, HEX, tokens e dados.</p>
-                <p class="type-fallback mono">Alternativa: Consolas, monospace</p>
+                <p class="type-note">Monospace. Only in code, HEX, tokens and data.</p>
+                <p class="type-fallback mono">Fallback: Consolas, monospace</p>
               </article>
             </div>
           </div>
 
-          <!-- Escala tipográfica: tr[data-type-level] com data-size (px), data-weight e data-font -->
+          <!-- Type scale: tr[data-type-level] with data-size (px), data-weight and data-font -->
           <div class="pal-block">
-            <h3>Escala tipográfica</h3>
-            <p>Seis níveis, com tamanho em pixels e peso numérico. A amostra de cada linha usa exatamente esses valores.</p>
-            <div class="table-scroll" role="region" aria-label="Escala tipográfica" tabindex="0">
-              <table class="pal-table type-scale" id="escala-tipografica">
-                <caption class="sr-only">Níveis da escala tipográfica com fonte, tamanho em pixels e peso</caption>
-                <thead><tr><th scope="col">Nível</th><th scope="col">Fonte</th><th scope="col">Tamanho</th><th scope="col">Peso</th><th scope="col">Amostra</th></tr></thead>
+            <h3>Type scale</h3>
+            <p>Six levels, with size in pixels and numeric weight. The sample in each row uses exactly these values.</p>
+            <div class="table-scroll" role="region" aria-label="Type scale" tabindex="0">
+              <table class="pal-table type-scale" id="type-scale-table">
+                <caption class="sr-only">Type scale levels with font, size in pixels and weight</caption>
+                <thead><tr><th scope="col">Level</th><th scope="col">Font</th><th scope="col">Size</th><th scope="col">Weight</th><th scope="col">Sample</th></tr></thead>
                 <tbody>
                   <tr data-type-level="Display" data-size="56" data-weight="600" data-font="display">
                     <th scope="row">Display</th><td>Fraunces</td><td class="num">56 px</td><td class="num">600</td>
@@ -1574,22 +1574,22 @@
                   </tr>
                   <tr data-type-level="H1" data-size="40" data-weight="600" data-font="display">
                     <th scope="row">H1</th><td>Fraunces</td><td class="num">40 px</td><td class="num">600</td>
-                    <td><span class="ts-sample" style="font-family:var(--font-display);font-size:40px;font-weight:600;line-height:1.1">Título de página</span></td>
+                    <td><span class="ts-sample" style="font-family:var(--font-display);font-size:40px;font-weight:600;line-height:1.1">Page title</span></td>
                   </tr>
                   <tr data-type-level="H2" data-size="28" data-weight="560" data-font="display">
                     <th scope="row">H2</th><td>Fraunces</td><td class="num">28 px</td><td class="num">560</td>
-                    <td><span class="ts-sample" style="font-family:var(--font-display);font-size:28px;font-weight:560;line-height:1.15">Título de seção</span></td>
+                    <td><span class="ts-sample" style="font-family:var(--font-display);font-size:28px;font-weight:560;line-height:1.15">Section title</span></td>
                   </tr>
-                  <tr data-type-level="Corpo" data-size="17" data-weight="400" data-font="body">
-                    <th scope="row">Corpo</th><td>Hanken Grotesk</td><td class="num">17 px</td><td class="num">400</td>
-                    <td><span class="ts-sample" style="font-family:var(--font-body);font-size:17px;font-weight:400;line-height:1.6">Texto corrente para leitura em blocos longos.</span></td>
+                  <tr data-type-level="Body" data-size="17" data-weight="400" data-font="body">
+                    <th scope="row">Body</th><td>Hanken Grotesk</td><td class="num">17 px</td><td class="num">400</td>
+                    <td><span class="ts-sample" style="font-family:var(--font-body);font-size:17px;font-weight:400;line-height:1.6">Body text for reading long blocks.</span></td>
                   </tr>
-                  <tr data-type-level="Legenda" data-size="13" data-weight="500" data-font="body">
-                    <th scope="row">Legenda</th><td>Hanken Grotesk</td><td class="num">13 px</td><td class="num">500</td>
-                    <td><span class="ts-sample" style="font-family:var(--font-body);font-size:13px;font-weight:500;line-height:1.4">Legenda, rótulo e nota de apoio</span></td>
+                  <tr data-type-level="Caption" data-size="13" data-weight="500" data-font="body">
+                    <th scope="row">Caption</th><td>Hanken Grotesk</td><td class="num">13 px</td><td class="num">500</td>
+                    <td><span class="ts-sample" style="font-family:var(--font-body);font-size:13px;font-weight:500;line-height:1.4">Caption, label and supporting note</span></td>
                   </tr>
-                  <tr data-type-level="Código" data-size="14" data-weight="400" data-font="mono">
-                    <th scope="row">Código</th><td>JetBrains Mono</td><td class="num">14 px</td><td class="num">400</td>
+                  <tr data-type-level="Code" data-size="14" data-weight="400" data-font="mono">
+                    <th scope="row">Code</th><td>JetBrains Mono</td><td class="num">14 px</td><td class="num">400</td>
                     <td><span class="ts-sample" style="font-family:var(--font-mono);font-size:14px;font-weight:400;line-height:1.5">#D4AF37 --space-3</span></td>
                   </tr>
                 </tbody>
@@ -1597,16 +1597,16 @@
             </div>
           </div>
 
-          <!-- Tokens: tr[data-token] com data-token-name e data-token-value, a partir de assets/pleiades-tokens.css -->
+          <!-- Tokens: tr[data-token] with data-token-name and data-token-value, from assets/pleiades-tokens.css -->
           <div class="pal-block">
-            <h3>Tokens de estilo</h3>
-            <p>Variáveis CSS para cores, raios de borda, espaçamentos e fontes, publicadas em <a href="assets/pleiades-tokens.css"><code>assets/pleiades-tokens.css</code></a>. Importe esse arquivo no site e no programa para manter os dois iguais.</p>
-            <div class="table-scroll" role="region" aria-label="Lista de tokens CSS" tabindex="0">
-              <table class="pal-table token-table" id="lista-tokens" data-tokens-file="assets/pleiades-tokens.css">
-                <caption class="sr-only">Tokens CSS com nome e valor</caption>
-                <thead><tr><th scope="col">Token</th><th scope="col">Valor</th></tr></thead>
-            <tbody data-token-group="Cores">
-              <tr class="tok-group"><th scope="rowgroup" colspan="2">Cores</th></tr>
+            <h3>Style tokens</h3>
+            <p>CSS variables for colors, border radii, spacing and fonts, published in <a href="assets/pleiades-tokens.css"><code>assets/pleiades-tokens.css</code></a>. Import this file in the website and in the app to keep both consistent.</p>
+            <div class="table-scroll" role="region" aria-label="CSS token list" tabindex="0">
+              <table class="pal-table token-table" id="token-list" data-tokens-file="assets/pleiades-tokens.css">
+                <caption class="sr-only">CSS tokens with name and value</caption>
+                <thead><tr><th scope="col">Token</th><th scope="col">Value</th></tr></thead>
+            <tbody data-token-group="Colors">
+              <tr class="tok-group"><th scope="rowgroup" colspan="2">Colors</th></tr>
               <tr data-token data-token-name="--color-black-bg" data-token-value="#0B0C0E"><th scope="row"><code>--color-black-bg</code></th><td><code>#0B0C0E</code></td></tr>
               <tr data-token data-token-name="--color-gold-primary" data-token-value="#D4AF37"><th scope="row"><code>--color-gold-primary</code></th><td><code>#D4AF37</code></td></tr>
               <tr data-token data-token-name="--color-cyan-accent" data-token-value="#3FD0E0"><th scope="row"><code>--color-cyan-accent</code></th><td><code>#3FD0E0</code></td></tr>
@@ -1627,22 +1627,22 @@
               <tr data-token data-token-name="--color-gold-on-light" data-token-value="#856A1A"><th scope="row"><code>--color-gold-on-light</code></th><td><code>#856A1A</code></td></tr>
               <tr data-token data-token-name="--color-cyan-on-light" data-token-value="#0E7480"><th scope="row"><code>--color-cyan-on-light</code></th><td><code>#0E7480</code></td></tr>
             </tbody>
-            <tbody data-token-group="Raios">
-              <tr class="tok-group"><th scope="rowgroup" colspan="2">Raios</th></tr>
+            <tbody data-token-group="Radii">
+              <tr class="tok-group"><th scope="rowgroup" colspan="2">Radii</th></tr>
               <tr data-token data-token-name="--radius-sm" data-token-value="4px"><th scope="row"><code>--radius-sm</code></th><td><code>4px</code></td></tr>
               <tr data-token data-token-name="--radius-md" data-token-value="8px"><th scope="row"><code>--radius-md</code></th><td><code>8px</code></td></tr>
               <tr data-token data-token-name="--radius-lg" data-token-value="16px"><th scope="row"><code>--radius-lg</code></th><td><code>16px</code></td></tr>
             </tbody>
-            <tbody data-token-group="Espaçamentos">
-              <tr class="tok-group"><th scope="rowgroup" colspan="2">Espaçamentos</th></tr>
+            <tbody data-token-group="Spacing">
+              <tr class="tok-group"><th scope="rowgroup" colspan="2">Spacing</th></tr>
               <tr data-token data-token-name="--space-1" data-token-value="4px"><th scope="row"><code>--space-1</code></th><td><code>4px</code></td></tr>
               <tr data-token data-token-name="--space-2" data-token-value="8px"><th scope="row"><code>--space-2</code></th><td><code>8px</code></td></tr>
               <tr data-token data-token-name="--space-3" data-token-value="16px"><th scope="row"><code>--space-3</code></th><td><code>16px</code></td></tr>
               <tr data-token data-token-name="--space-4" data-token-value="24px"><th scope="row"><code>--space-4</code></th><td><code>24px</code></td></tr>
               <tr data-token data-token-name="--space-5" data-token-value="40px"><th scope="row"><code>--space-5</code></th><td><code>40px</code></td></tr>
             </tbody>
-            <tbody data-token-group="Tipografia">
-              <tr class="tok-group"><th scope="rowgroup" colspan="2">Tipografia</th></tr>
+            <tbody data-token-group="Typography">
+              <tr class="tok-group"><th scope="rowgroup" colspan="2">Typography</th></tr>
               <tr data-token data-token-name="--font-display" data-token-value="&quot;Fraunces&quot;, &quot;Georgia&quot;, serif"><th scope="row"><code>--font-display</code></th><td><code>&quot;Fraunces&quot;, &quot;Georgia&quot;, serif</code></td></tr>
               <tr data-token data-token-name="--font-body" data-token-value="&quot;Hanken Grotesk&quot;, &quot;Segoe UI&quot;, sans-serif"><th scope="row"><code>--font-body</code></th><td><code>&quot;Hanken Grotesk&quot;, &quot;Segoe UI&quot;, sans-serif</code></td></tr>
               <tr data-token data-token-name="--font-mono" data-token-value="&quot;JetBrains Mono&quot;, &quot;Consolas&quot;, monospace"><th scope="row"><code>--font-mono</code></th><td><code>&quot;JetBrains Mono&quot;, &quot;Consolas&quot;, monospace</code></td></tr>
@@ -1654,100 +1654,100 @@
       </div>
     </section>
 
-    <!-- ============ APLICAÇÕES (Req. 6) ============ -->
-    <section class="section" id="aplicacoes" aria-labelledby="h-aplicacoes">
+    <!-- ============ APPLICATIONS (Req. 6) ============ -->
+    <section class="section" id="applications" aria-labelledby="h-applications">
       <div class="wrap">
         <div class="section-head">
-          <h2 id="h-aplicacoes">Aplicações</h2>
-          <p>A identidade em uso: página inicial do site, janela do programa, componentes de interface e aba de navegador com o favicon.</p>
+          <h2 id="h-applications">Applications</h2>
+          <p>The identity in use: website home page, app window, interface components and a browser tab with the favicon.</p>
         </div>
-        <div class="section-body" data-slot="aplicacoes">
-          <!-- ===== Site: página inicial ===== -->
+        <div class="section-body" data-slot="applications">
+          <!-- ===== Website: home page ===== -->
           <div class="ap-block" id="ap-site">
-            <h3>Site: página inicial</h3>
-            <p>A logomarca no topo, o título em Fraunces com uma palavra em dourado e uma prévia de conversa no lugar de ilustração genérica. A versão clara troca o dourado e o ciano pelas variantes de contraste.</p>
+            <h3>Website: home page</h3>
+            <p>The logo at the top, the title in Fraunces with one word in gold, and a conversation preview in place of a generic illustration. The light version swaps gold and cyan for the contrast variants.</p>
             <div class="ap-stack">
               <div>
-                <figure class="ap-frame ap-dark" data-mockup="site-escuro" aria-label="Maquete da página inicial em modo escuro">
+                <figure class="ap-frame ap-dark" data-mockup="site-dark" aria-label="Home page mockup in dark mode">
                   <div class="ap-site">
                     <div class="ap-site-nav">
                       <img src="assets/logo-dark.svg" width="671" height="157" alt="Pleiades">
                       <div class="ap-site-links" aria-hidden="true">
-                        <span class="ap-l">Assistentes</span><span class="ap-l">Rotinas</span><span class="ap-l">Skills</span>
-                        <span class="ui-btn ui-btn--secondary ui-btn--sm">Entrar</span>
+                        <span class="ap-l">Assistants</span><span class="ap-l">Routines</span><span class="ap-l">Skills</span>
+                        <span class="ui-btn ui-btn--secondary ui-btn--sm">Sign in</span>
                       </div>
                     </div>
                     <div class="ap-hero">
                       <div>
-                        <h4>Um assistente que lê, cruza e <em>explica</em>.</h4>
-                        <p class="lead">Analise planilhas, organize o conhecimento da equipe e agende rotinas, tudo em uma conversa e sempre com as fontes à vista.</p>
+                        <h4>An assistant that reads, cross-checks and <em>explains</em>.</h4>
+                        <p class="lead">Analyze spreadsheets, organize your team’s knowledge and schedule routines, all in one conversation and always with the sources in view.</p>
                         <div class="ap-cta" aria-hidden="true">
-                          <span class="ui-btn ui-btn--primary">Começar uma conversa</span>
-                          <span class="ui-btn ui-btn--secondary">Ver como funciona</span>
+                          <span class="ui-btn ui-btn--primary">Start a conversation</span>
+                          <span class="ui-btn ui-btn--secondary">See how it works</span>
                         </div>
                       </div>
                       <div class="ap-peek" aria-hidden="true">
-                        <div class="q">Quais contratos vencem neste trimestre?</div>
+                        <div class="q">Which contracts expire this quarter?</div>
                         <div class="a">
-                          <span>Encontrei <span class="mono">14 contratos</span> com vencimento até 30 de setembro. Três deles não têm renovação prevista.</span>
-                          <span class="ap-src"><span>contratos.xlsx</span><span>calendario.pdf</span></span>
+                          <span>I found <span class="mono">14 contracts</span> expiring by September 30. Three of them have no renewal planned.</span>
+                          <span class="ap-src"><span>contracts.xlsx</span><span>calendar.pdf</span></span>
                         </div>
                       </div>
                     </div>
                     <dl class="ap-caps">
-                      <div><dt>Conversa com contexto</dt><dd>O Pleiades guarda o que a equipe já decidiu e responde com base nisso.</dd></div>
-                      <div><dt>Rotinas</dt><dd>Relatórios e verificações que rodam sozinhos, no horário combinado.</dd></div>
-                      <div><dt>Skills</dt><dd>Capacidades novas, instaladas e revisadas pela própria equipe.</dd></div>
+                      <div><dt>Conversation with context</dt><dd>Pleiades remembers what the team has already decided and answers based on it.</dd></div>
+                      <div><dt>Routines</dt><dd>Reports and checks that run on their own, at the agreed time.</dd></div>
+                      <div><dt>Skills</dt><dd>New capabilities, installed and reviewed by the team itself.</dd></div>
                     </dl>
                   </div>
                 </figure>
-                <p class="ap-cap">Página inicial · modo escuro</p>
+                <p class="ap-cap">Home page · dark mode</p>
               </div>
 
               <div>
-                <figure class="ap-frame ap-light" data-mockup="site-claro" aria-label="Maquete da página inicial em modo claro">
+                <figure class="ap-frame ap-light" data-mockup="site-light" aria-label="Home page mockup in light mode">
                   <div class="ap-site">
                     <div class="ap-site-nav">
                       <img src="assets/logo-light.svg" width="671" height="157" alt="Pleiades">
                       <div class="ap-site-links" aria-hidden="true">
-                        <span class="ap-l">Assistentes</span><span class="ap-l">Rotinas</span><span class="ap-l">Skills</span>
-                        <span class="ui-btn ui-btn--secondary ui-btn--sm">Entrar</span>
+                        <span class="ap-l">Assistants</span><span class="ap-l">Routines</span><span class="ap-l">Skills</span>
+                        <span class="ui-btn ui-btn--secondary ui-btn--sm">Sign in</span>
                       </div>
                     </div>
                     <div class="ap-hero">
                       <div>
-                        <h4>Um assistente que lê, cruza e <em>explica</em>.</h4>
-                        <p class="lead">Analise planilhas, organize o conhecimento da equipe e agende rotinas, tudo em uma conversa e sempre com as fontes à vista.</p>
+                        <h4>An assistant that reads, cross-checks and <em>explains</em>.</h4>
+                        <p class="lead">Analyze spreadsheets, organize your team’s knowledge and schedule routines, all in one conversation and always with the sources in view.</p>
                         <div class="ap-cta" aria-hidden="true">
-                          <span class="ui-btn ui-btn--primary">Começar uma conversa</span>
-                          <span class="ui-btn ui-btn--secondary">Ver como funciona</span>
+                          <span class="ui-btn ui-btn--primary">Start a conversation</span>
+                          <span class="ui-btn ui-btn--secondary">See how it works</span>
                         </div>
                       </div>
                       <div class="ap-peek" aria-hidden="true">
-                        <div class="q">Quais contratos vencem neste trimestre?</div>
+                        <div class="q">Which contracts expire this quarter?</div>
                         <div class="a">
-                          <span>Encontrei <span class="mono">14 contratos</span> com vencimento até 30 de setembro. Três deles não têm renovação prevista.</span>
-                          <span class="ap-src"><span>contratos.xlsx</span><span>calendario.pdf</span></span>
+                          <span>I found <span class="mono">14 contracts</span> expiring by September 30. Three of them have no renewal planned.</span>
+                          <span class="ap-src"><span>contracts.xlsx</span><span>calendar.pdf</span></span>
                         </div>
                       </div>
                     </div>
                     <dl class="ap-caps">
-                      <div><dt>Conversa com contexto</dt><dd>O Pleiades guarda o que a equipe já decidiu e responde com base nisso.</dd></div>
-                      <div><dt>Rotinas</dt><dd>Relatórios e verificações que rodam sozinhos, no horário combinado.</dd></div>
-                      <div><dt>Skills</dt><dd>Capacidades novas, instaladas e revisadas pela própria equipe.</dd></div>
+                      <div><dt>Conversation with context</dt><dd>Pleiades remembers what the team has already decided and answers based on it.</dd></div>
+                      <div><dt>Routines</dt><dd>Reports and checks that run on their own, at the agreed time.</dd></div>
+                      <div><dt>Skills</dt><dd>New capabilities, installed and reviewed by the team itself.</dd></div>
                     </dl>
                   </div>
                 </figure>
-                <p class="ap-cap">Página inicial · modo claro</p>
+                <p class="ap-cap">Home page · light mode</p>
               </div>
             </div>
           </div>
 
-          <!-- ===== Programa: janela ===== -->
-          <div class="ap-block" id="ap-programa">
-            <h3>Programa: janela</h3>
-            <p>Barra de título com o símbolo, barra lateral com as conversas e área de conversa com resposta, fontes e campo de envio. Em telas estreitas a barra lateral passa para cima da conversa.</p>
-            <figure class="ap-frame ap-dark" data-mockup="janela-programa" aria-label="Maquete da janela do programa em modo escuro">
+          <!-- ===== App: window ===== -->
+          <div class="ap-block" id="ap-app">
+            <h3>App: window</h3>
+            <p>Title bar with the symbol, sidebar with the conversations, and a chat area with a reply, sources and a composer. On narrow screens the sidebar moves above the conversation.</p>
+            <figure class="ap-frame ap-dark" data-mockup="app-window" aria-label="App window mockup in dark mode">
               <div class="ap-win">
                 <div class="ap-titlebar" aria-hidden="true">
                   <span class="t"><img src="assets/favicon-dark.svg" width="16" height="16" alt="">Pleiades</span>
@@ -1758,31 +1758,31 @@
                   </span>
                 </div>
                 <div class="ap-win-body">
-                  <aside class="ap-side" aria-label="Conversas">
-                    <span class="ui-btn ui-btn--secondary ui-btn--sm" aria-hidden="true">Nova conversa</span>
-                    <span class="lbl">Recentes</span>
+                  <aside class="ap-side" aria-label="Conversations">
+                    <span class="ui-btn ui-btn--secondary ui-btn--sm" aria-hidden="true">New conversation</span>
+                    <span class="lbl">Recent</span>
                     <ul class="ap-convs">
-                      <li class="on">Resumo da auditoria de março</li>
-                      <li>Conciliação de planilhas</li>
-                      <li class="hide-sm">Normas de arquivamento</li>
-                      <li class="hide-sm">Rotina semanal de relatórios</li>
+                      <li class="on">March audit summary</li>
+                      <li>Spreadsheet reconciliation</li>
+                      <li class="hide-sm">Filing rules</li>
+                      <li class="hide-sm">Weekly report routine</li>
                     </ul>
-                    <div class="ap-side-foot"><span class="ui-tag ui-tag--ok">Conectado</span><span>Modelo local</span></div>
+                    <div class="ap-side-foot"><span class="ui-tag ui-tag--ok">Connected</span><span>Local model</span></div>
                   </aside>
                   <div class="ap-chat">
                     <div class="ap-thread">
-                      <div class="ap-msg-u">Resuma os pontos principais do relatório de auditoria de março.</div>
+                      <div class="ap-msg-u">Summarize the main points of the March audit report.</div>
                       <div class="ap-msg-a">
                         <span class="av"><img src="assets/symbol-dark.svg" width="200" height="180" alt=""></span>
                         <div class="body">
-                          <p>O relatório aponta <span class="mono" style="color:var(--ap-accent)">3 achados</span> relevantes: duas divergências de saldo entre planilhas e um prazo de entrega vencido. Nenhum exige ação imediata.</p>
-                          <div class="ap-src"><span>auditoria-marco.pdf · p. 4</span><span>saldos.xlsx</span></div>
+                          <p>The report flags <span class="mono" style="color:var(--ap-accent)">3 findings</span> of note: two balance discrepancies between spreadsheets and an overdue delivery deadline. None requires immediate action.</p>
+                          <div class="ap-src"><span>march-audit.pdf · p. 4</span><span>balances.xlsx</span></div>
                         </div>
                       </div>
                     </div>
                     <div class="ap-composer" aria-hidden="true">
-                      <div class="ui-input"><span class="ph">Pergunte algo ao Pleiades</span></div>
-                      <span class="ui-btn ui-btn--primary">Enviar</span>
+                      <div class="ui-input"><span class="ph">Ask Pleiades anything</span></div>
+                      <span class="ui-btn ui-btn--primary">Send</span>
                     </div>
                   </div>
                 </div>
@@ -1790,67 +1790,67 @@
             </figure>
           </div>
 
-          <!-- ===== Componentes de UI ===== -->
-          <div class="ap-block" id="ap-componentes">
-            <h3>Componentes de interface</h3>
-            <p>Botão primário, botão secundário, campo de texto, etiquetas de status e cartão, todos nas cores da paleta. O foco do teclado usa o ciano.</p>
+          <!-- ===== UI components ===== -->
+          <div class="ap-block" id="ap-components">
+            <h3>Interface components</h3>
+            <p>Primary button, secondary button, text field, status tags and card, all in the palette colors. Keyboard focus uses cyan.</p>
             <div class="ap-stage ap-dark">
               <div class="ap-ui">
                 <div class="ap-ui-left">
                   <div class="ap-ui-row">
-                    <button type="button" class="ui-btn ui-btn--primary" data-ui-component="botao-primario">Salvar alterações</button>
-                    <button type="button" class="ui-btn ui-btn--secondary" data-ui-component="botao-secundario">Cancelar</button>
+                    <button type="button" class="ui-btn ui-btn--primary" data-ui-component="primary-button">Save changes</button>
+                    <button type="button" class="ui-btn ui-btn--secondary" data-ui-component="secondary-button">Cancel</button>
                   </div>
                   <div class="ui-field">
-                    <label for="ap-campo">Nome da rotina</label>
-                    <input id="ap-campo" class="ui-input" type="text" placeholder="Ex.: relatório semanal" data-ui-component="campo-texto" autocomplete="off">
-                    <span class="ui-hint">Use um nome que a equipe reconheça.</span>
+                    <label for="ap-field">Routine name</label>
+                    <input id="ap-field" class="ui-input" type="text" placeholder="E.g., weekly report" data-ui-component="text-field" autocomplete="off">
+                    <span class="ui-hint">Use a name the team will recognize.</span>
                   </div>
                   <div>
-                    <p class="ui-label" style="margin-bottom:var(--space-2)">Estados</p>
+                    <p class="ui-label" style="margin-bottom:var(--space-2)">States</p>
                     <div class="ap-tags">
-                      <span class="ui-tag ui-tag--ok" data-ui-component="etiqueta-status">Ativa</span>
-                      <span class="ui-tag ui-tag--warn" data-ui-component="etiqueta-status">Em análise</span>
-                      <span class="ui-tag ui-tag--bad" data-ui-component="etiqueta-status">Falhou</span>
-                      <span class="ui-tag ui-tag--info" data-ui-component="etiqueta-status">Agendada</span>
+                      <span class="ui-tag ui-tag--ok" data-ui-component="status-tag">Active</span>
+                      <span class="ui-tag ui-tag--warn" data-ui-component="status-tag">Under review</span>
+                      <span class="ui-tag ui-tag--bad" data-ui-component="status-tag">Failed</span>
+                      <span class="ui-tag ui-tag--info" data-ui-component="status-tag">Scheduled</span>
                     </div>
                   </div>
                 </div>
-                <article class="ui-card" data-ui-component="cartao">
-                  <span class="ui-tag ui-tag--ok" style="justify-self:start">Verificada</span>
-                  <p class="ui-card-title">Relatório semanal de contratos</p>
-                  <p class="ui-card-text">Cruza a planilha de vigências com o calendário e avisa sobre vencimentos nos próximos 30 dias.</p>
-                  <p class="ui-card-meta">Toda segunda-feira, 08:00</p>
+                <article class="ui-card" data-ui-component="card">
+                  <span class="ui-tag ui-tag--ok" style="justify-self:start">Verified</span>
+                  <p class="ui-card-title">Weekly contracts report</p>
+                  <p class="ui-card-text">Cross-checks the validity spreadsheet with the calendar and warns about expirations in the next 30 days.</p>
+                  <p class="ui-card-meta">Every Monday, 08:00</p>
                 </article>
               </div>
             </div>
-            <p class="ap-cap">Botões: ouro #D4AF37 com texto #0B0C0E (9,31:1) · secundário com borda dourada e texto #F5F1E8 · erro como texto #E5584D</p>
+            <p class="ap-cap">Buttons: gold #D4AF37 with text #0B0C0E (9.31:1) · secondary with a gold border and text #F5F1E8 · error as text #E5584D</p>
           </div>
 
-          <!-- ===== Aba de navegador ===== -->
-          <div class="ap-block" id="ap-aba">
-            <h3>Aba de navegador</h3>
-            <p>O favicon de 16 px ao lado do título “Pleiades”, em barra de abas escura e clara.</p>
+          <!-- ===== Browser tab ===== -->
+          <div class="ap-block" id="ap-browser-tab">
+            <h3>Browser tab</h3>
+            <p>The 16 px favicon next to the title “Pleiades”, in a dark and a light tab bar.</p>
             <div class="ap-browsers">
               <div>
-                <div class="ap-browser ap-dark" data-mockup="aba-escura" role="img" aria-label="Aba de navegador escura com o favicon e o título Pleiades">
+                <div class="ap-browser ap-dark" data-mockup="tab-dark" role="img" aria-label="Dark browser tab with the favicon and the title Pleiades">
                   <div class="ap-strip">
                     <div class="ap-tab on"><img src="assets/favicon-dark.svg" width="16" height="16" alt=""><span>Pleiades</span><svg viewBox="0 0 10 10"><path d="M1 1l8 8M9 1l-8 8"/></svg></div>
-                    <div class="ap-tab off"><span>Nova guia</span></div>
+                    <div class="ap-tab off"><span>New tab</span></div>
                   </div>
-                  <div class="ap-addr"><span class="url">pleiades.exemplo.br</span></div>
+                  <div class="ap-addr"><span class="url">pleiades.example.com</span></div>
                 </div>
-                <p class="ap-cap">Aba · modo escuro</p>
+                <p class="ap-cap">Tab · dark mode</p>
               </div>
               <div>
-                <div class="ap-browser ap-light" data-mockup="aba-clara" role="img" aria-label="Aba de navegador clara com o favicon e o título Pleiades">
+                <div class="ap-browser ap-light" data-mockup="tab-light" role="img" aria-label="Light browser tab with the favicon and the title Pleiades">
                   <div class="ap-strip">
                     <div class="ap-tab on"><img src="assets/favicon-light.svg" width="16" height="16" alt=""><span>Pleiades</span><svg viewBox="0 0 10 10"><path d="M1 1l8 8M9 1l-8 8"/></svg></div>
-                    <div class="ap-tab off"><span>Nova guia</span></div>
+                    <div class="ap-tab off"><span>New tab</span></div>
                   </div>
-                  <div class="ap-addr"><span class="url">pleiades.exemplo.br</span></div>
+                  <div class="ap-addr"><span class="url">pleiades.example.com</span></div>
                 </div>
-                <p class="ap-cap">Aba · modo claro</p>
+                <p class="ap-cap">Tab · light mode</p>
               </div>
             </div>
           </div>
@@ -1858,22 +1858,22 @@
       </div>
     </section>
 
-    <!-- ============ NOTAS (Req. 7.3, 9.4) ============ -->
-    <section class="notes" id="notas" aria-labelledby="h-notas">
+    <!-- ============ NOTES (Req. 7.3, 9.4) ============ -->
+    <section class="notes" id="notes" aria-labelledby="h-notes">
       <div class="wrap">
-        <h2 id="h-notas">Notas</h2>
+        <h2 id="h-notes">Notes</h2>
         <ul class="notes-list">
           <li>
-            <p><strong>Inspiração cromática.</strong> O preto e o dourado são apenas inspiração de cor. Nenhuma insígnia oficial foi usada, reproduzida ou imitada nesta identidade.</p>
+            <p><strong>Color inspiration.</strong> Black and gold are only a color inspiration. No official insignia was used, reproduced or imitated in this identity.</p>
           </li>
           <li>
-            <p><strong>Marca neutra.</strong> No insignia or institutional marks of third parties.</p>
+            <p><strong>Neutral brand.</strong> No insignia or institutional marks of third parties.</p>
           </li>
           <li>
-            <p><strong>Ciano só na interface.</strong> A marca (símbolo, logomarca e favicon) usa apenas tons de dourado. O ciano fica como acento de interface, por exemplo no foco do teclado, em links e em dados, e nunca em estrelas.</p>
+            <p><strong>Cyan only in the interface.</strong> The brand (symbol, logo and favicon) uses only shades of gold. Cyan is kept as an interface accent, for example in keyboard focus, links and data, and never in stars.</p>
           </li>
           <li>
-            <p><strong>Ícone atual.</strong> A marca está aprovada e os arquivos oficiais estão em <code>docs/brand/assets/</code>. A marca oficial vive em <code>docs/brand</code>. O ícone antigo foi removido. Novos materiais devem usar a identidade nova.</p>
+            <p><strong>Current icon.</strong> The mark is approved and the official files are in <code>docs/brand/assets/</code>. The official brand lives in <code>docs/brand</code>. The old icon was removed. New materials must use the new identity.</p>
           </li>
         </ul>
       </div>
@@ -1882,11 +1882,11 @@
 
   <footer class="site-footer">
     <div class="wrap">
-      <p>Pleiades — guia de identidade visual. Documento estático, sem scripts externos nem chamadas de rede.</p>
+      <p>Pleiades — visual identity guide. Static document, with no external scripts or network calls.</p>
     </div>
   </footer>
   <script>
-  /* Copiar HEX: navigator.clipboard, depois execCommand('copy'), depois HEX selecionável */
+  /* Copy HEX: navigator.clipboard, then execCommand('copy'), then selectable HEX */
   (function () {
     var status = document.getElementById('copy-status');
     var fb = document.getElementById('copy-fallback');
@@ -1917,13 +1917,13 @@
     }
     function done(btn, text) {
       fb.hidden = true;
-      status.textContent = text + ' copiado.';
+      status.textContent = text + ' copied.';
       var label = btn.querySelector('.copy-label');
       btn.classList.add('copied');
-      if (label) label.textContent = 'Copiado';
+      if (label) label.textContent = 'Copied';
       setTimeout(function () {
         btn.classList.remove('copied');
-        if (label) label.textContent = 'Copiar';
+        if (label) label.textContent = 'Copy';
       }, 1200);
     }
     function fail(text) {

@@ -20,11 +20,11 @@ def create_job(db: Session, ctx: AuthContext, model: str, prompt: str, session_i
         rate_limiter.check(app.application_id, app.requests_per_minute)
     cm = central_allowed(db, model)
     if not cm:
-        raise HTTPException(status_code=400, detail={"error": "model_not_authorized", "message": "Modelo não autorizado pelo Orquestrador PLEIADES."})
+        raise HTTPException(status_code=400, detail={"error": "model_not_authorized", "message": "Model not authorized by the PLEIADES orchestrator."})
     if len(prompt) > cm.max_input_chars:
-        raise HTTPException(status_code=400, detail={"error": "input_too_long", "message": "Entrada excede o limite configurado para o modelo solicitado."})
+        raise HTTPException(status_code=400, detail={"error": "input_too_long", "message": "Input exceeds the configured limit for the requested model."})
     if not select_node(db, model):
-        raise HTTPException(status_code=503, detail={"error": "model_unavailable", "message": "Modelo aprovado, mas sem nodo ativo e seguro disponível."})
+        raise HTTPException(status_code=503, detail={"error": "model_unavailable", "message": "Model is approved, but no active and safe node is available."})
     job = Job(
         job_id=f"job-{uuid4().hex[:12]}",
         application_id=ctx.application_id or "admin",
