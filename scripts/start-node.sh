@@ -1,4 +1,4 @@
 #!/usr/bin/env bash
 set -euo pipefail
-cd "$(dirname "$0")/../pleiades-node"
-python -m app.headless
+echo "DEPRECATED: scripts/start-node.sh was renamed to scripts/start-worker.sh. Use the new name." >&2
+exec "$(dirname "$0")/start-worker.sh" "$@"

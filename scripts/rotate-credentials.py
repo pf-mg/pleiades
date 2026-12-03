@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Rotate the Pleiades Node_Token and Admin_Key on the production server.
+"""Rotate the Pleiades Worker_Token and Admin_Key on the production server.
+
+The worker token variable is PLEIADES_WORKER_TOKEN (new name) or
+PLEIADES_NODE_TOKEN (legacy name, still used by older servers). The script
+detects which one the server .env uses and writes that same name on the server
+and in the local .env, so it works against both versions.
 
 Structure (subcommands are added by later tasks):
 
@@ -9,7 +14,7 @@ Structure (subcommands are added by later tasks):
 
 Security rules enforced by this module:
     * Credential values are never printed, logged or put in exception text.
-      Output uses placeholders such as "Node_Token rotated (hidden)".
+      Output uses placeholders such as "Worker_Token rotated (hidden)".
     * SSH settings are read from the local .env file
       (PLEIADES_SERVER_IP, PLEIADES_SSH_USER, PLEIADES_SSH_PASSWORD).
       Their values are never echoed; only variable names are reported.
@@ -37,7 +42,7 @@ SSH_ENV_VARS = (
 )
 
 # Placeholders used in every message that refers to a credential.
-NODE_TOKEN_PLACEHOLDER = "Node_Token rotated (hidden)"
+WORKER_TOKEN_PLACEHOLDER = "Worker_Token rotated (hidden)"
 ADMIN_KEY_PLACEHOLDER = "Admin_Key rotated (hidden)"
 SSH_PASSWORD_PLACEHOLDER = "<SSH_PASSWORD>"
 
@@ -90,12 +95,12 @@ def load_ssh_settings(env_path: Path = LOCAL_ENV_FILE) -> Dict[str, str]:
 
 def cmd_generate(_args: argparse.Namespace) -> int:
     """Self-check: generate credentials without displaying them."""
-    node_token = generate_credential()
+    worker_token = generate_credential()
     admin_key = generate_credential()
-    if len(node_token) != 64 or len(admin_key) != 64 or node_token == admin_key:
+    if len(worker_token) != 64 or len(admin_key) != 64 or worker_token == admin_key:
         print("Credential generation check failed.", file=sys.stderr)
         return 1
-    print(NODE_TOKEN_PLACEHOLDER)
+    print(WORKER_TOKEN_PLACEHOLDER)
     print(ADMIN_KEY_PLACEHOLDER)
     return 0
 
@@ -215,9 +220,13 @@ def cmd_discover(_args: argparse.Namespace) -> int:
     print(infer_restart_mechanism(results))
     return 0
 
-ENV_KEYS = ("PLEIADES_ADMIN_API_KEY", "PLEIADES_NODE_TOKEN")
+ADMIN_KEY_NAME = "PLEIADES_ADMIN_API_KEY"
+# New name first. The legacy name is still what older servers read.
+WORKER_TOKEN_NAMES = ("PLEIADES_WORKER_TOKEN", "PLEIADES_NODE_TOKEN")
+ENV_KEYS = (ADMIN_KEY_NAME, *WORKER_TOKEN_NAMES)
 SERVER_ENV_PATH = f"{REMOTE_DIR}/.env"
 HEALTH_URL = "http://127.0.0.1:8000/health"
+# /admin/nodes is served by both old and new servers (alias of /admin/workers).
 ADMIN_PROBE_URL = "http://127.0.0.1:8000/admin/nodes"
 HEALTH_RETRIES = 30
 HEALTH_DELAY_SECONDS = 2.0
@@ -256,6 +265,30 @@ def replace_env_values(text: str, updates: Dict[str, str]) -> str:
         for key in missing:
             out.append(f"{key}={updates[key]}{eol}")
     return "".join(out)
+
+
+def choose_token_name(server_text: str) -> str:
+    """Pick the worker token variable name used by the server .env.
+
+    Prefers the new name when present, then the legacy name. When the server
+    has neither, the new name is used. Only names are inspected, never values.
+    """
+    parsed = parse_env_text(server_text)
+    for name in WORKER_TOKEN_NAMES:
+        if name in parsed:
+            return name
+    return WORKER_TOKEN_NAMES[0]
+
+
+def token_updates(env_text: str, token_name: str, token: str) -> Dict[str, str]:
+    """Lines to write for the worker token in one env file.
+
+    Always writes `token_name`. Any other alias already present in the file is
+    updated too, so a stale alias cannot take priority over the rotated value.
+    """
+    parsed = parse_env_text(env_text)
+    names = [token_name] + [n for n in WORKER_TOKEN_NAMES if n != token_name and n in parsed]
+    return {name: token for name in names}
 
 
 def env_values(text: str, keys: Iterable[str]) -> Dict[str, str]:
@@ -339,7 +372,9 @@ def render_plan(timestamp: str) -> str:
         "Rotation plan (no credential values are shown):",
         f"  1. SSH to the server; read {SERVER_ENV_PATH} (values are not printed).",
         f"  2. Back up: cp -p {SERVER_ENV_PATH} {SERVER_ENV_PATH}.bak.{timestamp}",
-        f"  3. Rewrite only these lines in {SERVER_ENV_PATH}: {', '.join(ENV_KEYS)}",
+        f"  3. Rewrite only these lines in {SERVER_ENV_PATH}: {ADMIN_KEY_NAME} and the worker "
+        f"token variable the server already uses ({' or '.join(WORKER_TOKEN_NAMES)}; "
+        "the same name is written to the local .env)",
         f"  4. Recreate the server container: {compose_recreate_command()}",
         f"  5. Verify: GET {HEALTH_URL} (with retries); new admin key accepted and "
         f"old admin key rejected on GET {ADMIN_PROBE_URL} (HTTP status only).",
@@ -375,7 +410,7 @@ def rollback(remote: Remote, backup_path: str) -> bool:
         return False
 
 
-def perform_rotation(remote: Remote, new_values: Dict[str, str], timestamp: str,
+def perform_rotation(remote: Remote, admin_key: str, worker_token: str, timestamp: str,
                      local_env: Path, sleep: Callable[[float], None] = None,
                      retries: int = HEALTH_RETRIES) -> int:
     """Run the rotation over an open connection. Prints no credential values."""
@@ -384,8 +419,12 @@ def perform_rotation(remote: Remote, new_values: Dict[str, str], timestamp: str,
     if status != 0:
         print("Error: could not read the server env file. Nothing was changed.", file=sys.stderr)
         return 1
-    old_admin = env_values(old_text, ENV_KEYS).get("PLEIADES_ADMIN_API_KEY")
+    old_admin = env_values(old_text, ENV_KEYS).get(ADMIN_KEY_NAME)
+    token_name = choose_token_name(old_text)
+    new_values = {ADMIN_KEY_NAME: admin_key,
+                  **token_updates(old_text, token_name, worker_token)}
     remote.hide.extend([old_admin or "", *new_values.values()])
+    print(f"Worker token variable on the server: {token_name}")
 
     status, _ = remote.run(f"cp -p {SERVER_ENV_PATH} {backup}")
     if status != 0:
@@ -411,11 +450,11 @@ def perform_rotation(remote: Remote, new_values: Dict[str, str], timestamp: str,
             raise RotationError("Health check did not return 200.")
         print("Health check OK.")
 
-        new_status = probe_key_status(remote, new_values["PLEIADES_ADMIN_API_KEY"])
+        new_status = probe_key_status(remote, admin_key)
         if new_status != "200":
             raise RotationError(f"New admin key was not accepted (HTTP {new_status}).")
         print("New admin key accepted (HTTP 200).")
-        if old_admin and old_admin != new_values["PLEIADES_ADMIN_API_KEY"]:
+        if old_admin and old_admin != admin_key:
             old_status = probe_key_status(remote, old_admin)
             if old_status not in ("401", "403"):
                 raise RotationError(f"Old admin key was not rejected (HTTP {old_status}).")
@@ -423,7 +462,7 @@ def perform_rotation(remote: Remote, new_values: Dict[str, str], timestamp: str,
         else:
             print("Old admin key not available on the server; rejection check skipped.")
 
-        write_local_env(local_env, new_values)
+        write_local_env(local_env, admin_key, token_name, worker_token)
         print("Local .env updated (values hidden).")
     except RotationError as exc:
         failure = str(exc)
@@ -431,7 +470,7 @@ def perform_rotation(remote: Remote, new_values: Dict[str, str], timestamp: str,
         failure = f"Unexpected failure ({type(exc).__name__})."
 
     if failure is None:
-        print(NODE_TOKEN_PLACEHOLDER)
+        print(WORKER_TOKEN_PLACEHOLDER)
         print(ADMIN_KEY_PLACEHOLDER)
         print("Suggestion: PLEIADES_SERVER_SECRET and other keys were not rotated.")
         return 0
@@ -445,10 +484,15 @@ def perform_rotation(remote: Remote, new_values: Dict[str, str], timestamp: str,
     return 1
 
 
-def write_local_env(path: Path, updates: Dict[str, str]) -> None:
-    """Replace or append the two keys in the local env file, keeping the rest."""
+def write_local_env(path: Path, admin_key: str, token_name: str, worker_token: str) -> None:
+    """Replace or append the rotated keys in the local env file, keeping the rest.
+
+    Uses the same worker token name as the server, and also refreshes any other
+    worker token alias already present locally.
+    """
     try:
         data = path.read_bytes().decode("utf-8") if path.exists() else ""
+        updates = {ADMIN_KEY_NAME: admin_key, **token_updates(data, token_name, worker_token)}
         path.write_bytes(replace_env_values(data, updates).encode("utf-8"))
     except OSError:
         raise RotationError("Local env file could not be updated.") from None
@@ -466,12 +510,12 @@ def cmd_apply(args: argparse.Namespace) -> int:
         print("Not confirmed. Nothing was changed.")
         return 1
     settings = load_ssh_settings()
-    new_values = {"PLEIADES_ADMIN_API_KEY": generate_credential(),
-                  "PLEIADES_NODE_TOKEN": generate_credential()}
+    admin_key = generate_credential()
+    worker_token = generate_credential()
     client = open_ssh(settings)
     try:
         remote = Remote(client, hide=[settings["PLEIADES_SSH_PASSWORD"]])
-        return perform_rotation(remote, new_values, timestamp, LOCAL_ENV_FILE)
+        return perform_rotation(remote, admin_key, worker_token, timestamp, LOCAL_ENV_FILE)
     finally:
         client.close()
 

@@ -7,15 +7,18 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 from .api_keys import create_api_key, revoke_key
-from .auth import AuthContext, authenticate, require_admin, require_application, require_node
+from .auth import AuthContext, authenticate, require_admin, require_application, require_worker
+from .api import admin as admin_api, worker as worker_api, worker_legacy
 from .bootstrap import bootstrap_seed
 from .config import get_settings
 from .database import SessionLocal, get_db, init_db
 from .logging_config import configure_logging
 from .model_governance import available_models, detected_models
-from .models_orm import ApiKey, Application, CentralModelWhitelist, Job, Node, NodeModel, as_aware_utc, now
+from .models_orm import ApiKey, Application, CentralModelWhitelist, Job, Worker, WorkerModel, as_aware_utc, now
 from .orchestrator.jobs import create_job, dispatch_job
 from .sanitizer import REDACTED, redact_if_disabled
+from .worker_compat import dual_worker_fields, resolve_worker_id, resolve_worker_name
+from .worker_console import WORKER_CONSOLE_TYPE, normalize_application_type
 
 
 configure_logging()
@@ -34,6 +37,9 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="PLEIADES Server", version="0.1.0", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+app.include_router(worker_api.router)
+app.include_router(worker_legacy.router)
+app.include_router(admin_api.router)
 
 
 def job_view(job: Job) -> dict:
@@ -42,14 +48,15 @@ def job_view(job: Job) -> dict:
         "job_id": job.job_id,
         "application_id": job.application_id,
         "api_key_id": job.api_key_id,
-        "application_type": job.application_type,
-        "linked_node_id": job.linked_node_id,
+        "application_type": normalize_application_type(job.application_type),
+        "linked_worker_id": job.linked_node_id,
+        "linked_node_id": job.linked_node_id,  # legacy field (transition period)
         "owner_id": job.owner_id,
         "system_id": job.system_id,
         "session_id": job.session_id,
         "model": job.model,
         "status": job.status,
-        "node_id": job.node_id,
+        **dual_worker_fields(job.node_id),
         "duration_ms": job.duration_ms,
         "input_size_chars": job.input_size_chars,
         "output_size_chars": job.output_size_chars,
@@ -102,7 +109,7 @@ async def chat(request: Request, x_pleiades_async: str | None = Header(None), x_
     row = await dispatch_job(db, row, prompt, x_pleiades_timeout_seconds)
     if row.status == "timed_out":
         raise HTTPException(504, detail={"error": "job_timed_out"})
-    return {"job_id": row.job_id, "status": row.status, "response": job_view(row)["response"], "node_id": row.node_id, "duration_ms": row.duration_ms}
+    return {"job_id": row.job_id, "status": row.status, "response": job_view(row)["response"], **dual_worker_fields(row.node_id), "duration_ms": row.duration_ms}
 
 
 @app.post("/v1/chat/completions")
@@ -124,7 +131,7 @@ async def openai_chat(request: Request, x_pleiades_async: str | None = Header(No
         "model": row.model,
         "choices": [{"index": 0, "message": {"role": "assistant", "content": content}, "finish_reason": "stop"}],
         "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
-        "pleiades": {"job_id": row.job_id, "node_id": row.node_id, "duration_ms": row.duration_ms, "application_id": row.application_id, "redacted": content == REDACTED},
+        "pleiades": {"job_id": row.job_id, **dual_worker_fields(row.node_id), "duration_ms": row.duration_ms, "application_id": row.application_id, "redacted": content == REDACTED},
     }
     if stream:
         return StreamingResponse(openai_completion_sse(completion), media_type="text/event-stream")
@@ -151,90 +158,9 @@ def openai_completion_sse(completion: dict):
     yield "data: [DONE]\n\n"
 
 
-@app.post("/register")
-def register(payload: dict, ctx: AuthContext = Depends(require_node), db: Session = Depends(get_db)):
-    node_id = payload.get("node_id") or f"node-{uuid4().hex[:8]}"
-    node = db.get(Node, node_id) or Node(node_id=node_id, node_name=payload.get("node_name", node_id))
-    if not node.local_api_shared_secret:
-        node.local_api_shared_secret = secrets.token_urlsafe(32)
-    node.node_name = payload.get("node_name", node.node_name)
-    node.local_api_url = payload.get("local_api_url", node.local_api_url)
-    node.last_heartbeat_at = now()
-    sec = payload.get("ollama_security", {})
-    node.ollama_safe_to_use = bool(sec.get("safe_to_use", False))
-    if not db.get(Node, node_id):
-        db.add(node)
-    db.commit()
-    return {"node_id": node.node_id, "local_api_shared_secret": node.local_api_shared_secret}
-
-
-@app.post("/heartbeat")
-def heartbeat(payload: dict, ctx: AuthContext = Depends(require_node), db: Session = Depends(get_db)):
-    node = db.get(Node, payload["node_id"])
-    if not node:
-        raise HTTPException(404, detail={"error": "node_not_registered"})
-    node.last_heartbeat_at = now()
-    node.local_api_url = payload.get("local_api_url", node.local_api_url)
-    sec = payload.get("ollama_security", {})
-    node.ollama_safe_to_use = bool(sec.get("safe_to_use", False))
-    local = set(payload.get("local_models", []))
-    shared = set(payload.get("locally_shared_models", []))
-    for name in local:
-        nm = db.query(NodeModel).filter(NodeModel.node_id == node.node_id, NodeModel.model_name == name).first()
-        if not nm:
-            nm = NodeModel(node_id=node.node_id, model_name=name)
-            db.add(nm)
-        nm.locally_available = True
-        nm.locally_shared = name in shared
-        nm.centrally_allowed = db.query(CentralModelWhitelist).filter(CentralModelWhitelist.model_name == name, CentralModelWhitelist.is_enabled.is_(True)).first() is not None
-        nm.last_seen_at = now()
-    db.commit()
-    return {"ok": True, "server_allowed_models": [m["model"] for m in available_models(db)]}
-
-
-@app.post("/jobs/{job_id}/result")
-def job_result(job_id: str, payload: dict, ctx: AuthContext = Depends(require_node), db: Session = Depends(get_db)):
-    row = db.get(Job, job_id)
-    if not row:
-        raise HTTPException(404, detail={"error": "not_found"})
-    if row.status == "timed_out":
-        return {"ok": True, "late_result_discarded": True}
-    settings = get_settings()
-    row.status = "success" if payload.get("ok", True) else "failed"
-    row.response = redact_if_disabled(payload.get("response", ""), settings.store_responses)
-    row.output_size_chars = len(payload.get("response", ""))
-    row.finished_at = now()
-    db.commit()
-    return {"ok": True}
-
-
-@app.get("/node/server-model-policy")
-def server_policy(ctx: AuthContext = Depends(require_node), db: Session = Depends(get_db)):
-    return {"allowed_models": [m["model"] for m in available_models(db)]}
-
-
-@app.post("/node/console-key")
-def console_key(payload: dict, ctx: AuthContext = Depends(require_node), db: Session = Depends(get_db)):
-    settings = get_settings()
-    node_id = payload["node_id"]
-    name = f"{settings.node_console_app_prefix}-{payload.get('node_name', node_id)}"
-    app_row = db.query(Application).filter(Application.name == name).first()
-    if not app_row:
-        app_row = Application(application_id=f"app-{uuid4().hex[:12]}", name=name, description=f"Prompt Console local do Node {node_id}.", owner_id="local", system_id="pleiades-node-console", linked_node_id=node_id, application_type="node_console", requests_per_minute=30, max_concurrent_jobs=1, max_payload_size_mb=5)
-        db.add(app_row)
-        db.commit()
-    active_key = db.query(ApiKey).filter(ApiKey.application_id == app_row.application_id, ApiKey.status == "active", ApiKey.is_auto_generated.is_(True)).first()
-    if active_key and not payload.get("regenerate"):
-        return {"application_id": app_row.application_id, "api_key_id": active_key.key_id, "key_prefix": active_key.key_prefix, "api_key": None, "created": False}
-    if active_key:
-        revoke_key(db, active_key.key_id, "node")
-    key_row, plain = create_api_key(db, app_row.application_id, "node-console", is_auto_generated=True)
-    return {"application_id": app_row.application_id, "api_key_id": key_row.key_id, "key_prefix": key_row.key_prefix, "api_key": plain, "created": True}
-
-
 @app.get("/admin/applications")
 def admin_apps(ctx: AuthContext = Depends(require_admin), db: Session = Depends(get_db)):
-    return {"data": [{"application_id": a.application_id, "name": a.name, "description": a.description, "owner_id": a.owner_id, "system_id": a.system_id, "status": a.status, "is_active": a.is_active, "requests_per_minute": a.requests_per_minute, "max_concurrent_jobs": a.max_concurrent_jobs, "max_payload_size_mb": a.max_payload_size_mb, "linked_node_id": a.linked_node_id, "application_type": a.application_type} for a in db.query(Application).all()]}
+    return {"data": [{"application_id": a.application_id, "name": a.name, "description": a.description, "owner_id": a.owner_id, "system_id": a.system_id, "status": a.status, "is_active": a.is_active, "requests_per_minute": a.requests_per_minute, "max_concurrent_jobs": a.max_concurrent_jobs, "max_payload_size_mb": a.max_payload_size_mb, "linked_worker_id": a.linked_node_id, "linked_node_id": a.linked_node_id, "application_type": normalize_application_type(a.application_type)} for a in db.query(Application).all()]}
 
 
 @app.post("/admin/applications")
@@ -335,11 +261,6 @@ def admin_delete_model(model_id: str, ctx: AuthContext = Depends(require_admin),
 @app.get("/admin/models/available")
 def admin_available(ctx: AuthContext = Depends(require_admin), db: Session = Depends(get_db)):
     return {"data": available_models(db)}
-
-
-@app.get("/admin/nodes")
-def admin_nodes(ctx: AuthContext = Depends(require_admin), db: Session = Depends(get_db)):
-    return {"data": [{"node_id": n.node_id, "node_name": n.node_name, "local_api_url": n.local_api_url, "ollama_safe_to_use": n.ollama_safe_to_use, "last_heartbeat_at": n.last_heartbeat_at} for n in db.query(Node).all()]}
 
 
 @app.get("/admin/jobs")

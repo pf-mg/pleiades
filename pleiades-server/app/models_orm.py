@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, synonym
 from .database import Base
 from .sanitizer import REDACTED
 
@@ -79,31 +79,48 @@ class CentralModelWhitelist(Base):
     notes: Mapped[str] = mapped_column(Text, default="")
 
 
-class Node(Base):
+# Worker / WorkerModel: logical ORM names. Physical table and column names
+# (nodes, node_models, node_id, node_name, ollama_*) are kept so the database
+# stays readable by the previous Server version (see docs/decisions.md).
+# `node_id` / `node_name` remain as synonyms and `Node` / `NodeModel` as class
+# aliases during the transition period.
+class Worker(Base):
     __tablename__ = "nodes"
-    node_id: Mapped[str] = mapped_column(String, primary_key=True)
-    node_name: Mapped[str] = mapped_column(String, index=True)
+    worker_id: Mapped[str] = mapped_column("node_id", String, primary_key=True)
+    worker_name: Mapped[str] = mapped_column("node_name", String, index=True)
     status: Mapped[str] = mapped_column(String, default="active")
     local_api_url: Mapped[str] = mapped_column(String, default="")
     local_api_shared_secret: Mapped[str] = mapped_column(String, default="")
     last_heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     ollama_safe_to_use: Mapped[bool] = mapped_column(Boolean, default=False)
     ollama_security_json: Mapped[str] = mapped_column(Text, default="{}")
+    vllm_safe_to_use: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    vllm_security_json: Mapped[str] = mapped_column(Text, default="{}", server_default="{}")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
 
+    node_id = synonym("worker_id")
+    node_name = synonym("worker_name")
 
-class NodeModel(Base):
+
+class WorkerModel(Base):
     __tablename__ = "node_models"
-    __table_args__ = (UniqueConstraint("node_id", "model_name"),)
+    __table_args__ = (UniqueConstraint("node_id", "model_name", "runtime"),)
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    node_id: Mapped[str] = mapped_column(String, index=True)
+    worker_id: Mapped[str] = mapped_column("node_id", String, index=True)
     model_name: Mapped[str] = mapped_column(String, index=True)
+    runtime: Mapped[str] = mapped_column(String, default="ollama", server_default="ollama")
     locally_available: Mapped[bool] = mapped_column(Boolean, default=True)
     locally_shared: Mapped[bool] = mapped_column(Boolean, default=False)
     centrally_allowed: Mapped[bool] = mapped_column(Boolean, default=False)
     available_for_inference: Mapped[bool] = mapped_column(Boolean, default=False)
     last_seen_at: Mapped[datetime] = mapped_column(DateTime, default=now)
 
+    node_id = synonym("worker_id")
+
+
+# Transition aliases (removed together with the legacy routes).
+Node = Worker
+NodeModel = WorkerModel
 
 class Job(Base):
     __tablename__ = "jobs"

@@ -5,7 +5,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Mapping, Optional
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _logger = logging.getLogger(__name__)
@@ -53,11 +53,26 @@ def read_setting(
     return None
 
 
+# New variable name -> legacy variable name. Used by Settings for the transition period.
+_BUILTIN_LEGACY_MAP = {
+    "PLEIADES_WORKER_TOKEN": "PLEIADES_NODE_TOKEN",
+    "WORKER_NAME": "NODE_NAME",
+    "PLEIADES_WORKER_CONSOLE_APP_PREFIX": "PLEIADES_NODE_CONSOLE_APP_PREFIX",
+    "PLEIADES_WORKER_TIMEOUT_SECONDS": "PLEIADES_NODE_TIMEOUT_SECONDS",
+    "PLEIADES_WORKER_HARD_TIMEOUT_SECONDS": "PLEIADES_NODE_HARD_TIMEOUT_SECONDS",
+}
+
+
+def effective_legacy_map() -> dict:
+    """Built-in map combined with the optional external map (external wins on conflicts)."""
+    return {**_BUILTIN_LEGACY_MAP, **load_legacy_map()}
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     admin_api_key: str = Field("demo-admin-key", alias="PLEIADES_ADMIN_API_KEY")
-    node_token: str = Field("demo-node-token", alias="PLEIADES_NODE_TOKEN")
+    worker_token: str = Field("demo-worker-token", alias="PLEIADES_WORKER_TOKEN")
     server_secret: str = Field("change-me", alias="PLEIADES_SERVER_SECRET")
     auth_enabled: bool = Field(True, alias="PLEIADES_AUTH_ENABLED")
     db_path: str = Field("./data/pleiades.db", alias="PLEIADES_DB_PATH")
@@ -68,11 +83,19 @@ class Settings(BaseSettings):
     demo_application_key: str = Field("demo-application-key", alias="PLEIADES_DEMO_APPLICATION_KEY")
     create_demo_model_whitelist: bool = Field(True, alias="PLEIADES_CREATE_DEMO_MODEL_WHITELIST")
     demo_allowed_models: str = Field("qwen2.5:14b,llama3.1:8b", alias="PLEIADES_DEMO_ALLOWED_MODELS")
-    node_console_app_prefix: str = Field("pleiades-node-console", alias="PLEIADES_NODE_CONSOLE_APP_PREFIX")
+    worker_console_app_prefix: str = Field("pleiades-worker-console", alias="PLEIADES_WORKER_CONSOLE_APP_PREFIX")
+    worker_name: str = Field("pleiades-worker-local", alias="WORKER_NAME")
 
     heartbeat_interval_seconds: int = Field(15, alias="PLEIADES_HEARTBEAT_INTERVAL_SECONDS")
-    node_timeout_seconds: int = Field(60, alias="PLEIADES_NODE_TIMEOUT_SECONDS")
-    node_hard_timeout_seconds: int = Field(300, alias="PLEIADES_NODE_HARD_TIMEOUT_SECONDS")
+    worker_timeout_seconds: int = Field(60, alias="PLEIADES_WORKER_TIMEOUT_SECONDS")
+    worker_hard_timeout_seconds: int = Field(300, alias="PLEIADES_WORKER_HARD_TIMEOUT_SECONDS")
+
+    # Legacy names, read only as fallback (see _apply_legacy_fallback).
+    legacy_node_token: Optional[str] = Field(None, alias="PLEIADES_NODE_TOKEN")
+    legacy_node_name: Optional[str] = Field(None, alias="NODE_NAME")
+    legacy_node_console_app_prefix: Optional[str] = Field(None, alias="PLEIADES_NODE_CONSOLE_APP_PREFIX")
+    legacy_node_timeout_seconds: Optional[str] = Field(None, alias="PLEIADES_NODE_TIMEOUT_SECONDS")
+    legacy_node_hard_timeout_seconds: Optional[str] = Field(None, alias="PLEIADES_NODE_HARD_TIMEOUT_SECONDS")
 
     store_prompts: bool = Field(False, alias="PLEIADES_STORE_PROMPTS")
     store_responses: bool = Field(False, alias="PLEIADES_STORE_RESPONSES")
@@ -86,6 +109,37 @@ class Settings(BaseSettings):
     display_responses: bool = Field(False, alias="PLEIADES_DISPLAY_RESPONSES")
     display_file_text: bool = Field(False, alias="PLEIADES_DISPLAY_FILE_TEXT")
     display_raw_payloads: bool = Field(False, alias="PLEIADES_DISPLAY_RAW_PAYLOADS")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _apply_legacy_fallback(cls, data):
+        """New variable wins; otherwise use the mapped legacy one (warning never shows the value)."""
+        if not isinstance(data, dict):
+            return data
+        mapping = effective_legacy_map()
+        merged = dict(data)
+        for new in _BUILTIN_LEGACY_MAP:
+            value = read_setting(new, mapping, env=data)
+            if value is not None:
+                merged[new] = value
+        return merged
+
+    # Backward-compatible attribute names (renamed in task 4.4).
+    @property
+    def node_token(self) -> str:
+        return self.worker_token
+
+    @property
+    def node_console_app_prefix(self) -> str:
+        return self.worker_console_app_prefix
+
+    @property
+    def node_timeout_seconds(self) -> int:
+        return self.worker_timeout_seconds
+
+    @property
+    def node_hard_timeout_seconds(self) -> int:
+        return self.worker_hard_timeout_seconds
 
 
 @lru_cache

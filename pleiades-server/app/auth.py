@@ -5,6 +5,7 @@ from .api_keys import verify_api_key
 from .config import get_settings
 from .database import get_db
 from .models_orm import ApiKey, Application, now
+from .worker_console import normalize_application_type
 
 
 @dataclass
@@ -16,7 +17,11 @@ class AuthContext:
     system_id: str | None = None
     api_key_id: str | None = None
     application_type: str | None = None
-    linked_node_id: str | None = None
+    linked_worker_id: str | None = None
+
+    @property
+    def linked_node_id(self) -> str | None:  # legacy name (transition period)
+        return self.linked_worker_id
 
 
 def _bearer(authorization: str | None) -> str:
@@ -28,12 +33,12 @@ def _bearer(authorization: str | None) -> str:
 def authenticate(authorization: str | None = Header(None), db: Session = Depends(get_db)) -> AuthContext:
     settings = get_settings()
     if not settings.auth_enabled:
-        return AuthContext("admin", {"admin:applications", "admin:keys", "admin:nodes", "admin:jobs", "admin:models"})
+        return AuthContext("admin", {"admin:applications", "admin:keys", "admin:workers", "admin:nodes", "admin:jobs", "admin:models"})
     token = _bearer(authorization)
     if token == settings.admin_api_key:
-        return AuthContext("admin", {"admin:applications", "admin:keys", "admin:nodes", "admin:jobs", "admin:models"})
-    if token == settings.node_token:
-        return AuthContext("node", {"node:register", "node:heartbeat", "node:result"})
+        return AuthContext("admin", {"admin:applications", "admin:keys", "admin:workers", "admin:nodes", "admin:jobs", "admin:models"})
+    if token == settings.worker_token:
+        return AuthContext("worker", {"worker:register", "worker:heartbeat", "worker:result"})
     for key in db.query(ApiKey).filter(ApiKey.status == "active").all():
         if verify_api_key(token, key.key_hash):
             app = db.get(Application, key.application_id)
@@ -48,7 +53,7 @@ def authenticate(authorization: str | None = Header(None), db: Session = Depends
                 app.owner_id,
                 app.system_id,
                 key.key_id,
-                app.application_type,
+                normalize_application_type(app.application_type),
                 app.linked_node_id,
             )
     raise HTTPException(status_code=401, detail={"error": "unauthorized"})
@@ -60,20 +65,20 @@ def require_admin(ctx: AuthContext = Depends(authenticate)) -> AuthContext:
     raise HTTPException(status_code=403, detail={"error": "forbidden"})
 
 
-def require_node(ctx: AuthContext = Depends(authenticate)) -> AuthContext:
-    if ctx.credential_type == "node":
+def require_worker(ctx: AuthContext = Depends(authenticate)) -> AuthContext:
+    if ctx.credential_type == "worker":
         return ctx
     raise HTTPException(status_code=403, detail={"error": "invalid_credential_type"})
 
 
 def require_application(scope: str):
     def dep(ctx: AuthContext = Depends(authenticate)) -> AuthContext:
-        if ctx.credential_type == "node":
+        if ctx.credential_type == "worker":
             raise HTTPException(
                 status_code=403,
                 detail={
                     "error": "invalid_credential_type",
-                    "message": "Node Token does not authorize inference calls. Use an Application API Key.",
+                    "message": "Worker Token does not authorize inference calls. Use an Application API Key.",
                 },
             )
         if ctx.credential_type == "admin":
@@ -82,3 +87,7 @@ def require_application(scope: str):
             return ctx
         raise HTTPException(status_code=403, detail={"error": "forbidden"})
     return dep
+
+
+# Transition alias for the pre-rename name.
+require_node = require_worker

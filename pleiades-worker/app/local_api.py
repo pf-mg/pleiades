@@ -1,13 +1,13 @@
 from fastapi import APIRouter, Header, HTTPException
-from .executor import NodeExecutor
+from .executor import WorkerExecutor
 
 
-def build_router(shared_secret: str | None, executor: NodeExecutor, secret_loader=None) -> APIRouter:
+def build_router(shared_secret: str | None, executor: WorkerExecutor, secret_loader=None) -> APIRouter:
     router = APIRouter()
 
     @router.get("/health")
     def health():
-        return {"ok": True, "component": "pleiades-node"}
+        return {"ok": True, "component": "pleiades-worker"}
 
     @router.post("/local/execute")
     def execute(payload: dict, authorization: str | None = Header(None)):

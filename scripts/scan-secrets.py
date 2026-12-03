@@ -22,14 +22,14 @@ EXCLUDED_PREFIXES = ("docs/brand/",)
 # break tests and local dev defaults.
 DEMO_ALLOWLIST = (
     "pleiades-server/app/config.py",
-    "pleiades-node/app/config.py",
+    "pleiades-worker/app/config.py",
     "pleiades-server/app/sanitizer.py",
     "pleiades-observatory/app.py",
     "tests/conftest.py",
     "tests/server/test_auth.py",
     "scripts/test-*.sh",
 )
-DEMO_LABELS = ("demo-admin-key", "demo-node-token")
+DEMO_LABELS = ("demo-admin-key", "demo-node-token", "demo-worker-token")
 
 
 def is_demo_allowed(path: str, label: str) -> bool:
@@ -41,9 +41,17 @@ def is_demo_allowed(path: str, label: str) -> bool:
 LITERAL_PATTERNS = [
     ("demo-admin-key", re.compile(re.escape("demo-admin-key"))),
     ("demo-node-token", re.compile(re.escape("demo-node-token"))),
+    ("demo-worker-token", re.compile(re.escape("demo-worker-token"))),
     ("real-server-ip", re.compile(r"(?<![\d.])10\.32\.0\.47(?![\d])")),
     ("real-workstation-ip", re.compile(r"(?<![\d.])10\.32\.3\.8(?![\d])")),
 ]
+
+# A non-empty literal value assigned to the vLLM API key (empty values, variable
+# references and <placeholders> are fine). Only the label is ever printed.
+VLLM_KEY_ASSIGNMENT = re.compile(
+    r"PLEIADES_VLLM_API_KEY[\"']?\s*[=:]\s*[\"']?(?![\"'\s<$#{]|$)[^\s\"'#]+"
+)
+LITERAL_PATTERNS.append(("vllm-api-key-assignment", VLLM_KEY_ASSIGNMENT))
 
 # SHA-256 of the lowercase, canonical form of the leaked node token.
 NODE_TOKEN_SHA256 = "61cf10a836bf59899467aa941eb91b205e3807301ff0e2f45c307dcab76bea93"

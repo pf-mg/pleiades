@@ -3,18 +3,19 @@ import typer
 from .api_keys import create_api_key, revoke_key
 from .applications import create_application
 from .database import SessionLocal, init_db
-from .models_orm import Application, CentralModelWhitelist, Node
+from .models_orm import Application, CentralModelWhitelist, Worker
 from uuid import uuid4
 
 cli = typer.Typer(name="pleiades")
 app_cli = typer.Typer()
 key_cli = typer.Typer()
 model_cli = typer.Typer()
-node_cli = typer.Typer()
+worker_cli = typer.Typer()
 cli.add_typer(app_cli, name="app")
 cli.add_typer(key_cli, name="key")
 cli.add_typer(model_cli, name="model")
-cli.add_typer(node_cli, name="node")
+cli.add_typer(worker_cli, name="worker")
+cli.add_typer(worker_cli, name="node", hidden=True)  # deprecated alias
 
 
 def require_admin_env():
@@ -108,13 +109,13 @@ def model_list():
         typer.echo(f"{row.model_id}\t{row.model_name}\t{row.status}\tenabled={row.is_enabled}")
 
 
-@node_cli.command("list")
-def node_list():
+@worker_cli.command("list")
+def worker_list():
     require_admin_env()
     init_db()
     db = SessionLocal()
-    for row in db.query(Node).all():
-        typer.echo(f"{row.node_id}\t{row.node_name}\tsafe={row.ollama_safe_to_use}\t{row.local_api_url}")
+    for row in db.query(Worker).all():
+        typer.echo(f"{row.worker_id}\t{row.worker_name}\tsafe={row.ollama_safe_to_use}\t{row.local_api_url}")
 
 
 if __name__ == "__main__":

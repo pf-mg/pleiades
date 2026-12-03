@@ -29,8 +29,8 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 REQUIREMENTS_FILES = [
     "pleiades-server/requirements.txt",
     "pleiades-server/requirements-dev.txt",
-    "pleiades-node/requirements.txt",
-    "pleiades-node/requirements-dev.txt",
+    "pleiades-worker/requirements.txt",
+    "pleiades-worker/requirements-dev.txt",
 ]
 KEEP_ROOTS = {"pytest", "pytest-asyncio"}
 

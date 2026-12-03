@@ -22,7 +22,7 @@ def redact_if_disabled(value: str | None, enabled: bool) -> str:
 
 def sanitize_error(error: Exception | str) -> str:
     text = str(error)
-    for marker in ("Bearer ", "pld_live_", "demo-node-token", "demo-admin-key"):
+    for marker in ("Bearer ", "pld_live_", "demo-node-token", "demo-worker-token", "demo-admin-key"):
         if marker in text:
             return "sanitized_error"
     return text[:500] or "sanitized_error"
