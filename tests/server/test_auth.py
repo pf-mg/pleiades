@@ -29,7 +29,7 @@ def setup_function():
 
 def test_node_token_rejected_in_chat():
     client = TestClient(app)
-    res = client.post("/chat", headers={"Authorization": "Bearer demo-node-token"}, json={"model": "qwen", "prompt": "hi"})
+    res = client.post("/chat", headers={"Authorization": "Bearer demo-worker-token"}, json={"model": "qwen", "prompt": "hi"})
     assert res.status_code == 403
     assert res.json()["detail"]["error"] == "invalid_credential_type"
 

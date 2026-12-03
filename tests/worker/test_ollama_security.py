@@ -3,8 +3,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.modules.pop("app", None)
-sys.path.insert(0, str(ROOT / "pleiades-node"))
-from app.ollama_security import validate_ollama_url
+sys.path.insert(0, str(ROOT / "pleiades-worker"))
+from app.security import validate_ollama_url
 from app.runtime.ollama import OllamaRuntime
 
 
@@ -15,5 +15,5 @@ def test_reject_non_loopback_hosts():
 
 
 def test_ollama_runtime_uses_trust_env_false():
-    source = (ROOT / "pleiades-node" / "app" / "runtime" / "ollama.py").read_text()
+    source = (ROOT / "pleiades-worker" / "app" / "runtime" / "ollama.py").read_text()
     assert "trust_env=False" in source

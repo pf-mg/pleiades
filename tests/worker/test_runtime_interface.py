@@ -3,9 +3,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.modules.pop("app", None)
-sys.path.insert(0, str(ROOT / "pleiades-node"))
-from app.executor import NodeExecutor
+sys.path.insert(0, str(ROOT / "pleiades-worker"))
+from app.executor import WorkerExecutor
 from app.runtime.base import GenParams, GenResult, RuntimeHealth
+from app.runtime.registry import RuntimeRegistry
 
 
 class FakeRuntime:
@@ -21,13 +22,18 @@ class FakeRuntime:
         return GenResult(text="ok", raw={"model": model})
 
 
+def _executor(shared, central):
+    registry = RuntimeRegistry({"fake": FakeRuntime()}, mode="auto")
+    return WorkerExecutor(registry, shared, central)
+
+
 def test_executor_uses_runtime_interface():
-    result = NodeExecutor(FakeRuntime(), ["qwen"], ["qwen"]).execute("qwen", [{"role": "user", "content": "hi"}])
+    result = _executor(["qwen"], ["qwen"]).execute("qwen", [{"role": "user", "content": "hi"}])
     assert result["ok"] is True
     assert result["response"] == "ok"
 
 
 def test_executor_rejects_unshared_model():
-    result = NodeExecutor(FakeRuntime(), [], ["qwen"]).execute("qwen", [])
+    result = _executor([], ["qwen"]).execute("qwen", [])
     assert result["ok"] is False
     assert result["error_type"] == "model_not_authorized"
