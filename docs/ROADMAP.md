@@ -75,7 +75,7 @@ The repository holds no LiteLLM code. Pleiades runs on a pinned upstream LiteLLM
 
 Backlog:
 
-- **Pull workers with GPU and vLLM.** Workers open outbound connections only, to fetch jobs and send heartbeats. No inbound firewall rule, no local API URL. The server keeps a per-worker, per-model queue with lease and timeout. The runtime interface already used for Ollama gets a vLLM adapter.
+- **Pull workers with GPU and vLLM.** Workers open outbound connections only, to fetch jobs and send heartbeats. No inbound firewall rule, no local API URL. The server keeps a per-worker, per-model queue with lease and timeout. Delivered in the worker-runtimes change (ADR 12): the vLLM adapter, the runtime registry with automatic detection, and a runtime tag on every advertised model. Still open: the pull transport, the per-worker and per-model queue with lease and timeout, and GPU capacity reporting. Jobs are still pushed to workers over HTTP.
 - **Worker CLI.** `register`, `run`, `pause`, `resume`, `status`, `unregister`. Pause is temporary. Unregister is final. A bootstrap script registers and runs the worker, keeps the local runtime bound to loopback and is idempotent. The local console UI is removed.
 - **Capacity inventory and diagram.** Workers report CPU, RAM, GPU and VRAM. The dashboard shows machines, GPUs, models, load and free capacity. External OpenAI-compatible upstreams appear as upstreams without GPU, with a configurable concurrency limit.
 - **Idle-hardware quota rule.** Per-user quotas (key: e-mail) in a rolling 5-hour window, weekly and monthly. A user inside quota is served first. A user over quota is served only when hardware is idle, otherwise gets a 429 with `Retry-After` and a reason, or waits in a low-priority queue with a timeout.
@@ -85,7 +85,8 @@ Backlog:
 - **Audit log.** Append-only table of administrative actions (who, when, action, target, origin, result), including late results that were discarded, plus structured logs without secrets.
 - **Postgres and migrations.** Replace SQLite with Postgres, versioned migrations (Alembic), no published port.
 - **Redis removal.** Drop Redis from compose and configuration. The job queue lives in Postgres (`SELECT ... FOR UPDATE SKIP LOCKED`, lease and timeout).
-- **Folder renames.** `pleiades-server` to `server`, `pleiades-node` to `worker`, `pleiades-observatory` to `dashboard`.
+- **Folder renames.** Partly done in the worker-runtimes change: `pleiades-node` became `pleiades-worker` (ADR 12). The `pleiades-` prefix stays. The final folder names for the server and the dashboard are decided in this phase.
+- **Remove legacy aliases.** Drop the old "node" environment variables, routes (including `GET /admin/nodes`), JSON fields, `node-config.json` support and wrapper scripts after the transition period. The date is not set and needs a decision.
 - **uv.** Python environments managed with uv.
 - **Environment refactor.** Cleaner variable names, ports and upstream URLs in the environment, placeholders only in `.env.example`.
 - **Real streaming and a stable client contract.** Streaming from worker to client. Error bodies in the shape the desktop client reads. A version endpoint. A 4xx error when `model` is missing. See [rocket-api-contract.md](rocket-api-contract.md).
@@ -95,7 +96,7 @@ Backlog:
 Additions not covered by the earlier backlog:
 
 - **Retry with backoff.** Wait 10, 30 and 90 seconds between attempts, a list of errors that are not retried, re-select the worker on each attempt, and a final `max_retries_exceeded` state.
-- **Runtime security validation for vLLM.** Generalize the Ollama checks (loopback bind, owner of the port, no proxy from the environment) to vLLM, which often starts without authentication. Define one behavior for the strict and warn-only modes.
+- **Runtime security validation for vLLM.** Generalize the Ollama checks (loopback bind, owner of the port, no proxy from the environment) to vLLM, which often starts without authentication. Define one behavior for the strict and warn-only modes. Delivered in the worker-runtimes change (ADR 12): a per-runtime check for loopback host, loopback-only listener and no proxy, a `vllm_no_api_key` warning (usable in warn-only mode, blocked in strict mode), a per-runtime report sent in the heartbeat, and a dispatcher that selects only workers whose runtime is safe. Still open: checking the owner of the vLLM port by process name, and an automated check against a real vLLM instance.
 - **Payload TTL and purge.** Enforce payload retention, and delete local history on the worker after the TTL. Run the purge as part of the Postgres migration.
 - **CORS restriction.** Replace the open CORS setting with an allowed-origin list when the React dashboard is added.
 - **Worker policy failure.** If the central policy cannot be fetched, or is empty, the worker runs no jobs.

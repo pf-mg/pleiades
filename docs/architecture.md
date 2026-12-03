@@ -81,11 +81,16 @@ Everything that changes per environment comes from environment variables. The re
 | `OPENWEBUI_BASE_URL` | Base URL of Rocket web, used to validate personal keys. |
 | `OPENWEBUI_API_KEY` | Service key for Rocket web, if needed. |
 | `PLEIADES_ADMIN_API_KEY` | Prototype admin key. Removed in Phase 3. |
-| `PLEIADES_NODE_TOKEN` | Prototype worker token. Replaced by a worker credential in Phase 3. |
+| `PLEIADES_WORKER_TOKEN` | Prototype worker token. Replaced by a worker credential in Phase 3. The legacy name `PLEIADES_NODE_TOKEN` is still read during the Transition_Period. |
+| `PLEIADES_WORKER_RUNTIME` | Runtime a worker uses: `auto` (default), `ollama` or `vllm`. |
+| `OLLAMA_URL` | Ollama address, loopback only. |
+| `PLEIADES_VLLM_URL` | vLLM address, loopback only. Default `http://127.0.0.1:8001`. |
+| `PLEIADES_VLLM_API_KEY` | Optional key a worker sends to its local vLLM. |
+| `PLEIADES_WORKER_RUNTIME_PREFERENCE` | Which runtime wins when both serve the same model name. Default `ollama,vllm`. |
 | `PLEIADES_LOCAL_API_URL` | Prototype worker address. Disappears with the pull model. |
 | `PLEIADES_SERVER_IP` | Deployment host address, for local scripts only. |
 
-In the stack itself, ports, bind address, image tags, memory limits, the OIDC provider (issuer, client id and secret) and the allowed e-mail domains are also set by environment variables. Use placeholders such as `<SERVER_IP>`, `<ADMIN_API_KEY>` and `<NODE_TOKEN>` in documents.
+In the stack itself, ports, bind address, image tags, memory limits, the OIDC provider (issuer, client id and secret) and the allowed e-mail domains are also set by environment variables. Use placeholders such as `<SERVER_IP>`, `<ADMIN_API_KEY>` and `<WORKER_TOKEN>` in documents.
 
 ## What each repository holds
 
@@ -103,7 +108,7 @@ Two lists decide which models a user can reach:
 - the local list on each worker, which says what the worker is willing to share;
 - the central list, which says what is allowed overall.
 
-A model is available only when both allow it and a healthy worker (or upstream) serves it. When it is not available, the dashboard shows the reason.
+Both lists apply equally to every runtime. A model is available only when both allow it and a healthy worker (or upstream) serves it. When it is not available, the dashboard shows the reason.
 
 ## Data handling
 
@@ -151,7 +156,26 @@ flowchart LR
 
 - Each worker registers itself with the server and fetches jobs over an outbound connection. The server never connects to a worker, so workers need no inbound firewall rule.
 - The server stores the worker registry in its database.
-- A worker needs only two settings, both environment variables on the worker itself: the server URL (`PLEIADES_API_URL`) and its token (`PLEIADES_NODE_TOKEN`).
+- A worker needs only two settings, both environment variables on the worker itself: the server URL (`PLEIADES_API_URL`) and its token (`PLEIADES_WORKER_TOKEN`).
+- A worker serves models from a local runtime. Two runtimes are supported, Ollama and vLLM, each behind one adapter interface. With `PLEIADES_WORKER_RUNTIME=auto` the worker probes both, and with `ollama` or `vllm` it uses only that one. Each model it announces carries a runtime tag (`models: [{name, runtime}]`), and the server stores the tag per worker and model. A worker with no reachable runtime keeps running and probes again on every heartbeat.
+- Each runtime is checked for loopback-only access on its own. The server dispatches a job only to a worker whose runtime for that model is safe.
+- The registry tables keep their physical names (`nodes`, `node_models`) so the previous server version can still read the database. The code uses the logical names `Worker` and `WorkerModel`.
+
+### Legacy aliases
+
+The term "node" is renamed to "worker" everywhere. The old names keep working during the Transition_Period and log a deprecation warning:
+
+| Old | New |
+|---|---|
+| `pleiades-node/`, `tests/node/` | `pleiades-worker/`, `tests/worker/` |
+| `scripts/start-node.sh`, `scripts/test-node-console.sh` (wrappers that print a warning) | `scripts/start-worker.sh`, `scripts/test-worker-console.sh` |
+| `PLEIADES_NODE_TOKEN`, `NODE_NAME`, `PLEIADES_NODE_*` | `PLEIADES_WORKER_TOKEN`, `WORKER_NAME`, `PLEIADES_WORKER_*` |
+| `node-config.json` | `worker-config.json` |
+| `POST /register`, `POST /heartbeat`, `POST /jobs/{id}/result`, `/node/server-model-policy`, `/node/console-key` | `/worker/register`, `/worker/heartbeat`, `/worker/jobs/{id}/result`, `/worker/server-model-policy`, `/worker/console-key` |
+| `GET /admin/nodes` | `GET /admin/workers` |
+| `node_id`, `node_name` in request and response bodies | `worker_id`, `worker_name` (both are accepted and returned) |
+
+The removal date of the aliases is not set. It is tracked in the roadmap.
 
 ### Open items
 

@@ -54,12 +54,12 @@ Flow in `checkPleiadesServer`: call `/v1/app-version`; on 404, or on a 200 that 
 | Item | Value |
 | --- | --- |
 | Method / path | `GET /models` |
-| Auth | `Authorization: Bearer <token>`. The credential must be an Application API Key with scope `models:read`, or the Admin API Key. A Node Token is rejected. |
+| Auth | `Authorization: Bearer <token>`. The credential must be an Application API Key with scope `models:read`, or the Admin API Key. A Worker Token (or a legacy Node Token) is rejected. |
 | Parameters | None |
 | Response 200 | `{"data": [ModelEntry, ...]}` |
-| Errors | `401 {"detail":{"error":"unauthorized"}}` (missing/invalid bearer); `403 {"detail":{"error":"forbidden"}}` (key lacks `models:read`); `403 {"detail":{"error":"invalid_credential_type","message":"..."}}` (Node Token) |
+| Errors | `401 {"detail":{"error":"unauthorized"}}` (missing/invalid bearer); `403 {"detail":{"error":"forbidden"}}` (key lacks `models:read`); `403 {"detail":{"error":"invalid_credential_type","message":"..."}}` (Worker Token) |
 
-`ModelEntry` fields: `model`, `model_name`, `display_name`, `status` (`approved` or `testing`), `active_safe_nodes_count`, `max_input_chars`, `max_output_chars`, `context_window_hint`, `default_timeout_seconds`. Only enabled models with at least one active, safe node that shares them are returned, so the list can be empty.
+`ModelEntry` fields: `model`, `model_name`, `display_name`, `status` (`approved` or `testing`), `active_safe_workers_count`, `active_safe_nodes_count` (same value, legacy name), `max_input_chars`, `max_output_chars`, `context_window_hint`, `default_timeout_seconds`. Only enabled models with at least one active, safe worker that shares them are returned, so the list can be empty.
 
 Rocket's `normalizePleiadesModels` reads `models` or `data`, takes the id from `id`, `model` or `model_name`, and the name from `display_name` or `name`. The server shape (`data[].model`, `display_name`) is handled. Invalid payloads produce an empty list, never a throw.
 
@@ -68,17 +68,17 @@ Rocket's `normalizePleiadesModels` reads `models` or `data`, takes the id from `
 | Item | Value |
 | --- | --- |
 | Method / path | `POST /v1/chat/completions` |
-| Auth | Application API Key with scope `chat:write`, or Admin API Key. A Node Token is rejected. |
+| Auth | Application API Key with scope `chat:write`, or Admin API Key. A Worker Token (or a legacy Node Token) is rejected. |
 | Request body | JSON. Required: `model` (string). `messages` is a list of `{role, content}`; the server flattens it into `"<role>: <content>"` lines joined by newlines. Optional: `session_id`, `stream`. Other OpenAI fields are stored as the raw payload and otherwise ignored. |
 | Optional headers | `x-pleiades-async: true` (returns immediately), `x-pleiades-timeout-seconds: <int>` |
-| Response 200 | OpenAI `chat.completion` object: `id` (job id), `object`, `created`, `model`, `choices[0].message.{role:"assistant",content}`, `finish_reason:"stop"`, `usage` (all zeros), plus a `pleiades` object (`job_id`, `node_id`, `duration_ms`, `application_id`, `redacted`) |
+| Response 200 | OpenAI `chat.completion` object: `id` (job id), `object`, `created`, `model`, `choices[0].message.{role:"assistant",content}`, `finish_reason:"stop"`, `usage` (all zeros), plus a `pleiades` object (`job_id`, `worker_id`, `node_id`, `duration_ms`, `application_id`, `redacted`) |
 | Async response | With `x-pleiades-async: true`: `{"job_id": "...", "status": "queued"}`, not a completion object |
 | Streaming | With `"stream": true` the server waits for the full job, then replays it as SSE: one content chunk, one finish chunk, then `data: [DONE]`. This is not token streaming. |
 | Errors | `401`/`403` as for `/models`; `504 {"detail":{"error":"job_timed_out"}}`; `422` from FastAPI if the body is not valid JSON; a missing `model` key raises `KeyError` and returns `500` |
 
 `content` is the job's response after redaction. When response display is disabled the content is the redaction marker and `pleiades.redacted` is `true`.
 
-Related, not consumed by Rocket: `POST /chat` (non-OpenAI shape, rejects `stream`, returns `{job_id,status,response,node_id,duration_ms}`). The legacy harness used this route.
+Related, not consumed by Rocket: `POST /chat` (non-OpenAI shape, rejects `stream`, returns `{job_id,status,response,worker_id,node_id,duration_ms}`). The legacy harness used this route.
 
 ## Divergences
 
@@ -89,13 +89,24 @@ Related, not consumed by Rocket: `POST /chat` (non-OpenAI shape, rejects `stream
    - Fix options: add a FastAPI exception handler that flattens `detail` to the top level, or make Rocket also read `payload.detail.error`. Either needs a decision from the owners.
    - Some errors are not objects at all (`404` for unknown routes returns `{"detail":"Not Found"}`; `422` returns a list in `detail`).
 3. **`x-openwork-org-id` is ignored.** The server has no organization concept and does not read this header. It is harmless today (CORS allows all headers).
-4. **Token type.** Rocket's single `token` field must hold an Application API Key (`models:read`, `chat:write`) or the Admin API Key. Node Tokens are rejected with `403 invalid_credential_type`. The server's default key scopes are `chat:write,jobs:read,models:read,files:upload`.
-5. **`/models` may be empty.** The server hides models without an active, safe, sharing node. Rocket then builds a provider with no models.
+4. **Token type.** Rocket's single `token` field must hold an Application API Key (`models:read`, `chat:write`) or the Admin API Key. Worker Tokens (and legacy Node Tokens) are rejected with `403 invalid_credential_type`. The server's default key scopes are `chat:write,jobs:read,models:read,files:upload`.
+5. **`/models` may be empty.** The server hides models without an active, safe, sharing worker. Rocket then builds a provider with no models.
 6. **Streaming is simulated.** `stream: true` returns one content chunk after the job finishes. Rocket's engine will work but gets no incremental output. Token usage is always zero.
 7. **Timeouts.** Rocket's 12 s default applies to `pleiades.ts` calls (`/health`, `/models`). Inference runs through the engine and is bound by the server's job timeout (504 `job_timed_out`), not by this value.
 8. **Auth can be disabled.** With `PLEIADES_AUTH_ENABLED=false` every request is treated as admin and tokens are not checked.
 9. **Malformed requests.** A `chat/completions` body without `model` yields a 500 instead of a 4xx.
 
+## Added fields and the Transition_Period
+
+The worker rename adds these fields. Rocket does not need them, and the old fields stay in every response during the Transition_Period, so existing clients keep working.
+
+| Added | Where | Old field kept |
+| --- | --- | --- |
+| `worker_id` | `pleiades` object of `POST /v1/chat/completions`; `POST /chat` response | `node_id` |
+| `active_safe_workers_count` | `ModelEntry` of `GET /models` | `active_safe_nodes_count` |
+
+The worker routes also moved (`/worker/register`, `/worker/heartbeat`, `/worker/jobs/{id}/result`, `/worker/console-key`, `/worker/server-model-policy`, `GET /admin/workers`). The old routes stay as aliases and answer with `Deprecation: true`. `GET /health`, `GET /models` and `POST /v1/chat/completions` keep their paths and shape.
+
 ## Legacy harness client (reference only)
 
-The harness `PleiadesServerClient` targeted the node flow, not the Rocket flow: `POST /register`, `POST /node/console-key`, `POST /heartbeat` (Node Token), `GET /models` and `POST /chat` (Application/Admin key), plus an unauthenticated `GET /health` probe. It decoded errors from `detail` (the server's real shape), which is the behavior Rocket lacks (divergence 2). It never called `/v1/app-version` or `/v1/chat/completions`, and it did not send `x-openwork-org-id`.
+The harness `PleiadesServerClient` targeted the worker flow (then called node), not the Rocket flow: `POST /register`, `POST /node/console-key`, `POST /heartbeat` (Worker Token), `GET /models` and `POST /chat` (Application/Admin key), plus an unauthenticated `GET /health` probe. It decoded errors from `detail` (the server's real shape), which is the behavior Rocket lacks (divergence 2). It never called `/v1/app-version` or `/v1/chat/completions`, and it did not send `x-openwork-org-id`.
