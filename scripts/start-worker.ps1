@@ -49,7 +49,7 @@ $python = Join-Path $root ".venv\Scripts\python.exe"
 if ($LogFile) {
     # Logs go straight to files: Windows PowerShell 5.1 would turn stderr lines into errors.
     $p = Start-Process -FilePath $python -ArgumentList "-m", "app.headless" -NoNewWindow -Wait -PassThru `
-        -RedirectStandardOutput "$LogFile.out" -RedirectStandardError $LogFile
+        -RedirectStandardOutput ([IO.Path]::ChangeExtension($LogFile, ".stdout.log")) -RedirectStandardError $LogFile
     exit $p.ExitCode
 }
 $ErrorActionPreference = "Continue"
