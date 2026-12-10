@@ -61,7 +61,7 @@ If different:
 Option A, Docker Compose:
 
 ```powershell
-docker compose up -d --build redis pleiades-server
+docker compose up -d --build pleiades-server
 Invoke-RestMethod http://127.0.0.1:8000/health
 ```
 

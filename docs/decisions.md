@@ -2,7 +2,7 @@
 
 Short architecture decision records. Each has Context, Decision and Consequences.
 
-## ADR 1: Patch over LiteLLM, not a fork
+## ADR 1: Patch over LiteLLM, not a fork (superseded by ADR 13)
 
 **Context.** The product needs budgets, billing, streaming and a model proxy. LiteLLM provides these. It lacks pull workers, idle-hardware quotas and job resume. A fork means carrying a large codebase, and part of it has a separate license.
 
@@ -105,3 +105,11 @@ Short architecture decision records. Each has Context, Decision and Consequences
 - **Runtime security.** Both runtimes must listen on loopback only, with no environment proxy. The vLLM URL defaults to `http://127.0.0.1:8001`. A vLLM runtime without an API key is allowed with a warning in warn-only mode and is blocked in strict mode. The API key is never logged, reported or sent to the server.
 
 **Consequences.** Operators can upgrade the server and the workers in any order. Old scripts, variables and routes keep working while they are in use, at the cost of carrying two names for each. Documents and tests must cover both. The alias code must be removed in a later change. Adding another runtime means adding one adapter and registering it, with no change to the executor.
+
+## ADR 13: Pleiades is a fork of LiteLLM, versioned from 1.0.0
+
+**Context.** ADR 1 chose a patch over a pinned LiteLLM release. The features Pleiades needs (pull workers, quotas on idle hardware, job resume, automatic model choice) do not fit LiteLLM's extension points well, and the root of the LiteLLM repository is MIT-licensed, which allows a fork.
+
+**Decision.** Pleiades is a fork of LiteLLM. The first release is **Pleiades 1.0.0** (image `pleiades-server:1.0.0`); the earlier prototype is not numbered 0.x. The `enterprise/` directory of LiteLLM has a separate commercial license: its code is not copied and license checks are not bypassed.
+
+**Consequences.** Pleiades carries the LiteLLM code it forks and must port upstream security fixes by hand, as Rocket web does for Open WebUI. The license of the forked LiteLLM version is reviewed before the fork is made. Supersedes ADR 1.

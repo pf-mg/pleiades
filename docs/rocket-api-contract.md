@@ -9,7 +9,7 @@ This document records which `pleiades-server` endpoints the Rocket client consum
 | Rocket client | `rocket/apps/app/src/app/lib/pleiades.ts` (read-only) |
 | Rocket commit | `ac50eb9` (`git -C rocket rev-parse --short HEAD`) |
 | Date read | 2026-12-02 |
-| Server | `pleiades-server/app/main.py`, `auth.py`, `model_governance.py` (FastAPI, `version="0.1.0"`) |
+| Server | `pleiades-server/app/main.py`, `auth.py`, `model_governance.py` (FastAPI, `version="1.0.0"`) |
 | Legacy client (consulted) | `pleiades-harness/packages/core/src/server.ts` and `apps/desktop/src/main/serverConnector.ts` (the harness is being removed in task 12.2) |
 
 The Rocket working tree was not modified. This document describes the contract as of the commit above. Re-check it when either side changes.
@@ -42,7 +42,7 @@ The Rocket treats a 404 here as "try `/health`", so this route is optional today
 | Method / path | `GET /health` |
 | Auth | None |
 | Parameters | None |
-| Response 200 | `{"ok": true, "component": "pleiades-server", "version": "0.1.0"}` |
+| Response 200 | `{"ok": true, "component": "pleiades-server", "version": "1.0.0"}` |
 | Errors | None defined |
 
 Rocket accepts it when `component` contains `pleiades` (case-insensitive), `version` is a non-empty string and `ok` is absent or `true`/`"true"`. It then synthesizes `{server:"pleiades", version}`. The server response satisfies this guard.

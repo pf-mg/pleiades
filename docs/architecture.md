@@ -8,7 +8,7 @@ Target architecture. The v0 prototype in this repository does not match it yet (
 |---|---|---|
 | Rocket desktop | Desktop client. A fork of OpenWork (Electron, Node). Users chat and run tasks here. | Rocket |
 | Rocket web | Web chat. A fork of Open WebUI v0.6.5 with generic OIDC login and personal API keys. Shown to users as "Rocket". | Rocket (`web/`) |
-| Pleiades | A patch over a pinned LiteLLM release. Adds quotas, usage, workers and a dashboard. | Pleiades (this one) |
+| Pleiades | A fork of LiteLLM (ADR 13). Adds quotas, usage, workers and a dashboard. | Pleiades (this one) |
 | LiteLLM | Upstream proxy, pinned version. Routing, budgets, billing, streaming. Its code is not copied here. | upstream |
 | Workers | Processes on GPU machines. Pull jobs, run them on vLLM, report hardware and heartbeat. | Pleiades |
 | vLLM | Inference runtime on each worker (or on an external OpenAI-compatible upstream). | upstream |
@@ -35,7 +35,7 @@ flowchart LR
     idp[OIDC provider]
     desktop["Rocket desktop<br/>(OpenWork fork)"]
     web["Rocket web<br/>(Open WebUI v0.6.5 fork)"]
-    subgraph pl["Pleiades (patch over pinned LiteLLM)"]
+    subgraph pl["Pleiades (LiteLLM fork)"]
         api["API, auth, quotas, usage"]
         queue[("Postgres<br/>jobs, quotas, audit")]
         dash["Dashboard (React)"]
@@ -96,10 +96,10 @@ In the stack itself, ports, bind address, image tags, memory limits, the OIDC pr
 
 | Repository | Holds |
 |---|---|
-| Pleiades | The patch over LiteLLM, workers, dashboard, migrations, stack deployment files, these docs. No LiteLLM code. |
+| Pleiades | The LiteLLM fork, workers, dashboard, migrations, stack deployment files, these docs. |
 | Rocket | Rocket desktop (OpenWork fork) and Rocket web (`web/`, an overlay on pinned Open WebUI v0.6.5 with the Rocket identity). No Open WebUI code is copied into the repository. |
 
-Pleiades is a patch, not a fork: it pins a LiteLLM version and uses official extension points (custom auth, callbacks, hooks, custom providers, extra routes, configuration). Patch files applied at build time are the last resort.
+Pleiades is a fork of LiteLLM (ADR 13, which supersedes the earlier patch decision in ADR 1). Code under LiteLLM's `enterprise/` directory is not copied.
 
 ## Model governance
 

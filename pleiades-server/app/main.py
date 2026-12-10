@@ -35,7 +35,7 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="PLEIADES Server", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="PLEIADES Server", version="1.0.0", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 app.include_router(worker_api.router)
 app.include_router(worker_legacy.router)
@@ -71,7 +71,7 @@ def job_view(job: Job) -> dict:
 
 @app.get("/health")
 def health():
-    return {"ok": True, "component": "pleiades-server", "version": "0.1.0"}
+    return {"ok": True, "component": "pleiades-server", "version": "1.0.0"}
 
 
 @app.get("/models")

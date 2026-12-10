@@ -9,7 +9,7 @@ Status legend: done, in progress, planned.
 | 0 | v0 prototype | done (superseded) | none |
 | 1 | Own Open WebUI / Rocket web | done, real identity provider pending | tracked in a local spec; code in the `rocket-web` repository |
 | 2 | LiteLLM proxy with own Postgres, budgets, evaluation report | planned | tracked in a local spec |
-| 3 | Pleiades as a patch on LiteLLM | planned | backlog tracked in a local spec; a new, smaller spec will be created when the phase starts |
+| 3 | Pleiades 1.0.0, a fork of LiteLLM | planned | backlog tracked in a local spec; a new, smaller spec will be created when the phase starts |
 | 4 | Hardening and long term | planned | none |
 
 Specs live in a local, unversioned folder. This repository only references them by name.
@@ -73,7 +73,7 @@ Status: planned. Spec: tracked in a local spec (Open WebUI and LiteLLM stack).
   - per-user and per-model usage dashboards.
 - Confirms or changes the Phase 3 approach.
 
-## Phase 3: Pleiades as a patch on LiteLLM
+## Phase 3: Pleiades 1.0.0, a fork of LiteLLM
 
 Status: planned. The backlog is tracked in a local spec. A new, smaller spec will be created when the phase starts.
 
@@ -81,7 +81,7 @@ Pleiades replaces the LiteLLM service on the same port (4000, from the environme
 
 License gate: before any LiteLLM code is reused, review the license of the pinned LiteLLM version, as was done for Open WebUI in Rocket web. The root license is MIT, but the `enterprise/` directory has a separate commercial license, and some features documented as Enterprise are gated by a license key inside MIT files (see [BerriAI/litellm#34241](https://github.com/BerriAI/litellm/issues/34241)). Do not copy `enterprise/` code and do not bypass license checks.
 
-The repository holds no LiteLLM code. Pleiades runs on a pinned upstream LiteLLM through its official extension points (custom auth, callbacks and hooks, custom providers, extra routes, configuration). Version-controlled patch files applied at build time are the last resort. Each LiteLLM release is revalidated, with a documented update process and a supported-version matrix (ADR 1).
+Pleiades is a fork of LiteLLM (ADR 13). Upstream security fixes are reviewed and ported by hand, with a documented update process.
 
 Backlog:
 

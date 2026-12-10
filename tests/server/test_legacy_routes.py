@@ -330,7 +330,7 @@ def test_worker_token_rejected_on_inference_routes(client, method, path, body):
 def test_health_contract(client):
     res = client.get("/health")
     assert res.status_code == 200
-    assert res.json() == {"ok": True, "component": "pleiades-server", "version": "0.1.0"}
+    assert res.json() == {"ok": True, "component": "pleiades-server", "version": "1.0.0"}
 
 
 def test_models_contract(client):

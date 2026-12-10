@@ -2,9 +2,9 @@
 
 Functional prototype for distributed governance of institutional LLM inference, using models that run on distributed workstations.
 
-## What v0 includes
+## What Pleiades 1.0.0 includes
 
-The v0.1 backbone provides:
+The backbone provides:
 
 - a unified Pleiades Server (Registry, Scheduler and Dispatcher in one FastAPI process);
 - a headless Pleiades Worker that runs next to a local runtime, Ollama or vLLM;
@@ -280,7 +280,7 @@ PLEIADES_ADMIN_API_KEY=<ADMIN_API_KEY> python -m app.cli model approve qwen2.5:1
 9. Try the Worker Token on `/chat` and observe `invalid_credential_type`.
 10. List jobs with `GET /jobs` and confirm that `prompt`, `response`, `file_text` and `raw_payload` are `REDACTED`.
 11. Restart with `.env.pilot.example` to demonstrate controlled storage and display of prompts and responses.
-12. Run `docker compose --profile v0.2 up` to open the basic Streamlit Observatory.
+12. Run `docker compose --profile observatory up` to open the basic Streamlit Observatory.
 
 ## Scripts
 
@@ -334,9 +334,9 @@ uv run python scripts/scan-neutrality.py
 
 The neutrality scanner reads the local terms list from `NEUTRALITY_TERMS_FILE` (or `~/.neutrality/terms.txt`). Without a list it runs only the generic checks. See [docs/neutrality.md](docs/neutrality.md).
 
-## v0 limitations
+## Current limitations
 
-No Alembic, no SSE, no mandatory local gateway, no corporate IAM and no sophisticated load balancing. The Prompt Console and Observatory are v0.2: integration points and a basic Streamlit dashboard exist behind the `v0.2` profile.
+No Alembic, no SSE, no mandatory local gateway, no corporate IAM and no sophisticated load balancing. The Prompt Console and Observatory are v0.2: integration points and a basic Streamlit dashboard exist behind the `observatory` profile.
 
 ## More documentation
 
