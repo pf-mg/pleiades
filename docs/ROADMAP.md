@@ -7,7 +7,7 @@ Status legend: done, in progress, planned.
 | Phase | Scope | Status | Spec |
 |---|---|---|---|
 | 0 | v0 prototype | done (superseded) | none |
-| 1 | Own Open WebUI / Rocket web | in progress | tracked in a local spec |
+| 1 | Own Open WebUI / Rocket web | done, real identity provider pending | tracked in a local spec; code in the `rocket-web` repository |
 | 2 | LiteLLM proxy with own Postgres, budgets, evaluation report | planned | tracked in a local spec |
 | 3 | Pleiades as a patch on LiteLLM | planned | backlog tracked in a local spec; a new, smaller spec will be created when the phase starts |
 | 4 | Hardening and long term | planned | none |
@@ -43,19 +43,25 @@ Known gaps in the prototype that are not fixed in place, because Phase 3 replace
 
 ## Phase 1: own Open WebUI / Rocket web
 
-Status: in progress. Spec: tracked in a local spec (Rocket web, in the Rocket repository).
+Status: done, except the real identity provider. Spec: tracked in a local spec (Rocket web). Code: the separate `rocket-web` repository.
 
-- Run a self-hosted Open WebUI with 1 administrator and a few local test users, created by an idempotent script.
+- Run a self-hosted Open WebUI with 1 administrator and a few local test users. Local tests use a Keycloak container as the OIDC provider, with the users created from an imported realm.
 - Free sign-up disabled. Personal API keys enabled.
 - Rocket web: a fork of Open WebUI v0.6.5 with generic OIDC login and the Rocket identity (ADR 2, ADR 3).
 - Pinned image versions, ports and bind address from the environment, memory limits, health checks, log rotation.
 - Publish only on the internal network interface.
+
+Pending:
+
+- **Real identity provider.** The organization's IT registers Rocket web as an application in its identity provider (for example Microsoft Entra ID) and hands over the client ID, the client secret and the provider URL. Until then, SSO is tested against the local Keycloak. Switching needs only environment variables.
 
 ## Phase 2: LiteLLM proxy with own Postgres
 
 Status: planned. Spec: tracked in a local spec (Open WebUI and LiteLLM stack).
 
 - LiteLLM proxy at a pinned version, with its own Postgres and no Redis, single instance.
+- Port 4000, the LiteLLM default, read from the environment. The Pleiades v0 prototype keeps port 8000 while LiteLLM runs, so the two do not collide.
+- Rocket web integration first: the personal API key generated in Rocket web is used against LiteLLM, and LiteLLM applies the per-user quotas it supports out of the box.
 - Identify the user by e-mail and apply budgets and limits to the person, not to the key. Test three options: a custom auth hook that validates the personal key against Rocket web, one virtual key per user, and forwarded user headers.
 - Windows of 5 hours, weekly and monthly, if the pinned version supports them. Synthetic per-token cost on local models so money budgets apply.
 - Native `/metrics`, if the open-source edition includes it.
@@ -70,6 +76,10 @@ Status: planned. Spec: tracked in a local spec (Open WebUI and LiteLLM stack).
 ## Phase 3: Pleiades as a patch on LiteLLM
 
 Status: planned. The backlog is tracked in a local spec. A new, smaller spec will be created when the phase starts.
+
+Pleiades replaces the LiteLLM service on the same port (4000, from the environment) once the extra features below are built. The Pleiades v0 prototype on port 8000 is retired at that point.
+
+License gate: before any LiteLLM code is reused, review the license of the pinned LiteLLM version, as was done for Open WebUI in Rocket web. The root license is MIT, but the `enterprise/` directory has a separate commercial license, and some features documented as Enterprise are gated by a license key inside MIT files (see [BerriAI/litellm#34241](https://github.com/BerriAI/litellm/issues/34241)). Do not copy `enterprise/` code and do not bypass license checks.
 
 The repository holds no LiteLLM code. Pleiades runs on a pinned upstream LiteLLM through its official extension points (custom auth, callbacks and hooks, custom providers, extra routes, configuration). Version-controlled patch files applied at build time are the last resort. Each LiteLLM release is revalidated, with a documented update process and a supported-version matrix (ADR 1).
 
