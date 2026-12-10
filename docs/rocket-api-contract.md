@@ -76,7 +76,7 @@ Rocket's `normalizePleiadesModels` reads `models` or `data`, takes the id from `
 | Streaming | With `"stream": true` the server waits for the full job, then replays it as SSE: one content chunk, one finish chunk, then `data: [DONE]`. This is not token streaming. |
 | Errors | `401`/`403` as for `/models`; `504 {"detail":{"error":"job_timed_out"}}`; `422` from FastAPI if the body is not valid JSON; a missing `model` key raises `KeyError` and returns `500` |
 
-`content` is the job's response after redaction. When response display is disabled the content is the redaction marker and `pleiades.redacted` is `true`.
+`content` is always the answer produced for this request. The store, log and display switches govern only what the Server keeps and shows: `pleiades.redacted` is `true` when the Server did not keep a copy of the response (`PLEIADES_STORE_RESPONSES=false`, the default).
 
 Related, not consumed by Rocket: `POST /chat` (non-OpenAI shape, rejects `stream`, returns `{job_id,status,response,worker_id,node_id,duration_ms}`). The legacy harness used this route.
 

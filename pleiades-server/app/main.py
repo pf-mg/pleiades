@@ -42,6 +42,12 @@ app.include_router(worker_legacy.router)
 app.include_router(admin_api.router)
 
 
+def requester_response(job: Job):
+    """Answer for the application that made the request (not subject to the store policy)."""
+    live = getattr(job, "live_response", None)
+    return live if live is not None else job_view(job)["response"]
+
+
 def job_view(job: Job) -> dict:
     settings = get_settings()
     return {
@@ -79,6 +85,12 @@ def models(ctx: AuthContext = Depends(require_application("models:read")), db: S
     return {"data": available_models(db)}
 
 
+@app.get("/v1/models")
+def openai_models(ctx: AuthContext = Depends(require_application("models:read")), db: Session = Depends(get_db)):
+    """OpenAI-format model list, so OpenAI-compatible clients (Rocket web) can list models."""
+    return {"object": "list", "data": [{"id": m["model"], "object": "model", "created": 0, "owned_by": "pleiades"} for m in available_models(db)]}
+
+
 @app.get("/jobs")
 def jobs(ctx: AuthContext = Depends(require_application("jobs:read")), db: Session = Depends(get_db)):
     q = db.query(Job)
@@ -109,7 +121,7 @@ async def chat(request: Request, x_pleiades_async: str | None = Header(None), x_
     row = await dispatch_job(db, row, prompt, x_pleiades_timeout_seconds)
     if row.status == "timed_out":
         raise HTTPException(504, detail={"error": "job_timed_out"})
-    return {"job_id": row.job_id, "status": row.status, "response": job_view(row)["response"], **dual_worker_fields(row.node_id), "duration_ms": row.duration_ms}
+    return {"job_id": row.job_id, "status": row.status, "response": requester_response(row), **dual_worker_fields(row.node_id), "duration_ms": row.duration_ms}
 
 
 @app.post("/v1/chat/completions")
@@ -123,7 +135,7 @@ async def openai_chat(request: Request, x_pleiades_async: str | None = Header(No
     row = await dispatch_job(db, row, prompt, x_pleiades_timeout_seconds)
     if row.status == "timed_out":
         raise HTTPException(504, detail={"error": "job_timed_out"})
-    content = job_view(row)["response"]
+    content = requester_response(row)
     completion = {
         "id": row.job_id,
         "object": "chat.completion",
@@ -131,7 +143,7 @@ async def openai_chat(request: Request, x_pleiades_async: str | None = Header(No
         "model": row.model,
         "choices": [{"index": 0, "message": {"role": "assistant", "content": content}, "finish_reason": "stop"}],
         "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
-        "pleiades": {"job_id": row.job_id, **dual_worker_fields(row.node_id), "duration_ms": row.duration_ms, "application_id": row.application_id, "redacted": content == REDACTED},
+        "pleiades": {"job_id": row.job_id, **dual_worker_fields(row.node_id), "duration_ms": row.duration_ms, "application_id": row.application_id, "redacted": row.response == REDACTED},
     }
     if stream:
         return StreamingResponse(openai_completion_sse(completion), media_type="text/event-stream")

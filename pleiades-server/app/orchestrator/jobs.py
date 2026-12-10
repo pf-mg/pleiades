@@ -42,8 +42,11 @@ def create_job(db: Session, ctx: AuthContext, model: str, prompt: str, session_i
         raw_request=redact_if_disabled(json.dumps(raw), settings.store_raw_payloads),
     )
     db.add(job)
+    live = getattr(job, "live_response", None)
     db.commit()
     db.refresh(job)
+    if live is not None:
+        job.live_response = live
     return job
 
 
@@ -71,10 +74,16 @@ async def dispatch_job(db: Session, job: Job, prompt: str, timeout_seconds: int 
         job.response = redact_if_disabled(result.response_text or "", settings.store_responses)
         job.raw_response = redact_if_disabled(json.dumps(result.raw_response or {}), settings.store_raw_payloads)
         job.output_size_chars = len(result.response_text or "")
+        # The requester always receives its own answer. The store/log/display policy
+        # only governs what the Server keeps; this attribute is not a column.
+        job.live_response = result.response_text or ""
     else:
         job.status = "timed_out" if result.status == "timed_out" else "failed"
         job.error_type = result.error_type
         job.error_message_sanitized = result.error_type
+    live = getattr(job, "live_response", None)
     db.commit()
     db.refresh(job)
+    if live is not None:
+        job.live_response = live
     return job

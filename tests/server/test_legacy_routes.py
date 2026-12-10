@@ -287,6 +287,15 @@ def test_models_entry_has_both_counts(client):
     assert entry["active_safe_workers_count"] == entry["active_safe_nodes_count"] == 1
 
 
+def test_v1_models_is_openai_format(client):
+    res = client.get("/v1/models", headers=APP_KEY)
+    assert res.status_code == 200
+    body = res.json()
+    assert body["object"] == "list"
+    assert body["data"] and all(m["object"] == "model" and m["id"] for m in body["data"])
+    assert client.get("/v1/models").status_code in (401, 403)
+
+
 def test_chat_responses_have_both_ids(client, fake_dispatch):
     res = client.post("/chat", headers=APP_KEY, json={"model": "qwen", "prompt": "hi"})
     assert res.status_code == 200
@@ -369,7 +378,8 @@ def test_chat_completions_contract(client, fake_dispatch):
     assert set(body) == {"id", "object", "created", "model", "choices", "usage", "pleiades"}
     assert body["object"] == "chat.completion"
     assert body["model"] == "qwen"
-    assert body["choices"] == [{"index": 0, "message": {"role": "assistant", "content": "REDACTED"}, "finish_reason": "stop"}]
+    # The requester always receives its answer; only the Server copy follows the store policy.
+    assert body["choices"] == [{"index": 0, "message": {"role": "assistant", "content": "hello"}, "finish_reason": "stop"}]
     assert body["usage"] == {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
     assert set(body["pleiades"]) == {"job_id", "worker_id", "node_id", "duration_ms", "application_id", "redacted"}
     assert body["pleiades"]["job_id"] == body["id"]
