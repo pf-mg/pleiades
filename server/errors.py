@@ -79,8 +79,10 @@ _STATUS_TO_CODE: dict[int, str] = {
     504: "gateway_timeout",
 }
 
-# A provider error reaches the proxy handler as a generic 5xx: this code is read back from it (Requirement 28.6).
+# The provider error carries this code as data (``openai_code`` of the proxy exception), never read from the text (Requirement 28.6).
 PROVIDER_CODE_OWN_WORKER = "own_worker_unavailable"
+# Field of ``provider_specific_fields`` in which the provider error carries its code through the gateway.
+PLEIADES_CODE_FIELD = "pleiades_code"
 INTERNAL_MESSAGE = "Internal server error."
 MISSING_MODEL_MESSAGE = "The 'model' field is required."
 
@@ -240,9 +242,13 @@ async def proxy_exception_handler(request: Request, exc: Exception) -> Response:
     message = str(getattr(exc, "message", "") or "")
     openai_code = getattr(exc, "openai_code", None)
     detail: dict[str, Any] = {"message": message}
-    if isinstance(openai_code, str) and openai_code in ERROR_TABLE:
-        detail["code"] = openai_code
-    if status >= 500 and PROVIDER_CODE_OWN_WORKER in message:
+    fields = getattr(exc, "provider_specific_fields", None)
+    carried = fields.get(PLEIADES_CODE_FIELD) if isinstance(fields, Mapping) else None
+    for candidate in (openai_code, carried):
+        if isinstance(candidate, str) and candidate in ERROR_TABLE:
+            detail["code"] = candidate
+            break
+    if status >= 500 and detail.get("code") == PROVIDER_CODE_OWN_WORKER:
         detail = {"code": PROVIDER_CODE_OWN_WORKER, "message": "Your own worker is not available."}
     if status >= 500 and "code" not in detail:
         detail = {"code": "internal_error"}

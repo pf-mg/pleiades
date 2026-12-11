@@ -39,6 +39,9 @@ ANSWER_MARKER = f"ANSWERMARK{secrets.token_hex(6)}"
 ANSWER = [f"{ANSWER_MARKER} ", "part ", "two."]
 
 
+from e2e_common import wait_for_stack  # noqa: E402
+
+
 def read_env() -> dict[str, str]:
     values = {}
     for line in (ROOT / "deploy" / ".env").read_text(encoding="utf-8").splitlines():
@@ -112,6 +115,7 @@ def find_marker(engine, marker: str) -> list[str]:
 
 async def main() -> None:
     env = read_env()
+    wait_for_stack()
     service_key = e2e_service_key()
     port = env.get("PLEIADES_POSTGRES_PORT", "4002")
     database_url = f"postgresql://pleiades:{quote(env['PLEIADES_POSTGRES_PASSWORD'])}@localhost:{port}/pleiades"

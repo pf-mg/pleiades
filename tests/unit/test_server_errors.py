@@ -14,11 +14,12 @@ class _Body(BaseModel):
 
 
 class _FakeProxyException(Exception):
-    def __init__(self, message, code, openai_code=None):
+    def __init__(self, message, code, openai_code=None, provider_specific_fields=None):
         super().__init__(message)
         self.message = message
         self.code = str(code)
         self.openai_code = openai_code
+        self.provider_specific_fields = provider_specific_fields
         self.headers = {}
 
 
@@ -66,7 +67,13 @@ def _app() -> FastAPI:
 
     @app.get("/own-worker")
     async def own_worker():
-        raise _FakeProxyException("PleiadesException - own_worker_unavailable: internal worker 7 text", 503)
+        raise _FakeProxyException(
+            "internal worker 7 text", 503, provider_specific_fields={"pleiades_code": "own_worker_unavailable"}
+        )
+
+    @app.get("/text-only")
+    async def text_only():
+        raise _FakeProxyException("own_worker_unavailable: internal worker 7 text", 503)
 
     install_error_handlers(app)
     app.add_exception_handler(_FakeProxyException, proxy_exception_handler)
@@ -166,6 +173,14 @@ async def test_own_worker_unavailable_from_the_provider_keeps_its_code_and_hides
     r = await _call("GET", "/own-worker")
     assert r.status_code == 503
     assert r.json()["error"] == "own_worker_unavailable"
+    assert "worker 7" not in r.text
+
+
+@pytest.mark.asyncio
+async def test_a_code_found_only_in_the_message_text_is_not_trusted():
+    r = await _call("GET", "/text-only")
+    assert r.status_code == 500
+    assert r.json()["error"] == "internal_error"
     assert "worker 7" not in r.text
 
 

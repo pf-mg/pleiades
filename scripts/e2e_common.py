@@ -17,8 +17,37 @@ def read_env_file(path: Path) -> dict[str, str]:
     for line in path.read_text(encoding="utf-8").splitlines():
         if "=" in line and not line.lstrip().startswith("#"):
             key, _, value = line.partition("=")
-            values[key.strip()] = value.strip()
+            values[key.strip()] = value.strip().strip('"').strip("'")
     return values
+
+
+def wait_for_stack(timeout: float = 180.0) -> None:
+    """Wait until the client, worker and admin ports answer without a gateway error (a 5xx from the proxy)."""
+    import time  # noqa: PLC0415
+
+    import httpx  # noqa: PLC0415
+
+    env = read_env_file(ROOT / "deploy" / ".env")
+    targets = {
+        "client": f"http://localhost:{env.get('PLEIADES_PORT', '4000')}",
+        "worker": f"http://localhost:{env.get('PLEIADES_WORKER_PORT', '4001')}",
+        "admin": f"https://localhost:{env.get('PLEIADES_ADMIN_PORT', '4443')}",
+    }
+    deadline = time.monotonic() + timeout
+    pending = dict(targets)
+    while pending:
+        for name, base in list(pending.items()):
+            try:
+                reply = httpx.get(f"{base}/health/liveliness", verify=False, timeout=5)
+            except httpx.HTTPError:
+                continue
+            if reply.status_code < 500:
+                del pending[name]
+        if not pending:
+            return
+        if time.monotonic() > deadline:
+            raise SystemExit(f"stack not healthy, still waiting for: {', '.join(pending)}")
+        time.sleep(2)
 
 
 def service_key() -> str:

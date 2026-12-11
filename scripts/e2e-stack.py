@@ -14,11 +14,12 @@ It only touches the compose project ``pleiades``.
 from __future__ import annotations
 
 import json
+import os
 import secrets
 import subprocess
 import sys
 
-from e2e_common import E2E_ENV_FILE, KEY_VARIABLE, ROOT
+from e2e_common import E2E_ENV_FILE, KEY_VARIABLE, ROOT, read_env_file
 
 BASE = ROOT / "deploy" / "docker-compose.yml"
 OVERRIDE = ROOT / "deploy" / "docker-compose.e2e.yml"
@@ -26,12 +27,10 @@ ADDRESSES_VARIABLE = "PLEIADES_E2E_CLIENT_ADDRESSES"
 
 
 def compose(*args: str, override: bool, env: dict[str, str] | None = None) -> None:
+    """Run compose with the values of ``deploy/.env``, which win over the same names in the shell of the caller."""
     files = ["-f", str(BASE)] + (["-f", str(OVERRIDE)] if override else [])
-    environment = None
-    if env:
-        import os  # noqa: PLC0415
-
-        environment = {**os.environ, **env}
+    pinned = {"PLEIADES_ROCKET_WEB_SERVICE_KEY": "", "PLEIADES_ROCKET_WEB_ADDRESSES": ""}
+    environment = {**os.environ, **pinned, **read_env_file(ROOT / "deploy" / ".env"), **(env or {})}
     subprocess.run(["docker", "compose", *files, *args], check=True, env=environment, cwd=ROOT / "deploy")
 
 

@@ -30,6 +30,9 @@ def check(condition: bool, label: str) -> None:
         raise SystemExit(1)
 
 
+from e2e_common import wait_for_stack  # noqa: E402
+
+
 def read_env() -> dict[str, str]:
     values = {}
     for line in (ROOT / "deploy" / ".env").read_text(encoding="utf-8").splitlines():
@@ -41,6 +44,7 @@ def read_env() -> dict[str, str]:
 
 def main() -> None:
     env = read_env()
+    wait_for_stack()
     port = env.get("PLEIADES_POSTGRES_PORT", "4002")
     engine = create_engine(sqlalchemy_url(f"postgresql://pleiades:{quote(env['PLEIADES_POSTGRES_PASSWORD'])}@localhost:{port}/pleiades"))
     admin = f"https://localhost:{env.get('PLEIADES_ADMIN_PORT', '4443')}"

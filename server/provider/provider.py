@@ -20,6 +20,7 @@ from litellm.types.utils import Delta as StreamDelta
 from litellm.types.utils import GenericStreamingChunk, ModelResponseStream, StreamingChoices, Usage
 from litellm.utils import ModelResponse
 
+from server.errors import PLEIADES_CODE_FIELD
 from server.provider.auto_router import REQUESTED_MODEL_KEY
 from server.provider.broker import Delta, Finished, JobFailed, active_broker
 from server.quotas.admission import PRIORITY_KEY, RETRY_AFTER_KEY, WAIT_KEY
@@ -105,11 +106,22 @@ class RetryableError(CustomLLMError):
         self.headers = {"Retry-After": str(retry_after)}
 
 
+class CodedError(CustomLLMError):
+    """A provider error that carries its Pleiades code as data, so the error handler does not parse the message.
+
+    The gateway copies ``body["provider_specific_fields"]`` of a provider error to the proxy exception it raises.
+    """
+
+    def __init__(self, status_code: int, message: str, code: str) -> None:
+        super().__init__(status_code, message)
+        self.body = {"message": message, "provider_specific_fields": {PLEIADES_CODE_FIELD: code}}
+
+
 def _public_error(exc: JobFailed) -> CustomLLMError:
     message = f"{exc.code}: {exc.message}"
     if exc.retry_after is not None:
         return RetryableError(exc.status_code, message, exc.retry_after)
-    return CustomLLMError(status_code=exc.status_code, message=message)
+    return CodedError(exc.status_code, message, exc.code)
 
 
 def admission_of(litellm_params: Optional[Mapping[str, Any]]) -> dict[str, Any]:

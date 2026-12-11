@@ -23,6 +23,9 @@ def check(condition: bool, label: str) -> None:
         raise SystemExit(1)
 
 
+from e2e_common import wait_for_stack  # noqa: E402
+
+
 def read_env() -> dict[str, str]:
     values = {}
     for line in (ROOT / "deploy" / ".env").read_text(encoding="utf-8").splitlines():
@@ -39,6 +42,7 @@ def counter(text: str, name: str, code: str) -> int:
 
 def main() -> None:
     env = read_env()
+    wait_for_stack()
     admin = f"https://localhost:{env.get('PLEIADES_ADMIN_PORT', '4443')}"
     client = f"http://localhost:{env.get('PLEIADES_PORT', '4000')}"
     headers = {"Authorization": f"Bearer {env['PLEIADES_MASTER_KEY']}"}
