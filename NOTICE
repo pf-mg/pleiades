@@ -2,8 +2,36 @@ Pleiades
 Third-party notices
 
 Pleiades is a fork of LiteLLM (https://github.com/BerriAI/litellm),
-Copyright (c) 2023 Berri AI, licensed under the MIT License.
-The directory litellm/enterprise/ of LiteLLM is not included.
+Copyright (c) 2023 Berri AI, licensed under the MIT License. The full MIT
+text is in gateway/LICENSE. The fork is based on LiteLLM v1.113.2 (see
+gateway/UPSTREAM.md). "LiteLLM" and "Berri AI" are names of their owners and
+are not used as the Pleiades identity.
 
-Files that carry a license header other than MIT will be listed here when the
-fork is imported into gateway/ (see gateway/UPSTREAM.md).
+The directory litellm/enterprise/ of LiteLLM (commercial "BerriAI Enterprise"
+license) is not included in this repository and must never be added.
+
+Files under other licenses
+--------------------------
+
+The following files and directories carry a license other than the MIT
+license of the LiteLLM root. Each keeps its original header or license file.
+
+1. gateway/litellm/router_strategy/complexity_router/capability_classifier.py
+   License: Apache License 2.0 (SPDX-License-Identifier: Apache-2.0)
+   Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+   Adapted from NVIDIA NeMo Switchyard. The original header is kept.
+   Apache License 2.0: https://www.apache.org/licenses/LICENSE-2.0
+
+2. gateway/litellm/deploy/terraform/provider/LICENSE
+   License: Apache License 2.0 (Terraform provider, not used by Pleiades).
+
+Other license files inside the fork
+-----------------------------------
+
+- gateway/litellm/proxy-extras/LICENSE: MIT, same text as the root, with the
+  same litellm/enterprise/ carve-out.
+- gateway/litellm/vscode-extension/LICENSE: MIT, Copyright Berri AI.
+- gateway/litellm/ui/litellm-dashboard/src/components/chat/moyai/LICENSE.txt:
+  MIT, Copyright Berri AI.
+
+Python and npm dependencies installed by the gateway keep their own licenses.
