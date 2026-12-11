@@ -5,7 +5,7 @@
   cache is dropped on every change made through this class, so the next request sees it.
 * ``IpRestrictionMiddleware`` answers 403 on the admin listener to origins outside the list, and
   on the worker listener to origins outside ``PLEIADES_WORKER_ALLOWED_RANGES`` (when set). The
-  client listener is never restricted. ``/health`` is exempt so container health checks work.
+  client listener is never restricted. ``/health`` and the liveness and readiness probes are exempt so container health checks work.
   The 403 body is the same for every path, so it does not reveal whether a route exists.
 * The matcher is the one used for the Rocket Web addresses (``ipaddress``, IPv4-mapped IPv6
   addresses are normalized to IPv4).
@@ -35,7 +35,7 @@ from server.errors import error_response
 logger = logging.getLogger(__name__)
 
 ROUTE_PREFIX = "/pleiades/admin/ip-allowlist"
-HEALTH_PATH = "/health"
+HEALTH_PATHS = frozenset({"/health", "/health/liveliness", "/health/liveness", "/health/readiness"})
 MAX_DESCRIPTION = 200
 DEFAULT_CACHE_SECONDS = 60.0
 
@@ -257,7 +257,7 @@ class IpRestrictionMiddleware:
         self.worker_ranges = tuple(worker_ranges)
 
     async def __call__(self, scope: dict, receive: Callable, send: Callable) -> None:
-        if scope["type"] not in ("http", "websocket") or scope.get("path", "") == HEALTH_PATH:
+        if scope["type"] not in ("http", "websocket") or scope.get("path", "") in HEALTH_PATHS:
             await self.app(scope, receive, send)
             return
         server = scope.get("server")

@@ -102,6 +102,7 @@ def _app(admin_list=None, worker_ranges=()):
         return {"ok": True}
 
     @app.get("/health")
+    @app.get("/health/liveliness")
     async def health():
         return {"ok": True}
 
@@ -130,6 +131,7 @@ def test_admin_listener_refuses_origins_outside_the_list_with_one_body():
         assert denied.json() == missing.json()
         # Health is exempt, and the client listener is never restricted.
         assert (await _get(app, 8002, OUTSIDE, "/health")).status_code == 200
+        assert (await _get(app, 8002, OUTSIDE, "/health/liveliness")).status_code == 200
         assert (await _get(app, 8000, OUTSIDE)).status_code == 200
 
     run(scenario())

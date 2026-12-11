@@ -24,6 +24,20 @@ curl -H "Authorization: Bearer $PLEIADES_MASTER_KEY" http://127.0.0.1:4000/healt
 The first build compiles the Rust extension and the panel, and takes several minutes.
 Later builds reuse the layer cache.
 
+## Panel sign-in
+
+The panel (`https://<server>:4443/ui`) has no user name and password. Administrators sign in
+through an OpenID Connect provider (`/pleiades/sso/login`). Set `PLEIADES_SSO_ISSUER`,
+`PLEIADES_SSO_CLIENT_ID`, `PLEIADES_SSO_CLIENT_SECRET` and `PLEIADES_ADMIN_EMAILS` in
+`deploy/.env`, and optionally `PLEIADES_SSO_REQUIRED_ROLE`. At the provider, register a
+confidential client with S256 PKCE and the redirect URI `https://<server>:4443/pleiades/sso/callback`.
+Only the listed e-mails (with the role, when set) get in. The gateway routes `/login`,
+`/v2/login`, `/v3/login`, `/fallback/login` and the upstream `/sso/...` routes answer 404.
+`PLEIADES_MASTER_KEY` stays valid as a bearer key for command-line maintenance.
+
+Changing the provider (for example, from the development Keycloak to the institution's
+provider) only changes these variables. Restart the gateway container to apply them.
+
 ## Stop, back up, restore
 
 ```sh

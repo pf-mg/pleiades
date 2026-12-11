@@ -18,6 +18,7 @@ dependencies = [
     "rq",
     "pypdf",
     "python-docx",
+    "authlib",
 ]
 
 [dependency-groups]

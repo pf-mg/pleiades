@@ -21,6 +21,8 @@ from typing import Any, Callable, Iterator, Optional, Sequence
 
 from server.auth.custom_auth import IpNetwork, parse_addresses
 from server.auth.ip_allowlist import AdminIpList, IpRestrictionMiddleware, build_router
+from server.auth.sso import PasswordLoginBlockMiddleware, SsoConfig, SsoService, litellm_session_issuer
+from server.auth.sso import build_router as build_sso_router
 from server.config import ADMIN, CLIENT, WORKER, GatewayConfig
 from server.contract import ContractRoutesMiddleware
 from server.errors import CHAT_PATHS, install_error_handlers
@@ -133,10 +135,13 @@ def install_pleiades(
     *,
     admin_list: Optional[AdminIpList] = None,
     worker_ranges: Sequence[IpNetwork] = (),
+    sso: Optional[SsoService] = None,
 ) -> Any:
     """Attach the Pleiades middlewares to the gateway app. Call before the app starts."""
     # Added first, so it runs inside the port routing: /v1/app-version is 404 off the client port.
     app.add_middleware(ContractRoutesMiddleware)
+    # Panel sign-in is by SSO only: the gateway password routes answer 404.
+    app.add_middleware(PasswordLoginBlockMiddleware, sso_enabled=sso is not None)
     if admin_list is not None or worker_ranges:
         # Inside the port routing, so a route on the wrong listener is still a 404.
         app.add_middleware(
@@ -149,6 +154,8 @@ def install_pleiades(
     install_error_handlers(app)
     if admin_list is not None:
         app.include_router(build_router(admin_list))
+    if sso is not None:
+        app.include_router(build_sso_router(sso))
     return app
 
 
@@ -205,11 +212,15 @@ async def serve(app: Any, config: GatewayConfig) -> None:
 
 def main() -> None:
     config = GatewayConfig.from_env()
+    sso_config = SsoConfig.from_env()
+    if sso_config is None:
+        logger.warning("PLEIADES_SSO_ISSUER is not set: the panel has no sign-in")
     app = install_pleiades(
         load_gateway_app(),
         config,
         admin_list=AdminIpList.from_env(),
         worker_ranges=parse_addresses(os.environ.get("PLEIADES_WORKER_ALLOWED_RANGES")),
+        sso=SsoService(sso_config, litellm_session_issuer) if sso_config else None,
     )
     asyncio.run(serve(app, config))
 

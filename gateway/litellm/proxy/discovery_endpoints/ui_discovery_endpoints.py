@@ -23,15 +23,17 @@ async def get_ui_config(request: Request) -> UiDiscoveryEndpoints:
     from litellm.proxy.proxy_server import general_settings
     from litellm.proxy.utils import get_proxy_base_url, get_server_root_path
 
+    pleiades_sso: Final = bool(os.getenv("PLEIADES_SSO_ISSUER"))
     auto_redirect_ui_login_to_sso: Final = (
-        os.getenv("AUTO_REDIRECT_UI_LOGIN_TO_SSO", "false").lower() == "true"
+        pleiades_sso
+        or os.getenv("AUTO_REDIRECT_UI_LOGIN_TO_SSO", "false").lower() == "true"
         or general_settings.get("auto_redirect_ui_login_to_sso", False) is True
     )
     admin_ui_disabled: Final = os.getenv("DISABLE_ADMIN_UI", "false").lower() == "true"
     use_si_terminology: Final = os.getenv("LITELLM_UI_USE_SI_TERMINOLOGY", "false").lower() == "true"
     hide_default_credentials_hint: Final = should_hide_default_credentials_hint(general_settings)
 
-    sso_configured: Final = has_user_setup_sso()
+    sso_configured: Final = pleiades_sso or has_user_setup_sso()
 
     from litellm.proxy.proxy_server import proxy_config
 

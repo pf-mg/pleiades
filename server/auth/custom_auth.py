@@ -171,7 +171,7 @@ async def _default_admin_delegate(request: Any, api_key: str) -> Any:
     """Master key or virtual key (the dashboard session is one), as the gateway checks them."""
     from litellm.proxy import proxy_server  # noqa: PLC0415
     from litellm.proxy._types import LitellmUserRoles, UserAPIKeyAuth  # noqa: PLC0415
-    from litellm.proxy.auth.auth_checks import get_key_object  # noqa: PLC0415
+    from litellm.proxy.auth.auth_checks import get_key_object, get_user_object  # noqa: PLC0415
     from litellm.proxy.utils import hash_token  # noqa: PLC0415
 
     token = _bearer(api_key)
@@ -193,7 +193,31 @@ async def _default_admin_delegate(request: Any, api_key: str) -> Any:
         )
     except Exception:  # noqa: BLE001 - unknown key, database down: the key is not accepted
         raise AuthError(INVALID_TOKEN) from None
-    return found
+    if found.user_role is not None or not found.user_id:
+        return found
+    # A virtual key carries no role: the role (and e-mail) of a dashboard session belong to its owner.
+    try:
+        owner = await get_user_object(
+            user_id=found.user_id,
+            prisma_client=proxy_server.prisma_client,
+            user_api_key_cache=proxy_server.user_api_key_cache,
+            user_id_upsert=False,
+            proxy_logging_obj=proxy_server.proxy_logging_obj,
+        )
+    except Exception:  # noqa: BLE001 - no owner row: the key keeps no role
+        owner = None
+    return with_owner(found, owner, LitellmUserRoles)
+
+
+def with_owner(token: Any, owner: Any, roles: Any) -> Any:
+    """The key with the role and e-mail of its owner's row, when the key has none. ``roles`` is the role enum."""
+    role = getattr(owner, "user_role", None)
+    if token.user_role is not None or role not in {r.value for r in roles}:
+        return token
+    update: dict[str, Any] = {"user_role": roles(role)}
+    if not token.user_email and getattr(owner, "user_email", None):
+        update["user_email"] = owner.user_email
+    return token.model_copy(update=update)
 
 
 def build_authenticator(

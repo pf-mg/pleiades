@@ -135,3 +135,37 @@ def test_address_matching_handles_ipv4_mapped_and_versions():
     assert not address_allowed("192.0.2.200", networks)
     assert not address_allowed("", networks)
     assert not address_allowed(ALLOWED, ())
+
+
+class _Role(str, __import__("enum").Enum):
+    ADMIN = "proxy_admin"
+    USER = "internal_user"
+
+
+def _key(**fields):
+    from pydantic import BaseModel
+
+    class Key(BaseModel):
+        user_id: str | None = None
+        user_role: _Role | None = None
+        user_email: str | None = None
+
+    return Key(**fields)
+
+
+def test_dashboard_session_key_takes_the_role_and_email_of_its_owner():
+    from server.auth.custom_auth import with_owner
+
+    owner = SimpleNamespace(user_role="proxy_admin", user_email="owner-mail")
+    token = with_owner(_key(user_id="owner"), owner, _Role)
+    assert token.user_role is _Role.ADMIN
+    assert token.user_email == "owner-mail"
+
+
+def test_owner_role_never_overrides_the_key_role_or_invents_one():
+    from server.auth.custom_auth import with_owner
+
+    admin = SimpleNamespace(user_role="proxy_admin", user_email=None)
+    assert with_owner(_key(user_id="o", user_role=_Role.USER), admin, _Role).user_role is _Role.USER
+    assert with_owner(_key(user_id="o"), None, _Role).user_role is None
+    assert with_owner(_key(user_id="o"), SimpleNamespace(user_role="superuser"), _Role).user_role is None
