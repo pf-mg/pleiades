@@ -8,8 +8,8 @@ Status legend: done, in progress, planned.
 |---|---|---|---|
 | 0 | v0 prototype | done (superseded) | none |
 | 1 | Own Open WebUI / Rocket web | done, real identity provider pending | tracked in a local spec; code in the `rocket-web` repository |
-| 2 | LiteLLM proxy with own Postgres, budgets, evaluation report | planned | tracked in a local spec |
-| 3 | Pleiades 1.0.0, a fork of LiteLLM | planned | backlog tracked in a local spec; a new, smaller spec will be created when the phase starts |
+| 2 | LiteLLM proxy with own Postgres, budgets, evaluation report | superseded by Phase 3 | `pleiades-gateway` (local spec) |
+| 3 | Pleiades 1.0.0, a fork of LiteLLM | in progress | `pleiades-gateway` (local spec) |
 | 4 | Hardening and long term | planned | none |
 
 Specs live in a local, unversioned folder. This repository only references them by name.
@@ -57,7 +57,7 @@ Pending:
 
 ## Phase 2: LiteLLM proxy with own Postgres
 
-Status: planned. Spec: tracked in a local spec (Open WebUI and LiteLLM stack).
+Status: superseded by Phase 3. Spec: `pleiades-gateway` (local spec). The fork replaces the evaluation of a stock LiteLLM proxy (ADR 13); the items below are kept as input for the fork.
 
 - LiteLLM proxy at a pinned version, with its own Postgres and no Redis, single instance.
 - Port 4000, the LiteLLM default, read from the environment. The Pleiades v0 prototype keeps port 8000 while LiteLLM runs, so the two do not collide.
@@ -75,11 +75,11 @@ Status: planned. Spec: tracked in a local spec (Open WebUI and LiteLLM stack).
 
 ## Phase 3: Pleiades 1.0.0, a fork of LiteLLM
 
-Status: planned. The backlog is tracked in a local spec. A new, smaller spec will be created when the phase starts.
+Status: in progress. Spec: `pleiades-gateway` (local spec). The backlog below is delivered by that spec.
 
 Pleiades replaces the LiteLLM service on the same port (4000, from the environment) once the extra features below are built. The Pleiades v0 prototype on port 8000 is retired at that point.
 
-License gate: before any LiteLLM code is reused, review the license of the pinned LiteLLM version, as was done for Open WebUI in Rocket web. The root license is MIT, but the `enterprise/` directory has a separate commercial license, and some features documented as Enterprise are gated by a license key inside MIT files (see [BerriAI/litellm#34241](https://github.com/BerriAI/litellm/issues/34241)). Do not copy `enterprise/` code and do not bypass license checks.
+License gate: before any LiteLLM code is reused, review the license of the imported LiteLLM version (v1.113.1, analysis in [license.md](license.md)), as was done for Open WebUI in Rocket web. The root license is MIT, but the `enterprise/` directory has a separate commercial license, and some features documented as Enterprise are gated by a license key inside MIT files (see [BerriAI/litellm#34241](https://github.com/BerriAI/litellm/issues/34241)). Do not copy `enterprise/` code and do not bypass license checks.
 
 Pleiades is a fork of LiteLLM (ADR 13). Upstream security fixes are reviewed and ported by hand, with a documented update process.
 
