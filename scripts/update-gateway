@@ -1,0 +1,324 @@
+#!/usr/bin/env python3
+"""Bring a new LiteLLM release into gateway/ and re-apply the Pleiades changes.
+
+Steps of a real update (gateway/UPSTREAM.md records the result):
+  1. git subtree pull --squash of the given upstream tag into gateway/.
+  2. Delete litellm/enterprise/ (commercial license, never kept) and the
+     litellm/proxy/enterprise link. The script never opens those files.
+  3. Re-apply the recorded changes to gateway/pyproject.toml.
+  4. Add a row to the Imports table of gateway/UPSTREAM.md and commit.
+  5. Run gateway/tests, tests/, the neutrality and secret scans, and an
+     optional image vulnerability scan. Print a summary.
+
+Usage (Linux, macOS, Git Bash, PowerShell):
+  python scripts/update-gateway --check
+  python scripts/update-gateway v1.113.2 --dry-run
+  python scripts/update-gateway v1.114.0
+
+The script commits locally and never pushes. Git is called with
+`-c core.longpaths=true` for each command, so the global config stays as is.
+Standard library only.
+
+Exit codes: 0 success (or up to date for --check), 1 a step failed,
+2 usage or precondition error, 10 --check found a newer stable tag.
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+GATEWAY = ROOT / "gateway"
+UPSTREAM_MD = GATEWAY / "UPSTREAM.md"
+PYPROJECT = GATEWAY / "pyproject.toml"
+UPSTREAM_URL = "https://github.com/BerriAI/litellm"
+PREFIX = "gateway"
+ENTERPRISE_PATHS = ("gateway/litellm/enterprise", "gateway/litellm/proxy/enterprise")
+GIT = ["git", "-c", "core.longpaths=true"]
+
+# Only plain stable releases (v1.113.2). Dev, rc and nightly tags are ignored.
+STABLE_TAG = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
+
+EXIT_OK, EXIT_FAIL, EXIT_USAGE, EXIT_NEWER = 0, 1, 2, 10
+
+
+class StepError(Exception):
+    """A step failed; the message tells the maintainer what to do."""
+
+
+# ---------------------------------------------------------------- pure helpers
+
+def parse_tag(tag: str) -> tuple[int, int, int] | None:
+    match = STABLE_TAG.match(tag)
+    return tuple(int(g) for g in match.groups()) if match else None  # type: ignore[return-value]
+
+
+def parse_ls_remote(output: str) -> dict[str, str]:
+    """Map tag -> commit from `git ls-remote --tags`. Peeled (^{}) entries win."""
+    commits: dict[str, str] = {}
+    for line in output.splitlines():
+        parts = line.split()
+        if len(parts) != 2 or not parts[1].startswith("refs/tags/"):
+            continue
+        name = parts[1][len("refs/tags/"):]
+        if name.endswith("^{}"):
+            commits[name[:-3]] = parts[0]
+        else:
+            commits.setdefault(name, parts[0])
+    return commits
+
+
+def latest_stable(tags) -> str | None:
+    stable = [(parse_tag(t), t) for t in tags if parse_tag(t)]
+    return max(stable)[1] if stable else None
+
+
+def current_import(upstream_md: str) -> tuple[str, str] | None:
+    """Return (tag, commit) of the last row of the Imports table."""
+    rows = re.findall(r"^\|\s*[\d-]+\s*\|\s*`(v[^`]+)`\s*\|\s*`([0-9a-f]{7,40})`", upstream_md, re.M)
+    return rows[-1] if rows else None
+
+
+def add_import_row(upstream_md: str, date: str, tag: str, commit: str, note: str) -> str:
+    """Append a row after the last row of the Imports table."""
+    lines = upstream_md.split("\n")
+    start = next((i for i, l in enumerate(lines) if l.strip() == "## Imports"), None)
+    if start is None:
+        raise StepError("UPSTREAM.md has no '## Imports' section")
+    last = None
+    for i in range(start + 1, len(lines)):
+        if lines[i].startswith("|"):
+            last = i
+        elif last is not None:
+            break
+    if last is None:
+        raise StepError("UPSTREAM.md Imports section has no table")
+    lines.insert(last + 1, f"| {date} | `{tag}` | `{commit}` | {note} |")
+    return "\n".join(lines)
+
+
+def reapply_pyproject(text: str) -> str:
+    """Re-apply the recorded pyproject.toml change (idempotent).
+
+    Removes the `litellm-enterprise` dependency, its [tool.uv.sources] entry,
+    and `litellm/enterprise` from [tool.uv.workspace].members.
+    """
+    text = re.sub(r'^[ \t]*"litellm-enterprise[^"]*",?[ \t]*\r?\n', "", text, flags=re.M)
+    text = re.sub(r"^litellm-enterprise[ \t]*=.*\r?\n", "", text, flags=re.M)
+    return re.sub(
+        r'^(members\s*=\s*\[)[ \t]*"litellm/enterprise"[ \t]*,[ \t]*', r"\1", text, flags=re.M)
+
+
+def enterprise_residue(pyproject: str) -> list[str]:
+    """Lines that still declare the enterprise package (must be empty)."""
+    return [
+        l.strip() for l in pyproject.splitlines()
+        if re.match(r'\s*"?litellm-enterprise', l) or re.match(r"\s*members\s*=.*litellm/enterprise", l)
+    ]
+
+
+# ------------------------------------------------------------------- processes
+
+def run(cmd, cwd: Path = ROOT, check: bool = True, capture: bool = True) -> subprocess.CompletedProcess:
+    result = subprocess.run(
+        cmd, cwd=cwd, text=True, encoding="utf-8", errors="replace",
+        capture_output=capture,
+    )
+    if check and result.returncode != 0:
+        detail = (result.stderr or result.stdout or "").strip()
+        raise StepError(f"command failed ({result.returncode}): {' '.join(map(str, cmd))}\n{detail}")
+    return result
+
+
+def git(*args: str, check: bool = True) -> subprocess.CompletedProcess:
+    return run([*GIT, *args], check=check)
+
+
+def venv_python() -> str:
+    for candidate in (ROOT / ".venv" / "Scripts" / "python.exe", ROOT / ".venv" / "bin" / "python"):
+        if candidate.exists():
+            return str(candidate)
+    return sys.executable
+
+
+def remote_tags() -> dict[str, str]:
+    return parse_ls_remote(git("ls-remote", "--tags", UPSTREAM_URL).stdout)
+
+
+def say(msg: str = "") -> None:
+    print(msg, flush=True)
+
+
+# ---------------------------------------------------------------------- phases
+
+def check_preconditions(allow_dirty: bool) -> None:
+    if shutil.which("git") is None:
+        raise StepError("git not found in PATH")
+    if run([*GIT, "subtree", "--help"], check=False).returncode not in (0, 129):
+        raise StepError("git subtree is not available")
+    if not UPSTREAM_MD.exists():
+        raise StepError("gateway/UPSTREAM.md not found")
+    branch = git("rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
+    say(f"branch: {branch}")
+    if not allow_dirty and git("status", "--porcelain", "--untracked-files=no").stdout.strip():
+        raise StepError("working tree has uncommitted changes; commit or stash them first")
+
+
+def resolve_tag(tag: str) -> str:
+    if parse_tag(tag) is None:
+        raise StepError(f"'{tag}' is not a stable tag (expected vX.Y.Z)")
+    commits = remote_tags()
+    if tag not in commits:
+        raise StepError(f"tag {tag} not found in {UPSTREAM_URL}")
+    return commits[tag]
+
+
+def rehearse_reapply() -> None:
+    """Prove the re-apply step is safe on a temporary copy of pyproject.toml."""
+    original = PYPROJECT.read_text(encoding="utf-8")
+    once = reapply_pyproject(original)
+    if reapply_pyproject(once) != once:
+        raise StepError("re-apply of pyproject.toml is not idempotent")
+    residue = enterprise_residue(once)
+    if residue:
+        raise StepError(f"enterprise lines remain after re-apply: {residue}")
+    say("re-apply rehearsal (in memory): ok")
+
+
+def do_update(tag: str, commit: str, force_same: bool) -> str:
+    previous = current_import(UPSTREAM_MD.read_text(encoding="utf-8"))
+    if previous and parse_tag(previous[0]) and parse_tag(tag) and not force_same:
+        if parse_tag(tag) <= parse_tag(previous[0]):
+            raise StepError(f"{tag} is not newer than the imported {previous[0]}")
+    say(f"step 1/4: git subtree pull {tag}")
+    pull = git("subtree", "pull", f"--prefix={PREFIX}", UPSTREAM_URL, tag, "--squash",
+               "-m", f"chore(gateway): update LiteLLM to {tag}", check=False)
+    if pull.returncode != 0:
+        raise StepError(
+            "subtree pull failed or has conflicts. Resolve them in gateway/ (keep the Pleiades "
+            "changes listed in UPSTREAM.md), run `git commit`, then re-run the remaining steps "
+            "by hand. To give up: `git merge --abort`.\n" + (pull.stderr or pull.stdout))
+    say("step 2/4: delete enterprise code")
+    git("rm", "-r", "-q", "--ignore-unmatch", "--", *ENTERPRISE_PATHS)
+    for rel in ENTERPRISE_PATHS:  # leftovers not tracked by the index
+        target = ROOT / rel
+        if target.is_symlink() or target.is_file():
+            target.unlink()
+        elif target.is_dir():
+            shutil.rmtree(target)
+    say("step 3/4: re-apply recorded changes")
+    text = PYPROJECT.read_text(encoding="utf-8")
+    PYPROJECT.write_text(reapply_pyproject(text), encoding="utf-8", newline="")
+    residue = enterprise_residue(PYPROJECT.read_text(encoding="utf-8"))
+    if residue:
+        raise StepError(f"enterprise lines remain in gateway/pyproject.toml: {residue}")
+    say("step 4/4: update UPSTREAM.md and commit")
+    note = (f"Update via `scripts/update-gateway` (`git subtree pull --squash`). "
+            f"Enterprise code removed and recorded changes re-applied.")
+    md = UPSTREAM_MD.read_text(encoding="utf-8")
+    UPSTREAM_MD.write_text(add_import_row(md, dt.date.today().isoformat(), tag, commit, note),
+                           encoding="utf-8", newline="")
+    git("add", "--", "gateway/pyproject.toml", "gateway/UPSTREAM.md")
+    git("commit", "-m", f"chore(gateway): remove enterprise code, re-apply changes, record {tag}")
+    return git("rev-parse", "--short", "HEAD").stdout.strip()
+
+
+def run_step(name: str, cmd, cwd: Path = ROOT) -> tuple[str, str]:
+    say(f"running {name}: {' '.join(map(str, cmd))}")
+    result = run(cmd, cwd=cwd, check=False, capture=False)
+    return name, "passed" if result.returncode == 0 else f"FAILED (exit {result.returncode})"
+
+
+def image_scan(image: str | None) -> tuple[str, str]:
+    name = "image scan"
+    if not image:
+        return name, "SKIPPED (no --image given)"
+    if shutil.which("trivy"):
+        cmd = ["trivy", "image", "--severity", "CRITICAL,HIGH,MEDIUM", "--ignore-unfixed",
+               "--exit-code", "1", image]
+    elif shutil.which("docker"):
+        cmd = ["docker", "scout", "cves", "--only-fixed", "--only-severity",
+               "critical,high,medium", "--exit-code", image]
+    else:
+        return name, "SKIPPED (neither trivy nor docker found)"
+    return run_step(name, cmd)
+
+
+def run_checks(args) -> list[tuple[str, str]]:
+    py = venv_python()
+    results: list[tuple[str, str]] = []
+    if not args.skip_gateway_tests:
+        results.append(run_step("gateway tests", [py, "-m", "pytest", args.gateway_tests, "-q", "-x",
+                                                  "-p", "no:cacheprovider"], cwd=GATEWAY))
+    results.append(run_step("pleiades tests", [py, "-m", "pytest", "tests", "-q"]))
+    results.append(run_step("neutrality scan", [py, "scripts/scan-neutrality.py"]))
+    results.append(run_step("secret scan", [py, "scripts/scan-secrets.py"]))
+    results.append(image_scan(args.image))
+    return results
+
+
+def report(results: list[tuple[str, str]], require_scan: bool) -> int:
+    say("\nresult:")
+    failed = False
+    for name, status in results:
+        say(f"  {name}: {status}")
+        failed |= status.startswith("FAILED")
+        if require_scan and name == "image scan" and status.startswith("SKIPPED"):
+            failed = True
+    say("update FAILED" if failed else "update finished")
+    return EXIT_FAIL if failed else EXIT_OK
+
+
+# ------------------------------------------------------------------------ main
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(description="Update the LiteLLM fork in gateway/.")
+    p.add_argument("tag", nargs="?", help="stable upstream tag, for example v1.114.0")
+    p.add_argument("--check", action="store_true", help="only report whether a newer stable tag exists")
+    p.add_argument("--dry-run", action="store_true", help="validate and print the plan; change nothing")
+    p.add_argument("--allow-dirty", action="store_true", help="skip the clean working tree check (dry-run only)")
+    p.add_argument("--force-same", action="store_true", help="allow a tag that is not newer than the import")
+    p.add_argument("--gateway-tests", default="tests/test_litellm", help="path under gateway/ for pytest")
+    p.add_argument("--skip-gateway-tests", action="store_true")
+    p.add_argument("--image", help="image reference to scan for vulnerabilities (trivy or docker scout)")
+    p.add_argument("--require-scan", action="store_true", help="fail when the image scan is skipped")
+    return p
+
+
+def main(argv=None) -> int:
+    args = build_parser().parse_args(argv)
+    try:
+        if args.check:
+            current = current_import(UPSTREAM_MD.read_text(encoding="utf-8"))
+            latest = latest_stable(remote_tags())
+            say(f"imported: {current[0] if current else 'unknown'}; latest stable upstream: {latest}")
+            if latest and current and parse_tag(latest) > parse_tag(current[0]):
+                say(f"newer version available: run `python scripts/update-gateway {latest}`")
+                return EXIT_NEWER
+            say("up to date")
+            return EXIT_OK
+        if not args.tag:
+            say("error: give a tag (or --check)")
+            return EXIT_USAGE
+        check_preconditions(allow_dirty=args.dry_run and args.allow_dirty)
+        commit = resolve_tag(args.tag)
+        say(f"upstream {args.tag} -> {commit}")
+        rehearse_reapply()
+        if args.dry_run:
+            say("dry run: would pull the tag, delete enterprise code, re-apply changes, "
+                "update UPSTREAM.md, commit and run the checks. Nothing was changed.")
+            return EXIT_OK
+        say(f"update committed as {do_update(args.tag, commit, args.force_same)}")
+        return report(run_checks(args), args.require_scan)
+    except StepError as exc:
+        say(f"error: {exc}")
+        return EXIT_FAIL
+
+
+if __name__ == "__main__":
+    sys.exit(main())
