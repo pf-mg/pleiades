@@ -19,7 +19,7 @@ dependencies = [
 ]
 
 [dependency-groups]
-dev = ["pytest", "pytest-asyncio", "fakeredis"]
+dev = ["pytest", "pytest-asyncio", "fakeredis", "hypothesis"]
 
 [tool.uv]
 # The code is imported as the `server` package from the repository root. It is
