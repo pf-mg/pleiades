@@ -39,6 +39,9 @@ MODEL = f"e2e-cli-model-{os.getpid()}"
 WORKER_NAME = f"e2e-cli-worker-{os.getpid()}"
 ANSWER = ["The ", "CLI ", "worker ", "says ", "hello ", "to ", "Pleiades."]
 EMAIL = "e2e-cli-user"
+# The worker processes see a corporate proxy that refuses connections. The server and the runtime are on the\n# loopback, so the CLI must reach both without using it.\nDEAD_PROXY = {"HTTP_PROXY": "http://127.0.0.1:9", "HTTPS_PROXY": "http://127.0.0.1:9"}\n# The worker processes see a corporate proxy that refuses connections. The server and the runtime are on the
+# loopback, so the CLI must reach both without using it.
+DEAD_PROXY = {"HTTP_PROXY": "http://127.0.0.1:9", "HTTPS_PROXY": "http://127.0.0.1:9"}
 seen_prompts: list[list[dict]] = []
 dropped = threading.Event()
 slow = threading.Event()
@@ -103,7 +106,7 @@ def cli(home: str, *args: str, env: dict | None = None) -> subprocess.CompletedP
     return subprocess.run(
         [sys.executable, "-m", "cli", *args],
         cwd=ROOT / "worker",
-        env={**os.environ, "PLEIADES_WORKER_HOME": home, **(env or {})},
+        env={**os.environ, **DEAD_PROXY, "PLEIADES_WORKER_HOME": home, **(env or {})},
         capture_output=True,
         text=True,
         timeout=60,
@@ -114,7 +117,7 @@ def start_worker(home: str, ollama_url: str) -> subprocess.Popen:
     return subprocess.Popen(
         [sys.executable, "-m", "cli", "run"],
         cwd=ROOT / "worker",
-        env={**os.environ, "PLEIADES_WORKER_HOME": home, "OLLAMA_URL": ollama_url, "PLEIADES_WORKER_RUNTIME": "ollama", "PLEIADES_MAX_CONCURRENCY": "2"},
+        env={**os.environ, **DEAD_PROXY, "PLEIADES_WORKER_HOME": home, "OLLAMA_URL": ollama_url, "PLEIADES_WORKER_RUNTIME": "ollama", "PLEIADES_MAX_CONCURRENCY": "2"},
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,

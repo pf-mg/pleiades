@@ -25,6 +25,7 @@ from runtimes.registry import RuntimeRegistry
 from runtimes.vllm import VllmRuntime
 
 from . import state
+from .proxy import server_proxy_url
 from .security import validate_runtime_security
 from .system_info import collect_hardware
 
@@ -225,7 +226,7 @@ class Agent:
                 additional_headers={"Authorization": f"Bearer {self._token}"},
                 open_timeout=15,
                 max_size=8 * 1024 * 1024,
-                proxy=None,
+                proxy=server_proxy_url(self.url),  # the corporate proxy carries only this connection
             )
         except InvalidStatus as exc:
             if exc.response.status_code in (401, 403):

@@ -15,14 +15,15 @@ import httpx
 
 from . import state
 from .agent import Agent, FatalError, RuntimeSettings
+from .proxy import force_loopback_no_proxy, server_proxy_url
 
 REGISTER_PATH = "/pleiades/worker/register"
 UNREGISTER_PATH = "/pleiades/worker/unregister"
 
 
-def _http(timeout: float = 20) -> httpx.Client:
-    # Only the server is contacted here. The proxy settings of the environment are not used.
-    return httpx.Client(timeout=timeout, trust_env=False)
+def _http(server_url: str, timeout: float = 20) -> httpx.Client:
+    # Only the server is contacted here, through the corporate proxy when the environment names one.
+    return httpx.Client(timeout=timeout, trust_env=False, proxy=server_proxy_url(server_url))
 
 
 def _fail(message: str, code: int = 1) -> int:
@@ -49,7 +50,7 @@ def cmd_register(args: argparse.Namespace) -> int:
         return _fail("--server and --code are required (or PLEIADES_SERVER_URL and PLEIADES_REGISTRATION_CODE).")
     name = args.name or socket.gethostname()
     try:
-        with _http() as client:
+        with _http(server) as client:
             res = client.post(server + REGISTER_PATH, json={"code": code, "name": name, "os": platform.system()})
     except httpx.HTTPError as exc:
         return _fail(f"could not reach the server ({type(exc).__name__}).")
@@ -127,7 +128,7 @@ def cmd_unregister(args: argparse.Namespace) -> int:
         return _fail("this machine is not registered.")
     if not args.local_only:
         try:
-            with _http() as client:
+            with _http(config["server_url"]) as client:
                 res = client.post(config["server_url"] + UNREGISTER_PATH, headers={"Authorization": f"Bearer {token}"})
         except httpx.HTTPError as exc:
             return _fail(f"could not reach the server ({type(exc).__name__}). Use --local-only to forget the token here.")
@@ -158,4 +159,5 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: Optional[list[str]] = None) -> int:
     args = build_parser().parse_args(argv)
+    force_loopback_no_proxy()  # the corporate proxy is for the server only, never for the local runtime
     return int(args.func(args) or 0)

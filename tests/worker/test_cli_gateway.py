@@ -52,7 +52,7 @@ def test_register_status_pause_unregister(monkeypatch, capsys):
             return httpx.Response(201, json={"worker_id": "w1", "name": "box", "token": TOKEN})
         return httpx.Response(200, json={"revoked": True})
 
-    monkeypatch.setattr(commands, "_http", lambda timeout=20: httpx.Client(transport=httpx.MockTransport(handler)))
+    monkeypatch.setattr(commands, "_http", lambda server_url, timeout=20: httpx.Client(transport=httpx.MockTransport(handler)))
     assert commands.main(["register", "--server", "http://s:4001", "--code", "pld_rc_abc", "--name", "box"]) == 0
     assert state.load_token() == TOKEN and state.load_config()["worker_id"] == "w1"
     assert commands.main(["register", "--server", "http://s:4001", "--code", "pld_rc_abc"]) == 1  # already registered
@@ -72,7 +72,7 @@ def test_register_default_name_is_machine_name(monkeypatch):
         seen.update(json.loads(request.content))
         return httpx.Response(201, json={"worker_id": "w1", "name": seen["name"], "token": TOKEN})
 
-    monkeypatch.setattr(commands, "_http", lambda timeout=20: httpx.Client(transport=httpx.MockTransport(handler)))
+    monkeypatch.setattr(commands, "_http", lambda server_url, timeout=20: httpx.Client(transport=httpx.MockTransport(handler)))
     monkeypatch.setattr(commands.socket, "gethostname", lambda: "my-machine")
     assert commands.main(["register", "--server", "http://s:4001", "--code", "pld_rc_abc"]) == 0
     assert seen["name"] == "my-machine"
