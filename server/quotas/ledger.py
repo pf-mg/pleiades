@@ -141,6 +141,10 @@ class UsageLedger:
         self._store = store
         self._zone = zone or timezone_from_env()
 
+    @property
+    def zone(self) -> ZoneInfo:
+        return self._zone
+
     async def record(self, record: UsageRecord) -> None:
         if record.client not in CLIENTS:
             raise ValueError(f"unknown client: {record.client}")

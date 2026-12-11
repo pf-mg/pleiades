@@ -38,6 +38,7 @@ from server.governance.model_catalog import (
 from server.privacy.log_filter import install_log_redaction
 from server.provider.broker import JobBroker, job_timeout_seconds, set_active_broker
 from server.quotas.ledger import PostgresUsageStore, UsageLedger
+from server.quotas.limits import PostgresOverrideStore, QuotaRouteMiddleware, QuotaService
 from server.quotas.meter import PostgresWorkerOwners, UsageMeter, set_active_meter
 from server.scheduler.queue import PostgresJobQueue, lease_seconds
 from server.workers.hub import (
@@ -167,6 +168,7 @@ def install_pleiades(
     workers: Optional[WorkerRegistry] = None,
     hub: Optional[WorkerHub] = None,
     benchmarks: Optional[BenchmarkStore] = None,
+    quota: Optional[QuotaService] = None,
 ) -> Any:
     """Attach the Pleiades middlewares to the gateway app. Call before the app starts."""
     # Added first, so it runs inside the port routing: /v1/app-version is 404 off the client port.
@@ -177,6 +179,8 @@ def install_pleiades(
     if models is not None and authenticate is not None:
         # The per-user model list (Auto first, own GPU, multiplier) replaces the gateway list.
         app.add_middleware(ModelsRouteMiddleware, catalog=models, authenticate=authenticate)
+    if quota is not None and authenticate is not None:
+        app.add_middleware(QuotaRouteMiddleware, quota=quota, authenticate=authenticate)
     # Panel sign-in is by SSO only: the gateway password routes answer 404.
     app.add_middleware(PasswordLoginBlockMiddleware, sso_enabled=sso is not None)
     if admin_list is not None or worker_ranges:
@@ -269,6 +273,7 @@ def main() -> None:
     authenticate = None
     hub: Optional[WorkerHub] = None
     benchmarks: Optional[BenchmarkStore] = None
+    quota: Optional[QuotaService] = None
     background: list[Callable[[], Any]] = []
     workers = WorkerRegistry.from_env()
     database_url = os.environ.get("DATABASE_URL")
@@ -306,9 +311,11 @@ def main() -> None:
         queue = PostgresJobQueue(database_url, lease_seconds=lease_seconds())
         broker = JobBroker(queue, hub, job_timeout=job_timeout_seconds())
         set_active_broker(broker)
+        ledger = UsageLedger(PostgresUsageStore(database_url))
+        quota = QuotaService(ledger, PostgresOverrideStore(database_url))
         set_active_meter(
             UsageMeter(
-                UsageLedger(PostgresUsageStore(database_url)),
+                ledger,
                 catalog_service.multiplier_of,
                 PostgresWorkerOwners(database_url),
             )
@@ -325,6 +332,7 @@ def main() -> None:
         workers=workers,
         hub=hub,
         benchmarks=benchmarks,
+        quota=quota,
     )
     install_log_redaction()  # again: the gateway may have added handlers while loading
     if models is not None:

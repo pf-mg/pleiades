@@ -23,12 +23,13 @@ def test_non_postgres_url_is_rejected():
 
 def test_there_is_a_single_head_that_creates_the_pleiades_schema(capsys):
     config = alembic_config("postgresql://u:p@db:5432/app")
-    assert ScriptDirectory.from_config(config).get_heads() == ["0006"]
+    assert ScriptDirectory.from_config(config).get_heads() == ["0007"]
     command.upgrade(config, "head", sql=True)
     out = capsys.readouterr().out
     assert 'CREATE SCHEMA IF NOT EXISTS "pleiades"' in out
     assert '"pleiades"."admin_ip_allowlist"' in out
     assert '"pleiades"."usage"' in out
+    assert '"pleiades"."quota_overrides"' in out
     for table in (
         "models", "model_profiles", "worker_models", "worker_allocations", "model_benchmarks",
         "workers", "registration_codes",
