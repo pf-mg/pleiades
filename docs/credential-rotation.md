@@ -73,7 +73,7 @@ After a successful run the old Worker token no longer authenticates, so the work
 
 The new token is already in the local `.env` after `apply`. Read it from there so it is never typed or pasted into the shell history.
 
-1. Stop the running Worker (close the PowerShell window running `python -m app.headless`, or press `Ctrl+C` in it).
+1. Stop the running Worker (close the PowerShell window running `python -m cli.headless`, or press `Ctrl+C` in it).
 2. In a new PowerShell session, from the repository root, load the token from `.env` into the process environment:
 
 ```powershell
@@ -89,8 +89,8 @@ The value stays in the session environment only. Do not run `echo $env:PLEIADES_
 ```powershell
 $env:PLEIADES_API_URL = "http://<SERVER_IP>:8000"
 $env:PLEIADES_LOCAL_API_URL = "http://<WORKSTATION_IP>:7842"
-Set-Location pleiades-worker
-python -m app.headless
+Set-Location worker
+python -m cli.headless
 ```
 
 Set `PLEIADES_ALLOWED_MODELS`, `PLEIADES_LOCAL_API_BIND` and `PLEIADES_LOCAL_API_PORT` as you did before the rotation.

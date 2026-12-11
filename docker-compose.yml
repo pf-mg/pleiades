@@ -4,7 +4,7 @@
 # development, the server address in production (workers connect to it).
 services:
   pleiades-server:
-    build: ./pleiades-server
+    build: ./server
     image: pleiades-server:${PLEIADES_VERSION:-1.0.0}
     container_name: pleiades-server
     restart: unless-stopped

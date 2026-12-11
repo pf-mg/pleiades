@@ -96,7 +96,7 @@ Some settings were renamed to neutral names. The old (legacy) variable names are
 { "NEW_VARIABLE_NAME": "OLD_VARIABLE_NAME" }
 ```
 
-Behavior of `read_setting` in `pleiades-server/app/config.py`:
+Behavior of `read_setting` in `server/config.py`:
 
 - The new variable always wins when it is set.
 - If only the legacy variable is set, its value is used and a deprecation warning is logged. The warning names only the new variable.

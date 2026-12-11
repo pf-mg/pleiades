@@ -69,10 +69,10 @@ Option B, uv (no Docker):
 
 ```powershell
 uv venv --allow-existing
-uv pip install -r pleiades-server/requirements.txt
-$env:PYTHONPATH = "pleiades-server"
+uv pip install -r server/requirements.txt
+$env:PYTHONPATH = "."
 $env:PLEIADES_DB_PATH = "$PWD\data\manual-test.db"
-Start-Process -FilePath uv -ArgumentList "run","uvicorn","app.main:app","--host","127.0.0.1","--port","8000" -WindowStyle Hidden
+Start-Process -FilePath uv -ArgumentList "run","uvicorn","server.legacy.main:app","--host","127.0.0.1","--port","8000" -WindowStyle Hidden
 Start-Sleep -Seconds 5
 Invoke-RestMethod http://127.0.0.1:8000/health
 ```
@@ -123,9 +123,9 @@ Install the Worker dependencies, then start it. Keep this terminal open and use 
 
 ```powershell
 uv venv --allow-existing
-uv pip install -r pleiades-worker/requirements.txt
-$env:PYTHONPATH = "pleiades-worker"
-uv run python -m app.headless 2>&1 | Tee-Object -FilePath .\data\worker-manual-test.log
+uv pip install -r worker/requirements.txt
+$env:PYTHONPATH = "worker"
+uv run python -m cli.headless 2>&1 | Tee-Object -FilePath .\data\worker-manual-test.log
 ```
 
 Expected: the process stays in the foreground, Uvicorn reports it is listening on `127.0.0.1:7842`, and no traceback appears. The log file is under `data/` and is git-ignored. Delete it after the test. Typical lines, in order:
@@ -144,7 +144,7 @@ If different:
 - `Invalid PLEIADES_WORKER_RUNTIME=...`: fix the value (step 3).
 - `401`/`403` from the Server on registration: the Worker token differs from the Server's `PLEIADES_WORKER_TOKEN`. Check that both read the same `.env`, then restart the Server and the Worker.
 - Connection error to the Server: confirm step 2 and `PLEIADES_API_URL`.
-- `ModuleNotFoundError: app`: `PYTHONPATH` is not set in this terminal.
+- `ModuleNotFoundError: server` (or `cli`): `PYTHONPATH` is not set in this terminal.
 
 ## 5. Verify registration
 
@@ -238,7 +238,7 @@ $env:NODE_NAME = "manual-test-legacy"
 Remove-Item Env:PLEIADES_WORKER_TOKEN
 Remove-Item Env:WORKER_NAME
 
-uv run python -m app.headless 2>&1 | Tee-Object -FilePath .\data\worker-manual-test-legacy.log
+uv run python -m cli.headless 2>&1 | Tee-Object -FilePath .\data\worker-manual-test-legacy.log
 ```
 
 Expected:
@@ -250,7 +250,7 @@ Expected:
 If different:
 
 - No warning and the Worker registers: the aliases were removed or the new variable was still set. Check `Get-ChildItem Env:PLEIADES_*`.
-- The Worker registers as `pleiades-worker-local` or uses a placeholder token: the legacy names are not read. This is a defect in `pleiades-worker/app/config.py`.
+- The Worker registers as `pleiades-worker-local` or uses a placeholder token: the legacy names are not read. This is a defect in `worker/cli/config.py`.
 - The token value appears in the log: this is a security defect. Stop and report it without pasting the log.
 
 Check the log without printing secrets:
@@ -280,7 +280,7 @@ If you do not want to stop Ollama (for example, other tools use it), simulate th
 
 ```powershell
 $env:OLLAMA_URL = "http://127.0.0.1:11999"
-uv run python -m app.headless 2>&1 | Tee-Object -FilePath .\data\worker-manual-test-noollama.log
+uv run python -m cli.headless 2>&1 | Tee-Object -FilePath .\data\worker-manual-test-noollama.log
 ```
 
 The simulation covers the outage checks below, but not the recovery without a restart. Restore `$env:OLLAMA_URL = "http://127.0.0.1:11434"` afterwards.
@@ -329,7 +329,7 @@ Now force the vLLM-only mode and confirm that the failure is clear:
 
 ```powershell
 $env:PLEIADES_WORKER_RUNTIME = "vllm"
-uv run python -m app.headless
+uv run python -m cli.headless
 ```
 
 Expected: the Worker does not crash, does not probe Ollama, and registers with an empty model list. On each heartbeat it logs:
@@ -346,7 +346,7 @@ Also check the validation of the mode value:
 
 ```powershell
 $env:PLEIADES_WORKER_RUNTIME = "invalid"
-uv run python -m app.headless
+uv run python -m cli.headless
 $env:PLEIADES_WORKER_RUNTIME = "auto"
 ```
 

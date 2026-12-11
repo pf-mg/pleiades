@@ -9,7 +9,7 @@ This document records which `pleiades-server` endpoints the Rocket client consum
 | Rocket client | `rocket/apps/app/src/app/lib/pleiades.ts` (read-only) |
 | Rocket commit | `ac50eb9` (`git -C rocket rev-parse --short HEAD`) |
 | Date read | 2026-12-02 |
-| Server | `pleiades-server/app/main.py`, `auth.py`, `model_governance.py` (FastAPI, `version="1.0.0"`) |
+| Server | `server/legacy/main.py`, `server/legacy/auth.py`, `server/governance/model_governance.py` (FastAPI, `version="1.0.0"`) |
 | Legacy client (consulted) | `pleiades-harness/packages/core/src/server.ts` and `apps/desktop/src/main/serverConnector.ts` (the harness is being removed in task 12.2) |
 
 The Rocket working tree was not modified. This document describes the contract as of the commit above. Re-check it when either side changes.

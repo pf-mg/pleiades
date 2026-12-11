@@ -15,7 +15,7 @@ The backbone provides:
 
 ## Terminology and legacy names
 
-The component that runs next to the local runtime is called a **Worker** (formerly "node"). The folder is `pleiades-worker`, the routes are `/worker/*` and `GET /admin/workers`, and the variables use the `PLEIADES_WORKER_*` and `WORKER_NAME` names.
+The component that runs next to the local runtime is called a **Worker** (formerly "node"). The folder is `worker`, the routes are `/worker/*` and `GET /admin/workers`, and the variables use the `PLEIADES_WORKER_*` and `WORKER_NAME` names.
 
 The old names keep working during a transition period and log a deprecation warning: the `PLEIADES_NODE_*` and `NODE_NAME` variables, the routes `/register`, `/heartbeat`, `/jobs/{job_id}/result`, `/node/*` and `GET /admin/nodes`, the `node_id` and `node_name` fields, `node-config.json`, `scripts/start-node.sh` and `scripts/test-node-console.sh`. Responses carry both the new and the old fields. Use the new names in new setups. `.env.example` lists only the new ones.
 
@@ -75,14 +75,14 @@ ollama pull <MODEL_NAME>
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-pip install -r pleiades-worker/requirements.txt
-cd pleiades-worker
+pip install -r worker/requirements.txt
+cd worker
 $env:PLEIADES_API_URL = "http://<SERVER_HOST>:8000"
 $env:PLEIADES_WORKER_TOKEN = "<WORKER_TOKEN>"
 $env:WORKER_NAME = "<WORKER_NAME>"
 $env:PLEIADES_WORKER_RUNTIME = "ollama"
 $env:PLEIADES_ALLOWED_MODELS = "<MODEL_NAME>"
-python -m app.headless
+python -m cli.headless
 ```
 
 The Worker keeps its local configuration in `%APPDATA%\Pleiades\worker-config.json`.
@@ -98,7 +98,7 @@ sudo apt update
 sudo apt install -y python3 python3-venv python3-pip
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -r pleiades-worker/requirements.txt
+pip install -r worker/requirements.txt
 ```
 
 Install and start a runtime (one or both):
@@ -134,7 +134,7 @@ The Worker keeps its local configuration in `~/.pleiades/worker-config.json`.
 sudo dnf install -y python3 python3-pip
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -r pleiades-worker/requirements.txt
+pip install -r worker/requirements.txt
 ```
 
 Install the runtimes with the same commands as on Debian and Ubuntu (Ollama install script, `pip install vllm`, `vllm serve ... --host 127.0.0.1`). Start the Worker with the same command as above.
@@ -153,7 +153,7 @@ Each announced model carries a runtime tag (`ollama` or `vllm`), visible in the 
 
 ### Worker (headless), other options
 
-`PLEIADES_ALLOWED_MODELS` is the Worker's local whitelist, a comma-separated list. `scripts/start-worker.sh` runs `python -m app.headless` from `pleiades-worker`.
+`PLEIADES_ALLOWED_MODELS` is the Worker's local whitelist, a comma-separated list. `scripts/start-worker.sh` runs `python -m cli.headless` from `worker`.
 
 ### Server in Docker, Worker on the host
 
@@ -168,7 +168,7 @@ POSIX:
 ```bash
 PLEIADES_LOCAL_API_BIND=0.0.0.0 \
 PLEIADES_LOCAL_API_URL=http://host.docker.internal:7842 \
-python -m app.headless
+python -m cli.headless
 ```
 
 PowerShell, Worker on another machine (use that machine's address):
@@ -177,7 +177,7 @@ PowerShell, Worker on another machine (use that machine's address):
 $env:PLEIADES_LOCAL_API_BIND = "0.0.0.0"
 $env:PLEIADES_LOCAL_API_PORT = "7842"
 $env:PLEIADES_LOCAL_API_URL = "http://<WORKSTATION_HOST>:7842"
-python -m app.headless
+python -m cli.headless
 ```
 
 ## Credentials
@@ -261,10 +261,9 @@ A model appears in `GET /models` only when all of these hold:
 ## CLI
 
 ```bash
-cd pleiades-server
-PLEIADES_ADMIN_API_KEY=<ADMIN_API_KEY> python -m app.cli app create --owner acme --system-id demo-app demo-app
-PLEIADES_ADMIN_API_KEY=<ADMIN_API_KEY> python -m app.cli key create app-id
-PLEIADES_ADMIN_API_KEY=<ADMIN_API_KEY> python -m app.cli model approve qwen2.5:14b --display "Qwen 2.5 14B"
+PLEIADES_ADMIN_API_KEY=<ADMIN_API_KEY> python -m server.legacy.cli app create --owner acme --system-id demo-app demo-app
+PLEIADES_ADMIN_API_KEY=<ADMIN_API_KEY> python -m server.legacy.cli key create app-id
+PLEIADES_ADMIN_API_KEY=<ADMIN_API_KEY> python -m server.legacy.cli model approve qwen2.5:14b --display "Qwen 2.5 14B"
 ```
 
 ## Demo walkthrough
@@ -289,7 +288,7 @@ Run the shell scripts from the repository root.
 | Script | Purpose |
 |--------|---------|
 | `scripts/start-server.sh` | Start the Server. |
-| `scripts/start-worker.sh` | Start a headless Worker from `pleiades-worker`. |
+| `scripts/start-worker.sh` | Start a headless Worker from `worker`. |
 | `scripts/stop.sh` | Stop the running services. |
 | `scripts/test.sh` | Run the test suite with `uv`. |
 | `scripts/test-health.sh` | Check the Server health endpoint. |
@@ -322,15 +321,14 @@ PowerShell:
 
 ```powershell
 uv venv --allow-existing
-uv pip install -r pleiades-server/requirements-dev.txt -r pleiades-worker/requirements-dev.txt -r scripts/requirements-tools.txt
-$env:PYTHONPATH="pleiades-server"
-uv run pytest -W error -v tests/server tests/integration
-$env:PYTHONPATH="pleiades-worker"
-uv run pytest -W error -v tests/worker
+uv pip install -r server/requirements.txt -r worker/requirements.txt --group server/pyproject.toml:dev --group worker/pyproject.toml:dev -r scripts/requirements-tools.txt
+uv run pytest -W error -v
 uv run python scripts/scan-neutrality.py
 ```
 
-`pleiades-server` and `pleiades-worker` each define a top-level `app` package, so they cannot be on the same `PYTHONPATH`. Run the Server suites (`tests/server`, `tests/integration`) and the Worker suite (`tests/worker`) in separate pytest processes, as above.
+The Server code is imported as the `server` package from the repository root, and the Worker code as the top-level `cli` and `runtimes` packages from `worker/`. `pytest.ini` puts both on the import path, so one `pytest` run covers `tests/server`, `tests/integration` and `tests/worker`.
+
+Dependencies are declared in `server/pyproject.toml` and `worker/pyproject.toml`. `server/requirements.txt` and `worker/requirements.txt` are compiled from them for the Docker images (`uv pip compile pyproject.toml -o requirements.txt --python-version 3.11`).
 
 The neutrality scanner reads the local terms list from `NEUTRALITY_TERMS_FILE` (or `~/.neutrality/terms.txt`). Without a list it runs only the generic checks. See [docs/neutrality.md](docs/neutrality.md).
 
