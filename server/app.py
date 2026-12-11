@@ -36,6 +36,8 @@ from server.governance.model_catalog import (
     PostgresWorkerDirectory,
     gateway_router_updater,
 )
+from server.observability.metrics import MetricsSource, PostgresMetricsSource
+from server.observability.metrics import build_router as build_metrics_router
 from server.privacy.content_logging import ContentLoggingBannerMiddleware, apply_content_logging
 from server.privacy.log_filter import install_log_redaction
 from server.privacy.retention import PayloadPurger, payload_ttl_hours
@@ -190,6 +192,7 @@ def install_pleiades(
     quota: Optional[QuotaService] = None,
     allocations: Optional[AllocationService] = None,
     overrides: Optional[OverrideStore] = None,
+    metrics: Optional[MetricsSource] = None,
     audit: AuditSink = log_sink,
 ) -> Any:
     """Attach the Pleiades middlewares to the gateway app. Call before the app starts."""
@@ -233,6 +236,8 @@ def install_pleiades(
         app.include_router(build_benchmarks_router(workers, benchmarks, hub, audit=audit))
     if quota is not None and overrides is not None:
         app.include_router(build_quota_admin_router(quota, overrides, audit=audit))
+    if metrics is not None:
+        app.include_router(build_metrics_router(metrics))
     return app
 
 
@@ -308,6 +313,7 @@ def main() -> None:
     quota: Optional[QuotaService] = None
     allocations: Optional[AllocationService] = None
     overrides: Optional[OverrideStore] = None
+    metrics: Optional[MetricsSource] = None
     audit: AuditSink = log_sink
     background: list[Callable[[], Any]] = []
     workers = WorkerRegistry.from_env()
@@ -379,6 +385,7 @@ def main() -> None:
                 AutoSettings.from_env(),
             )
         )
+        metrics = PostgresMetricsSource(database_url)
         purger = PayloadPurger(database_url, payload_ttl_hours())
         background.extend((broker.run, queue.run, purger.run))
     app = install_pleiades(
@@ -395,6 +402,7 @@ def main() -> None:
         quota=quota,
         allocations=allocations,
         overrides=overrides,
+        metrics=metrics,
         audit=audit,
     )
     install_log_redaction()  # again: the gateway may have added handlers while loading

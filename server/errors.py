@@ -21,6 +21,8 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
+from server.observability.metrics import record_error
+
 logger = logging.getLogger(__name__)
 
 CHAT_PATHS: frozenset[str] = frozenset({"/v1/chat/completions", "/chat/completions"})
@@ -115,6 +117,7 @@ def error_response(
 ) -> JSONResponse:
     """JSON response for ``code``. ``status`` overrides the table only for codes the table does not know."""
     table_status = ERROR_TABLE.get(code, (status or 500, SERVER))[0]
+    record_error(code)
     return JSONResponse(
         error_body(code, message, chat=chat, details=details),
         status_code=table_status,
@@ -183,6 +186,7 @@ def response_for_status(
         message = _reason(status)
     # A specific Pleiades code fixes the status. A generic code keeps the status it came with.
     out_status = status if generic else ERROR_TABLE[code][0]
+    record_error(code)
     return JSONResponse(
         error_body(code, message, chat=chat, details=details),
         status_code=out_status,
