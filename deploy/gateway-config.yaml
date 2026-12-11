@@ -12,6 +12,8 @@ general_settings:
 
 litellm_settings:
   telemetry: false
+  # Adds usage.pleiades.weighted_tokens to the last chunk of a stream (Requirement 27.4).
+  callbacks: ["server.quotas.usage_hook.usage_hook"]
   # Models offered by workers are routed as pleiades/<model> (ModelCatalog.sync).
   custom_provider_map:
     - provider: pleiades

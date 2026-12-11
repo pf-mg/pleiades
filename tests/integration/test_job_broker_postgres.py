@@ -104,7 +104,7 @@ def test_streams_exactly_what_the_worker_generated(env):
         send(ws, type="chunk", job_id=assign["job_id"], seq=2, delta="lo")
         send(ws, type="done", job_id=assign["job_id"], finish_reason="stop", usage={"prompt_tokens": 7, "completion_tokens": 3})
         pieces = result.result(timeout=10)
-    assert pieces == [Delta("", "think "), Delta("Hel", ""), Delta("lo", ""), Finished("stop", 7, 3)]
+    assert pieces == [Delta("", "think "), Delta("Hel", ""), Delta("lo", ""), Finished("stop", 7, 3, reg.worker.id)]
     job = env.job()
     assert job.state == "done" and job.usage == {"prompt_tokens": 7, "completion_tokens": 3, "finish_reason": "stop"}
 
@@ -121,7 +121,7 @@ def test_events_from_another_worker_are_ignored(env):
         send(ws, type="chunk", job_id=assign["job_id"], seq=0, delta="real")
         send(ws, type="done", job_id=assign["job_id"], finish_reason="stop", usage={"prompt_tokens": 1, "completion_tokens": 1})
         pieces = result.result(timeout=10)
-    assert pieces == [Delta("real", ""), Finished("stop", 1, 1)]
+    assert pieces == [Delta("real", ""), Finished("stop", 1, 1, owner.worker.id)]
 
 
 def test_error_before_output_is_retried_by_the_queue(env):

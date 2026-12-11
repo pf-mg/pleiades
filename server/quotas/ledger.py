@@ -1,0 +1,151 @@
+"""``UsageLedger``: the ``pleiades.usage`` table and the quota windows (Requirements 13.1, 27.4 and 28.4).
+
+* ``record`` stores one finished request with its real tokens, its weight and its weighted tokens.
+* ``window_totals`` adds the weighted tokens of one person (by e-mail, all keys and clients together) in three
+  windows. The 5 h window slides. The week (starts on Monday) and the month are calendar windows in the zone
+  ``PLEIADES_TIMEZONE`` (default ``America/Sao_Paulo``). Usage on the user's own worker has weight 0, so it adds nothing.
+
+The module does not import the gateway, so it can be tested alone.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import os
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from typing import Mapping, Optional, Protocol
+from zoneinfo import ZoneInfo
+
+from server.quotas.weights import weighted_tokens
+
+DEFAULT_TIMEZONE = "America/Sao_Paulo"
+FIVE_HOURS = timedelta(hours=5)
+WINDOWS = ("5h", "week", "month")
+CLIENTS = frozenset({"rocket-web", "rocket-desktop", "other"})
+
+
+@dataclass(frozen=True)
+class UsageRecord:
+    email: str
+    model: str
+    requested_model: str
+    input_tokens: int
+    output_tokens: int
+    weight: float
+    at: datetime
+    worker_id: Optional[str] = None
+    local: bool = False
+    client: str = "other"
+
+    @property
+    def weighted_tokens(self) -> float:
+        return weighted_tokens(self.input_tokens, self.output_tokens, self.weight)
+
+
+def timezone_from_env(env: Optional[Mapping[str, str]] = None) -> ZoneInfo:
+    env = os.environ if env is None else env
+    return ZoneInfo(env.get("PLEIADES_TIMEZONE") or DEFAULT_TIMEZONE)
+
+
+def window_starts(now: datetime, zone: ZoneInfo) -> dict[str, datetime]:
+    """Start of each window at ``now``. ``now`` must be timezone-aware."""
+    local = now.astimezone(zone)
+    midnight = local.replace(hour=0, minute=0, second=0, microsecond=0)
+    week = midnight - timedelta(days=midnight.weekday())
+    month = midnight.replace(day=1)
+    return {"5h": now - FIVE_HOURS, "week": week, "month": month}
+
+
+class UsageStore(Protocol):
+    async def insert(self, record: UsageRecord) -> None: ...
+
+    async def sum_between(self, email: str, since: datetime, until: datetime) -> float: ...
+
+
+def _key(email: str) -> str:
+    return email.strip().lower()
+
+
+class MemoryUsageStore:
+    """In-process store, for tests and for a gateway started without a database."""
+
+    def __init__(self) -> None:
+        self.records: list[UsageRecord] = []
+
+    async def insert(self, record: UsageRecord) -> None:
+        self.records.append(record)
+
+    async def sum_between(self, email: str, since: datetime, until: datetime) -> float:
+        who = _key(email)
+        return sum(r.weighted_tokens for r in self.records if _key(r.email) == who and since <= r.at <= until)
+
+
+class PostgresUsageStore:
+    """``pleiades.usage`` through SQLAlchemy and psycopg, run in a worker thread."""
+
+    def __init__(self, database_url: str) -> None:
+        from sqlalchemy import create_engine  # noqa: PLC0415
+
+        from server.database import sqlalchemy_url  # noqa: PLC0415
+
+        self._engine = create_engine(sqlalchemy_url(database_url), pool_pre_ping=True, pool_size=2, max_overflow=0)
+
+    async def insert(self, record: UsageRecord) -> None:
+        await asyncio.to_thread(self._insert, record)
+
+    def _insert(self, record: UsageRecord) -> None:
+        from sqlalchemy import text  # noqa: PLC0415
+
+        with self._engine.begin() as conn:
+            conn.execute(
+                text(
+                    'INSERT INTO "pleiades"."usage" (email, model, requested_model, worker_id, input_tokens, '
+                    "output_tokens, weight, weighted_tokens, local, at, client) VALUES (:email, :model, :requested, "
+                    ":worker, :input, :output, :weight, :weighted, :local, :at, :client)"
+                ),
+                {
+                    "email": record.email,
+                    "model": record.model,
+                    "requested": record.requested_model,
+                    "worker": record.worker_id,
+                    "input": record.input_tokens,
+                    "output": record.output_tokens,
+                    "weight": record.weight,
+                    "weighted": record.weighted_tokens,
+                    "local": record.local,
+                    "at": record.at,
+                    "client": record.client,
+                },
+            )
+
+    async def sum_between(self, email: str, since: datetime, until: datetime) -> float:
+        return await asyncio.to_thread(self._sum_between, email, since, until)
+
+    def _sum_between(self, email: str, since: datetime, until: datetime) -> float:
+        from sqlalchemy import text  # noqa: PLC0415
+
+        with self._engine.connect() as conn:
+            total = conn.execute(
+                text(
+                    'SELECT COALESCE(SUM(weighted_tokens), 0) FROM "pleiades"."usage" '
+                    "WHERE lower(email) = :email AND at >= :since AND at <= :until"
+                ),
+                {"email": _key(email), "since": since, "until": until},
+            ).scalar_one()
+        return float(total)
+
+
+class UsageLedger:
+    def __init__(self, store: UsageStore, zone: Optional[ZoneInfo] = None) -> None:
+        self._store = store
+        self._zone = zone or timezone_from_env()
+
+    async def record(self, record: UsageRecord) -> None:
+        if record.client not in CLIENTS:
+            raise ValueError(f"unknown client: {record.client}")
+        await self._store.insert(record)
+
+    async def window_totals(self, email: str, now: datetime) -> dict[str, float]:
+        starts = window_starts(now, self._zone)
+        return {name: await self._store.sum_between(email, starts[name], now) for name in WINDOWS}

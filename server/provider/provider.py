@@ -21,6 +21,7 @@ from litellm.types.utils import GenericStreamingChunk, ModelResponseStream, Stre
 from litellm.utils import ModelResponse
 
 from server.provider.broker import Delta, Finished, JobFailed, active_broker
+from server.quotas.meter import Ticket, active_meter, remember_weighted
 
 PASSED_PARAMS = (
     "temperature",
@@ -37,6 +38,7 @@ PASSED_PARAMS = (
     "reasoning_effort",
 )
 
+REQUESTED_MODEL_KEY = "pleiades_requested_model"
 _EMAIL_KEYS = ("user_api_key_user_id", "user_api_key_end_user_id", "user_api_key_user_email")
 
 
@@ -55,6 +57,14 @@ def requester_email(litellm_params: Optional[Mapping[str, Any]], optional_params
     return user if isinstance(user, str) and user else "unknown"
 
 
+def requested_model(litellm_params: Optional[Mapping[str, Any]], model: str) -> str:
+    for source in ("metadata", "litellm_metadata"):
+        value = ((litellm_params or {}).get(source) or {}).get(REQUESTED_MODEL_KEY)
+        if isinstance(value, str) and value:
+            return value
+    return model
+
+
 def build_payload(messages: Sequence[Any], optional_params: Mapping[str, Any]) -> dict[str, Any]:
     return {
         "messages": list(messages),
@@ -62,12 +72,27 @@ def build_payload(messages: Sequence[Any], optional_params: Mapping[str, Any]) -
     }
 
 
-def _usage_block(done: Finished) -> dict[str, int]:
-    return {
+def _usage_block(done: Finished, weighted: Optional[float] = None) -> dict[str, Any]:
+    block: dict[str, Any] = {
         "prompt_tokens": done.prompt_tokens,
         "completion_tokens": done.completion_tokens,
         "total_tokens": done.prompt_tokens + done.completion_tokens,
     }
+    if weighted is not None:
+        block["pleiades"] = {"weighted_tokens": weighted}
+    return block
+
+
+async def _open_ticket(requested: str, model: str) -> Optional[Ticket]:
+    meter = active_meter()
+    return await meter.open(requested, model) if meter is not None else None
+
+
+async def _weighted(ticket: Optional[Ticket], email: str, done: Finished) -> Optional[float]:
+    meter = active_meter()
+    if meter is None or ticket is None:
+        return None
+    return await meter.close(ticket, email, done.worker_id, done.prompt_tokens, done.completion_tokens)
 
 
 def _public_error(exc: JobFailed) -> CustomLLMError:
@@ -82,11 +107,11 @@ class PleiadesProvider(CustomLLM):
         litellm_params: Optional[Mapping[str, Any]],
         optional_params: Mapping[str, Any],
         stream: bool,
+        email: str,
     ) -> AsyncIterator[Delta | Finished]:
         broker = active_broker()
         if broker is None:
             raise ProviderNotReady()
-        email = requester_email(litellm_params, optional_params)
         return broker.submit(email, model, build_payload(messages, optional_params), stream=stream)
 
     async def astreaming(  # type: ignore[override]
@@ -98,10 +123,15 @@ class PleiadesProvider(CustomLLM):
         litellm_params: Optional[Mapping[str, Any]] = None,
         **kwargs: Any,
     ) -> AsyncIterator[GenericStreamingChunk | ModelResponseStream]:
-        pieces = self._pieces(model, messages, litellm_params, optional_params, True)
+        email = requester_email(litellm_params, optional_params)
+        ticket = await _open_ticket(requested_model(litellm_params, model), model)
+        pieces = self._pieces(model, messages, litellm_params, optional_params, True, email)
         try:
             async for piece in pieces:
                 if isinstance(piece, Finished):
+                    weighted = await _weighted(ticket, email, piece)
+                    if weighted is not None:
+                        remember_weighted((litellm_params or {}).get("litellm_call_id"), weighted)
                     yield GenericStreamingChunk(
                         text="",
                         is_finished=True,
@@ -136,7 +166,9 @@ class PleiadesProvider(CustomLLM):
         litellm_params: Optional[Mapping[str, Any]] = None,
         **kwargs: Any,
     ) -> ModelResponse:
-        pieces = self._pieces(model, messages, litellm_params, optional_params, False)
+        email = requester_email(litellm_params, optional_params)
+        ticket = await _open_ticket(requested_model(litellm_params, model), model)
+        pieces = self._pieces(model, messages, litellm_params, optional_params, False, email)
         text: list[str] = []
         reasoning: list[str] = []
         done: Optional[Finished] = None
@@ -159,7 +191,7 @@ class PleiadesProvider(CustomLLM):
             message.reasoning_content = "".join(reasoning)
         model_response.choices[0].finish_reason = done.finish_reason  # type: ignore[union-attr]
         model_response.model = model
-        setattr(model_response, "usage", Usage(**_usage_block(done)))
+        setattr(model_response, "usage", Usage(**_usage_block(done, await _weighted(ticket, email, done))))
         return model_response
 
     def completion(self, *args: Any, **kwargs: Any) -> Any:

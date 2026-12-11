@@ -100,6 +100,7 @@ class Finished:
     finish_reason: str
     prompt_tokens: int
     completion_tokens: int
+    worker_id: Optional[str] = None
 
 
 @dataclass
@@ -189,7 +190,7 @@ class JobBroker:
             return Delta(event.data["delta"], event.data["reasoning_delta"])
         if event.type == proto.DONE:
             usage = event.data["usage"]
-            return Finished(event.data["finish_reason"], usage["prompt_tokens"], usage["completion_tokens"])
+            return Finished(event.data["finish_reason"], usage["prompt_tokens"], usage["completion_tokens"], event.worker_id)
         raise failure_for(event.data["code"], event.data["state"])
 
     async def _check_status(self, live: _Live) -> None:

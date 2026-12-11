@@ -139,7 +139,12 @@ def test_profile_create_edit_delete():
     assert saved.model == "m" and not saved.provisional and saved.updated_by == "admin"
     assert edited.tier == 4 and edited.multiplier == 3
     assert removed is True and gone is None and removed_again is False
-    assert [e.action for e in events] == ["model_profile.saved"] * 2 + ["model_profile.deleted"]
+    assert [e.action for e in events] == [
+        "model_profile.saved",
+        "model_profile.saved",
+        "model_profile.multiplier_changed",
+        "model_profile.deleted",
+    ]
 
 
 @pytest.mark.parametrize(

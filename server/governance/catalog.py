@@ -528,14 +528,30 @@ class CatalogService:
     async def get_profile(self, model: str) -> Optional[ModelProfile]:
         return await self._store.get_profile(model)
 
+    async def multiplier_of(self, model: str) -> float:
+        """Multiplier of a model for the next request. A model without a profile weighs 1."""
+        profile = await self._store.get_profile(model)
+        return profile.multiplier if profile is not None else 1.0
+
     async def list_profiles(self) -> list[ModelProfile]:
         return await self._store.list_profiles()
 
     async def save_profile(self, profile: ModelProfile, *, actor: str, origin_ip: str = "") -> ModelProfile:
         """Create or edit a profile. A profile saved by an administrator is no longer provisional."""
         checked = validate_profile(replace(profile, provisional=False, updated_by=actor))
+        previous = await self._store.get_profile(checked.model)
         stored = await self._store.upsert_profile(checked)
         await self._audit(AuditEvent(actor, "model_profile.saved", stored.model, origin_ip))
+        if previous is not None and previous.multiplier != stored.multiplier:
+            await self._audit(
+                AuditEvent(
+                    actor,
+                    "model_profile.multiplier_changed",
+                    stored.model,
+                    origin_ip,
+                    details={"from": previous.multiplier, "to": stored.multiplier},
+                )
+            )
         await self._notify(stored.model)
         return stored
 

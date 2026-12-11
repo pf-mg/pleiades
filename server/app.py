@@ -37,6 +37,8 @@ from server.governance.model_catalog import (
 )
 from server.privacy.log_filter import install_log_redaction
 from server.provider.broker import JobBroker, job_timeout_seconds, set_active_broker
+from server.quotas.ledger import PostgresUsageStore, UsageLedger
+from server.quotas.meter import PostgresWorkerOwners, UsageMeter, set_active_meter
 from server.scheduler.queue import PostgresJobQueue, lease_seconds
 from server.workers.hub import (
     PostgresWorkerStateStore,
@@ -304,6 +306,13 @@ def main() -> None:
         queue = PostgresJobQueue(database_url, lease_seconds=lease_seconds())
         broker = JobBroker(queue, hub, job_timeout=job_timeout_seconds())
         set_active_broker(broker)
+        set_active_meter(
+            UsageMeter(
+                UsageLedger(PostgresUsageStore(database_url)),
+                catalog_service.multiplier_of,
+                PostgresWorkerOwners(database_url),
+            )
+        )
         background.extend((broker.run, queue.run))
     app = install_pleiades(
         load_gateway_app(),
