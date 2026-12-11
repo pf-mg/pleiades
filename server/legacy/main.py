@@ -12,7 +12,7 @@ from server.legacy.api import admin as admin_api
 from server.workers import worker as worker_api
 from server.legacy.api import worker_legacy
 from server.legacy.bootstrap import bootstrap_seed
-from server.config import get_settings
+from server.legacy.config import get_settings
 from server.legacy.database import SessionLocal, get_db, init_db
 from server.logging_config import configure_logging
 from server.governance.model_governance import available_models, detected_models

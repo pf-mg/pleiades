@@ -3,7 +3,7 @@ import secrets
 from hashlib import sha256
 from uuid import uuid4
 from sqlalchemy.orm import Session
-from server.config import get_settings
+from server.legacy.config import get_settings
 from server.legacy.models_orm import ApiKey, now
 
 

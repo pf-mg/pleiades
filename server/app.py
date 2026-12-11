@@ -1,0 +1,187 @@
+"""Entry point: the gateway app served on three listeners (client, worker, admin).
+
+One process, one FastAPI app, three uvicorn servers. ``PortRoutingMiddleware``
+classifies each request by the local port of the listener that accepted the
+connection (``scope["server"]``), never by a header, and answers 404 when the
+route does not belong to that listener.
+
+The classification and the middleware do not import the gateway, so they can be
+tested alone. The gateway app is imported only by ``load_gateway_app``.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import json
+import logging
+import signal
+from typing import Any, Callable, Iterator, Optional
+
+from server.config import ADMIN, CLIENT, WORKER, GatewayConfig
+
+logger = logging.getLogger(__name__)
+
+HEALTH = "health"
+
+# Exact (method, path) pairs served on the client listener.
+CLIENT_ROUTES: frozenset[tuple[str, str]] = frozenset(
+    {
+        ("POST", "/v1/chat/completions"),
+        ("POST", "/chat/completions"),
+        ("GET", "/v1/models"),
+        ("GET", "/models"),
+        ("GET", "/v1/app-version"),
+        ("GET", "/v1/pleiades/quota"),
+        ("POST", "/v1/pleiades/workers/registration-code"),
+    }
+)
+CLIENT_PATHS: frozenset[str] = frozenset(path for _, path in CLIENT_ROUTES)
+CHAT_PATHS: frozenset[str] = frozenset({"/v1/chat/completions", "/chat/completions"})
+WORKER_PREFIX = "/pleiades/worker/"
+HEALTH_PATH = "/health"
+
+
+def route_class(path: str, method: str) -> str:
+    """Return ``client``, ``worker``, ``admin`` or ``health`` for a request.
+
+    Anything not listed explicitly is ``admin``, so a route added by the
+    upstream gateway is never exposed on the client or worker listener.
+    The path is matched exactly as received, with no normalization.
+    """
+    method = method.upper()
+    if path == HEALTH_PATH and method in ("GET", "HEAD"):
+        return HEALTH
+    if path.startswith(WORKER_PREFIX) and len(path) > len(WORKER_PREFIX):
+        return WORKER
+    if (method, path) in CLIENT_ROUTES:
+        return CLIENT
+    if method == "HEAD" and ("GET", path) in CLIENT_ROUTES:
+        return CLIENT
+    # CORS preflight for the client API.
+    if method == "OPTIONS" and path in CLIENT_PATHS:
+        return CLIENT
+    return ADMIN
+
+
+def listener_of(scope: dict, port_to_listener: dict[int, str]) -> Optional[str]:
+    """Name of the listener that accepted the connection, from its local port."""
+    server = scope.get("server")
+    if not server or len(server) < 2 or not isinstance(server[1], int):
+        return None
+    return port_to_listener.get(server[1])
+
+
+def allowed_on(listener: Optional[str], klass: str) -> bool:
+    """Whether a route class may be served on a listener. Unknown listeners serve nothing but health."""
+    if klass == HEALTH:
+        return True
+    return listener is not None and klass == listener
+
+
+def _not_found_body(path: str) -> bytes:
+    message = "Not found."
+    if path in CHAT_PATHS:
+        body: dict[str, Any] = {"error": {"message": message, "type": "invalid_request_error", "code": "not_found"}}
+    else:
+        body = {"error": "not_found", "message": message, "details": {}}
+    return json.dumps(body).encode("utf-8")
+
+
+class PortRoutingMiddleware:
+    """Pure ASGI middleware: 404 when a route does not belong to the listener."""
+
+    def __init__(self, app: Any, port_to_listener: dict[int, str]) -> None:
+        self.app = app
+        self.port_to_listener = dict(port_to_listener)
+
+    async def __call__(self, scope: dict, receive: Callable, send: Callable) -> None:
+        scope_type = scope["type"]
+        if scope_type not in ("http", "websocket"):
+            await self.app(scope, receive, send)
+            return
+        method = scope.get("method", "GET") if scope_type == "http" else "GET"
+        path = scope.get("path", "")
+        klass = route_class(path, method)
+        if allowed_on(listener_of(scope, self.port_to_listener), klass):
+            await self.app(scope, receive, send)
+            return
+        if scope_type == "websocket":
+            await send({"type": "websocket.close", "code": 1008})
+            return
+        body = _not_found_body(path)
+        await send(
+            {
+                "type": "http.response.start",
+                "status": 404,
+                "headers": [
+                    (b"content-type", b"application/json"),
+                    (b"content-length", str(len(body)).encode("ascii")),
+                ],
+            }
+        )
+        await send({"type": "http.response.body", "body": body})
+
+
+def install_pleiades(app: Any, config: GatewayConfig) -> Any:
+    """Attach the Pleiades middlewares to the gateway app. Call before the app starts."""
+    app.add_middleware(PortRoutingMiddleware, port_to_listener=config.port_to_listener)
+    return app
+
+
+def load_gateway_app() -> Any:
+    """Import the gateway FastAPI app (the internal package is still named ``litellm``)."""
+    from litellm.proxy.proxy_server import app  # noqa: PLC0415
+
+    return app
+
+
+def build_servers(app: Any, config: GatewayConfig) -> dict[str, Any]:
+    """One uvicorn server per listener. Forwarded headers are trusted only from the proxy address."""
+    import uvicorn  # noqa: PLC0415
+
+    class _Server(uvicorn.Server):
+        @contextlib.contextmanager
+        def capture_signals(self) -> Iterator[None]:
+            # Signals are handled once for all three servers in ``main``.
+            yield
+
+    servers = {}
+    for name, (host, port) in config.listeners.items():
+        servers[name] = _Server(
+            uvicorn.Config(
+                app,
+                host=host,
+                port=port,
+                proxy_headers=True,
+                forwarded_allow_ips=config.trusted_proxy,
+                access_log=False,
+            )
+        )
+    return servers
+
+
+async def serve(app: Any, config: GatewayConfig) -> None:
+    servers = build_servers(app, config)
+
+    def stop(*_: Any) -> None:
+        for server in servers.values():
+            if server.should_exit:
+                server.force_exit = True
+            server.should_exit = True
+
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        with contextlib.suppress(ValueError, OSError):
+            signal.signal(sig, stop)
+    logger.info("listeners: %s", {name: port for name, (_, port) in config.listeners.items()})
+    await asyncio.gather(*(server.serve() for server in servers.values()))
+
+
+def main() -> None:
+    config = GatewayConfig.from_env()
+    app = install_pleiades(load_gateway_app(), config)
+    asyncio.run(serve(app, config))
+
+
+if __name__ == "__main__":
+    main()

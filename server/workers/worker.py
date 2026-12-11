@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from server.legacy.api_keys import create_api_key, revoke_key
 from server.legacy.auth import AuthContext, require_worker
-from server.config import get_settings
+from server.legacy.config import get_settings
 from server.legacy.database import get_db
 from server.governance.model_governance import available_models
 from server.legacy.models_orm import ApiKey, Application, CentralModelWhitelist, Job, Worker, WorkerModel, now

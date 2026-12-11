@@ -1,6 +1,6 @@
 import logging
 
-from server.config import load_legacy_map, read_setting
+from server.legacy.config import load_legacy_map, read_setting
 
 
 def test_missing_file_means_no_fallback(tmp_path):

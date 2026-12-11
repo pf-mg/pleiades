@@ -4,7 +4,7 @@ from uuid import uuid4
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 from server.legacy.auth import AuthContext
-from server.config import get_settings
+from server.legacy.config import get_settings
 from server.governance.model_governance import central_allowed
 from server.legacy.models_orm import Application, Job, as_aware_utc, now
 from server.legacy.rate_limit import rate_limiter

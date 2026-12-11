@@ -2,7 +2,7 @@ from dataclasses import dataclass
 from fastapi import Depends, Header, HTTPException
 from sqlalchemy.orm import Session
 from server.legacy.api_keys import verify_api_key
-from server.config import get_settings
+from server.legacy.config import get_settings
 from server.legacy.database import get_db
 from server.legacy.models_orm import ApiKey, Application, now
 from server.legacy.worker_console import normalize_application_type

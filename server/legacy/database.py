@@ -3,7 +3,7 @@ from pathlib import Path
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
-from server.config import get_settings
+from server.legacy.config import get_settings
 
 logger = logging.getLogger(__name__)
 

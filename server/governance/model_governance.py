@@ -1,6 +1,6 @@
 from datetime import timedelta
 from sqlalchemy.orm import Session
-from server.config import get_settings
+from server.legacy.config import get_settings
 from server.legacy.models_orm import CentralModelWhitelist, Worker, WorkerModel, as_aware_utc, now
 
 
