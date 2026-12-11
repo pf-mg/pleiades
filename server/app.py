@@ -26,6 +26,7 @@ from server.auth.sso import build_router as build_sso_router
 from server.config import ADMIN, CLIENT, WORKER, GatewayConfig
 from server.contract import ContractRoutesMiddleware
 from server.errors import CHAT_PATHS, install_error_handlers
+from server.privacy.log_filter import install_log_redaction
 
 logger = logging.getLogger(__name__)
 
@@ -211,6 +212,8 @@ async def serve(app: Any, config: GatewayConfig) -> None:
 
 
 def main() -> None:
+    # Before the gateway loads, so its log records are redacted from the first line.
+    install_log_redaction()
     config = GatewayConfig.from_env()
     sso_config = SsoConfig.from_env()
     if sso_config is None:
@@ -222,6 +225,7 @@ def main() -> None:
         worker_ranges=parse_addresses(os.environ.get("PLEIADES_WORKER_ALLOWED_RANGES")),
         sso=SsoService(sso_config, litellm_session_issuer) if sso_config else None,
     )
+    install_log_redaction()  # again: the gateway may have added handlers while loading
     asyncio.run(serve(app, config))
 
 

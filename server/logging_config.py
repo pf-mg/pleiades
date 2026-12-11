@@ -3,11 +3,13 @@ try:
     import structlog
 except ModuleNotFoundError:  # lets tests run before dependencies are installed
     structlog = None
+from server.privacy.log_filter import install_log_redaction
 from server.privacy.sanitizer import redact_mapping
 
 
 def configure_logging():
     logging.basicConfig(level=logging.INFO, format="%(message)s")
+    install_log_redaction()
     if structlog is None:
         return
     structlog.configure(
