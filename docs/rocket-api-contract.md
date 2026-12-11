@@ -30,10 +30,10 @@ The Rocket working tree was not modified. This document describes the contract a
 
 | Item | Rocket expects | Server implements |
 | --- | --- | --- |
-| Auth | Bearer token if configured | None. **Route does not exist.** |
-| Response | `{"server":"pleiades","version":"<non-empty>","minSupportedDesktop"?:"<string>"}` | `404 {"detail":"Not Found"}` (FastAPI default) |
+| Auth | Bearer token if configured | None. The token is accepted and ignored. |
+| Response | `{"server":"pleiades","version":"<non-empty>","minSupportedDesktop"?:"<string>"}` | `200 {"server":"pleiades","version":"1.0.0","minSupportedDesktop":"0.0.0"}` |
 
-The Rocket treats a 404 here as "try `/health`", so this route is optional today.
+**Gateway (task 4.7):** implemented in `server/contract.py`, on the client port (4000) only. The other ports answer 404. The `x-openwork-org-id` header is accepted and ignored. The version comes from `server.contract.VERSION`, which a test keeps equal to `server/pyproject.toml` and to the compose image tag.
 
 ### `GET /health` (fallback discrimination)
 
@@ -47,7 +47,9 @@ The Rocket treats a 404 here as "try `/health`", so this route is optional today
 
 Rocket accepts it when `component` contains `pleiades` (case-insensitive), `version` is a non-empty string and `ok` is absent or `true`/`"true"`. It then synthesizes `{server:"pleiades", version}`. The server response satisfies this guard.
 
-Flow in `checkPleiadesServer`: call `/v1/app-version`; on 404, or on a 200 that is not a Pleiades payload, call `/health`; a non-404 error from `/v1/app-version` (including 401 and network failure) propagates. Because the server has no `/v1/app-version`, the real flow is always 404 → `/health`.
+**Gateway (task 4.7):** `/health` answers `{"ok": true, "component": "pleiades-gateway", "version": "1.0.0"}` without authentication on all three ports (`GET` and `HEAD`), from `server/contract.py`, ahead of the gateway's own authenticated `/health`.
+
+Flow in `checkPleiadesServer`: call `/v1/app-version`; on 404, or on a 200 that is not a Pleiades payload, call `/health`; a non-404 error from `/v1/app-version` (including 401 and network failure) propagates. With the gateway, `/v1/app-version` answers 200, so `/health` is no longer needed. The legacy server still returned 404 here.
 
 ### `GET /models` (model discovery)
 

@@ -19,6 +19,7 @@ import signal
 from typing import Any, Callable, Iterator, Optional
 
 from server.config import ADMIN, CLIENT, WORKER, GatewayConfig
+from server.contract import ContractRoutesMiddleware
 from server.errors import CHAT_PATHS, install_error_handlers
 
 logger = logging.getLogger(__name__)
@@ -125,6 +126,8 @@ class PortRoutingMiddleware:
 
 def install_pleiades(app: Any, config: GatewayConfig) -> Any:
     """Attach the Pleiades middlewares to the gateway app. Call before the app starts."""
+    # Added first, so it runs inside the port routing: /v1/app-version is 404 off the client port.
+    app.add_middleware(ContractRoutesMiddleware)
     app.add_middleware(PortRoutingMiddleware, port_to_listener=config.port_to_listener)
     install_error_handlers(app)
     return app
