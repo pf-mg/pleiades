@@ -19,6 +19,7 @@ import signal
 from typing import Any, Callable, Iterator, Optional
 
 from server.config import ADMIN, CLIENT, WORKER, GatewayConfig
+from server.errors import CHAT_PATHS, install_error_handlers
 
 logger = logging.getLogger(__name__)
 
@@ -37,7 +38,6 @@ CLIENT_ROUTES: frozenset[tuple[str, str]] = frozenset(
     }
 )
 CLIENT_PATHS: frozenset[str] = frozenset(path for _, path in CLIENT_ROUTES)
-CHAT_PATHS: frozenset[str] = frozenset({"/v1/chat/completions", "/chat/completions"})
 WORKER_PREFIX = "/pleiades/worker/"
 HEALTH_PATH = "/health"
 
@@ -126,6 +126,7 @@ class PortRoutingMiddleware:
 def install_pleiades(app: Any, config: GatewayConfig) -> Any:
     """Attach the Pleiades middlewares to the gateway app. Call before the app starts."""
     app.add_middleware(PortRoutingMiddleware, port_to_listener=config.port_to_listener)
+    install_error_handlers(app)
     return app
 
 
