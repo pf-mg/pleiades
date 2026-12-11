@@ -142,7 +142,65 @@ def test_lease_expiry_requeues_and_the_old_worker_cannot_renew(env):
     assert asyncio.run(queue.requeue_expired()) == ["j1"]
     assert tuple(job_state(engine, "j1")) == ("queued", None)
     assert asyncio.run(queue.renew_lease("j1", "w1")) is False
+    assert claim(queue, "w2") is None  # waits 10 s before the next attempt
+    clock.now = T0 + timedelta(seconds=61)
     assert claim(queue, "w2").id == "j1"
+
+
+def job_retry(engine, job_id):
+    with engine.begin() as conn:
+        return conn.execute(
+            text('SELECT state, attempt, not_before, error_code, worker_id FROM "pleiades"."jobs" WHERE id = :id'),
+            {"id": job_id},
+        ).one()
+
+
+def test_worker_errors_follow_the_retry_schedule_and_pick_a_worker_again(env):
+    engine, queue, clock = env
+    add_worker(engine, "w1", {"m1": 1})
+    add_worker(engine, "w2", {"m1": 1})
+    enqueue(queue, "j1")
+    owner = "w1"
+    for attempt, delay in enumerate((10, 30, 90)):
+        assert claim(queue, owner).id == "j1"
+        assert asyncio.run(queue.fail("j1", owner, "runtime_unavailable")) == "queued"
+        row = job_retry(engine, "j1")
+        assert (row.state, row.attempt, row.error_code, row.worker_id) == ("queued", attempt + 1, "runtime_unavailable", None)
+        assert row.not_before == clock.now + timedelta(seconds=delay)
+        assert claim(queue, "w1") is None and claim(queue, "w2") is None
+        clock.now += timedelta(seconds=delay)
+        owner = "w2" if owner == "w1" else "w1"  # the next attempt goes to the other worker
+    assert claim(queue, owner).attempt == 3
+    assert asyncio.run(queue.fail("j1", owner, "timeout")) == "max_retries_exceeded"
+    row = job_retry(engine, "j1")
+    assert (row.state, row.attempt, row.worker_id) == ("max_retries_exceeded", 4, owner)
+    assert claim(queue, "w1") is None and claim(queue, "w2") is None
+
+
+def test_a_non_retryable_error_fails_the_job_at_once_and_only_for_the_lease_holder(env):
+    engine, queue, _ = env
+    add_worker(engine, "w1", {"m1": 1})
+    add_worker(engine, "w2", {"m1": 1})
+    enqueue(queue, "j1")
+    assert claim(queue, "w1").id == "j1"
+    assert asyncio.run(queue.fail("j1", "w2", "invalid_request")) is None
+    assert asyncio.run(queue.fail("j1", "w1", "model_not_found", retryable=True)) == "failed"
+    row = job_retry(engine, "j1")
+    assert (row.state, row.attempt, row.error_code) == ("failed", 0, "model_not_found")
+
+
+def test_expired_leases_count_attempts_and_end_in_max_retries_exceeded(env):
+    engine, queue, clock = env
+    add_worker(engine, "w1", {"m1": 1})
+    enqueue(queue, "j1")
+    for delay in (0, 10, 30, 90):
+        clock.now += timedelta(seconds=delay)
+        job = claim(queue, "w1")
+        assert job is not None
+        clock.now += timedelta(seconds=31)
+        assert asyncio.run(queue.requeue_expired()) == ["j1"]
+    row = job_retry(engine, "j1")
+    assert (row.state, row.attempt, row.error_code) == ("max_retries_exceeded", 4, "lease_expired")
 
 
 def test_concurrent_claims_never_share_a_job(env):

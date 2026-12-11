@@ -18,8 +18,9 @@ Claims of one worker are serialized by a row lock on the worker, so the two limi
 exceeded by concurrent claims. It also orders a claim against ``disconnect`` and ``expire_stale``
 of the worker hub, which update the same row.
 
-``requeue_expired`` returns jobs whose lease ended to ``queued``. It does not count an attempt and
-does not set a delay: the retry schedule (10, 30 and 90 s) belongs to the retry task.
+``requeue_expired`` and ``fail`` apply the retry rule of ``server.scheduler.retry``: each failure counts an
+attempt, a retryable one waits 10, 30 and 90 s before the job can be claimed again (any worker may take it),
+and the failure after the third retry ends the job as ``max_retries_exceeded``.
 
 The module does not import the gateway, so it can be tested alone.
 """
@@ -33,6 +34,8 @@ import os
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Mapping, Optional
+
+from server.scheduler import retry
 
 logger = logging.getLogger(__name__)
 
@@ -270,24 +273,52 @@ class PostgresJobQueue:
         return row is not None
 
     async def requeue_expired(self) -> list[str]:
-        """Return the jobs whose lease ended to ``queued``. Returns their ids."""
+        """Apply the retry rule to the jobs whose lease ended. Returns their ids."""
         return await asyncio.to_thread(self._requeue_expired)
 
     def _requeue_expired(self) -> list[str]:
         from sqlalchemy import text  # noqa: PLC0415
 
+        where = (
+            "id IN (SELECT id FROM \"pleiades\".\"jobs\" "
+            "WHERE state = ANY(:states) AND lease_expires_at < :now FOR UPDATE SKIP LOCKED)"
+        )
         with self._engine.begin() as conn:
             rows = conn.execute(
-                text(
-                    'UPDATE "pleiades"."jobs" SET state = \'queued\', worker_id = NULL, lease_expires_at = NULL '
-                    "WHERE id IN (SELECT id FROM \"pleiades\".\"jobs\" "
-                    "WHERE state = ANY(:states) AND lease_expires_at < :now FOR UPDATE SKIP LOCKED) "
-                    "RETURNING id"
-                ),
-                {"states": list(ACTIVE_STATES), "now": self._clock()},
+                text(retry.requeue_sql(where)),
+                {"states": list(ACTIVE_STATES), "now": self._clock(), "code": retry.LEASE_EXPIRED},
             ).all()
         return [r.id for r in rows]
 
+    async def fail(
+        self, job_id: str, worker_id: str, error_code: str, retryable: bool = False
+    ) -> Optional[str]:
+        """A worker reported an error for its job. Returns the new state, or ``None`` when it is not its active job.
+
+        The server lists in ``server.scheduler.retry`` decide; ``retryable`` only matters for a code in neither list.
+        """
+        return await asyncio.to_thread(self._fail, job_id, worker_id, error_code, retryable)
+
+    def _fail(self, job_id: str, worker_id: str, error_code: str, retryable: bool) -> Optional[str]:
+        from sqlalchemy import text  # noqa: PLC0415
+
+        now = self._clock()
+        with self._engine.begin() as conn:
+            if retry.is_retryable(error_code, retryable):
+                row = conn.execute(
+                    text(retry.requeue_sql("id = :id AND worker_id = :w AND state = ANY(:states)")),
+                    {"id": job_id, "w": worker_id, "states": list(ACTIVE_STATES), "now": now, "code": error_code},
+                ).first()
+            else:
+                row = conn.execute(
+                    text(
+                        'UPDATE "pleiades"."jobs" SET state = \'failed\', finished_at = :now, error_code = :code, '
+                        "lease_expires_at = NULL "
+                        "WHERE id = :id AND worker_id = :w AND state = ANY(:states) RETURNING id, state"
+                    ),
+                    {"id": job_id, "w": worker_id, "states": list(ACTIVE_STATES), "now": now, "code": error_code},
+                ).first()
+        return None if row is None else row.state
     async def run(self, interval: float = DEFAULT_SWEEP_SECONDS) -> None:
         """Requeue expired leases every ``interval`` seconds until cancelled."""
         while True:
