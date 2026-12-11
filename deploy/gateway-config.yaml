@@ -1,0 +1,11 @@
+# Gateway configuration. Secrets come from the environment, never from this file.
+model_list: []
+
+general_settings:
+  master_key: os.environ/PLEIADES_MASTER_KEY
+  database_url: os.environ/DATABASE_URL
+  # Prompts and responses are not stored in the spend logs (Requirement 16.1).
+  store_prompts_in_spend_logs: false
+
+litellm_settings:
+  telemetry: false

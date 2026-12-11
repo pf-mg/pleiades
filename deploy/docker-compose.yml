@@ -1,0 +1,140 @@
+# Pleiades gateway, development and pilot deployment.
+#
+#   cp deploy/.env.example deploy/.env      (then fill in the secrets)
+#   docker compose -f deploy/docker-compose.yml up -d --build
+#
+# Project "pleiades": own network and volumes, nothing shared with other projects.
+# Public ports (published on PLEIADES_BIND): 4000 client API, 4001 workers, 4443 panel.
+# PostgreSQL is published on 127.0.0.1 only. Ports 80 and 443 are never used.
+name: pleiades
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+services:
+  postgres:
+    # Docker Official Image, pinned. Prisma (gateway) and Alembic (Pleiades) share this server.
+    image: postgres:17.12@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
+    container_name: pleiades-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: pleiades
+      POSTGRES_DB: pleiades
+      POSTGRES_PASSWORD: ${PLEIADES_POSTGRES_PASSWORD:?set PLEIADES_POSTGRES_PASSWORD in deploy/.env}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:${PLEIADES_POSTGRES_PORT:-4002}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pleiades -d pleiades"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    mem_limit: ${PLEIADES_POSTGRES_MEMORY:-1g}
+    security_opt:
+      - no-new-privileges:true
+    logging: *logging
+    networks:
+      - pleiades
+
+  gateway:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.gateway
+    image: pleiades-gateway:${PLEIADES_VERSION:-1.0.0}
+    container_name: pleiades-gateway
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://pleiades:${PLEIADES_POSTGRES_PASSWORD}@postgres:5432/pleiades
+      PLEIADES_MASTER_KEY: ${PLEIADES_MASTER_KEY:?set PLEIADES_MASTER_KEY in deploy/.env}
+      PLEIADES_TRUSTED_PROXY: ${PLEIADES_PROXY_ADDRESS:?set PLEIADES_PROXY_ADDRESS in deploy/.env}
+      PLEIADES_GATEWAY_BIND: 0.0.0.0
+      PLEIADES_GATEWAY_CLIENT_PORT: "8000"
+      PLEIADES_GATEWAY_WORKER_PORT: "8001"
+      PLEIADES_GATEWAY_ADMIN_PORT: "8002"
+    # No published ports: only the proxy reaches the gateway.
+    expose:
+      - "8000"
+      - "8001"
+      - "8002"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      # Liveness of the admin listener. The image has no shell or curl.
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8002/health/liveliness', timeout=5)"
+      interval: 15s
+      timeout: 8s
+      retries: 5
+      start_period: 90s
+    mem_limit: ${PLEIADES_GATEWAY_MEMORY:-2g}
+    logging: *logging
+    networks:
+      - pleiades
+
+  proxy:
+    # Docker Official Image, pinned. TLS termination and the only public entry point.
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    container_name: pleiades-proxy
+    restart: unless-stopped
+    depends_on:
+      gateway:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "/usr/local/bin/pleiades-proxy-entrypoint.sh"]
+    environment:
+      PLEIADES_ADMIN_TLS: ${PLEIADES_ADMIN_TLS:-internal}
+      PLEIADES_ADMIN_HOST: ${PLEIADES_ADMIN_HOST:-}
+      PLEIADES_TLS: ${PLEIADES_TLS:-false}
+    volumes:
+      - ./caddy/entrypoint.sh:/usr/local/bin/pleiades-proxy-entrypoint.sh:ro
+      - proxy-data:/data
+      - proxy-config:/config
+    ports:
+      - "${PLEIADES_BIND:-127.0.0.1}:${PLEIADES_PORT:-4000}:4000"
+      - "${PLEIADES_BIND:-127.0.0.1}:${PLEIADES_WORKER_PORT:-4001}:4001"
+      - "${PLEIADES_BIND:-127.0.0.1}:${PLEIADES_ADMIN_PORT:-4443}:4443"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:2019/config/ || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    mem_limit: ${PLEIADES_PROXY_MEMORY:-256m}
+    logging: *logging
+    networks:
+      pleiades:
+        ipv4_address: ${PLEIADES_PROXY_ADDRESS:?set PLEIADES_PROXY_ADDRESS in deploy/.env}
+
+networks:
+  pleiades:
+    name: pleiades
+    ipam:
+      config:
+        - subnet: ${PLEIADES_SUBNET:?set PLEIADES_SUBNET in deploy/.env}
+
+volumes:
+  postgres-data:
+    name: pleiades-postgres-data
+  proxy-data:
+    name: pleiades-proxy-data
+  proxy-config:
+    name: pleiades-proxy-config

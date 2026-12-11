@@ -1,0 +1,16 @@
+**
+!gateway/
+!server/
+!deploy/gateway-config.yaml
+
+**/__pycache__
+**/*.pyc
+**/node_modules
+gateway/tests
+gateway/litellm/enterprise
+gateway/litellm/rust/target
+gateway/litellm/ui/litellm-dashboard/.next
+gateway/litellm/ui/litellm-dashboard/out
+server/legacy
+server/Dockerfile
+server/.dockerignore

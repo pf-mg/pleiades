@@ -1,0 +1,155 @@
+# syntax=docker/dockerfile:1.7
+#
+# Pleiades gateway image (pleiades-gateway:<version>).
+#
+# Build context: the repository root (see deploy/docker-compose.yml).
+#
+# Base images are Docker Hardened Images (dhi.io/python) and Docker Official Images
+# (node, rust), pinned by digest. The upstream Dockerfile (Wolfi/Chainguard) is not
+# used. See gateway/UPSTREAM.md, section "Container image".
+#
+#   ui-builder  node            builds the admin panel (Next.js static export)
+#   builder     dhi python -dev installs the locked dependencies, compiles the Rust
+#                               extension (maturin) and generates the Prisma client
+#   runtime     dhi python      no shell, no package manager, non-root (65532)
+
+ARG PYTHON_DEV_IMAGE=dhi.io/python:3.13-dev@sha256:733a93eee7efc58099b14e6e8dfdc4db70e6bb9742e1144ce0d0ab437f7cc934
+ARG PYTHON_RUNTIME_IMAGE=dhi.io/python:3.13@sha256:4d31c13cafd4fba538e61bec426c2458313e532555e9f5758c1e084cfd8a6328
+ARG NODE_IMAGE=node:24.24.0-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7
+# Same toolchain version as gateway/litellm/rust/rust-toolchain.toml.
+ARG RUST_IMAGE=rust:1.98.0-slim-trixie@sha256:17d1ba895198f9934c6314ec5346a0d5115372f3243390c3d731e242f35c2f27
+ARG UV_VERSION=0.11.23
+
+FROM ${NODE_IMAGE} AS node
+FROM ${RUST_IMAGE} AS rust
+
+# ---------------------------------------------------------------------------
+# Admin panel
+# ---------------------------------------------------------------------------
+FROM node AS ui-builder
+ENV NEXT_TELEMETRY_DISABLED=1 \
+    npm_config_fund=false \
+    npm_config_audit=false
+WORKDIR /ui
+COPY gateway/litellm/ui/litellm-dashboard/package.json gateway/litellm/ui/litellm-dashboard/package-lock.json ./
+RUN --mount=type=cache,target=/root/.npm npm ci --prefer-offline
+COPY gateway/litellm/ui/litellm-dashboard/ ./
+RUN npm run build
+
+# ---------------------------------------------------------------------------
+# Python environment, Rust extension and Prisma client
+# ---------------------------------------------------------------------------
+FROM ${PYTHON_DEV_IMAGE} AS builder
+ARG UV_VERSION
+USER root
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends build-essential pkg-config libssl-dev ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+# Rust toolchain from the official image. RUSTUP_TOOLCHAIN overrides
+# rust-toolchain.toml, which also lists rustfmt and clippy that are not needed here.
+COPY --from=rust /usr/local/rustup /usr/local/rustup
+COPY --from=rust /usr/local/cargo /usr/local/cargo
+ENV RUSTUP_HOME=/usr/local/rustup \
+    CARGO_HOME=/usr/local/cargo \
+    RUSTUP_TOOLCHAIN=1.98.0 \
+    CARGO_NET_RETRY=5 \
+    CARGO_HTTP_MULTIPLEXING=false \
+    SQLX_OFFLINE=true
+
+# Node.js for the Prisma CLI (prisma generate here, prisma migrate at runtime).
+COPY --from=node /usr/local/bin/node /opt/node/bin/node
+COPY --from=node /usr/local/lib/node_modules /opt/node/lib/node_modules
+RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /opt/node/bin/npm
+
+RUN pip install --no-cache-dir --break-system-packages "uv==${UV_VERSION}"
+
+WORKDIR /app
+ENV UV_PROJECT_ENVIRONMENT=/app/.venv \
+    UV_LINK_MODE=copy \
+    UV_PYTHON_DOWNLOADS=0 \
+    PATH="/app/.venv/bin:/opt/node/bin:/usr/local/cargo/bin:${PATH}"
+
+# Third-party dependencies first (cached until pyproject.toml or uv.lock change).
+COPY gateway/pyproject.toml gateway/uv.lock ./
+COPY gateway/litellm/proxy-extras/pyproject.toml litellm/proxy-extras/
+COPY gateway/litellm/packaging/litellm-proxy/pyproject.toml litellm/packaging/litellm-proxy/
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --frozen --no-install-project --no-install-workspace --no-default-groups --no-editable \
+    --extra proxy --extra extra_proxy --python /usr/bin/python3
+
+# Source, with the panel built above in place of the committed bundle.
+COPY gateway/ ./
+RUN rm -rf litellm/proxy/_experimental/out
+COPY --from=ui-builder /ui/out/. litellm/proxy/_experimental/out/
+
+# The project wheel (pure Python plus the maturin-built Rust extension) and the
+# workspace package litellm-proxy-extras. --locked keeps Cargo.lock authoritative.
+ENV MATURIN_PEP517_ARGS="--locked"
+RUN --mount=type=cache,target=/root/.cache/uv \
+    --mount=type=cache,target=/usr/local/cargo/registry \
+    uv sync --frozen --no-install-package litellm-proxy --no-default-groups --no-editable \
+    --extra proxy --extra extra_proxy --python /usr/bin/python3
+
+# Prisma client and the Prisma CLI used by the migration step at startup.
+RUN HOME=/opt/prisma XDG_CACHE_HOME=/opt/prisma/.cache PRISMA_BINARY_CACHE_DIR=/opt/prisma/binaries \
+    npm_config_cache=/root/.npm \
+    prisma generate --schema=litellm/schema.prisma
+
+# Panel files for the non-root layout (LITELLM_NON_ROOT=true).
+RUN mkdir -p /var/lib/litellm/ui /var/lib/litellm/assets \
+    && cp -r litellm/proxy/_experimental/out/. /var/lib/litellm/ui/ \
+    && cp litellm/proxy/logo.png /var/lib/litellm/assets/logo.png \
+    && touch /var/lib/litellm/ui/.litellm_ui_ready
+
+# Fail the build here, where there is a shell, if the pieces are missing. Run from
+# /tmp so that the installed package is checked, not the source tree in /app.
+RUN cd /tmp \
+    && python -c "from litellm.rust_bridge import _native" \
+    && test -x /opt/prisma/binaries/node_modules/.bin/prisma \
+    && ls /opt/prisma/binaries/node_modules/@prisma/engines/query-engine-* >/dev/null \
+    && python -c "import litellm_proxy_extras, alembic, psycopg"
+
+# ---------------------------------------------------------------------------
+# Runtime
+# ---------------------------------------------------------------------------
+FROM ${PYTHON_RUNTIME_IMAGE} AS runtime
+
+ENV PATH="/app/.venv/bin:/opt/node/bin:${PATH}" \
+    PYTHONPATH="/app" \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    HOME=/tmp \
+    LITELLM_NON_ROOT=true \
+    LITELLM_ASSETS_PATH=/var/lib/litellm/assets \
+    PRISMA_BINARY_CACHE_DIR=/opt/prisma/binaries \
+    PRISMA_CLI_PATH=/opt/prisma/binaries/node_modules/.bin/prisma \
+    PRISMA_CLI_QUERY_ENGINE_TYPE=binary \
+    PRISMA_SKIP_POSTINSTALL_GENERATE=1 \
+    PRISMA_HIDE_UPDATE_MESSAGE=1 \
+    CHECKPOINT_DISABLE=1 \
+    PRISMA_ENGINES_CHECKSUM_IGNORE_MISSING=1 \
+    PRISMA_OFFLINE_MODE=true \
+    CONFIG_FILE_PATH=/app/config.yaml
+
+WORKDIR /app
+COPY --from=builder /app/.venv /app/.venv
+COPY --from=builder /opt/node /opt/node
+# The Prisma CLI is a script with the "#!/usr/bin/env node" interpreter line, and the
+# runtime image has no /usr/bin/env.
+COPY --from=builder /usr/bin/env /usr/bin/env
+# The Prisma Python client starts the query engine through "cat".
+COPY --from=builder /usr/bin/cat /usr/bin/cat
+COPY --from=builder /opt/prisma /opt/prisma
+COPY --from=builder /app/litellm/schema.prisma /app/litellm/schema.prisma
+COPY --from=builder --chown=65532:0 /var/lib/litellm /var/lib/litellm
+COPY server/ /app/server/
+COPY deploy/gateway-config.yaml /app/config.yaml
+
+# Exec-form RUN: this image has no shell.
+RUN ["python", "-c", "import litellm, server.app, server.boot, server.database"]
+
+USER 65532:65532
+EXPOSE 8000 8001 8002
+ENTRYPOINT ["python", "-m", "server.boot"]

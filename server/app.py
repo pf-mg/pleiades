@@ -148,12 +148,15 @@ def build_servers(app: Any, config: GatewayConfig) -> dict[str, Any]:
             yield
 
     servers = {}
-    for name, (host, port) in config.listeners.items():
+    for index, (name, (host, port)) in enumerate(config.listeners.items()):
         servers[name] = _Server(
             uvicorn.Config(
                 app,
                 host=host,
                 port=port,
+                # The three servers share one app. Its startup and shutdown (database
+                # connection, scheduler) must run once, so only the first one runs them.
+                lifespan="on" if index == 0 else "off",
                 proxy_headers=True,
                 forwarded_allow_ips=config.trusted_proxy,
                 access_log=False,
