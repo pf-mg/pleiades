@@ -77,6 +77,8 @@ _STATUS_TO_CODE: dict[int, str] = {
     504: "gateway_timeout",
 }
 
+# A provider error reaches the proxy handler as a generic 5xx: this code is read back from it (Requirement 28.6).
+PROVIDER_CODE_OWN_WORKER = "own_worker_unavailable"
 INTERNAL_MESSAGE = "Internal server error."
 MISSING_MODEL_MESSAGE = "The 'model' field is required."
 
@@ -236,6 +238,8 @@ async def proxy_exception_handler(request: Request, exc: Exception) -> Response:
     detail: dict[str, Any] = {"message": message}
     if isinstance(openai_code, str) and openai_code in ERROR_TABLE:
         detail["code"] = openai_code
+    if status >= 500 and PROVIDER_CODE_OWN_WORKER in message:
+        detail = {"code": PROVIDER_CODE_OWN_WORKER, "message": "Your own worker is not available."}
     if status >= 500 and "code" not in detail:
         detail = {"code": "internal_error"}
     headers = getattr(exc, "headers", None)

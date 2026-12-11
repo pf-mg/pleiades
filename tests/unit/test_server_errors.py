@@ -64,6 +64,10 @@ def _app() -> FastAPI:
     async def proxy():
         raise _FakeProxyException("Bad thing.", 400)
 
+    @app.get("/own-worker")
+    async def own_worker():
+        raise _FakeProxyException("PleiadesException - own_worker_unavailable: internal worker 7 text", 503)
+
     install_error_handlers(app)
     app.add_exception_handler(_FakeProxyException, proxy_exception_handler)
     return app
@@ -155,6 +159,14 @@ async def test_proxy_style_exception_is_mapped():
     r = await _call("GET", "/proxy")
     assert r.status_code == 400
     assert r.json() == {"error": "invalid_request", "message": "Bad thing.", "details": {}}
+
+
+@pytest.mark.asyncio
+async def test_own_worker_unavailable_from_the_provider_keeps_its_code_and_hides_the_rest():
+    r = await _call("GET", "/own-worker")
+    assert r.status_code == 503
+    assert r.json()["error"] == "own_worker_unavailable"
+    assert "worker 7" not in r.text
 
 
 def test_table_has_the_design_codes_and_statuses():

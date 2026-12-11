@@ -49,3 +49,44 @@ def test_one_victim_per_waiting_job_and_slots_already_freed_are_counted():
     assert {v.job_id for v in plan_preemptions(waiting, loads, running)} == {"a", "b"}
     assert [v.job_id for v in plan_preemptions(waiting, loads, running, preempting={"a"})] == ["b"]
     assert plan_preemptions(waiting[:1], loads, running, preempting={"a"}) == []
+
+
+# -- personal workers (Requirements 28.5 and 28.6) --
+
+
+def personal(worker_id="mine", owner="owner", private=False, **kwargs):
+    base = worker(worker_id, **kwargs)
+    return WorkerLoad(base.worker_id, base.capacity, base.limits, base.running, owner, private)
+
+
+def test_the_owner_is_never_the_victim_on_the_own_worker():
+    loads = [personal()]
+    own_job = RunningJob("own", "mine", "m", LOW_PRIORITY, T0, "Owner")
+    assert select_victim("m", loads, [own_job], "other", False) is None
+    stranger = RunningJob("stranger", "mine", "m", LOW_PRIORITY, T0, "stranger")
+    assert select_victim("m", loads, [own_job, stranger], "owner", True).job_id == "stranger"
+
+
+def test_an_own_gpu_job_runs_only_on_the_worker_of_its_owner():
+    loads = [worker("farm"), personal("mine", owner="a"), personal("theirs", owner="b")]
+    running = [job("farm-job", "farm", minutes=9), job("theirs-job", "theirs", minutes=5)]
+    waiting = WaitingJob("w", "m", "a", True)
+    # The farm and the worker of another person are full, but neither may take an own-GPU job.
+    assert plan_preemptions([waiting], loads[::2], running) == []
+    # The worker of the owner has a free slot: nothing to interrupt.
+    free = personal("mine", owner="a", capacity=2, limits={"m": 2})
+    assert plan_preemptions([waiting], [loads[0], free, loads[2]], running) == []
+
+
+def test_the_owner_takes_a_slot_from_another_user_on_a_shared_worker():
+    loads = [personal("mine", owner="a")]
+    running = [RunningJob("guest", "mine", "m", LOW_PRIORITY, T0, "guest")]
+    victims = plan_preemptions([WaitingJob("w", "m", "a", True)], loads, running)
+    assert [v.job_id for v in victims] == ["guest"]
+
+
+def test_a_private_worker_serves_only_its_owner():
+    loads = [personal("mine", owner="a", private=True)]
+    running = [job("busy", "mine")]
+    assert plan_preemptions([WaitingJob("w", "m", "guest")], loads, running) == []
+    assert [v.job_id for v in plan_preemptions([WaitingJob("w", "m", "a")], loads, running)] == ["busy"]

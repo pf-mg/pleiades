@@ -36,7 +36,15 @@ from typing import Any, AsyncIterator, Mapping, Optional, Protocol
 
 from server.scheduler import retry
 from server.scheduler.preemption import plan_preemptions
-from server.scheduler.queue import Checkpoint, Job, JobStatus, PreemptionSnapshot
+from server.scheduler.queue import (
+    OWN_GPU_PREFIX,
+    OWNER_PRIORITY,
+    Checkpoint,
+    Job,
+    JobStatus,
+    PreemptionSnapshot,
+    real_model,
+)
 from server.workers import protocol as proto
 from server.workers.hub import WorkerHub
 from server.workers.protocol import JobEvent
@@ -73,6 +81,8 @@ class JobQueue(Protocol):
     ) -> None: ...
 
     async def claim_next(self, worker_id: str, capacity: int) -> Optional[Job]: ...
+
+    async def own_worker_available(self, email: str, model: str) -> bool: ...
 
     async def mark_running(self, job_id: str, worker_id: str) -> bool: ...
 
@@ -192,6 +202,11 @@ class JobBroker:
         retry_after: Optional[int] = None,
     ) -> AsyncIterator[Delta | Finished]:
         """``wait_seconds`` limits how long an over-quota job may wait for its first worker (Requirement 13.5)."""
+        own = model.startswith(OWN_GPU_PREFIX)
+        if own:
+            # Requirement 28.6: no worker of the owner, no answer. The job is never offered to another worker.
+            await self._require_own_worker(email, model)
+            priority = min(priority, OWNER_PRIORITY)
         job_id = f"job-{uuid.uuid4().hex}"
         live = _Live(job_id)
         self._live[job_id] = live
@@ -218,6 +233,8 @@ class JobBroker:
                     event = await asyncio.wait_for(live.events.get(), min(self._poll_interval, remaining, wait_left))
                 except asyncio.TimeoutError:
                     await self._check_status(live)
+                    if own and not live.started:
+                        await self._require_own_worker(email, model)
                     continue
                 result = self._consume(live, event)
                 if result is None:
@@ -233,6 +250,10 @@ class JobBroker:
                 await asyncio.shield(self._cancel(job_id))
             if live.checkpointed:
                 await asyncio.shield(self._purge(job_id))
+
+    async def _require_own_worker(self, email: str, model: str) -> None:
+        if not await self._queue.own_worker_available(email, model):
+            raise JobFailed("own_worker_unavailable", "Your own worker is not available for this model.", 503)
 
     def _consume(self, live: _Live, event: JobEvent) -> Optional[Delta | Finished]:
         if event.type == proto.CHUNK:
@@ -378,7 +399,7 @@ class JobBroker:
         message = {
             "type": proto.ASSIGN,
             "job_id": job.id,
-            "model": job.model,
+            "model": real_model(job.model),
             "messages": payload.get("messages", []),
             "params": payload.get("params", {}),
             "stream": job.stream,

@@ -223,3 +223,90 @@ def test_concurrent_claims_never_share_a_job(env):
     results = asyncio.run(main())
     claimed = [j for part in results for j in part]
     assert len(claimed) == 30 and len(set(claimed)) == 30
+
+
+# -- personal workers (Requirements 28.5 and 28.6) --
+
+
+def make_personal(engine, worker_id, owner, models, sharing="shared"):
+    add_worker(engine, worker_id, models)
+    with engine.begin() as conn:
+        conn.execute(
+            text('UPDATE "pleiades"."workers" SET owner_email = :o, sharing = :s WHERE id = :id'),
+            {"o": owner, "s": sharing, "id": worker_id},
+        )
+
+
+def enqueue_for(queue, job_id, email, model, **kwargs):
+    asyncio.run(queue.enqueue(job_id, email, model, {"messages": []}, **kwargs))
+
+
+def test_an_own_gpu_job_goes_only_to_the_worker_of_its_owner(env):
+    engine, queue, _ = env
+    add_worker(engine, "farm", {"m1": 5})
+    make_personal(engine, "other", "b", {"m1": 5})
+    make_personal(engine, "mine", "A", {"m1": 5})
+    enqueue_for(queue, "own", "a", "minha-gpu/m1", priority=-10)
+
+    assert claim(queue, "farm") is None
+    assert claim(queue, "other") is None
+    job = claim(queue, "mine")
+    assert job.id == "own" and job.model == "minha-gpu/m1"
+
+
+def test_the_jobs_of_the_owner_go_before_the_others_on_a_shared_worker(env):
+    engine, queue, _ = env
+    make_personal(engine, "mine", "a", {"m1": 5})
+    enqueue_for(queue, "guest", "guest", "m1")
+    enqueue_for(queue, "owner-late", "a", "m1", priority=10)
+    enqueue_for(queue, "own-gpu", "a", "minha-gpu/m1", priority=-10)
+    assert [claim(queue, "mine").id for _ in range(3)] == ["own-gpu", "owner-late", "guest"]
+
+
+def test_a_private_worker_takes_only_the_jobs_of_its_owner(env):
+    engine, queue, _ = env
+    make_personal(engine, "mine", "a", {"m1": 5}, sharing="private")
+    enqueue_for(queue, "guest", "guest", "m1")
+    assert claim(queue, "mine") is None
+    enqueue_for(queue, "owner", "a", "m1")
+    assert claim(queue, "mine").id == "owner"
+
+
+def test_own_jobs_count_against_the_model_limit_of_the_worker(env):
+    engine, queue, _ = env
+    make_personal(engine, "mine", "a", {"m1": 1})
+    enqueue_for(queue, "own", "a", "minha-gpu/m1", priority=-10)
+    enqueue_for(queue, "plain", "a", "m1")
+    assert claim(queue, "mine").id == "own"
+    assert claim(queue, "mine") is None
+
+
+def test_own_worker_available_needs_an_online_worker_of_the_person_with_the_model(env):
+    engine, queue, _ = env
+    make_personal(engine, "mine", "a", {"m1": 1})
+    make_personal(engine, "off", "c", {"m1": 1})
+    with engine.begin() as conn:
+        conn.execute(text('UPDATE "pleiades"."workers" SET state = \'offline\' WHERE id = \'off\''))
+
+    def available(email, model):
+        return asyncio.run(queue.own_worker_available(email, model))
+
+    assert available("A", "minha-gpu/m1")
+    assert not available("a", "minha-gpu/m2")
+    assert not available("c", "minha-gpu/m1")
+    assert not available("guest", "minha-gpu/m1")
+    assert not available("", "minha-gpu/m1")
+
+
+def test_the_preemption_snapshot_marks_own_jobs_and_the_owner_of_a_worker(env):
+    engine, queue, _ = env
+    make_personal(engine, "mine", "a", {"m1": 1})
+    enqueue_for(queue, "guest", "guest", "m1", priority=10)
+    assert claim(queue, "mine").id == "guest"
+    asyncio.run(queue.mark_running("guest", "mine"))
+    enqueue_for(queue, "own", "a", "minha-gpu/m1", priority=-10)
+
+    snapshot = asyncio.run(queue.preemption_snapshot({"mine": 1}))
+    assert [(w.job_id, w.model, w.own) for w in snapshot.waiting] == [("own", "m1", True)]
+    assert snapshot.loads[0].owner == "a" and not snapshot.loads[0].private
+    assert [(r.job_id, r.email) for r in snapshot.running] == [("guest", "guest")]

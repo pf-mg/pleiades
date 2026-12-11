@@ -24,6 +24,7 @@ from server.provider.auto_router import REQUESTED_MODEL_KEY
 from server.provider.broker import Delta, Finished, JobFailed, active_broker
 from server.quotas.admission import PRIORITY_KEY, RETRY_AFTER_KEY, WAIT_KEY
 from server.quotas.meter import Ticket, active_meter, remember_weighted
+from server.scheduler.queue import real_model
 
 PASSED_PARAMS = (
     "temperature",
@@ -149,7 +150,7 @@ class PleiadesProvider(CustomLLM):
         **kwargs: Any,
     ) -> AsyncIterator[GenericStreamingChunk | ModelResponseStream]:
         email = requester_email(litellm_params, optional_params)
-        ticket = await _open_ticket(requested_model(litellm_params, model), model)
+        ticket = await _open_ticket(requested_model(litellm_params, model), real_model(model))
         pieces = self._pieces(model, messages, litellm_params, optional_params, True, email)
         try:
             async for piece in pieces:
@@ -192,7 +193,7 @@ class PleiadesProvider(CustomLLM):
         **kwargs: Any,
     ) -> ModelResponse:
         email = requester_email(litellm_params, optional_params)
-        ticket = await _open_ticket(requested_model(litellm_params, model), model)
+        ticket = await _open_ticket(requested_model(litellm_params, model), real_model(model))
         pieces = self._pieces(model, messages, litellm_params, optional_params, False, email)
         text: list[str] = []
         reasoning: list[str] = []

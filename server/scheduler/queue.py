@@ -47,6 +47,22 @@ ACTIVE_STATES = ("leased", "running")
 NORMAL_PRIORITY = 0
 LOW_PRIORITY = 10
 ANY_MODEL = "auto"
+OWN_GPU_PREFIX = "minha-gpu/"
+# The owner of a shared worker goes before every other job on it (Requirement 28.5).
+OWNER_PRIORITY = -10
+
+
+def real_model(model: str) -> str:
+    """``minha-gpu/<model>`` is stored in the queue with its prefix; the worker runs ``<model>``."""
+    return model[len(OWN_GPU_PREFIX) :] if model.startswith(OWN_GPU_PREFIX) else model
+
+
+def _count_by_real_model(rows: Any, key: str = "model") -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for row in rows:
+        name = real_model(getattr(row, key))
+        counts[name] = counts.get(name, 0) + int(row.n)
+    return counts
 
 
 def lease_seconds(env: Optional[Mapping[str, str]] = None) -> int:
@@ -196,7 +212,10 @@ class PostgresJobQueue:
         now = self._clock()
         with self._engine.begin() as conn:
             worker = conn.execute(
-                text('SELECT state, security, mode FROM "pleiades"."workers" WHERE id = :id FOR UPDATE'),
+                text(
+                    'SELECT state, security, mode, owner_email, sharing FROM "pleiades"."workers" '
+                    "WHERE id = :id FOR UPDATE"
+                ),
                 {"id": worker_id},
             ).first()
             if worker is None or worker.state != "online":
@@ -208,7 +227,7 @@ class PostgresJobQueue:
                 ),
                 {"id": worker_id, "states": list(ACTIVE_STATES)},
             ).all()
-            running = {row.model: int(row.n) for row in active}
+            running = _count_by_real_model(active)
             if sum(running.values()) >= capacity:
                 return None
             security = _as_dict(worker.security)
@@ -223,13 +242,27 @@ class PostgresJobQueue:
             models = sorted(m for m, limit in limits.items() if running.get(m, 0) < limit)
             if not models:
                 return None
+            # Requirements 28.5 and 28.6: an own-GPU job (``minha-gpu/<model>``) goes only to the worker of its
+            # requester, a private worker takes only the jobs of its owner, and on the worker of a person the jobs
+            # of that person go before all others.
+            owner = (worker.owner_email or "").strip().lower()
+            private = bool(owner) and worker.sharing == "private"
             job = conn.execute(
                 text(
                     'SELECT id FROM "pleiades"."jobs" '
-                    "WHERE state = 'queued' AND model = ANY(:models) AND not_before <= :now "
-                    "ORDER BY priority, created_at FOR UPDATE SKIP LOCKED LIMIT 1"
+                    "WHERE state = 'queued' AND not_before <= :now AND ("
+                    "(model = ANY(:models) AND (NOT :private OR (:owner <> '' AND lower(email) = :owner))) "
+                    "OR (:owner <> '' AND model = ANY(CAST(:own_models AS text[])) AND lower(email) = :owner)) "
+                    "ORDER BY (:owner <> '' AND lower(email) = :owner) DESC, priority, created_at "
+                    "FOR UPDATE SKIP LOCKED LIMIT 1"
                 ),
-                {"models": models, "now": now},
+                {
+                    "models": models,
+                    "own_models": [OWN_GPU_PREFIX + m for m in models] if owner else [],
+                    "owner": owner,
+                    "private": private,
+                    "now": now,
+                },
             ).first()
             if job is None:
                 return None
@@ -276,7 +309,7 @@ class PostgresJobQueue:
             waiting = conn.execute(
                 text(
                     'SELECT count(*) FROM "pleiades"."jobs" WHERE state = \'queued\' AND priority < :low '
-                    "AND (:any OR model = :model)"
+                    "AND model NOT LIKE 'minha-gpu/%' AND (:any OR model = :model)"
                 ),
                 params,
             ).scalar_one()
@@ -287,7 +320,8 @@ class PostgresJobQueue:
                 for row in conn.execute(
                     text(
                         'SELECT id, security, mode FROM "pleiades"."workers" '
-                        "WHERE id = ANY(:ids) AND state = 'online'"
+                        "WHERE id = ANY(:ids) AND state = 'online' "
+                        "AND (coalesce(owner_email, '') = '' OR sharing <> 'private')"
                     ),
                     params,
                 )
@@ -300,7 +334,8 @@ class PostgresJobQueue:
                 ),
                 params,
             ):
-                active.setdefault(row.worker_id, {})[row.model] = int(row.n)
+                per_worker = active.setdefault(row.worker_id, {})
+                per_worker[real_model(row.model)] = per_worker.get(real_model(row.model), 0) + int(row.n)
             limits: dict[str, dict[str, int]] = {}
             for row in conn.execute(
                 text(
@@ -323,6 +358,29 @@ class PostgresJobQueue:
                 return True
         return False
 
+    # -- own GPU --
+
+    async def own_worker_available(self, email: str, model: str) -> bool:
+        """The ``minha-gpu/<model>`` request of ``email`` has an online worker of that person that serves the model."""
+        return await asyncio.to_thread(self._own_worker_available, email, real_model(model))
+
+    def _own_worker_available(self, email: str, model: str) -> bool:
+        from sqlalchemy import text  # noqa: PLC0415
+
+        who = (email or "").strip().lower()
+        if not who:
+            return False
+        with self._engine.connect() as conn:
+            rows = conn.execute(
+                text(
+                    'SELECT w.security, w.mode, m.runtime FROM "pleiades"."workers" w '
+                    'JOIN "pleiades"."worker_models" m ON m.worker_id = w.id::text '
+                    "WHERE w.state = 'online' AND lower(w.owner_email) = :owner AND m.model = :model"
+                ),
+                {"owner": who, "model": model},
+            ).all()
+        return any(_runtime_secure(_as_dict(r.security), r.runtime, r.mode == "warn_only") for r in rows)
+
     # -- preemption --
 
     async def preemption_snapshot(self, capacities: Mapping[str, int]) -> "PreemptionSnapshot":
@@ -341,10 +399,10 @@ class PostgresJobQueue:
         params = {"low": LOW_PRIORITY, "now": self._clock(), "ids": ids, "states": list(ACTIVE_STATES)}
         with self._engine.connect() as conn:
             waiting = [
-                WaitingJob(r.id, r.model)
+                WaitingJob(r.id, real_model(r.model), r.email, r.model.startswith(OWN_GPU_PREFIX))
                 for r in conn.execute(
                     text(
-                        'SELECT id, model FROM "pleiades"."jobs" WHERE state = \'queued\' AND priority < :low '
+                        'SELECT id, model, email FROM "pleiades"."jobs" WHERE state = \'queued\' AND priority < :low '
                         "AND not_before <= :now ORDER BY priority, created_at"
                     ),
                     params,
@@ -356,7 +414,7 @@ class PostgresJobQueue:
                 r.id: r
                 for r in conn.execute(
                     text(
-                        'SELECT id, state, security, mode FROM "pleiades"."workers" '
+                        'SELECT id, state, security, mode, owner_email, sharing FROM "pleiades"."workers" '
                         "WHERE id = ANY(:ids) AND state IN ('online', 'paused')"
                     ),
                     params,
@@ -370,7 +428,8 @@ class PostgresJobQueue:
                 ),
                 params,
             ):
-                running.setdefault(r.worker_id, {})[r.model] = int(r.n)
+                per_worker = running.setdefault(r.worker_id, {})
+                per_worker[real_model(r.model)] = per_worker.get(real_model(r.model), 0) + int(r.n)
             limits: dict[str, dict[str, int]] = {}
             for r in conn.execute(
                 text(
@@ -384,10 +443,10 @@ class PostgresJobQueue:
                     per_model = limits.setdefault(r.worker_id, {})
                     per_model[r.model] = per_model.get(r.model, 0) + max(1, int(r.max_concurrency or 1))
             victims = [
-                RunningJob(r.id, r.worker_id, r.model, r.priority, r.started_at)
+                RunningJob(r.id, r.worker_id, real_model(r.model), r.priority, r.started_at, r.email)
                 for r in conn.execute(
                     text(
-                        'SELECT id, worker_id, model, priority, started_at FROM "pleiades"."jobs" '
+                        'SELECT id, worker_id, model, priority, started_at, email FROM "pleiades"."jobs" '
                         "WHERE worker_id = ANY(:ids) AND state = 'running' AND priority >= :low"
                     ),
                     params,
@@ -399,6 +458,8 @@ class PostgresJobQueue:
                 capacities[worker_id] if row.state == "online" else sum(running.get(worker_id, {}).values()),
                 limits.get(worker_id, {}),
                 running.get(worker_id, {}),
+                row.owner_email or None,
+                bool(row.owner_email) and row.sharing == "private",
             )
             for worker_id, row in workers.items()
         )
