@@ -1,5 +1,8 @@
+import json
+
 import httpx
-from .base import GenParams, GenResult, RuntimeHealth
+
+from .base import GenParams, GenResult, RuntimeHealth, RuntimeStreamError, StreamEvent
 from cli.security import validate_ollama_security
 
 
@@ -26,3 +29,37 @@ class OllamaRuntime:
             res.raise_for_status()
         data = res.json()
         return GenResult(text=data.get("message", {}).get("content", data.get("response", "")), raw=data)
+
+    async def astream_chat(self, model: str, messages: list[dict], params: dict, timeout: float = 600):
+        """Yield ``StreamEvent`` from ``/api/chat``. Cancelling the task closes the connection."""
+        options = {k: params[k] for k in ("temperature", "top_p", "seed", "stop", "presence_penalty", "frequency_penalty") if params.get(k) is not None}
+        if params.get("max_tokens") is not None:
+            options["num_predict"] = params["max_tokens"]
+        body = {"model": model, "messages": messages, "stream": True, "options": options}
+        try:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(timeout, connect=5), trust_env=False) as client:
+                async with client.stream("POST", f"{self.base_url}/api/chat", json=body) as res:
+                    if res.status_code >= 400:
+                        raise RuntimeStreamError(f"runtime_http_{res.status_code}", res.status_code >= 500)
+                    async for line in res.aiter_lines():
+                        if not line.strip():
+                            continue
+                        try:
+                            data = json.loads(line)
+                        except ValueError:
+                            raise RuntimeStreamError("runtime_invalid_response") from None
+                        if data.get("error"):
+                            raise RuntimeStreamError("runtime_error")
+                        message = data.get("message") or {}
+                        event = StreamEvent(delta=message.get("content") or "", reasoning_delta=message.get("thinking") or "")
+                        if data.get("done"):
+                            event.finish_reason = "length" if data.get("done_reason") == "length" else "stop"
+                            event.usage = {
+                                "prompt_tokens": int(data.get("prompt_eval_count") or 0),
+                                "completion_tokens": int(data.get("eval_count") or 0),
+                            }
+                        yield event
+        except httpx.TimeoutException:
+            raise RuntimeStreamError("runtime_timeout") from None
+        except httpx.HTTPError:
+            raise RuntimeStreamError("runtime_unavailable") from None

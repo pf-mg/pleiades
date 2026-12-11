@@ -1,0 +1,374 @@
+"""The worker agent: one outbound WebSocket to the server, with reconnection.
+
+The agent announces its models with ``hello``, tells the server how many jobs it accepts with ``ready``, and
+runs every ``assign`` on the local runtime, streaming the answer back as ``chunk`` messages. Prompts and
+answers only live in memory. They are never logged and never written to disk.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import os
+import random
+import time
+from dataclasses import dataclass, field
+from typing import Any, Optional
+from urllib.parse import urlsplit, urlunsplit
+
+import websockets
+from websockets.exceptions import ConnectionClosed, InvalidStatus
+
+from runtimes.base import RuntimeStreamError
+from runtimes.ollama import OllamaRuntime
+from runtimes.registry import RuntimeRegistry
+from runtimes.vllm import VllmRuntime
+
+from . import state
+from .security import validate_runtime_security
+from .system_info import collect_hardware
+
+logger = logging.getLogger("pleiades.worker")
+
+WS_PATH = "/pleiades/worker/ws"
+VERSION = "1.0.0"
+HEARTBEAT_SECONDS = 15
+CONTROL_POLL_SECONDS = 1.0
+MIN_BACKOFF, MAX_BACKOFF = 1.0, 30.0
+CLOSE_REPLACED = 4000
+MAX_CONCURRENCY = 256
+
+
+class FatalError(Exception):
+    """The agent must stop instead of retrying (for example the server refused the token)."""
+
+
+@dataclass
+class RuntimeSettings:
+    ollama_url: str = "http://127.0.0.1:11434"
+    vllm_url: str = "http://127.0.0.1:8001"
+    vllm_api_key: str = field(default="", repr=False)
+    runtime: str = "auto"  # auto, ollama or vllm
+    mode: str = "strict"  # strict or warn_only
+    max_concurrency: int = 1
+    models: tuple[str, ...] = ()  # empty: announce every model the runtime lists
+    timeout_seconds: int = 600
+
+    @classmethod
+    def from_env(cls, config: dict[str, Any]) -> "RuntimeSettings":
+        """Environment variables win over the saved settings."""
+
+        def pick(env: str, key: str, default: Any) -> Any:
+            return os.environ.get(env) or config.get(key) or default
+
+        models = os.environ.get("PLEIADES_WORKER_MODELS")
+        listed = [m.strip() for m in models.split(",")] if models is not None else list(config.get("models") or [])
+        try:
+            concurrency = int(pick("PLEIADES_MAX_CONCURRENCY", "max_concurrency", 1))
+        except ValueError:
+            concurrency = 1
+        return cls(
+            ollama_url=pick("OLLAMA_URL", "ollama_url", cls.ollama_url),
+            vllm_url=pick("PLEIADES_VLLM_URL", "vllm_url", cls.vllm_url),
+            vllm_api_key=os.environ.get("PLEIADES_VLLM_API_KEY", ""),
+            runtime=str(pick("PLEIADES_WORKER_RUNTIME", "runtime", "auto")).lower(),
+            mode=str(pick("PLEIADES_WORKER_MODE", "mode", "strict")).lower(),
+            max_concurrency=max(1, min(MAX_CONCURRENCY, concurrency)),
+            models=tuple(m for m in listed if m),
+        )
+
+
+def websocket_url(server_url: str) -> str:
+    parts = urlsplit(server_url.strip().rstrip("/"))
+    scheme = {"http": "ws", "https": "wss"}.get(parts.scheme, parts.scheme)
+    return urlunsplit((scheme, parts.netloc, parts.path.rstrip("/") + WS_PATH, "", ""))
+
+
+def build_registry(settings: RuntimeSettings) -> RuntimeRegistry:
+    return RuntimeRegistry(
+        {
+            "ollama": OllamaRuntime(settings.ollama_url),
+            "vllm": VllmRuntime(settings.vllm_url, settings.vllm_api_key or None),
+        },
+        mode=settings.runtime,
+    )
+
+
+def _runtime_urls(settings: RuntimeSettings) -> dict[str, str]:
+    return {"ollama": settings.ollama_url, "vllm": settings.vllm_url}
+
+
+def security_reports(settings: RuntimeSettings, registry: RuntimeRegistry) -> dict[str, dict[str, Any]]:
+    """``{"runtimes": {name: {"ok", "issues"}}}`` for the active runtimes, in the wire format."""
+    reports: dict[str, Any] = {}
+    for adapter in registry.active_runtimes():
+        raw = validate_runtime_security(adapter, _runtime_urls(settings)[adapter.name], strict=settings.mode == "strict")
+        reports[adapter.name] = {"ok": bool(raw["safe_to_use"]), "issues": list(raw["warnings"])[:20]}
+    return {"runtimes": reports}
+
+
+def announce(settings: RuntimeSettings, registry: RuntimeRegistry, security: dict[str, Any]) -> list[dict[str, Any]]:
+    """The models to announce. In strict mode a runtime that is not safe announces nothing."""
+    models: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for adapter in registry.active_runtimes():
+        if settings.mode == "strict" and not security["runtimes"].get(adapter.name, {}).get("ok", False):
+            continue
+        for name in registry.models_for(adapter.name):
+            if name in seen or (settings.models and name not in settings.models):
+                continue
+            seen.add(name)
+            models.append({"name": name, "runtime": adapter.name, "loaded": False, "max_concurrency": settings.max_concurrency})
+    return models
+
+
+class Agent:
+    def __init__(self, server_url: str, token: str, name: str, settings: RuntimeSettings, worker_id: Optional[str] = None) -> None:
+        self.url = websocket_url(server_url)
+        self._token = token
+        self.name = name
+        self.worker_id = worker_id
+        self.settings = settings
+        self.policy: dict[str, Any] = {}
+        self.stop = asyncio.Event()
+        self._jobs: dict[str, asyncio.Task] = {}
+        self._seq: dict[str, int] = {}
+        self._announced: dict[str, str] = {}  # model -> runtime name
+        self._registry: Optional[RuntimeRegistry] = None
+        self._last_capacity: Optional[int] = None
+        self._connected_since: Optional[float] = None
+        self._last_error = ""
+
+    # -- public ------------------------------------------------------------------------
+    async def run(self) -> None:
+        """Connect and serve until ``stop`` is set. Reconnects with backoff after any failure."""
+        backoff = MIN_BACKOFF
+        while not self.stop.is_set():
+            started = time.monotonic()
+            try:
+                await self._session()
+            except FatalError:
+                self._status(False)
+                raise
+            except (OSError, ConnectionClosed, websockets.WebSocketException, asyncio.TimeoutError) as exc:
+                self._last_error = type(exc).__name__
+                logger.warning("connection lost (%s)", type(exc).__name__)
+            finally:
+                await self._cancel_jobs()
+                self._connected_since = None
+                self._status(False)
+            if self.stop.is_set():
+                break
+            backoff = MIN_BACKOFF if time.monotonic() - started > 60 else min(MAX_BACKOFF, backoff * 2)
+            delay = backoff * random.uniform(0.5, 1.0)
+            logger.info("reconnecting in %.1f s", delay)
+            try:
+                await asyncio.wait_for(self.stop.wait(), delay)
+            except asyncio.TimeoutError:
+                pass
+
+    # -- one connection ----------------------------------------------------------------
+    async def _session(self) -> None:
+        settings = self.settings
+        registry = await asyncio.to_thread(build_registry, settings)
+        self._registry = registry
+        security = await asyncio.to_thread(security_reports, settings, registry)
+        models = announce(settings, registry, security)
+        self._announced = {m["name"]: m["runtime"] for m in models}
+        if not registry.active_runtimes():
+            logger.warning("no local runtime answered; connecting with no models")
+        hello: dict[str, Any] = {
+            "type": "hello",
+            "version": VERSION,
+            "runtimes": [a.name for a in registry.active_runtimes()],
+            "models": models,
+            "security": security,
+            "mode": settings.mode,
+            "hardware": await asyncio.to_thread(collect_hardware),
+        }
+        if self.worker_id:
+            hello["worker_id"] = self.worker_id
+        try:
+            ws = await websockets.connect(
+                self.url,
+                additional_headers={"Authorization": f"Bearer {self._token}"},
+                open_timeout=15,
+                max_size=8 * 1024 * 1024,
+                proxy=None,
+            )
+        except InvalidStatus as exc:
+            if exc.response.status_code in (401, 403):
+                raise FatalError("the server refused the worker token (revoked or invalid)") from None
+            raise
+        async with ws:
+            await ws.send(json.dumps(hello))
+            self._connected_since = time.time()
+            self._last_capacity = None
+            logger.info("connected with %d models", len(models))
+            self._status(True)
+            background = [
+                asyncio.create_task(self._heartbeats(ws)),
+                asyncio.create_task(self._control(ws)),
+            ]
+            try:
+                await self._receive(ws)
+            finally:
+                for task in background:
+                    task.cancel()
+                await asyncio.gather(*background, return_exceptions=True)
+            if ws.close_code == CLOSE_REPLACED:
+                raise FatalError("another process connected with the same token")
+
+    async def _receive(self, ws) -> None:
+        receiver = asyncio.ensure_future(self._receive_loop(ws))
+        stopper = asyncio.ensure_future(self.stop.wait())
+        done, pending = await asyncio.wait({receiver, stopper}, return_when=asyncio.FIRST_COMPLETED)
+        for task in pending:
+            task.cancel()
+        if receiver in done:
+            receiver.result()
+        else:
+            await ws.close()
+
+    async def _receive_loop(self, ws) -> None:
+        async for raw in ws:
+            try:
+                message = json.loads(raw)
+            except ValueError:
+                continue
+            if not isinstance(message, dict):
+                continue
+            kind = message.get("type")
+            if kind == "assign":
+                await self._assign(ws, message)
+            elif kind == "cancel":
+                await self._cancel(str(message.get("job_id")))
+            elif kind == "preempt":
+                job_id = str(message.get("job_id"))
+                seq = self._seq.get(job_id, -1)
+                if await self._cancel(job_id):
+                    await self._send(ws, {"type": "preempted", "job_id": job_id, "seq": seq})
+            elif kind == "policy":
+                self.policy = {m["model"]: m for m in message.get("models", []) if isinstance(m, dict) and "model" in m}
+
+    async def _heartbeats(self, ws) -> None:
+        while True:
+            await asyncio.sleep(HEARTBEAT_SECONDS)
+            security = await asyncio.to_thread(security_reports, self.settings, self._registry) if self._registry else None
+            beat: dict[str, Any] = {"type": "heartbeat", "load": len(self._jobs) / self.settings.max_concurrency}
+            if security is not None:
+                beat["security"] = security
+            await self._send(ws, beat)
+            self._status(True)
+
+    async def _control(self, ws) -> None:
+        """Send ``ready`` whenever the pause flag or the free capacity changes."""
+        while True:
+            paused = bool(state.load_config().get("paused"))
+            capacity = 0 if paused else max(0, self.settings.max_concurrency - len(self._jobs))
+            if capacity != self._last_capacity:
+                self._last_capacity = capacity
+                await self._send(ws, {"type": "ready", "capacity": capacity})
+                self._status(True)
+            await asyncio.sleep(CONTROL_POLL_SECONDS)
+
+    # -- jobs --------------------------------------------------------------------------
+    async def _assign(self, ws, message: dict[str, Any]) -> None:
+        job_id = str(message.get("job_id") or "")
+        if not job_id:
+            return
+        model = str(message.get("model") or "")
+        if not self.policy:
+            await self._send(ws, _error(job_id, "no_policy", "The worker has no model policy yet.", True))
+            return
+        runtime_name = self._announced.get(model)
+        entry = self.policy.get(model)
+        if runtime_name is None or entry is None or entry.get("state") != "available":
+            await self._send(ws, _error(job_id, "model_not_available", "The model is not available on this worker.", False))
+            return
+        if len(self._jobs) >= self.settings.max_concurrency:
+            await self._send(ws, _error(job_id, "worker_busy", "The worker has no free slot.", True))
+            return
+        adapter = self._registry.resolve(model) if self._registry else None
+        if adapter is None or adapter.name != runtime_name or not hasattr(adapter, "astream_chat"):
+            await self._send(ws, _error(job_id, "runtime_unavailable", "The runtime is not available.", True))
+            return
+        params = dict(message.get("params") or {})
+        cap = entry.get("max_output_tokens")
+        if isinstance(cap, int) and cap > 0:
+            params["max_tokens"] = min(int(params.get("max_tokens") or cap), cap)
+        timeout = float(entry.get("timeout_seconds") or self.settings.timeout_seconds)
+        self._seq[job_id] = -1
+        self._jobs[job_id] = asyncio.create_task(self._generate(ws, adapter, job_id, model, message.get("messages") or [], params, timeout))
+        self._last_capacity = None  # tell the server the new free capacity on the next control tick
+
+    async def _generate(self, ws, adapter, job_id: str, model: str, messages: list, params: dict, timeout: float) -> None:
+        seq = 0
+        try:
+            async for event in adapter.astream_chat(model, messages, params, timeout=timeout):
+                if event.delta or event.reasoning_delta:
+                    chunk: dict[str, Any] = {"type": "chunk", "job_id": job_id, "seq": seq}
+                    if event.delta:
+                        chunk["delta"] = event.delta
+                    if event.reasoning_delta:
+                        chunk["reasoning_delta"] = event.reasoning_delta
+                    await self._send(ws, chunk)
+                    self._seq[job_id] = seq
+                    seq += 1
+                if event.finish_reason is not None:
+                    await self._send(
+                        ws,
+                        {"type": "done", "job_id": job_id, "finish_reason": event.finish_reason, "usage": event.usage or {}},
+                    )
+                    return
+            await self._send(ws, _error(job_id, "runtime_invalid_response", "The runtime ended the stream early.", True))
+        except asyncio.CancelledError:
+            raise
+        except RuntimeStreamError as exc:
+            await self._send(ws, _error(job_id, exc.code, "The runtime failed.", exc.retryable))
+        except ConnectionClosed:
+            pass
+        except Exception:  # noqa: BLE001 - one job must not stop the worker
+            logger.exception("job failed")
+            await self._send(ws, _error(job_id, "worker_error", "The worker failed to run the job.", True))
+        finally:
+            self._jobs.pop(job_id, None)
+            self._seq.pop(job_id, None)
+            self._last_capacity = None
+
+    async def _cancel(self, job_id: str) -> bool:
+        task = self._jobs.pop(job_id, None)
+        if task is None:
+            return False
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        self._seq.pop(job_id, None)
+        self._last_capacity = None
+        return True
+
+    async def _cancel_jobs(self) -> None:
+        for job_id in list(self._jobs):
+            await self._cancel(job_id)
+
+    async def _send(self, ws, message: dict[str, Any]) -> None:
+        try:
+            await ws.send(json.dumps(message))
+        except ConnectionClosed:
+            pass
+
+    def _status(self, connected: bool) -> None:
+        state.write_status(
+            connected=connected,
+            name=self.name,
+            worker_id=self.worker_id,
+            active_jobs=len(self._jobs),
+            capacity=self.settings.max_concurrency,
+            models=sorted(self._announced),
+            connected_since=self._connected_since,
+            last_error=self._last_error,
+            paused=bool(state.load_config().get("paused")),
+        )
+
+
+def _error(job_id: str, code: str, message: str, retryable: bool) -> dict[str, Any]:
+    return {"type": "error", "job_id": job_id, "code": code, "message": message, "retryable": retryable}

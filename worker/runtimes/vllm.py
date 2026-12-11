@@ -1,9 +1,10 @@
+import json
 import logging
 import os
 
 import httpx
 
-from .base import GenParams, GenResult, Message, RuntimeHealth
+from .base import SAMPLING_PARAMS, GenParams, GenResult, Message, RuntimeHealth, RuntimeStreamError, StreamEvent
 
 logger = logging.getLogger(__name__)
 
@@ -90,3 +91,44 @@ class VllmRuntime:
         if not text and message.get("reasoning_content"):
             logger.warning("vllm returned reasoning_content without final content (max_tokens too low?)")
         return GenResult(text=text, raw=data)
+
+    async def astream_chat(self, model: str, messages: list[Message], params: dict, timeout: float = 600):
+        """Yield ``StreamEvent`` from the OpenAI-compatible stream. Cancelling the task closes the connection."""
+        body: dict = {"model": model, "messages": messages, "stream": True, "stream_options": {"include_usage": True}}
+        body.update({k: params[k] for k in SAMPLING_PARAMS if params.get(k) is not None})
+        usage = None
+        finish = None
+        try:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(timeout, connect=5), trust_env=False) as client:
+                async with client.stream("POST", f"{self.base_url}/v1/chat/completions", headers=self._headers(), json=body) as res:
+                    if res.status_code in (401, 403):
+                        raise RuntimeStreamError("vllm_auth_failed", False)
+                    if res.status_code >= 400:
+                        raise RuntimeStreamError(f"runtime_http_{res.status_code}", res.status_code >= 500)
+                    async for line in res.aiter_lines():
+                        if not line.startswith("data:"):
+                            continue
+                        payload = line[5:].strip()
+                        if payload == "[DONE]":
+                            break
+                        try:
+                            data = json.loads(payload)
+                        except ValueError:
+                            raise RuntimeStreamError("runtime_invalid_response") from None
+                        if data.get("usage"):
+                            usage = {
+                                "prompt_tokens": int(data["usage"].get("prompt_tokens") or 0),
+                                "completion_tokens": int(data["usage"].get("completion_tokens") or 0),
+                            }
+                        for choice in data.get("choices") or []:
+                            delta = choice.get("delta") or {}
+                            finish = choice.get("finish_reason") or finish
+                            text = delta.get("content") or ""
+                            thought = delta.get("reasoning_content") or delta.get("reasoning") or ""
+                            if text or thought:
+                                yield StreamEvent(delta=text, reasoning_delta=thought)
+        except httpx.TimeoutException:
+            raise RuntimeStreamError("runtime_timeout") from None
+        except httpx.HTTPError:
+            raise RuntimeStreamError("runtime_unavailable") from None
+        yield StreamEvent(finish_reason=finish or "stop", usage=usage or {"prompt_tokens": 0, "completion_tokens": 0})
