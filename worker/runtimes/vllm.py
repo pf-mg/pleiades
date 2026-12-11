@@ -39,9 +39,28 @@ class VllmRuntime:
         key = api_key if api_key is not None else os.getenv("PLEIADES_VLLM_API_KEY", "")
         self._api_key = key.strip() or None
         self.timeout = timeout
+        # Processes started by the worker for an allocation: model -> (loopback URL, API key).
+        self._managed: dict[str, tuple[str, str]] = {}
 
     def __repr__(self) -> str:
         return f"VllmRuntime(base_url={self.base_url!r})"
+
+    def set_managed(self, model: str, url: str, api_key: str) -> None:
+        self._managed[model] = (url.rstrip("/"), api_key)
+
+    def drop_managed(self, model: str) -> None:
+        self._managed.pop(model, None)
+
+    @property
+    def managed_models(self) -> list[str]:
+        return sorted(self._managed)
+
+    def _target(self, model: str | None) -> tuple[str, dict[str, str]]:
+        """Base URL and headers for ``model``: its own process when the worker started one."""
+        if model is not None and model in self._managed:
+            url, key = self._managed[model]
+            return url, {"Authorization": f"Bearer {key}"}
+        return self.base_url, self._headers()
 
     @property
     def has_api_key(self) -> bool:
@@ -50,11 +69,12 @@ class VllmRuntime:
     def _headers(self) -> dict[str, str]:
         return {"Authorization": f"Bearer {self._api_key}"} if self._api_key else {}
 
-    def _request(self, method: str, path: str, timeout: float, json: dict | None = None) -> httpx.Response:
+    def _request(self, method: str, path: str, timeout: float, json: dict | None = None, model: str | None = None) -> httpx.Response:
         """Single choke point: trust_env disabled, auth header on every call, sanitized errors."""
+        base, headers = self._target(model)
         try:
             with httpx.Client(timeout=timeout, trust_env=False) as client:
-                res = client.request(method, f"{self.base_url}{path}", headers=self._headers(), json=json)
+                res = client.request(method, f"{base}{path}", headers=headers, json=json)
         except httpx.TimeoutException:
             raise VllmRuntimeError("runtime_timeout", "timeout") from None
         except httpx.HTTPError:
@@ -81,7 +101,22 @@ class VllmRuntime:
         return RuntimeHealth(ok=True, detail="ok")
 
     def list_models(self) -> list[str]:
-        return self._parse_models(self._request("GET", "/v1/models", PROBE_TIMEOUT_SECONDS))
+        """Models of the configured server plus the ones whose process this worker started and that answer."""
+        models: list[str] = []
+        try:
+            models = self._parse_models(self._request("GET", "/v1/models", PROBE_TIMEOUT_SECONDS))
+        except VllmRuntimeError:
+            if not self._managed:
+                raise
+        for name in sorted(self._managed):
+            if name in models:
+                continue
+            try:
+                self._request("GET", "/v1/models", PROBE_TIMEOUT_SECONDS, model=name)
+            except VllmRuntimeError:
+                continue
+            models.append(name)
+        return models
 
     def generate(self, model: str, messages: list[Message], params: GenParams) -> GenResult:
         payload: dict = {"model": model, "messages": messages, "stream": False}
@@ -89,7 +124,7 @@ class VllmRuntime:
             payload["temperature"] = params.temperature
         if params.max_tokens is not None:
             payload["max_tokens"] = params.max_tokens
-        res = self._request("POST", "/v1/chat/completions", params.timeout_seconds or self.timeout, json=payload)
+        res = self._request("POST", "/v1/chat/completions", params.timeout_seconds or self.timeout, json=payload, model=model)
         try:
             data = res.json()
             message = data["choices"][0]["message"]
@@ -108,9 +143,10 @@ class VllmRuntime:
         body.update({k: params[k] for k in SAMPLING_PARAMS if params.get(k) is not None})
         usage = None
         finish = None
+        base, headers = self._target(model)
         try:
             async with httpx.AsyncClient(timeout=httpx.Timeout(timeout, connect=5), trust_env=False) as client:
-                async with client.stream("POST", f"{self.base_url}/v1/chat/completions", headers=self._headers(), json=body) as res:
+                async with client.stream("POST", f"{base}/v1/chat/completions", headers=headers, json=body) as res:
                     if res.status_code in (401, 403):
                         raise RuntimeStreamError("vllm_auth_failed", False)
                     if res.status_code >= 400:

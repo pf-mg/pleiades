@@ -26,6 +26,7 @@ from server.auth.sso import build_router as build_sso_router
 from server.config import ADMIN, CLIENT, WORKER, GatewayConfig
 from server.contract import ContractRoutesMiddleware
 from server.errors import CHAT_PATHS, install_error_handlers
+from server.governance.allocation import AllocationService, PostgresAllocationStore, PostgresHardwareDirectory
 from server.governance.catalog import CatalogService, PostgresCatalogStore
 from server.governance.model_catalog import (
     ModelCatalog,
@@ -277,6 +278,13 @@ def main() -> None:
         authenticate = build_authenticator(config=config).authenticate
         interval = heartbeat_seconds()
         benchmarks = PostgresBenchmarkStore(database_url)
+        allocations = AllocationService(
+            catalog_service, PostgresHardwareDirectory(database_url), PostgresAllocationStore(database_url)
+        )
+
+        async def allocation_body(worker: Any) -> dict[str, Any]:
+            return await allocations.worker_body(worker.id)
+
         hub = WorkerHub(
             workers,
             PostgresWorkerStateStore(database_url),
@@ -285,7 +293,9 @@ def main() -> None:
             on_announce=catalog_announcer(catalog_service),
             on_change=models.sync,
             on_benchmark=benchmark_recorder(benchmarks),
+            allocation_provider=allocation_body,
         )
+        allocations.add_listener(hub.send_allocation)
         catalog_service.add_listener(lambda _model: hub.broadcast_policy())
         queue = PostgresJobQueue(database_url, lease_seconds=lease_seconds())
         broker = JobBroker(queue, hub, job_timeout=job_timeout_seconds())

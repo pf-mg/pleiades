@@ -31,7 +31,7 @@ import asyncio
 import json
 import logging
 from dataclasses import dataclass, field
-from typing import Any, Iterable, Mapping, Optional, Protocol, Sequence
+from typing import Any, Awaitable, Callable, Iterable, Mapping, Optional, Protocol, Sequence
 
 from server.audit import AuditEvent, AuditSink, log_sink
 from server.governance.catalog import CatalogService, ModelProfile
@@ -301,6 +301,36 @@ class AllocationService:
         self._store = store
         self._audit = audit
         self._reserve_gb = reserve_gb
+        self._listeners: list[Callable[[str], Awaitable[Any]]] = []
+
+    def add_listener(self, listener: Callable[[str], Awaitable[Any]]) -> None:
+        """Call ``listener(worker_id)`` after an allocation is stored (the hub sends it to the worker)."""
+        self._listeners.append(listener)
+
+    async def worker_body(self, worker_id: str) -> dict[str, Any]:
+        """The ``allocation`` message body: the active models and their vLLM arguments.
+
+        A worker with no active allocation is not managed (``managed`` is false) and keeps announcing
+        every model its runtime lists. Rows waiting for the owner (``pending_owner``) are not sent.
+        """
+        rows = [a for a in await self._store.list_for(worker_id) if a.state == ACTIVE]
+        if not rows:
+            return {"managed": False, "models": []}
+        profiles = await self._profiles()
+        return {
+            "managed": True,
+            "models": [
+                {"model": a.model, "vllm_args": dict(profiles[a.model].vllm_args) if a.model in profiles else {}}
+                for a in rows
+            ],
+        }
+
+    async def _notify(self, worker_id: str) -> None:
+        for listener in self._listeners:
+            try:
+                await listener(worker_id)
+            except Exception:  # noqa: BLE001 - the allocation is stored; the worker gets it on its next connection
+                logger.exception("allocation listener failed")
 
     async def _profiles(self) -> dict[str, ModelProfile]:
         return {p.model: p for p in await self._catalog.list_profiles()}
@@ -336,6 +366,7 @@ class AllocationService:
         await self._audit(
             AuditEvent(actor, "worker_allocation.set", worker_id, origin_ip, details={"models": len(rows), "state": state})
         )
+        await self._notify(worker_id)
         return rows
 
     async def fit_workers(self, model: str, runtime: str) -> list[str]:

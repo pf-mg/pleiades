@@ -87,8 +87,13 @@ Everything that changes per environment comes from environment variables. The re
 | `PLEIADES_VLLM_URL` | vLLM address, loopback only. Default `http://127.0.0.1:8001`. |
 | `PLEIADES_VLLM_API_KEY` | Optional key a worker sends to its local vLLM. |
 | `PLEIADES_WORKER_RUNTIME_PREFERENCE` | Which runtime wins when both serve the same model name. Default `ollama,vllm`. |
+| `PLEIADES_MODEL_SOURCES` | Host names a worker may download allocated models from, comma separated. Default `ollama.com,huggingface.co`. `local` also allows a vLLM model given as a path. Empty means no download. |
+| `PLEIADES_VLLM_COMMAND` | Command that starts vLLM for an allocation (`<command> serve <model> ...`). Default `vllm`. |
+| `PLEIADES_VLLM_START_TIMEOUT` | Seconds a worker waits for a `vllm serve` process to answer. Default 900. |
 | `PLEIADES_LOCAL_API_URL` | Prototype worker address. Disappears with the pull model. |
 | `PLEIADES_SERVER_IP` | Deployment host address, for local scripts only. |
+
+**Model allocation (Requirement 25).** The server sends `allocation` (`managed`, and for each model its `vllm_args`) when a worker connects and whenever the allocation changes. The worker answers with `models` (what it announces now) and `allocation_result` (`ready`, `refused` or `failed` per model). A worker with no active allocation is not managed and announces every model its runtime lists. With Ollama, the worker runs `/api/pull` for a model that is not installed and stops announcing the ones that left. It never deletes a model. With vLLM, it starts one `vllm serve` per model on 127.0.0.1 with a random API key and the profile arguments, and stops the process when the model leaves. Only these arguments are accepted: `tensor_parallel_size`, `pipeline_parallel_size`, `gpu_memory_utilization`, `max_model_len`, `max_num_seqs`, `max_num_batched_tokens`, `dtype`, `quantization`, `kv_cache_dtype`, `enforce_eager`, `enable_prefix_caching` and `reasoning_parser`. A model from a source outside `PLEIADES_MODEL_SOURCES` is refused and nothing is downloaded. An allocation of a personal worker that waits for the owner (`pending_owner`) is not sent.
 
 In the stack itself, ports, bind address, image tags, memory limits, the OIDC provider (issuer, client id and secret) and the allowed e-mail domains are also set by environment variables. Use placeholders such as `<SERVER_IP>`, `<ADMIN_API_KEY>` and `<WORKER_TOKEN>` in documents.
 

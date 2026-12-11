@@ -25,6 +25,19 @@ from runtimes.registry import RuntimeRegistry
 from runtimes.vllm import VllmRuntime
 
 from . import state
+from .allocation import (
+    DEFAULT_SOURCES,
+    DEFAULT_VLLM_START_TIMEOUT,
+    FAILED,
+    READY,
+    REFUSED,
+    AllocationRefusedError,
+    VllmProcesses,
+    check_source,
+    parse_command,
+    parse_sources,
+    pull_ollama_model,
+)
 from .benchmark import BenchmarkError, run_benchmark
 from .proxy import server_proxy_url
 from .security import validate_runtime_security
@@ -56,6 +69,9 @@ class RuntimeSettings:
     model_concurrency: dict[str, int] = field(default_factory=dict)  # per-model overrides
     models: tuple[str, ...] = ()  # empty: announce every model the runtime lists
     timeout_seconds: int = 600
+    model_sources: tuple[str, ...] = DEFAULT_SOURCES  # where an allocation may download models from
+    vllm_command: list[str] = field(default_factory=lambda: ["vllm"])
+    vllm_start_timeout: float = DEFAULT_VLLM_START_TIMEOUT
 
     def limit_for(self, model: str) -> int:
         """Jobs this worker runs at the same time for ``model``."""
@@ -87,6 +103,9 @@ class RuntimeSettings:
             mode=str(pick("PLEIADES_WORKER_MODE", "mode", "strict")).lower(),
             max_concurrency=max(1, min(MAX_CONCURRENCY, concurrency)),
             models=tuple(m for m in listed if m),
+            model_sources=parse_sources(os.environ.get("PLEIADES_MODEL_SOURCES")),
+            vllm_command=parse_command(os.environ.get("PLEIADES_VLLM_COMMAND")),
+            vllm_start_timeout=_float_env("PLEIADES_VLLM_START_TIMEOUT", DEFAULT_VLLM_START_TIMEOUT),
         )
 
 
@@ -114,11 +133,19 @@ def websocket_url(server_url: str) -> str:
     return urlunsplit((scheme, parts.netloc, parts.path.rstrip("/") + WS_PATH, "", ""))
 
 
-def build_registry(settings: RuntimeSettings) -> RuntimeRegistry:
+def _float_env(name: str, default: float) -> float:
+    try:
+        value = float(os.environ.get(name, ""))
+    except ValueError:
+        return default
+    return value if value > 0 else default
+
+
+def build_registry(settings: RuntimeSettings, vllm: Optional[VllmRuntime] = None) -> RuntimeRegistry:
     return RuntimeRegistry(
         {
             "ollama": OllamaRuntime(settings.ollama_url),
-            "vllm": VllmRuntime(settings.vllm_url, settings.vllm_api_key or None),
+            "vllm": vllm or VllmRuntime(settings.vllm_url, settings.vllm_api_key or None),
         },
         mode=settings.runtime,
     )
@@ -136,11 +163,22 @@ def security_reports(settings: RuntimeSettings, registry: RuntimeRegistry) -> di
             adapter, _runtime_urls(settings)[adapter.name], strict=settings.mode == "strict", check_proxy=True
         )
         reports[adapter.name] = {"ok": bool(raw["safe_to_use"]), "issues": list(raw["warnings"])[:20]}
+        if getattr(adapter, "managed_models", None) and not raw["endpoint_valid"]:
+            # Only the processes this worker started answer. They listen on loopback and need an API key.
+            reports[adapter.name] = {"ok": True, "issues": []}
     return {"runtimes": reports}
 
 
-def announce(settings: RuntimeSettings, registry: RuntimeRegistry, security: dict[str, Any]) -> list[dict[str, Any]]:
-    """The models to announce. In strict mode a runtime that is not safe announces nothing."""
+def announce(
+    settings: RuntimeSettings,
+    registry: RuntimeRegistry,
+    security: dict[str, Any],
+    allocation: Optional[set[str]] = None,
+) -> list[dict[str, Any]]:
+    """The models to announce. In strict mode a runtime that is not safe announces nothing.
+
+    ``allocation`` is the set the server allocated to this worker. ``None`` means the worker is not managed.
+    """
     models: list[dict[str, Any]] = []
     seen: set[str] = set()
     for adapter in registry.active_runtimes():
@@ -149,9 +187,16 @@ def announce(settings: RuntimeSettings, registry: RuntimeRegistry, security: dic
         for name in registry.models_for(adapter.name):
             if name in seen or (settings.models and name not in settings.models):
                 continue
+            if allocation is not None and not _allocated(name, allocation):
+                continue
             seen.add(name)
             models.append({"name": name, "runtime": adapter.name, "loaded": False, "max_concurrency": settings.limit_for(name)})
     return models
+
+
+def _allocated(name: str, allocation: set[str]) -> bool:
+    """Ollama lists ``name:latest`` for a model pulled as ``name``."""
+    return name in allocation or (name.endswith(":latest") and name[: -len(":latest")] in allocation)
 
 
 class Agent:
@@ -172,43 +217,54 @@ class Agent:
         self._connected_since: Optional[float] = None
         self._last_error = ""
         self._benchmark_task: Optional[asyncio.Task] = None
+        self._allocation: Optional[set[str]] = None  # models the server allocated; None: not managed
+        self._allocation_task: Optional[asyncio.Task] = None
+        self._security: dict[str, Any] = {"runtimes": {}}
+        # One vLLM adapter for the whole life of the agent, so the processes survive a reconnection.
+        self._vllm_adapter = VllmRuntime(settings.vllm_url, settings.vllm_api_key or None)
+        self._vllm = VllmProcesses(self._vllm_adapter, settings.vllm_command, settings.vllm_start_timeout)
 
     # -- public ------------------------------------------------------------------------
     async def run(self) -> None:
         """Connect and serve until ``stop`` is set. Reconnects with backoff after any failure."""
         backoff = MIN_BACKOFF
-        while not self.stop.is_set():
-            started = time.monotonic()
-            try:
-                await self._session()
-            except FatalError:
-                self._status(False)
-                raise
-            except (OSError, ConnectionClosed, websockets.WebSocketException, asyncio.TimeoutError) as exc:
-                self._last_error = type(exc).__name__
-                logger.warning("connection lost (%s)", type(exc).__name__)
-            finally:
-                await self._cancel_benchmark()
-                await self._cancel_jobs()
-                self._connected_since = None
-                self._status(False)
-            if self.stop.is_set():
-                break
-            backoff = MIN_BACKOFF if time.monotonic() - started > 60 else min(MAX_BACKOFF, backoff * 2)
-            delay = backoff * random.uniform(0.5, 1.0)
-            logger.info("reconnecting in %.1f s", delay)
-            try:
-                await asyncio.wait_for(self.stop.wait(), delay)
-            except asyncio.TimeoutError:
-                pass
+        try:
+            while not self.stop.is_set():
+                started = time.monotonic()
+                try:
+                    await self._session()
+                except FatalError:
+                    self._status(False)
+                    raise
+                except (OSError, ConnectionClosed, websockets.WebSocketException, asyncio.TimeoutError) as exc:
+                    self._last_error = type(exc).__name__
+                    logger.warning("connection lost (%s)", type(exc).__name__)
+                finally:
+                    await self._cancel_benchmark()
+                    await self._cancel_allocation()
+                    await self._cancel_jobs()
+                    self._connected_since = None
+                    self._status(False)
+                if self.stop.is_set():
+                    break
+                backoff = MIN_BACKOFF if time.monotonic() - started > 60 else min(MAX_BACKOFF, backoff * 2)
+                delay = backoff * random.uniform(0.5, 1.0)
+                logger.info("reconnecting in %.1f s", delay)
+                try:
+                    await asyncio.wait_for(self.stop.wait(), delay)
+                except asyncio.TimeoutError:
+                    pass
+        finally:
+            await self._vllm.stop_all()  # processes this agent started leave with it
 
     # -- one connection ----------------------------------------------------------------
     async def _session(self) -> None:
         settings = self.settings
-        registry = await asyncio.to_thread(build_registry, settings)
+        registry = await asyncio.to_thread(build_registry, settings, self._vllm_adapter)
         self._registry = registry
         security = await asyncio.to_thread(security_reports, settings, registry)
-        models = announce(settings, registry, security)
+        self._security = security
+        models = announce(settings, registry, security, self._allocation)
         self._announced = {m["name"]: m["runtime"] for m in models}
         if not registry.active_runtimes():
             logger.warning("no local runtime answered; connecting with no models")
@@ -286,6 +342,9 @@ class Agent:
             elif kind == "benchmark":
                 if self._benchmark_task is None or self._benchmark_task.done():
                     self._benchmark_task = asyncio.create_task(self._benchmark(ws, message))
+            elif kind == "allocation":
+                await self._cancel_allocation()  # the newest allocation replaces the one in progress
+                self._allocation_task = asyncio.create_task(self._apply_allocation(ws, message))
             elif kind == "policy":
                 self.policy = {m["model"]: m for m in message.get("models", []) if isinstance(m, dict) and "model" in m}
 
@@ -296,6 +355,7 @@ class Agent:
             beat: dict[str, Any] = {"type": "heartbeat", "load": len(self._jobs) / self._capacity()}
             if security is not None:
                 beat["security"] = security
+                self._security = security
             await self._send(ws, beat)
             self._status(True)
 
@@ -387,6 +447,95 @@ class Agent:
         self._job_model.pop(job_id, None)
         self._last_capacity = None
         return True
+
+    # -- allocation --------------------------------------------------------------------
+    async def _apply_allocation(self, ws, message: dict[str, Any]) -> None:
+        """Make the runtime serve the allocated models, then tell the server what is announced and what failed."""
+        registry = self._registry
+        if registry is None:
+            return
+        try:
+            wanted: Optional[dict[str, dict[str, Any]]] = None
+            if message.get("managed"):
+                wanted = {}
+                for item in message.get("models") or []:
+                    if isinstance(item, dict) and isinstance(item.get("model"), str) and item["model"].strip():
+                        args = item.get("vllm_args")
+                        wanted[item["model"].strip()] = dict(args) if isinstance(args, dict) else {}
+            self._allocation = None if wanted is None else set(wanted)
+            await self._send_models(ws)  # what left the allocation is not announced from now on
+            outcomes = []
+            for model, args in (wanted or {}).items():
+                outcomes.append(await self._ensure_model(model, args))
+            await self._stop_unallocated()
+            await asyncio.to_thread(registry.refresh)
+            await self._send_models(ws)
+            if wanted is not None:
+                await self._send(ws, {"type": "allocation_result", "models": outcomes})
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001 - a failed allocation must not stop the worker
+            logger.exception("allocation failed")
+
+    async def _ensure_model(self, model: str, arguments: dict[str, Any]) -> dict[str, Any]:
+        """Make ``model`` available on a local runtime. Returns the outcome in the wire format."""
+        registry = self._registry
+        assert registry is not None
+        settings = self.settings
+        try:
+            await asyncio.to_thread(registry.refresh)
+            if registry.resolve(model) is None and registry.resolve(f"{model}:latest") is None:
+                runtime = self._runtime_for(model, arguments)
+                check_source(model, runtime, settings.model_sources)
+                if runtime == "ollama":
+                    await pull_ollama_model(settings.ollama_url, model)
+                else:
+                    await self._vllm.start(model, arguments)
+                await asyncio.to_thread(registry.refresh)
+            if registry.resolve(model) is None and registry.resolve(f"{model}:latest") is None:
+                return {"model": model, "status": FAILED, "code": "model_not_available"}
+            return {"model": model, "status": READY}
+        except AllocationRefusedError as exc:
+            logger.warning("model %s refused: %s", model, exc.code)
+            return {"model": model, "status": REFUSED, "code": exc.code}
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            code = str(exc) if isinstance(exc, RuntimeError) and str(exc).startswith(("vllm_", "pull_")) else "allocation_failed"
+            logger.warning("model %s could not be prepared: %s", model, code)
+            return {"model": model, "status": FAILED, "code": code}
+
+    def _runtime_for(self, model: str, arguments: dict[str, Any]) -> str:
+        """Ollama or vLLM for a model that is not served yet: the configured runtime, else vLLM only for a profile with arguments."""
+        mode = self.settings.runtime
+        if mode in ("ollama", "vllm"):
+            return mode
+        return "vllm" if arguments and self._vllm.available() else "ollama"
+
+    async def _stop_unallocated(self) -> None:
+        """Stop the vLLM processes of models that left the allocation, when no job uses them."""
+        for model in self._vllm.running():
+            if self._allocation is not None and model in self._allocation:
+                continue
+            while any(m == model for m in self._job_model.values()):
+                await asyncio.sleep(CONTROL_POLL_SECONDS)
+            await self._vllm.stop(model)
+
+    async def _send_models(self, ws) -> None:
+        registry = self._registry
+        if registry is None:
+            return
+        models = announce(self.settings, registry, self._security, self._allocation)
+        self._announced = {m["name"]: m["runtime"] for m in models}
+        self._last_capacity = None
+        await self._send(ws, {"type": "models", "models": models})
+        self._status(True)
+
+    async def _cancel_allocation(self) -> None:
+        task, self._allocation_task = self._allocation_task, None
+        if task is not None and not task.done() and task is not asyncio.current_task():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
 
     # -- benchmark ---------------------------------------------------------------------
     def _measuring(self) -> bool:

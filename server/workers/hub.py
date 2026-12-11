@@ -26,7 +26,7 @@ import asyncio
 import json
 import logging
 import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from typing import Any, Awaitable, Callable, Mapping, Optional, Protocol
 
@@ -81,6 +81,10 @@ class WorkerStateStore(Protocol):
         ...
 
     async def set_paused(self, worker_id: str, paused: bool) -> None: ...
+
+    async def set_models(self, worker_id: str, models: tuple[proto.AnnouncedModel, ...]) -> None:
+        """Replace the models of an online worker (it applied a new allocation)."""
+        ...
 
     async def disconnect(self, worker_id: str) -> int:
         """Mark the worker offline and requeue its jobs. Returns how many jobs went back to the queue."""
@@ -151,6 +155,11 @@ class MemoryWorkerStateStore:
         row = self.rows.get(worker_id)
         if row is not None and row.state in (ONLINE, PAUSED):
             row.state = PAUSED if paused else ONLINE
+
+    async def set_models(self, worker_id: str, models: tuple[proto.AnnouncedModel, ...]) -> None:
+        row = self.rows.get(worker_id)
+        if row is not None and row.state in (ONLINE, PAUSED):
+            row.models = {(m.name, m.runtime): {"loaded": m.loaded, "max_concurrency": m.max_concurrency} for m in models}
 
     async def disconnect(self, worker_id: str) -> int:
         row = self.rows.get(worker_id)
@@ -267,6 +276,32 @@ class PostgresWorkerStateStore:
                 {"state": PAUSED if paused else ONLINE, "id": worker_id},
             )
 
+    async def set_models(self, worker_id: str, models: tuple[proto.AnnouncedModel, ...]) -> None:
+        await asyncio.to_thread(self._set_models, worker_id, models)
+
+    def _set_models(self, worker_id: str, models: tuple[proto.AnnouncedModel, ...]) -> None:
+        from sqlalchemy import text  # noqa: PLC0415
+
+        with self._engine.begin() as conn:
+            online = conn.execute(
+                text('SELECT 1 FROM "pleiades"."workers" WHERE id = :id AND state IN (\'online\', \'paused\')'),
+                {"id": worker_id},
+            ).first()
+            if online is None:
+                return
+            conn.execute(text('DELETE FROM "pleiades"."worker_models" WHERE worker_id = :id'), {"id": worker_id})
+            if models:
+                conn.execute(
+                    text(
+                        'INSERT INTO "pleiades"."worker_models" (worker_id, model, runtime, loaded, max_concurrency) '
+                        "VALUES (:id, :model, :runtime, :loaded, :mc)"
+                    ),
+                    [
+                        {"id": worker_id, "model": m.name, "runtime": m.runtime, "loaded": m.loaded, "mc": m.max_concurrency}
+                        for m in models
+                    ],
+                )
+
     async def disconnect(self, worker_id: str) -> int:
         return await asyncio.to_thread(self._disconnect, worker_id)
 
@@ -344,6 +379,8 @@ class WorkerHub:
         on_announce: Optional[Callable[[Hello], Awaitable[None]]] = None,
         on_change: Optional[ChangeCallback] = None,
         on_benchmark: Optional[Callable[[str, BenchmarkResult], Awaitable[None]]] = None,
+        allocation_provider: Optional[PolicyProvider] = None,
+        on_allocation_result: Optional[Callable[[str, tuple[proto.AllocationOutcome, ...]], Awaitable[None]]] = None,
         audit: AuditSink = log_sink,
         clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
         hello_timeout: float = HELLO_TIMEOUT_SECONDS,
@@ -355,6 +392,9 @@ class WorkerHub:
         self._on_announce = on_announce
         self._on_change = on_change
         self._on_benchmark = on_benchmark
+        self._allocation_provider = allocation_provider
+        self._on_allocation_result = on_allocation_result
+        self._hellos: dict[str, Hello] = {}
         self._audit = audit
         self._clock = clock
         self._hello_timeout = hello_timeout
@@ -395,6 +435,18 @@ class WorkerHub:
     async def request_benchmark(self, worker_id: str, model: str) -> bool:
         """Ask a worker to measure ``model``. It runs when the worker has no job. ``False`` when it is not connected."""
         return await self.send(worker_id, {"type": proto.BENCHMARK, "model": model})
+
+    async def send_allocation(self, worker_id: str) -> bool:
+        """Send the active Alocacao_Modelos of one worker. ``False`` when it is not connected or has no provider."""
+        session = self._sessions.get(worker_id)
+        if session is None or self._allocation_provider is None:
+            return False
+        try:
+            body = await self._allocation_provider(session.worker)
+        except Exception:  # noqa: BLE001
+            logger.exception("allocation could not be built")
+            return False
+        return await self.send(worker_id, {"type": proto.ALLOCATION, **body})
 
     async def broadcast_policy(self) -> None:
         """Send the current Politica_Modelos to every connected worker."""
@@ -482,7 +534,9 @@ class WorkerHub:
             await self._store.set_paused(worker.id, True)
             await self._announce(hello)
             await self._audit(AuditEvent(worker.owner_email or "worker", "worker.connect", worker.id, _origin(websocket), "success"))
+            self._hellos[worker.id] = hello
             await self._send_policy(session)
+            await self.send_allocation(worker.id)
             await self._changed()
             await self._loop(session)
         except WebSocketDisconnect:
@@ -496,6 +550,7 @@ class WorkerHub:
         finally:
             if registered and self._sessions.get(worker.id) is session:
                 del self._sessions[worker.id]
+                self._hellos.pop(worker.id, None)
                 requeued = await self._store.disconnect(worker.id)
                 logger.info("worker %s disconnected, %d jobs requeued", worker.id, requeued)
                 await self._changed()
@@ -541,10 +596,35 @@ class WorkerHub:
                 await self._dispatch(proto.parse_job_event(message, worker_id))
             elif kind == proto.BENCHMARK_RESULT:
                 await self._benchmark_result(worker_id, proto.parse_benchmark_result(message))
+            elif kind == proto.MODELS:
+                await self._models_changed(worker_id, proto.parse_models(message))
+            elif kind == proto.ALLOCATION_RESULT:
+                await self._allocation_result(worker_id, proto.parse_allocation_result(message))
             elif kind == proto.HELLO:
                 raise ProtocolError("hello was already received")
             else:
                 logger.debug("worker %s sent an unknown message type", worker_id)
+
+    async def _models_changed(self, worker_id: str, models: tuple[proto.AnnouncedModel, ...]) -> None:
+        """The worker applied an allocation: store its new models and refresh the catalog and the router."""
+        await self._store.set_models(worker_id, models)
+        hello = self._hellos.get(worker_id)
+        if hello is not None:
+            hello = replace(hello, models=models)
+            self._hellos[worker_id] = hello
+            await self._announce(hello)
+        await self._changed()
+
+    async def _allocation_result(self, worker_id: str, outcomes: tuple[proto.AllocationOutcome, ...]) -> None:
+        failed = [o for o in outcomes if o.status != "ready"]
+        if failed:
+            logger.warning("worker %s could not apply %d allocated models", worker_id, len(failed))
+        if self._on_allocation_result is None:
+            return
+        try:
+            await self._on_allocation_result(worker_id, outcomes)
+        except Exception:  # noqa: BLE001
+            logger.exception("allocation result could not be handled")
 
     async def _benchmark_result(self, worker_id: str, result: BenchmarkResult) -> None:
         if self._on_benchmark is None:

@@ -49,8 +49,55 @@ BENCHMARK = "benchmark"  # server -> worker: measure one model when no job is ru
 MAX_BENCHMARK_LEVELS = 16
 
 
+ALLOCATION = "allocation"  # server -> worker: the models this worker must serve (Requirement 25)
+MODELS = "models"  # worker -> server: the models the worker announces now (after it applied an allocation)
+ALLOCATION_RESULT = "allocation_result"  # worker -> server: what happened to each allocated model
+MAX_ALLOCATION_MODELS = 64
+ALLOCATION_STATUSES = ("ready", "refused", "failed")
+
+
 class ProtocolError(ValueError):
     """The message does not follow the protocol."""
+
+
+@dataclass(frozen=True)
+class AllocationOutcome:
+    model: str
+    status: str  # ready, refused (source not allowed) or failed
+    code: Optional[str] = None
+
+
+def parse_allocation_result(message: Mapping[str, Any]) -> tuple[AllocationOutcome, ...]:
+    raw = message.get("models") or []
+    if not isinstance(raw, list) or len(raw) > MAX_ALLOCATION_MODELS:
+        raise ProtocolError("models must be a list of at most %d items" % MAX_ALLOCATION_MODELS)
+    outcomes = []
+    for item in raw:
+        if not isinstance(item, Mapping):
+            raise ProtocolError("each model must be an object")
+        status = item.get("status")
+        if status not in ALLOCATION_STATUSES:
+            raise ProtocolError("status must be one of: " + ", ".join(ALLOCATION_STATUSES))
+        outcomes.append(
+            AllocationOutcome(
+                _text(item.get("model"), "model", limit=MAX_NAME, required=True) or "",
+                status,
+                _text(item.get("code"), "code", limit=100),
+            )
+        )
+    return tuple(outcomes)
+
+
+def parse_models(message: Mapping[str, Any]) -> tuple["AnnouncedModel", ...]:
+    """The ``models`` message: the same model objects as ``hello``."""
+    raw = message.get("models") or []
+    if not isinstance(raw, list) or len(raw) > MAX_MODELS:
+        raise ProtocolError("models must be a list of at most %d items" % MAX_MODELS)
+    models: dict[tuple[str, str], AnnouncedModel] = {}
+    for item in raw:
+        model = _model(item)
+        models[(model.name, model.runtime)] = model
+    return tuple(models.values())
 
 
 @dataclass(frozen=True)

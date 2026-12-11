@@ -54,11 +54,22 @@ class Env:
         async def on_announce(hello):
             self.announced.extend(m.name for m in hello.models)
 
+        self.allocation = {"managed": True, "models": [{"model": "model-a", "vllm_args": {}}]}
+        self.allocation_results: list = []
+
+        async def allocation(worker):
+            return self.allocation
+
+        async def on_allocation_result(worker_id, outcomes):
+            self.allocation_results.append((worker_id, outcomes))
+
         self.hub = WorkerHub(
             self.registry,
             self.store,
             heartbeat_interval=15,
             policy_provider=policy,
+            allocation_provider=allocation,
+            on_allocation_result=on_allocation_result,
             on_announce=on_announce,
             on_change=on_change,
             clock=self.clock,
@@ -97,7 +108,40 @@ def hello_ok(ws, message=HELLO):
     ws.send_text(json.dumps(message))
     policy = json.loads(ws.receive_text())
     assert policy["type"] == "policy"
+    allocation = json.loads(ws.receive_text())  # sent right after the policy
+    assert allocation["type"] == "allocation"
     return policy
+
+
+def test_allocation_is_sent_on_connect_and_a_new_model_list_replaces_the_stored_one(env):
+    reg = env.register()
+    with env.connect(reg.token) as ws:
+        ws.send_text(json.dumps(HELLO))
+        assert json.loads(ws.receive_text())["type"] == "policy"
+        assert json.loads(ws.receive_text()) == {"type": "allocation", **env.allocation}
+        row = env.store.rows[reg.worker.id]
+        env.announced.clear()
+        new = {"name": "model-b", "runtime": "ollama", "max_concurrency": 1}
+        ws.send_text(json.dumps({"type": "models", "models": [new]}))
+        ws.send_text(
+            json.dumps({"type": "allocation_result", "models": [{"model": "model-b", "status": "ready"}, {"model": "x", "status": "refused", "code": "model_source_not_allowed"}]})
+        )
+        env.client.portal.call(asyncio.sleep, 0.05)
+        assert list(row.models) == [("model-b", "ollama")]
+        assert env.announced == ["model-b"]
+        assert [(o.model, o.status, o.code) for o in env.allocation_results[0][1]] == [
+            ("model-b", "ready", None),
+            ("x", "refused", "model_source_not_allowed"),
+        ]
+        # The server pushes a changed allocation on demand.
+        env.allocation = {"managed": False, "models": []}
+        assert env.client.portal.call(env.hub.send_allocation, reg.worker.id) is True
+        assert json.loads(ws.receive_text()) == {"type": "allocation", "managed": False, "models": []}
+
+
+def test_allocation_result_with_a_bad_status_is_a_protocol_error():
+    with pytest.raises(ProtocolError):
+        proto.parse_allocation_result({"models": [{"model": "a", "status": "maybe"}]})
 
 
 def test_unknown_or_missing_token_is_refused(env):

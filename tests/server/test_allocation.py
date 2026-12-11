@@ -88,6 +88,35 @@ def test_service_stores_active_and_refuses_with_numbers():
     asyncio.run(run())
 
 
+def test_worker_body_sends_only_active_models_with_the_profile_arguments():
+    async def build():
+        catalog = CatalogService(MemoryCatalogStore())
+        await catalog.save_profile(
+            ModelProfile(model="a", updated_by="t", vram_gb={"vllm": 10}, vllm_args={"tensor_parallel_size": 2}), actor="admin"
+        )
+        return catalog
+
+    catalog = asyncio.run(build())
+    hardware = MemoryHardwareDirectory([worker("w", 24), worker("p", 24, owner="owner-user")])
+    service = AllocationService(catalog, hardware, MemoryAllocationStore())
+    notified = []
+
+    async def listener(worker_id):
+        notified.append(worker_id)
+
+    service.add_listener(listener)
+
+    async def run():
+        assert await service.worker_body("w") == {"managed": False, "models": []}
+        await service.set_allocation("w", [AllocationItem("a", "vllm")], actor="admin")
+        assert await service.worker_body("w") == {"managed": True, "models": [{"model": "a", "vllm_args": {"tensor_parallel_size": 2}}]}
+        await service.set_allocation("p", [AllocationItem("a", "vllm")], actor="admin")
+        assert await service.worker_body("p") == {"managed": False, "models": []}  # waits for the owner
+        assert notified == ["w", "p"]
+
+    asyncio.run(run())
+
+
 def test_personal_worker_needs_owner_agreement():
     service, _ = _service([worker("w", 24, owner="owner-user")])
 
