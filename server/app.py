@@ -34,6 +34,8 @@ from server.governance.model_catalog import (
     gateway_router_updater,
 )
 from server.privacy.log_filter import install_log_redaction
+from server.provider.broker import JobBroker, job_timeout_seconds, set_active_broker
+from server.scheduler.queue import PostgresJobQueue, lease_seconds
 from server.workers.hub import (
     PostgresWorkerStateStore,
     WorkerHub,
@@ -254,6 +256,7 @@ def main() -> None:
     models: Optional[ModelCatalog] = None
     authenticate = None
     hub: Optional[WorkerHub] = None
+    background: list[Callable[[], Any]] = []
     workers = WorkerRegistry.from_env()
     database_url = os.environ.get("DATABASE_URL")
     if database_url:
@@ -276,6 +279,10 @@ def main() -> None:
             on_change=models.sync,
         )
         catalog_service.add_listener(lambda _model: hub.broadcast_policy())
+        queue = PostgresJobQueue(database_url, lease_seconds=lease_seconds())
+        broker = JobBroker(queue, hub, job_timeout=job_timeout_seconds())
+        set_active_broker(broker)
+        background.extend((broker.run, queue.run))
     app = install_pleiades(
         load_gateway_app(),
         config,
@@ -288,7 +295,11 @@ def main() -> None:
         hub=hub,
     )
     install_log_redaction()  # again: the gateway may have added handlers while loading
-    asyncio.run(serve(app, config, ([models.run] if models is not None else []) + ([hub.run] if hub is not None else [])))
+    if models is not None:
+        background.append(models.run)
+    if hub is not None:
+        background.append(hub.run)
+    asyncio.run(serve(app, config, background))
 
 
 if __name__ == "__main__":

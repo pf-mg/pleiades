@@ -66,6 +66,13 @@ class Job:
     lease_expires_at: Optional[datetime] = None
 
 
+@dataclass(frozen=True)
+class JobStatus:
+    state: str
+    worker_id: Optional[str]
+    error_code: Optional[str]
+
+
 def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
@@ -319,6 +326,60 @@ class PostgresJobQueue:
                     {"id": job_id, "w": worker_id, "states": list(ACTIVE_STATES), "now": now, "code": error_code},
                 ).first()
         return None if row is None else row.state
+
+    async def complete(self, job_id: str, worker_id: str, finish_reason: str, usage: Mapping[str, int]) -> bool:
+        """The worker finished its job. ``False`` when the job is no longer an active job of this worker."""
+        return await asyncio.to_thread(self._complete, job_id, worker_id, finish_reason, usage)
+
+    def _complete(self, job_id: str, worker_id: str, finish_reason: str, usage: Mapping[str, int]) -> bool:
+        from sqlalchemy import text  # noqa: PLC0415
+
+        with self._engine.begin() as conn:
+            row = conn.execute(
+                text(
+                    'UPDATE "pleiades"."jobs" SET state = \'done\', finished_at = :now, lease_expires_at = NULL, '
+                    "usage = CAST(:usage AS jsonb) "
+                    "WHERE id = :id AND worker_id = :w AND state = ANY(:states) RETURNING id"
+                ),
+                {
+                    "now": self._clock(),
+                    "usage": json.dumps({**usage, "finish_reason": finish_reason}),
+                    "id": job_id,
+                    "w": worker_id,
+                    "states": list(ACTIVE_STATES),
+                },
+            ).first()
+        return row is not None
+
+    async def cancel(self, job_id: str) -> Optional[str]:
+        """End a job that has not finished (the client went away). Returns the worker that held it, if any."""
+        return await asyncio.to_thread(self._cancel, job_id)
+
+    def _cancel(self, job_id: str) -> Optional[str]:
+        from sqlalchemy import text  # noqa: PLC0415
+
+        with self._engine.begin() as conn:
+            row = conn.execute(
+                text(
+                    'UPDATE "pleiades"."jobs" SET state = \'cancelled\', finished_at = :now, lease_expires_at = NULL '
+                    "WHERE id = :id AND state IN ('queued', 'leased', 'running', 'preempted') RETURNING worker_id"
+                ),
+                {"now": self._clock(), "id": job_id},
+            ).first()
+        return None if row is None else row.worker_id
+
+    async def status(self, job_id: str) -> Optional[JobStatus]:
+        return await asyncio.to_thread(self._status, job_id)
+
+    def _status(self, job_id: str) -> Optional[JobStatus]:
+        from sqlalchemy import text  # noqa: PLC0415
+
+        with self._engine.connect() as conn:
+            row = conn.execute(
+                text('SELECT state, worker_id, error_code FROM "pleiades"."jobs" WHERE id = :id'), {"id": job_id}
+            ).first()
+        return None if row is None else JobStatus(row.state, row.worker_id, row.error_code)
+
     async def run(self, interval: float = DEFAULT_SWEEP_SECONDS) -> None:
         """Requeue expired leases every ``interval`` seconds until cancelled."""
         while True:
@@ -333,4 +394,4 @@ class PostgresJobQueue:
             await asyncio.sleep(interval)
 
 
-__all__ = ["Job", "PostgresJobQueue", "lease_seconds"]
+__all__ = ["Job", "JobStatus", "PostgresJobQueue", "lease_seconds"]

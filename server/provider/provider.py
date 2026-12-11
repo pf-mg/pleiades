@@ -1,36 +1,173 @@
-"""``pleiades`` provider registered in ``litellm_settings.custom_provider_map``.
+"""``pleiades`` provider registered in ``litellm_settings.custom_provider_map`` (Requirements 6.1 and 8.1 to 8.6).
 
-The router only accepts ``pleiades/<model>`` entries (written by ``ModelCatalog.sync``) when
-this provider is registered. The job queue and the streaming arrive with the worker tasks
-(8.4 and 8.8). Until then a chat request to a Pleiades model fails with a clear error instead
-of hanging.
+The router only accepts ``pleiades/<model>`` entries (written by ``ModelCatalog.sync``) when this provider
+is registered. A chat request becomes a job in the queue and ``JobBroker`` returns what the worker generates.
+``astreaming`` yields ``GenericStreamingChunk`` pieces as the worker sends them, then one final piece with
+``finish_reason`` and the real token usage. ``acompletion`` collects the same pieces into one response, with
+``reasoning_content`` when the runtime produced it.
+
+``server.app`` calls ``configure`` once the queue and the hub exist. Before that, or without a database, a
+chat request fails with 503 instead of hanging. If the client closes the connection, the generator is closed
+and the broker cancels the job on the worker (Requirement 8.5).
 """
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, AsyncIterator, Mapping, Optional, Sequence
 
-from litellm.llms.custom_llm import CustomLLM
+from litellm.llms.custom_llm import CustomLLM, CustomLLMError
+from litellm.types.utils import Delta as StreamDelta
+from litellm.types.utils import GenericStreamingChunk, ModelResponseStream, StreamingChoices, Usage
+from litellm.utils import ModelResponse
+
+from server.provider.broker import Delta, Finished, JobFailed, active_broker
+
+PASSED_PARAMS = (
+    "temperature",
+    "top_p",
+    "max_tokens",
+    "max_completion_tokens",
+    "stop",
+    "seed",
+    "presence_penalty",
+    "frequency_penalty",
+    "response_format",
+    "tools",
+    "tool_choice",
+    "reasoning_effort",
+)
+
+_EMAIL_KEYS = ("user_api_key_user_id", "user_api_key_end_user_id", "user_api_key_user_email")
 
 
-class ProviderNotReady(Exception):
-    """Raised while the job queue is not connected to the provider."""
+class ProviderNotReady(CustomLLMError):
+    def __init__(self) -> None:
+        super().__init__(503, "The Pleiades job queue is not available.")
 
-    status_code = 503
+
+def requester_email(litellm_params: Optional[Mapping[str, Any]], optional_params: Mapping[str, Any]) -> str:
+    for source in ("metadata", "litellm_metadata"):
+        metadata = (litellm_params or {}).get(source) or {}
+        for key in _EMAIL_KEYS:
+            if isinstance(metadata.get(key), str) and metadata[key]:
+                return metadata[key]
+    user = optional_params.get("user")
+    return user if isinstance(user, str) and user else "unknown"
+
+
+def build_payload(messages: Sequence[Any], optional_params: Mapping[str, Any]) -> dict[str, Any]:
+    return {
+        "messages": list(messages),
+        "params": {k: optional_params[k] for k in PASSED_PARAMS if optional_params.get(k) is not None},
+    }
+
+
+def _usage_block(done: Finished) -> dict[str, int]:
+    return {
+        "prompt_tokens": done.prompt_tokens,
+        "completion_tokens": done.completion_tokens,
+        "total_tokens": done.prompt_tokens + done.completion_tokens,
+    }
+
+
+def _public_error(exc: JobFailed) -> CustomLLMError:
+    return CustomLLMError(status_code=exc.status_code, message=f"{exc.code}: {exc.message}")
 
 
 class PleiadesProvider(CustomLLM):
-    def completion(self, *args: Any, **kwargs: Any) -> Any:
-        raise ProviderNotReady("The Pleiades job queue is not available yet.")
+    def _pieces(
+        self,
+        model: str,
+        messages: Sequence[Any],
+        litellm_params: Optional[Mapping[str, Any]],
+        optional_params: Mapping[str, Any],
+        stream: bool,
+    ) -> AsyncIterator[Delta | Finished]:
+        broker = active_broker()
+        if broker is None:
+            raise ProviderNotReady()
+        email = requester_email(litellm_params, optional_params)
+        return broker.submit(email, model, build_payload(messages, optional_params), stream=stream)
 
-    async def acompletion(self, *args: Any, **kwargs: Any) -> Any:
-        raise ProviderNotReady("The Pleiades job queue is not available yet.")
+    async def astreaming(  # type: ignore[override]
+        self,
+        model: str,
+        messages: Sequence[Any],
+        *args: Any,
+        optional_params: Mapping[str, Any],
+        litellm_params: Optional[Mapping[str, Any]] = None,
+        **kwargs: Any,
+    ) -> AsyncIterator[GenericStreamingChunk | ModelResponseStream]:
+        pieces = self._pieces(model, messages, litellm_params, optional_params, True)
+        try:
+            async for piece in pieces:
+                if isinstance(piece, Finished):
+                    yield GenericStreamingChunk(
+                        text="",
+                        is_finished=True,
+                        finish_reason=piece.finish_reason,
+                        usage=_usage_block(piece),  # type: ignore[typeddict-item]
+                        index=0,
+                    )
+                    return
+                if piece.reasoning:
+                    yield ModelResponseStream(
+                        choices=[
+                            StreamingChoices(
+                                index=0,
+                                delta=StreamDelta(content=piece.text or None, reasoning_content=piece.reasoning),
+                            )
+                        ]
+                    )
+                else:
+                    yield GenericStreamingChunk(text=piece.text, is_finished=False, finish_reason="", usage=None, index=0)
+        except JobFailed as exc:
+            raise _public_error(exc) from exc
+        finally:
+            await pieces.aclose()  # type: ignore[attr-defined]
+
+    async def acompletion(  # type: ignore[override]
+        self,
+        model: str,
+        messages: Sequence[Any],
+        *args: Any,
+        model_response: ModelResponse,
+        optional_params: Mapping[str, Any],
+        litellm_params: Optional[Mapping[str, Any]] = None,
+        **kwargs: Any,
+    ) -> ModelResponse:
+        pieces = self._pieces(model, messages, litellm_params, optional_params, False)
+        text: list[str] = []
+        reasoning: list[str] = []
+        done: Optional[Finished] = None
+        try:
+            async for piece in pieces:
+                if isinstance(piece, Finished):
+                    done = piece
+                    break
+                text.append(piece.text)
+                reasoning.append(piece.reasoning)
+        except JobFailed as exc:
+            raise _public_error(exc) from exc
+        finally:
+            await pieces.aclose()  # type: ignore[attr-defined]
+        if done is None:
+            raise CustomLLMError(status_code=502, message="job_lost: The job ended without a result.")
+        message = model_response.choices[0].message  # type: ignore[union-attr]
+        message.content = "".join(text)
+        if any(reasoning):
+            message.reasoning_content = "".join(reasoning)
+        model_response.choices[0].finish_reason = done.finish_reason  # type: ignore[union-attr]
+        model_response.model = model
+        setattr(model_response, "usage", Usage(**_usage_block(done)))
+        return model_response
+
+    def completion(self, *args: Any, **kwargs: Any) -> Any:
+        raise CustomLLMError(status_code=500, message="The Pleiades provider only runs asynchronously.")
 
     def streaming(self, *args: Any, **kwargs: Any) -> Any:
-        raise ProviderNotReady("The Pleiades job queue is not available yet.")
-
-    async def astreaming(self, *args: Any, **kwargs: Any) -> Any:
-        raise ProviderNotReady("The Pleiades job queue is not available yet.")
+        raise CustomLLMError(status_code=500, message="The Pleiades provider only runs asynchronously.")
 
 
 pleiades_provider = PleiadesProvider()
+
