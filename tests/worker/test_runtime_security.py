@@ -191,3 +191,28 @@ def test_validate_ollama_security_legacy_rejects_non_loopback():
     assert report["host_allowed"] is False
     assert report["safe_to_use"] is False
     assert "ollama_host_not_allowed" in report["warnings"]
+
+
+# --- Environment proxy check (gateway worker only) -----------------------------
+@pytest.fixture
+def clean_proxy_env(monkeypatch):
+    for name in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "all_proxy", "no_proxy"):
+        monkeypatch.delenv(name, raising=False)
+    return monkeypatch
+
+
+def test_proxy_in_environment_blocks_only_when_checked(clean_proxy_env):
+    clean_proxy_env.setenv("HTTPS_PROXY", "http://proxy.invalid:3128")
+    with FakeOllamaServer(models=["m"]) as srv:
+        legacy = validate_runtime_security("ollama", srv.base_url)
+        checked = validate_runtime_security("ollama", srv.base_url, check_proxy=True)
+    assert legacy["safe_to_use"] is True and "proxy_in_environment" not in legacy["warnings"]
+    assert checked["safe_to_use"] is False and "proxy_in_environment" in checked["warnings"]
+
+
+def test_proxy_in_environment_passes_when_loopback_is_excluded(clean_proxy_env):
+    clean_proxy_env.setenv("HTTPS_PROXY", "http://proxy.invalid:3128")
+    clean_proxy_env.setenv("NO_PROXY", "127.0.0.1,::1")
+    with FakeOllamaServer(models=["m"]) as srv:
+        report = validate_runtime_security("ollama", srv.base_url, check_proxy=True)
+    assert report["safe_to_use"] is True and "proxy_in_environment" not in report["warnings"]

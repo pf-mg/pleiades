@@ -1,4 +1,7 @@
+import os
 from urllib.parse import urlparse
+from urllib.request import proxy_bypass_environment
+
 import httpx
 import psutil
 
@@ -71,7 +74,21 @@ def _probe_endpoint(runtime: str, url: str, api_key_header: dict, timeout: int) 
         return False, [f"{'tags' if runtime == 'ollama' else 'models'}_check_failed:{type(exc).__name__}"]
 
 
-def validate_runtime_security(adapter, url: str, timeout: int = 5, strict: bool = False) -> dict:
+PROXY_VARIABLES = ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY")
+
+
+def environment_proxy_applies(host: str | None) -> bool:
+    """True when the environment names a proxy that would carry traffic to ``host``.
+
+    ``NO_PROXY`` entries that cover the host are honoured, so a machine behind a corporate proxy passes once the
+    loopback is excluded.
+    """
+    if not host or not any(os.environ.get(name, "").strip() for name in PROXY_VARIABLES):
+        return False
+    return not proxy_bypass_environment(host)
+
+
+def validate_runtime_security(adapter, url: str, timeout: int = 5, strict: bool = False, check_proxy: bool = False) -> dict:
     """Security report for one local runtime (`adapter` is a LocalRuntime or its name).
 
     Checks: loopback-only host, loopback-only listener on the port, no environment
@@ -113,6 +130,10 @@ def validate_runtime_security(adapter, url: str, timeout: int = 5, strict: bool 
     headers = {}
     if has_key:
         headers = getattr(adapter, "_headers", lambda: {})()
+    proxy_blocked = False
+    if check_proxy and environment_proxy_applies(host):
+        report["warnings"].append("proxy_in_environment")
+        proxy_blocked = True
     report["endpoint_valid"], probe_warnings = _probe_endpoint(runtime, url, headers, timeout)
     report["warnings"].extend(probe_warnings)
 
@@ -121,7 +142,7 @@ def validate_runtime_security(adapter, url: str, timeout: int = 5, strict: bool 
         report["warnings"].append("vllm_no_api_key")
         blocked_by_key = strict
     report["safe_to_use"] = bool(
-        report["host_allowed"] and report["loopback_only"] and report["endpoint_valid"] and not blocked_by_key
+        report["host_allowed"] and report["loopback_only"] and report["endpoint_valid"] and not blocked_by_key and not proxy_blocked
     )
     return report
 

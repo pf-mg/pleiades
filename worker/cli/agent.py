@@ -50,9 +50,18 @@ class RuntimeSettings:
     vllm_api_key: str = field(default="", repr=False)
     runtime: str = "auto"  # auto, ollama or vllm
     mode: str = "strict"  # strict or warn_only
-    max_concurrency: int = 1
+    max_concurrency: int = 1  # default per model
+    model_concurrency: dict[str, int] = field(default_factory=dict)  # per-model overrides
     models: tuple[str, ...] = ()  # empty: announce every model the runtime lists
     timeout_seconds: int = 600
+
+    def limit_for(self, model: str) -> int:
+        """Jobs this worker runs at the same time for ``model``."""
+        return self.model_concurrency.get(model, self.max_concurrency)
+
+    def total_capacity(self, models: list[str]) -> int:
+        """Jobs the worker runs at once: the highest per-model limit, so one GPU is not split across models."""
+        return max([self.max_concurrency, *(self.limit_for(m) for m in models)])
 
     @classmethod
     def from_env(cls, config: dict[str, Any]) -> "RuntimeSettings":
@@ -68,6 +77,7 @@ class RuntimeSettings:
         except ValueError:
             concurrency = 1
         return cls(
+            model_concurrency=_model_concurrency(os.environ.get("PLEIADES_MODEL_CONCURRENCY"), config.get("model_concurrency")),
             ollama_url=pick("OLLAMA_URL", "ollama_url", cls.ollama_url),
             vllm_url=pick("PLEIADES_VLLM_URL", "vllm_url", cls.vllm_url),
             vllm_api_key=os.environ.get("PLEIADES_VLLM_API_KEY", ""),
@@ -76,6 +86,24 @@ class RuntimeSettings:
             max_concurrency=max(1, min(MAX_CONCURRENCY, concurrency)),
             models=tuple(m for m in listed if m),
         )
+
+
+def _model_concurrency(env: Optional[str], saved: Any) -> dict[str, int]:
+    """``model=limit`` pairs from the environment (comma separated) or the saved settings. Bad entries are dropped."""
+    pairs: list[tuple[str, Any]] = []
+    if env:
+        pairs = [tuple(item.rsplit("=", 1)) for item in env.split(",") if "=" in item]  # type: ignore[misc]
+    elif isinstance(saved, dict):
+        pairs = list(saved.items())
+    limits: dict[str, int] = {}
+    for name, value in pairs:
+        try:
+            limit = int(value)
+        except (TypeError, ValueError):
+            continue
+        if str(name).strip() and limit >= 1:
+            limits[str(name).strip()] = min(MAX_CONCURRENCY, limit)
+    return limits
 
 
 def websocket_url(server_url: str) -> str:
@@ -102,7 +130,9 @@ def security_reports(settings: RuntimeSettings, registry: RuntimeRegistry) -> di
     """``{"runtimes": {name: {"ok", "issues"}}}`` for the active runtimes, in the wire format."""
     reports: dict[str, Any] = {}
     for adapter in registry.active_runtimes():
-        raw = validate_runtime_security(adapter, _runtime_urls(settings)[adapter.name], strict=settings.mode == "strict")
+        raw = validate_runtime_security(
+            adapter, _runtime_urls(settings)[adapter.name], strict=settings.mode == "strict", check_proxy=True
+        )
         reports[adapter.name] = {"ok": bool(raw["safe_to_use"]), "issues": list(raw["warnings"])[:20]}
     return {"runtimes": reports}
 
@@ -118,7 +148,7 @@ def announce(settings: RuntimeSettings, registry: RuntimeRegistry, security: dic
             if name in seen or (settings.models and name not in settings.models):
                 continue
             seen.add(name)
-            models.append({"name": name, "runtime": adapter.name, "loaded": False, "max_concurrency": settings.max_concurrency})
+            models.append({"name": name, "runtime": adapter.name, "loaded": False, "max_concurrency": settings.limit_for(name)})
     return models
 
 
@@ -134,6 +164,7 @@ class Agent:
         self._jobs: dict[str, asyncio.Task] = {}
         self._seq: dict[str, int] = {}
         self._announced: dict[str, str] = {}  # model -> runtime name
+        self._job_model: dict[str, str] = {}  # job id -> model, for the per-model limit
         self._registry: Optional[RuntimeRegistry] = None
         self._last_capacity: Optional[int] = None
         self._connected_since: Optional[float] = None
@@ -255,7 +286,7 @@ class Agent:
         while True:
             await asyncio.sleep(HEARTBEAT_SECONDS)
             security = await asyncio.to_thread(security_reports, self.settings, self._registry) if self._registry else None
-            beat: dict[str, Any] = {"type": "heartbeat", "load": len(self._jobs) / self.settings.max_concurrency}
+            beat: dict[str, Any] = {"type": "heartbeat", "load": len(self._jobs) / self._capacity()}
             if security is not None:
                 beat["security"] = security
             await self._send(ws, beat)
@@ -265,7 +296,7 @@ class Agent:
         """Send ``ready`` whenever the pause flag or the free capacity changes."""
         while True:
             paused = bool(state.load_config().get("paused"))
-            capacity = 0 if paused else max(0, self.settings.max_concurrency - len(self._jobs))
+            capacity = 0 if paused else max(0, self._capacity() - len(self._jobs))
             if capacity != self._last_capacity:
                 self._last_capacity = capacity
                 await self._send(ws, {"type": "ready", "capacity": capacity})
@@ -286,7 +317,8 @@ class Agent:
         if runtime_name is None or entry is None or entry.get("state") != "available":
             await self._send(ws, _error(job_id, "model_not_available", "The model is not available on this worker.", False))
             return
-        if len(self._jobs) >= self.settings.max_concurrency:
+        running = sum(1 for m in self._job_model.values() if m == model)
+        if len(self._jobs) >= self._capacity() or running >= self.settings.limit_for(model):
             await self._send(ws, _error(job_id, "worker_busy", "The worker has no free slot.", True))
             return
         adapter = self._registry.resolve(model) if self._registry else None
@@ -299,6 +331,7 @@ class Agent:
             params["max_tokens"] = min(int(params.get("max_tokens") or cap), cap)
         timeout = float(entry.get("timeout_seconds") or self.settings.timeout_seconds)
         self._seq[job_id] = -1
+        self._job_model[job_id] = model
         self._jobs[job_id] = asyncio.create_task(self._generate(ws, adapter, job_id, model, message.get("messages") or [], params, timeout))
         self._last_capacity = None  # tell the server the new free capacity on the next control tick
 
@@ -334,6 +367,7 @@ class Agent:
         finally:
             self._jobs.pop(job_id, None)
             self._seq.pop(job_id, None)
+            self._job_model.pop(job_id, None)
             self._last_capacity = None
 
     async def _cancel(self, job_id: str) -> bool:
@@ -343,8 +377,12 @@ class Agent:
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
         self._seq.pop(job_id, None)
+        self._job_model.pop(job_id, None)
         self._last_capacity = None
         return True
+
+    def _capacity(self) -> int:
+        return self.settings.total_capacity(list(self._announced))
 
     async def _cancel_jobs(self) -> None:
         for job_id in list(self._jobs):
@@ -362,7 +400,7 @@ class Agent:
             name=self.name,
             worker_id=self.worker_id,
             active_jobs=len(self._jobs),
-            capacity=self.settings.max_concurrency,
+            capacity=self._capacity(),
             models=sorted(self._announced),
             connected_since=self._connected_since,
             last_error=self._last_error,

@@ -100,6 +100,39 @@ def test_announce_strict_skips_unsafe_runtime_and_warn_only_keeps_it():
     assert [m["name"] for m in only] == ["b"]
 
 
+def test_per_model_concurrency_is_announced_and_parsed(monkeypatch):
+    monkeypatch.setenv("PLEIADES_MODEL_CONCURRENCY", "b=4, bad=x, zero=0, c:1=2")
+    settings = RuntimeSettings.from_env({"max_concurrency": 2})
+    assert settings.model_concurrency == {"b": 4, "c:1": 2}
+    registry = FakeRegistry({"ollama": ["a"], "vllm": ["b"]})
+    security = {"runtimes": {"ollama": {"ok": True}, "vllm": {"ok": True}}}
+    assert [(m["name"], m["max_concurrency"]) for m in announce(settings, registry, security)] == [("a", 2), ("b", 4)]
+    assert settings.total_capacity(["a", "b"]) == 4
+
+
+def test_assign_respects_per_model_limit():
+    settings = RuntimeSettings(max_concurrency=1, model_concurrency={"m": 2, "n": 1})
+    agent = Agent("http://s:4001", TOKEN, "box", settings)
+    agent._announced = {"m": "ollama", "n": "ollama"}
+    agent.policy = {k: {"model": k, "state": "available"} for k in ("m", "n")}
+    agent._registry = type("Reg", (), {"resolve": lambda self, model: FakeAdapter([StreamEvent(finish_reason="stop")])})()
+    ws = FakeWs()
+
+    async def scenario():
+        async def block(*args, **kwargs):
+            await asyncio.sleep(10)
+
+        agent._generate = block  # keep the jobs running
+        await agent._assign(ws, {"job_id": "j1", "model": "n", "messages": []})
+        await agent._assign(ws, {"job_id": "j2", "model": "n", "messages": []})  # over the limit of n
+        await agent._assign(ws, {"job_id": "j3", "model": "m", "messages": []})  # second slot, allowed for m
+        await agent._assign(ws, {"job_id": "j4", "model": "m", "messages": []})  # total capacity of 2 reached
+        await agent._cancel_jobs()
+
+    asyncio.run(scenario())
+    assert [(s["job_id"], s["code"]) for s in ws.sent] == [("j2", "worker_busy"), ("j4", "worker_busy")]
+
+
 class FakeWs:
     def __init__(self):
         self.sent = []
