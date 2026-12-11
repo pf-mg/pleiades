@@ -35,6 +35,11 @@ $ErrorActionPreference = "Stop"
 $root = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path  # repository root (this script lives in worker\install\)
 $taskName = "pleiades-worker"
 
+# 0. Stop a running Worker so its executable can be replaced.
+Stop-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
+Get-Process pleiades-worker -ErrorAction SilentlyContinue | Stop-Process -Force
+Start-Sleep -Seconds 1
+
 # 1. Single-process executable: base interpreter + DLLs inside the venv.
 $venv = Join-Path $root ".venv"
 $home_ = ((Get-Content (Join-Path $venv "pyvenv.cfg") | Select-String '^home') -split '=', 2)[1].Trim()
@@ -94,7 +99,5 @@ $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoi
     -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1)
 Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Settings $settings `
     -Description "Pleiades Worker '$Name' for $ServerUrl" -Force | Out-Null
-Stop-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
-Get-Process pleiades-worker -ErrorAction SilentlyContinue | Stop-Process -Force
 Start-ScheduledTask -TaskName $taskName
 Write-Host "Worker '$Name' started as task '$taskName'. Log: $(Join-Path $runDir 'worker.log')"
