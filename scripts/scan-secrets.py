@@ -21,9 +21,9 @@ EXCLUDED_PREFIXES = ("docs/brand/",)
 # Matches only warn; they never fail the scan. Changing these values would
 # break tests and local dev defaults.
 DEMO_ALLOWLIST = (
-    "pleiades-server/app/config.py",
-    "pleiades-worker/app/config.py",
-    "pleiades-server/app/sanitizer.py",
+    "server/config.py",
+    "worker/cli/config.py",
+    "server/privacy/sanitizer.py",
     "pleiades-observatory/app.py",
     "tests/conftest.py",
     "tests/server/test_auth.py",

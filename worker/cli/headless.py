@@ -10,9 +10,9 @@ from .heartbeat import build_advertisement, heartbeat_loop, is_strict, post_with
 from .local_api import build_router
 from .logging_config import configure_logging
 from .prompt_console import ensure_console_key
-from .runtime.ollama import OllamaRuntime
-from .runtime.registry import RuntimeRegistry
-from .runtime.vllm import VllmRuntime
+from runtimes.ollama import OllamaRuntime
+from runtimes.registry import RuntimeRegistry
+from runtimes.vllm import VllmRuntime
 from .server_model_policy import fetch_server_allowed_models
 
 
@@ -108,7 +108,7 @@ app.include_router(build_router(None, executor, lambda: load_local_config().get(
 
 
 def main(argv: list[str] | None = None):
-    parser = argparse.ArgumentParser(prog="python -m app.headless", description="Run the PLEIADES Worker (headless).")
+    parser = argparse.ArgumentParser(prog="python -m cli.headless", description="Run the PLEIADES Worker (headless).")
     parser.parse_args(argv)
     uvicorn.run(app, host=settings.local_api_bind, port=settings.local_api_port)
 

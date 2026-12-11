@@ -19,7 +19,7 @@
       -Protocol TCP -LocalPort 7842 -RemoteAddress <server address> -Action Allow
 
 .EXAMPLE
-  .\scripts\pleiades-worker-start.ps1 -ServerUrl http://<server-address>:8000 `
+  .\worker\install\pleiades-worker-start.ps1 -ServerUrl http://<server-address>:8000 `
     -AdvertiseAddress <this-machine-address> -Models gemma3:12b,qwen2.5-coder:7b
 #>
 param(
@@ -32,7 +32,7 @@ param(
     [switch] $Foreground
 )
 $ErrorActionPreference = "Stop"
-$root = Split-Path -Parent $PSScriptRoot
+$root = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path  # repository root (this script lives in worker\install\)
 $taskName = "pleiades-worker"
 
 # 1. Single-process executable: base interpreter + DLLs inside the venv.
@@ -69,20 +69,20 @@ Remove-Variable token
 icacls $envFile /inheritance:r /grant:r "${env:USERNAME}:(R,W)" | Out-Null
 
 # 3. Entry point: logs to worker.log, imports the Worker from the repository.
-$workerSrc = Join-Path $root "pleiades-worker"
+$workerSrc = Join-Path $root "worker"
 @"
 import os, sys
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
 log = open("worker.log", "a", buffering=1, encoding="utf-8")
 sys.stdout = sys.stderr = log
 sys.path.insert(0, r"$workerSrc")
-from app.headless import main
+from cli.headless import main
 main([])
 "@ | Set-Content -Encoding utf8 (Join-Path $runDir "run.py")
 
 if ($Foreground) {
     Push-Location $runDir
-    try { & $exe -c "import sys; sys.path.insert(0, r'$workerSrc'); from app.headless import main; main([])" }
+    try { & $exe -c "import sys; sys.path.insert(0, r'$workerSrc'); from cli.headless import main; main([])" }
     finally { Pop-Location }
     return
 }

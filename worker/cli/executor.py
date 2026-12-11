@@ -3,9 +3,9 @@ from typing import Callable
 
 import httpx
 
-from .runtime.base import GenParams
-from .runtime.registry import RuntimeRegistry
-from .runtime.vllm import VllmRuntimeError
+from runtimes.base import GenParams
+from runtimes.registry import RuntimeRegistry
+from runtimes.vllm import VllmRuntimeError
 
 logger = logging.getLogger(__name__)
 

@@ -1,0 +1,9 @@
+Pleiades
+Third-party notices
+
+Pleiades is a fork of LiteLLM (https://github.com/BerriAI/litellm),
+Copyright (c) 2023 Berri AI, licensed under the MIT License.
+The directory litellm/enterprise/ of LiteLLM is not included.
+
+Files that carry a license header other than MIT will be listed here when the
+fork is imported into gateway/ (see gateway/UPSTREAM.md).

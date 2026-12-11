@@ -1,6 +1,6 @@
 import httpx
 from .base import GenParams, GenResult, RuntimeHealth
-from ..security import validate_ollama_security
+from cli.security import validate_ollama_security
 
 
 class OllamaRuntime:
