@@ -30,6 +30,7 @@ from server.governance.allocation import AllocationService, PostgresAllocationSt
 from server.governance.catalog import CatalogService, PostgresCatalogStore
 from server.governance.model_catalog import (
     ModelCatalog,
+    ModelReadyMiddleware,
     ModelsRouteMiddleware,
     PostgresWorkerDirectory,
     gateway_router_updater,
@@ -168,6 +169,9 @@ def install_pleiades(
     """Attach the Pleiades middlewares to the gateway app. Call before the app starts."""
     # Added first, so it runs inside the port routing: /v1/app-version is 404 off the client port.
     app.add_middleware(ContractRoutesMiddleware)
+    if models is not None:
+        # A model announced a moment ago must be in the router when the request names it.
+        app.add_middleware(ModelReadyMiddleware, catalog=models)
     if models is not None and authenticate is not None:
         # The per-user model list (Auto first, own GPU, multiplier) replaces the gateway list.
         app.add_middleware(ModelsRouteMiddleware, catalog=models, authenticate=authenticate)

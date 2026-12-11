@@ -191,3 +191,25 @@ def test_models_route_authenticates_and_answers_the_user_list():
     assert denied.status_code == 401
     assert denied.json()["error"] == "invalid_token"
     assert client.get("/v1/other").json() == {"from": "gateway"}
+
+
+def test_request_for_a_model_announced_a_moment_ago_syncs_the_router_first_and_keeps_the_body():
+    from server.governance.model_catalog import ModelReadyMiddleware
+
+    _, directory, catalog, pushed = make([], {"a": ModelState.AVAILABLE})
+    run(catalog.sync())
+    assert "a" not in catalog._offered
+    directory.set_offers([offer("a")])  # the worker reconnected, the router has not been told yet
+
+    async def chat(request):
+        return JSONResponse({"model": (await request.json())["model"], "routed": "a" in catalog._offered})
+
+    app = Starlette(routes=[Route("/v1/chat/completions", chat, methods=["POST"])])
+    app.add_middleware(ModelReadyMiddleware, catalog=catalog)
+    with TestClient(app) as client:
+        body = client.post("/v1/chat/completions", json={"model": "a", "stream": True}).json()
+        assert body == {"model": "a", "routed": True}
+        syncs = len(pushed)
+        client.post("/v1/chat/completions", json={"model": "unknown"})
+        client.post("/v1/chat/completions", json={"model": "unknown"})
+        assert len(pushed) <= syncs + 1  # names that do not exist are throttled

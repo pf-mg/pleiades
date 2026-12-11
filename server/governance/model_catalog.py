@@ -30,6 +30,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable, Iterable, Mapping, Optional, Protocol, Sequence
@@ -50,6 +51,12 @@ OWN_GPU_STATES = frozenset({ModelState.AVAILABLE, ModelState.LOCAL_ONLY})
 DEFAULT_MULTIPLIER = 1.0
 OWN_GPU_MULTIPLIER = 0.0
 AUTO_MULTIPLIER = 1.0
+MISS_SYNC_INTERVAL = 0.5
+# Chat routes whose ``model`` must be in the router before the gateway looks it up.
+MODEL_REQUEST_PATHS = frozenset(
+    {"/v1/chat/completions", "/chat/completions", "/v1/completions", "/completions", "/v1/responses", "/responses"}
+)
+MAX_BUFFERED_BODY = 8 * 1024 * 1024
 
 
 @dataclass(frozen=True)
@@ -209,6 +216,8 @@ class ModelCatalog:
         self._router_updater = router_updater
         self._can_use = can_use
         self._lock = asyncio.Lock()
+        self._offered: frozenset[str] = frozenset()
+        self._last_miss_sync = 0.0
         catalog.add_listener(self._on_catalog_change)
 
     async def _on_catalog_change(self, model: str) -> None:  # noqa: ARG002
@@ -253,6 +262,7 @@ class ModelCatalog:
         async with self._lock:
             snapshot = await self.snapshot()
             wanted = snapshot.router_models()
+            self._offered = frozenset(entry["model_name"] for entry in wanted)
             if self._router_updater is not None:
                 # The updater is idempotent: it leaves the router alone when it already holds ``wanted``.
                 try:
@@ -260,6 +270,25 @@ class ModelCatalog:
                 except Exception:  # noqa: BLE001 - a router failure must not break /v1/models
                     logger.exception("router update failed")
             return snapshot
+
+    async def ensure_offered(self, model: str) -> None:
+        """Bring the router up to date when a request names a model it does not hold.
+
+        A worker that reconnects announces its models a moment before the router learns about them, and
+        the periodic sync runs only every few seconds. A request that arrives in that gap would get
+        "Invalid model name" for a model that is available. The sync is limited to one per
+        ``MISS_SYNC_INTERVAL`` seconds, so names that do not exist cannot load the database.
+        """
+        if model in self._offered:
+            return
+        now = time.monotonic()
+        if now - self._last_miss_sync < MISS_SYNC_INTERVAL:
+            return
+        self._last_miss_sync = now
+        try:
+            await self.sync()
+        except Exception:  # noqa: BLE001 - the gateway answers the request in any case
+            logger.exception("catalog sync on a missing model failed")
 
     async def run(self, interval_seconds: float = 10.0) -> None:
         """Sync every ``interval_seconds``, so a worker going down or up reaches the router."""
@@ -386,6 +415,55 @@ class ModelsRouteMiddleware:
             logger.exception("model list failed")
             response = error_response("internal_error", "Internal server error.", chat=False)
         await response(scope, receive, send)
+
+
+class ModelReadyMiddleware:
+    """Makes sure the router holds the requested model before the gateway looks it up.
+
+    It reads the ``model`` field of a chat request body, calls ``ModelCatalog.ensure_offered`` and passes
+    the same body on. A body above ``MAX_BUFFERED_BODY`` or one that is not JSON goes through untouched.
+    """
+
+    def __init__(self, app: Any, catalog: ModelCatalog) -> None:
+        self.app = app
+        self.catalog = catalog
+
+    async def __call__(self, scope: dict, receive: Callable, send: Callable) -> None:
+        if scope["type"] != "http" or scope.get("method") != "POST" or scope.get("path") not in MODEL_REQUEST_PATHS:
+            await self.app(scope, receive, send)
+            return
+        length = dict(scope.get("headers") or []).get(b"content-length", b"0")
+        try:
+            too_big = int(length) > MAX_BUFFERED_BODY
+        except ValueError:
+            too_big = True
+        if too_big:
+            await self.app(scope, receive, send)
+            return
+        messages: list[dict] = []
+        body = b""
+        while True:
+            message = await receive()
+            messages.append(message)
+            if message["type"] != "http.request":
+                break
+            body += message.get("body", b"")
+            if not message.get("more_body", False):
+                break
+        model = None
+        try:
+            parsed = json.loads(body) if body else None
+            model = parsed.get("model") if isinstance(parsed, dict) else None
+        except ValueError:
+            pass
+        if isinstance(model, str) and model:
+            await self.catalog.ensure_offered(model)
+        pending = iter(messages)
+
+        async def replay() -> dict:
+            return next(pending, None) or await receive()
+
+        await self.app(scope, replay, send)
 
 
 def _json(body: dict[str, Any]) -> Any:
