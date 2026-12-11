@@ -193,7 +193,8 @@ def test_an_invalid_message_closes_the_connection_and_requeues_jobs(env):
             ws.receive_text()
         assert closed.value.code == 1008
     env.client.portal.call(asyncio.sleep, 0.05)
-    assert env.store.jobs["j1"] == {"worker_id": None, "state": "queued"}
+    job = env.store.jobs["j1"]
+    assert (job["worker_id"], job["state"], job["attempt"], job["error_code"]) == (None, "queued", 1, "worker_lost")
 
 
 def test_a_worker_without_heartbeat_for_three_intervals_is_unavailable(env):

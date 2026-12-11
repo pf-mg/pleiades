@@ -87,6 +87,16 @@ def test_store_tracks_state_models_and_requeues_jobs(database_url):
         states = dict(conn.execute(text('SELECT id, state FROM "pleiades"."jobs"')).all())
         assert states == {"j1": "queued", "j2": "queued", "j3": "done", "j4": "queued"}
         assert conn.execute(text('SELECT count(*) FROM "pleiades"."jobs" WHERE state = \'queued\' AND worker_id IS NOT NULL')).scalar() == 0
+        # A lost worker counts as a failure: attempt 1, ``worker_lost`` and a 10 s delay.
+        retried = conn.execute(
+            text('SELECT id, attempt, error_code, not_before > now() AS delayed FROM "pleiades"."jobs" ORDER BY id')
+        ).all()
+        assert [(r.id, r.attempt, r.error_code, r.delayed) for r in retried] == [
+            ("j1", 1, "worker_lost", True),
+            ("j2", 1, "worker_lost", True),
+            ("j3", 0, None, False),
+            ("j4", 1, "worker_lost", True),
+        ]
         loaded = dict(conn.execute(text('SELECT model, loaded FROM "pleiades"."worker_models" WHERE worker_id = :id'), {"id": worker.id}).all())
         assert loaded == {"model-a": False, "model-b": True}
         hw = conn.execute(text('SELECT hardware FROM "pleiades"."workers" WHERE id = :id'), {"id": worker.id}).scalar()

@@ -9,7 +9,8 @@ pauses it).
 A worker is unavailable after three heartbeat intervals without a heartbeat, or when its
 connection ends. At that moment its jobs with a lease (``leased`` or ``running``) go back to
 ``queued``. A reconnecting worker starts with no jobs, so keeping the leases would only delay
-the retry. The retry schedule (10, 30 and 90 s) belongs to the queue task and is not applied here.
+the retry. Each of those jobs counts a failure (``worker_lost``) and follows the retry schedule of
+``server.scheduler.retry`` (10, 30 and 90 s, then ``max_retries_exceeded``).
 
 This module only receives and sends messages. ``chunk``, ``done``, ``error`` and ``preempted``
 are handed to the listeners registered with ``add_job_listener`` (the provider and the queue).
@@ -32,6 +33,7 @@ from typing import Any, Awaitable, Callable, Mapping, Optional, Protocol
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from server.audit import AuditEvent, AuditSink, log_sink
+from server.scheduler import retry
 from server.workers import protocol as proto
 from server.workers.protocol import Heartbeat, Hello, JobEvent, ProtocolError
 from server.workers.registry import WORKER_ROUTE_PREFIX, WorkerIdentity, WorkerRegistry, bearer_token
@@ -108,10 +110,15 @@ class MemoryWorkerStateStore:
         self.revoked: set[str] = set()
 
     def _requeue(self, worker_id: str) -> int:
+        now = datetime.now(timezone.utc)
         count = 0
         for job in self.jobs.values():
             if job["worker_id"] == worker_id and job["state"] in ("leased", "running"):
-                job["state"], job["worker_id"] = "queued", None
+                decision = retry.decide(job.get("attempt", 0), retry.WORKER_LOST, now)
+                job["state"], job["attempt"] = decision.state, decision.attempt
+                job["error_code"] = retry.WORKER_LOST
+                if decision.state == retry.STATE_QUEUED:
+                    job["worker_id"], job["not_before"] = None, decision.not_before
                 count += 1
         return count
 
@@ -167,12 +174,15 @@ class MemoryWorkerStateStore:
 class PostgresWorkerStateStore:
     """``WorkerStateStore`` on PostgreSQL through SQLAlchemy, run in a worker thread."""
 
-    def __init__(self, database_url: str) -> None:
+    def __init__(
+        self, database_url: str, *, clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc)
+    ) -> None:
         from sqlalchemy import create_engine  # noqa: PLC0415
 
         from server.database import sqlalchemy_url  # noqa: PLC0415
 
         self._engine = create_engine(sqlalchemy_url(database_url), pool_pre_ping=True, pool_size=2, max_overflow=0)
+        self._clock = clock
 
     async def connect(self, worker_id: str, hello: Hello, now: datetime) -> bool:
         return await asyncio.to_thread(self._connect, worker_id, hello, now)
@@ -270,16 +280,13 @@ class PostgresWorkerStateStore:
             )
             return self._requeue(conn, [worker_id])
 
-    @staticmethod
-    def _requeue(conn: Any, worker_ids: list[str]) -> int:
+    def _requeue(self, conn: Any, worker_ids: list[str]) -> int:
+        """Apply the retry rule to the active jobs of these workers (the failure is ``worker_lost``)."""
         from sqlalchemy import text  # noqa: PLC0415
 
         result = conn.execute(
-            text(
-                'UPDATE "pleiades"."jobs" SET state = \'queued\', worker_id = NULL, lease_expires_at = NULL '
-                "WHERE worker_id = ANY(:ids) AND state IN ('leased', 'running')"
-            ),
-            {"ids": worker_ids},
+            text(retry.requeue_sql("worker_id = ANY(:ids) AND state IN ('leased', 'running')")),
+            {"ids": worker_ids, "now": self._clock(), "code": retry.WORKER_LOST},
         )
         return result.rowcount
 
