@@ -19,8 +19,8 @@
       -Protocol TCP -LocalPort 7842 -RemoteAddress <server address> -Action Allow
 
 .EXAMPLE
-  .\scripts\pleiades-worker-start.ps1 -ServerUrl http://192.0.2.10:8000 `
-    -AdvertiseAddress 192.0.2.10 -Models gemma3:12b,qwen2.5-coder:7b
+  .\scripts\pleiades-worker-start.ps1 -ServerUrl http://<server-address>:8000 `
+    -AdvertiseAddress <this-machine-address> -Models gemma3:12b,qwen2.5-coder:7b
 #>
 param(
     [Parameter(Mandatory)] [string] $ServerUrl,
