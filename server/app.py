@@ -26,6 +26,13 @@ from server.auth.sso import build_router as build_sso_router
 from server.config import ADMIN, CLIENT, WORKER, GatewayConfig
 from server.contract import ContractRoutesMiddleware
 from server.errors import CHAT_PATHS, install_error_handlers
+from server.governance.catalog import CatalogService, PostgresCatalogStore
+from server.governance.model_catalog import (
+    ModelCatalog,
+    ModelsRouteMiddleware,
+    PostgresWorkerDirectory,
+    gateway_router_updater,
+)
 from server.privacy.log_filter import install_log_redaction
 
 logger = logging.getLogger(__name__)
@@ -137,10 +144,15 @@ def install_pleiades(
     admin_list: Optional[AdminIpList] = None,
     worker_ranges: Sequence[IpNetwork] = (),
     sso: Optional[SsoService] = None,
+    models: Optional[ModelCatalog] = None,
+    authenticate: Optional[Any] = None,
 ) -> Any:
     """Attach the Pleiades middlewares to the gateway app. Call before the app starts."""
     # Added first, so it runs inside the port routing: /v1/app-version is 404 off the client port.
     app.add_middleware(ContractRoutesMiddleware)
+    if models is not None and authenticate is not None:
+        # The per-user model list (Auto first, own GPU, multiplier) replaces the gateway list.
+        app.add_middleware(ModelsRouteMiddleware, catalog=models, authenticate=authenticate)
     # Panel sign-in is by SSO only: the gateway password routes answer 404.
     app.add_middleware(PasswordLoginBlockMiddleware, sso_enabled=sso is not None)
     if admin_list is not None or worker_ranges:
@@ -195,8 +207,9 @@ def build_servers(app: Any, config: GatewayConfig) -> dict[str, Any]:
     return servers
 
 
-async def serve(app: Any, config: GatewayConfig) -> None:
+async def serve(app: Any, config: GatewayConfig, background: Sequence[Callable[[], Any]] = ()) -> None:
     servers = build_servers(app, config)
+    tasks = [asyncio.ensure_future(factory()) for factory in background]
 
     def stop(*_: Any) -> None:
         for server in servers.values():
@@ -208,7 +221,11 @@ async def serve(app: Any, config: GatewayConfig) -> None:
         with contextlib.suppress(ValueError, OSError):
             signal.signal(sig, stop)
     logger.info("listeners: %s", {name: port for name, (_, port) in config.listeners.items()})
-    await asyncio.gather(*(server.serve() for server in servers.values()))
+    try:
+        await asyncio.gather(*(server.serve() for server in servers.values()))
+    finally:
+        for task in tasks:
+            task.cancel()
 
 
 def main() -> None:
@@ -218,15 +235,29 @@ def main() -> None:
     sso_config = SsoConfig.from_env()
     if sso_config is None:
         logger.warning("PLEIADES_SSO_ISSUER is not set: the panel has no sign-in")
+    models: Optional[ModelCatalog] = None
+    authenticate = None
+    database_url = os.environ.get("DATABASE_URL")
+    if database_url:
+        from server.auth.custom_auth import build_authenticator  # noqa: PLC0415
+
+        models = ModelCatalog(
+            CatalogService(PostgresCatalogStore(database_url)),
+            PostgresWorkerDirectory(database_url, int(os.environ.get("PLEIADES_HEARTBEAT_SECONDS") or 15)),
+            router_updater=gateway_router_updater(),
+        )
+        authenticate = build_authenticator(config=config).authenticate
     app = install_pleiades(
         load_gateway_app(),
         config,
         admin_list=AdminIpList.from_env(),
         worker_ranges=parse_addresses(os.environ.get("PLEIADES_WORKER_ALLOWED_RANGES")),
         sso=SsoService(sso_config, litellm_session_issuer) if sso_config else None,
+        models=models,
+        authenticate=authenticate,
     )
     install_log_redaction()  # again: the gateway may have added handlers while loading
-    asyncio.run(serve(app, config))
+    asyncio.run(serve(app, config, [models.run] if models is not None else []))
 
 
 if __name__ == "__main__":

@@ -12,3 +12,7 @@ general_settings:
 
 litellm_settings:
   telemetry: false
+  # Models offered by workers are routed as pleiades/<model> (ModelCatalog.sync).
+  custom_provider_map:
+    - provider: pleiades
+      custom_handler: server.provider.provider.pleiades_provider
