@@ -1,0 +1,23 @@
+[project]
+name = "pleiades-worker"
+version = "1.0.0"
+description = "Pleiades Worker (runs next to the local model runtime)"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi",
+    "uvicorn[standard]",
+    "httpx",
+    "pydantic",
+    "pydantic-settings",
+    "structlog",
+    "psutil",
+    "nicegui",
+]
+
+[dependency-groups]
+dev = ["pytest", "pytest-asyncio"]
+
+[tool.uv]
+# The code is imported as the top-level `cli` and `runtimes` packages with
+# `worker/` on the import path. It is not installed as a distribution.
+package = false
