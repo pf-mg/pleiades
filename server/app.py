@@ -34,6 +34,14 @@ from server.governance.model_catalog import (
     gateway_router_updater,
 )
 from server.privacy.log_filter import install_log_redaction
+from server.workers.hub import (
+    PostgresWorkerStateStore,
+    WorkerHub,
+    catalog_announcer,
+    catalog_policy_provider,
+    heartbeat_seconds,
+)
+from server.workers.hub import build_router as build_hub_router
 from server.workers.registry import WorkerRegistry
 from server.workers.registry import build_router as build_workers_router
 
@@ -149,6 +157,7 @@ def install_pleiades(
     models: Optional[ModelCatalog] = None,
     authenticate: Optional[Any] = None,
     workers: Optional[WorkerRegistry] = None,
+    hub: Optional[WorkerHub] = None,
 ) -> Any:
     """Attach the Pleiades middlewares to the gateway app. Call before the app starts."""
     # Added first, so it runs inside the port routing: /v1/app-version is 404 off the client port.
@@ -174,6 +183,8 @@ def install_pleiades(
         app.include_router(build_sso_router(sso))
     if workers is not None:
         app.include_router(build_workers_router(workers))
+    if hub is not None:
+        app.include_router(build_hub_router(hub))
     return app
 
 
@@ -242,16 +253,29 @@ def main() -> None:
         logger.warning("PLEIADES_SSO_ISSUER is not set: the panel has no sign-in")
     models: Optional[ModelCatalog] = None
     authenticate = None
+    hub: Optional[WorkerHub] = None
+    workers = WorkerRegistry.from_env()
     database_url = os.environ.get("DATABASE_URL")
     if database_url:
         from server.auth.custom_auth import build_authenticator  # noqa: PLC0415
 
+        catalog_service = CatalogService(PostgresCatalogStore(database_url))
         models = ModelCatalog(
-            CatalogService(PostgresCatalogStore(database_url)),
+            catalog_service,
             PostgresWorkerDirectory(database_url, int(os.environ.get("PLEIADES_HEARTBEAT_SECONDS") or 15)),
             router_updater=gateway_router_updater(),
         )
         authenticate = build_authenticator(config=config).authenticate
+        interval = heartbeat_seconds()
+        hub = WorkerHub(
+            workers,
+            PostgresWorkerStateStore(database_url),
+            heartbeat_interval=interval,
+            policy_provider=catalog_policy_provider(catalog_service),
+            on_announce=catalog_announcer(catalog_service),
+            on_change=models.sync,
+        )
+        catalog_service.add_listener(lambda _model: hub.broadcast_policy())
     app = install_pleiades(
         load_gateway_app(),
         config,
@@ -260,10 +284,11 @@ def main() -> None:
         sso=SsoService(sso_config, litellm_session_issuer) if sso_config else None,
         models=models,
         authenticate=authenticate,
-        workers=WorkerRegistry.from_env(),
+        workers=workers,
+        hub=hub,
     )
     install_log_redaction()  # again: the gateway may have added handlers while loading
-    asyncio.run(serve(app, config, [models.run] if models is not None else []))
+    asyncio.run(serve(app, config, ([models.run] if models is not None else []) + ([hub.run] if hub is not None else [])))
 
 
 if __name__ == "__main__":

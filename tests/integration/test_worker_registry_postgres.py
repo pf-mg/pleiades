@@ -7,9 +7,6 @@ database is not reachable. The database is created and dropped by the test.
 from __future__ import annotations
 
 import asyncio
-import uuid
-from pathlib import Path
-from urllib.parse import quote
 
 import pytest
 
@@ -19,41 +16,6 @@ from sqlalchemy.exc import DBAPIError  # noqa: E402
 
 from server.database import sqlalchemy_url, upgrade  # noqa: E402
 from server.workers.registry import InvalidRegistrationCode, PostgresWorkerStore, WorkerRegistry  # noqa: E402
-
-ENV_FILE = Path(__file__).resolve().parents[2] / "deploy" / ".env"
-
-
-def _admin_url() -> str:
-    if not ENV_FILE.exists():
-        pytest.skip("deploy/.env not found")
-    values = {}
-    for line in ENV_FILE.read_text(encoding="utf-8").splitlines():
-        if "=" in line and not line.lstrip().startswith("#"):
-            key, _, value = line.partition("=")
-            values[key.strip()] = value.strip().strip('"').strip("'")
-    if not values.get("PLEIADES_POSTGRES_PASSWORD"):
-        pytest.skip("no database password in deploy/.env")
-    port = values.get("PLEIADES_POSTGRES_PORT", "4002")
-    return f"postgresql://pleiades:{quote(values['PLEIADES_POSTGRES_PASSWORD'])}@127.0.0.1:{port}"
-
-
-@pytest.fixture()
-def database_url():
-    base = _admin_url()
-    name = f"pleiades_test_{uuid.uuid4().hex[:8]}"
-    admin = create_engine(sqlalchemy_url(f"{base}/postgres"), isolation_level="AUTOCOMMIT")
-    try:
-        with admin.connect() as conn:
-            conn.execute(text(f'CREATE DATABASE "{name}"'))
-    except DBAPIError:
-        pytest.skip("local PostgreSQL is not available")
-    try:
-        yield f"{base}/{name}"
-    finally:
-        with admin.connect() as conn:
-            conn.execute(text(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
-        admin.dispose()
-
 
 def test_migration_adds_the_foreign_keys_and_single_use_codes(database_url):
     upgrade(database_url)

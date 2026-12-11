@@ -1,0 +1,298 @@
+"""Messages of the worker WebSocket (``/pleiades/worker/ws``, port 4001).
+
+Every message is one JSON object with a ``type``. This module only validates and normalizes
+what a worker sends. It does not touch the network or the database.
+
+worker -> server: ``hello``, ``heartbeat``, ``ready``, ``chunk``, ``done``, ``error``, ``preempted``.
+server -> worker: ``assign``, ``cancel``, ``preempt``, ``policy``.
+
+A malformed message raises ``ProtocolError``. An unknown ``type`` is not an error here: the
+caller ignores it, so a newer worker can send messages an older server does not know.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+from dataclasses import dataclass, field
+from typing import Any, Mapping, Optional
+
+SUPPORTED_RUNTIMES = ("ollama", "vllm")
+MODES = ("strict", "warn_only")
+MAX_MESSAGE_BYTES = 4 * 1024 * 1024
+MAX_MODELS = 500
+MAX_GPUS = 64
+MAX_NAME = 200
+MAX_TEXT = 200
+MAX_CONCURRENCY = 256
+MAX_CAPACITY = 256
+
+# worker -> server
+HELLO = "hello"
+HEARTBEAT = "heartbeat"
+READY = "ready"
+CHUNK = "chunk"
+DONE = "done"
+ERROR = "error"
+PREEMPTED = "preempted"
+JOB_EVENT_TYPES = frozenset({CHUNK, DONE, ERROR, PREEMPTED})
+
+# server -> worker
+ASSIGN = "assign"
+CANCEL = "cancel"
+PREEMPT = "preempt"
+POLICY = "policy"
+
+
+class ProtocolError(ValueError):
+    """The message does not follow the protocol."""
+
+
+@dataclass(frozen=True)
+class AnnouncedModel:
+    name: str
+    runtime: str
+    loaded: bool = False
+    max_concurrency: int = 1
+    family: Optional[str] = None
+    size_b: Optional[float] = None
+    quantization: Optional[str] = None
+    context_window: Optional[int] = None
+    capabilities: Mapping[str, bool] = field(default_factory=dict)
+    vram_gb: Optional[float] = None
+
+
+@dataclass(frozen=True)
+class Hello:
+    worker_id: Optional[str]
+    version: str
+    runtimes: tuple[str, ...]
+    models: tuple[AnnouncedModel, ...]
+    security: dict[str, Any]
+    mode: str
+    hardware: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class Heartbeat:
+    load: Optional[float]
+    hardware: Optional[dict[str, Any]]
+    loaded_models: Optional[frozenset[str]]
+    security: Optional[dict[str, Any]]
+    security_warning: Optional[str]
+
+
+@dataclass(frozen=True)
+class JobEvent:
+    """A message about one job. ``data`` holds the fields of the message without ``type`` and ``job_id``."""
+
+    type: str
+    worker_id: str
+    job_id: str
+    data: dict[str, Any]
+
+
+def parse_message(raw: str | bytes) -> dict[str, Any]:
+    """Decode one frame. Raises ``ProtocolError`` unless it is a JSON object with a string ``type``."""
+    size = len(raw)
+    if size > MAX_MESSAGE_BYTES:
+        raise ProtocolError("message too large")
+    try:
+        message = json.loads(raw)
+    except (ValueError, UnicodeDecodeError):
+        raise ProtocolError("message is not valid JSON") from None
+    if not isinstance(message, dict) or not isinstance(message.get("type"), str):
+        raise ProtocolError("message must be an object with a string type")
+    return message
+
+
+def _text(value: Any, what: str, *, limit: int = MAX_TEXT, required: bool = False) -> Optional[str]:
+    if value is None:
+        if required:
+            raise ProtocolError(f"{what} is required")
+        return None
+    if not isinstance(value, str):
+        raise ProtocolError(f"{what} must be a string")
+    clean = " ".join(value.split())
+    if required and not clean:
+        raise ProtocolError(f"{what} is required")
+    return clean[:limit] or None
+
+
+def _number(value: Any, what: str, *, minimum: float = 0.0, maximum: float = 1e9) -> Optional[float]:
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        raise ProtocolError(f"{what} must be a number")
+    if not minimum <= value <= maximum:
+        raise ProtocolError(f"{what} is out of range")
+    return float(value)
+
+
+def _integer(value: Any, what: str, *, minimum: int, maximum: int, default: Optional[int] = None) -> int:
+    if value is None:
+        if default is None:
+            raise ProtocolError(f"{what} is required")
+        return default
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ProtocolError(f"{what} must be an integer")
+    if not minimum <= value <= maximum:
+        raise ProtocolError(f"{what} is out of range")
+    return value
+
+
+def clean_hardware(raw: Any) -> dict[str, Any]:
+    """``{"gpus": [{"name", "vram_total_gb", "vram_free_gb"}], "cpu_threads"?, "ram_total_gb"?}``."""
+    if raw is None:
+        return {"gpus": []}
+    if not isinstance(raw, Mapping):
+        raise ProtocolError("hardware must be an object")
+    gpus_raw = raw.get("gpus") or []
+    if not isinstance(gpus_raw, list) or len(gpus_raw) > MAX_GPUS:
+        raise ProtocolError("hardware.gpus must be a list of at most %d items" % MAX_GPUS)
+    gpus = []
+    for item in gpus_raw:
+        if not isinstance(item, Mapping):
+            raise ProtocolError("each GPU must be an object")
+        total = _number(item.get("vram_total_gb"), "vram_total_gb") or 0.0
+        free = _number(item.get("vram_free_gb"), "vram_free_gb")
+        free = total if free is None else min(free, total)
+        gpus.append({"name": _text(item.get("name"), "GPU name") or "", "vram_total_gb": total, "vram_free_gb": free})
+    result: dict[str, Any] = {"gpus": gpus}
+    for key in ("cpu_threads", "ram_total_gb"):
+        value = _number(raw.get(key), key)
+        if value is not None:
+            result[key] = value
+    return result
+
+
+def clean_security(raw: Any) -> dict[str, Any]:
+    """``{"runtimes": {"<runtime>": {"ok": bool, "issues": [str]}}}``. Anything else is dropped."""
+    if raw is None:
+        return {"runtimes": {}}
+    if not isinstance(raw, Mapping):
+        raise ProtocolError("security must be an object")
+    runtimes: dict[str, Any] = {}
+    reports = raw.get("runtimes") or {}
+    if not isinstance(reports, Mapping):
+        raise ProtocolError("security.runtimes must be an object")
+    for runtime, report in reports.items():
+        if runtime not in SUPPORTED_RUNTIMES:
+            continue
+        if not isinstance(report, Mapping) or not isinstance(report.get("ok"), bool):
+            raise ProtocolError("each security report needs a boolean ok")
+        issues = report.get("issues") or []
+        if not isinstance(issues, list):
+            raise ProtocolError("security issues must be a list")
+        runtimes[runtime] = {
+            "ok": report["ok"],
+            "issues": [s for s in (_text(i, "issue") for i in issues[:20] if isinstance(i, str)) if s],
+        }
+    return {"runtimes": runtimes}
+
+
+def _model(raw: Any) -> AnnouncedModel:
+    if not isinstance(raw, Mapping):
+        raise ProtocolError("each model must be an object")
+    runtime = raw.get("runtime")
+    if runtime not in SUPPORTED_RUNTIMES:
+        raise ProtocolError("runtime must be one of: " + ", ".join(SUPPORTED_RUNTIMES))
+    loaded = raw.get("loaded", False)
+    if not isinstance(loaded, bool):
+        raise ProtocolError("loaded must be a boolean")
+    caps = raw.get("capabilities") or {}
+    if not isinstance(caps, Mapping):
+        raise ProtocolError("capabilities must be an object")
+    context = raw.get("context_window")
+    return AnnouncedModel(
+        name=_text(raw.get("name"), "model name", limit=MAX_NAME, required=True) or "",
+        runtime=runtime,
+        loaded=loaded,
+        max_concurrency=_integer(raw.get("max_concurrency"), "max_concurrency", minimum=1, maximum=MAX_CONCURRENCY, default=1),
+        family=_text(raw.get("family"), "family"),
+        size_b=_number(raw.get("size_b"), "size_b"),
+        quantization=_text(raw.get("quantization"), "quantization"),
+        context_window=None if context is None else _integer(context, "context_window", minimum=1, maximum=10**8),
+        capabilities={str(k): bool(v) for k, v in list(caps.items())[:20] if isinstance(v, bool)},
+        vram_gb=_number(raw.get("vram_gb"), "vram_gb"),
+    )
+
+
+def parse_hello(message: Mapping[str, Any]) -> Hello:
+    models_raw = message.get("models") or []
+    if not isinstance(models_raw, list) or len(models_raw) > MAX_MODELS:
+        raise ProtocolError("models must be a list of at most %d items" % MAX_MODELS)
+    models: dict[tuple[str, str], AnnouncedModel] = {}
+    for raw in models_raw:
+        model = _model(raw)
+        models[(model.name, model.runtime)] = model
+    mode = message.get("mode", "strict")
+    if mode not in MODES:
+        raise ProtocolError("mode must be strict or warn_only")
+    runtimes_raw = message.get("runtimes") or []
+    if not isinstance(runtimes_raw, list):
+        raise ProtocolError("runtimes must be a list")
+    return Hello(
+        worker_id=_text(message.get("worker_id"), "worker_id"),
+        version=_text(message.get("version"), "version", limit=50) or "",
+        runtimes=tuple(r for r in dict.fromkeys(runtimes_raw) if r in SUPPORTED_RUNTIMES),
+        models=tuple(models.values()),
+        security=clean_security(message.get("security")),
+        mode=mode,
+        hardware=clean_hardware(message.get("hardware")),
+    )
+
+
+def parse_heartbeat(message: Mapping[str, Any]) -> Heartbeat:
+    loaded = message.get("loaded_models")
+    if loaded is not None and (not isinstance(loaded, list) or not all(isinstance(m, str) for m in loaded)):
+        raise ProtocolError("loaded_models must be a list of names")
+    warning = message.get("security_warning")
+    return Heartbeat(
+        load=_number(message.get("load"), "load", maximum=1e6),
+        hardware=clean_hardware(message["hardware"]) if message.get("hardware") is not None else None,
+        loaded_models=None if loaded is None else frozenset(loaded),
+        security=clean_security(message["security"]) if message.get("security") is not None else None,
+        security_warning=_text(warning, "security_warning", limit=500) if isinstance(warning, str) else None,
+    )
+
+
+def parse_ready(message: Mapping[str, Any]) -> int:
+    """Number of jobs the worker accepts now. ``0`` means paused."""
+    return _integer(message.get("capacity"), "capacity", minimum=0, maximum=MAX_CAPACITY)
+
+
+def parse_job_event(message: Mapping[str, Any], worker_id: str) -> JobEvent:
+    kind = message["type"]
+    job_id = _text(message.get("job_id"), "job_id", limit=100, required=True) or ""
+    data: dict[str, Any]
+    if kind == CHUNK:
+        delta, reasoning = message.get("delta", ""), message.get("reasoning_delta", "")
+        if not isinstance(delta, str) or not isinstance(reasoning, str):
+            raise ProtocolError("delta and reasoning_delta must be strings")
+        data = {"seq": _integer(message.get("seq"), "seq", minimum=0, maximum=2**31 - 1), "delta": delta, "reasoning_delta": reasoning}
+    elif kind == DONE:
+        usage = message.get("usage") or {}
+        if not isinstance(usage, Mapping):
+            raise ProtocolError("usage must be an object")
+        data = {
+            "finish_reason": _text(message.get("finish_reason"), "finish_reason", limit=50) or "stop",
+            "usage": {
+                key: _integer(usage.get(key), key, minimum=0, maximum=2**31 - 1, default=0)
+                for key in ("prompt_tokens", "completion_tokens")
+            },
+        }
+    elif kind == ERROR:
+        retryable = message.get("retryable", False)
+        if not isinstance(retryable, bool):
+            raise ProtocolError("retryable must be a boolean")
+        data = {
+            "code": _text(message.get("code"), "code", limit=100, required=True),
+            "message": _text(message.get("message"), "message", limit=500),
+            "retryable": retryable,
+        }
+    elif kind == PREEMPTED:
+        data = {"seq": _integer(message.get("seq"), "seq", minimum=-1, maximum=2**31 - 1)}
+    else:  # pragma: no cover - the caller checks JOB_EVENT_TYPES
+        raise ProtocolError("not a job message")
+    return JobEvent(kind, worker_id, job_id, data)

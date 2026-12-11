@@ -1,0 +1,608 @@
+"""The worker WebSocket: ``/pleiades/worker/ws`` on the worker port (Requirements 7.1, 7.6, 7.7 and 11.1).
+
+The worker opens the connection (outbound only) with ``Authorization: Bearer <Worker_Token>``.
+The first message must be ``hello``. After it the server marks the worker online, stores its
+hardware, security report and models, and sends ``policy``. The worker then sends ``heartbeat``
+every ``PLEIADES_HEARTBEAT_SECONDS`` and ``ready`` with the number of jobs it accepts (``0``
+pauses it).
+
+A worker is unavailable after three heartbeat intervals without a heartbeat, or when its
+connection ends. At that moment its jobs with a lease (``leased`` or ``running``) go back to
+``queued``. A reconnecting worker starts with no jobs, so keeping the leases would only delay
+the retry. The retry schedule (10, 30 and 90 s) belongs to the queue task and is not applied here.
+
+This module only receives and sends messages. ``chunk``, ``done``, ``error`` and ``preempted``
+are handed to the listeners registered with ``add_job_listener`` (the provider and the queue).
+Listeners must check that the job belongs to ``event.worker_id``. Jobs are assigned with
+``send`` (``assign``, ``cancel``, ``preempt``).
+
+The module does not import the gateway, so it can be tested alone.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import os
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+from typing import Any, Awaitable, Callable, Mapping, Optional, Protocol
+
+from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+
+from server.audit import AuditEvent, AuditSink, log_sink
+from server.workers import protocol as proto
+from server.workers.protocol import Heartbeat, Hello, JobEvent, ProtocolError
+from server.workers.registry import WORKER_ROUTE_PREFIX, WorkerIdentity, WorkerRegistry, bearer_token
+
+logger = logging.getLogger(__name__)
+
+WS_PATH = f"{WORKER_ROUTE_PREFIX}/ws"
+DEFAULT_HEARTBEAT_SECONDS = 15
+MISSED_INTERVALS = 3
+HELLO_TIMEOUT_SECONDS = 10.0
+
+CLOSE_POLICY = 1008
+CLOSE_REPLACED = 4000
+CLOSE_STALE = 4001
+
+ONLINE = "online"
+PAUSED = "paused"
+OFFLINE = "offline"
+
+JobListener = Callable[[JobEvent], Awaitable[None]]
+PolicyProvider = Callable[[WorkerIdentity], Awaitable[dict[str, Any]]]
+ChangeCallback = Callable[[], Awaitable[Any]]
+
+
+def heartbeat_seconds(env: Optional[Mapping[str, str]] = None) -> int:
+    env = os.environ if env is None else env
+    try:
+        return max(1, int(env.get("PLEIADES_HEARTBEAT_SECONDS") or DEFAULT_HEARTBEAT_SECONDS))
+    except ValueError:
+        return DEFAULT_HEARTBEAT_SECONDS
+
+
+# --- storage -----------------------------------------------------------------------------
+
+
+class WorkerStateStore(Protocol):
+    """Worker liveness, hardware and models in ``pleiades.workers`` and ``pleiades.worker_models``."""
+
+    async def connect(self, worker_id: str, hello: Hello, now: datetime) -> bool:
+        """Mark the worker online and store what ``hello`` announced. ``False`` for a revoked or unknown worker."""
+        ...
+
+    async def heartbeat(self, worker_id: str, beat: Heartbeat, now: datetime) -> bool:
+        """Store a heartbeat. ``False`` when the worker is not online or paused."""
+        ...
+
+    async def set_paused(self, worker_id: str, paused: bool) -> None: ...
+
+    async def disconnect(self, worker_id: str) -> int:
+        """Mark the worker offline and requeue its jobs. Returns how many jobs went back to the queue."""
+        ...
+
+    async def expire_stale(self, now: datetime, older_than_seconds: float) -> list[str]:
+        """Mark offline the online or paused workers whose last heartbeat is older, and requeue their jobs."""
+        ...
+
+
+@dataclass
+class _Row:
+    state: str = OFFLINE
+    last_heartbeat_at: Optional[datetime] = None
+    hardware: dict[str, Any] = field(default_factory=dict)
+    security: dict[str, Any] = field(default_factory=dict)
+    mode: str = "strict"
+    models: dict[tuple[str, str], dict[str, Any]] = field(default_factory=dict)
+
+
+class MemoryWorkerStateStore:
+    """In-process store, for tests. ``jobs`` maps a job id to ``{"worker_id", "state"}``."""
+
+    def __init__(self, worker_ids: Optional[list[str]] = None) -> None:
+        self.rows: dict[str, _Row] = {w: _Row() for w in worker_ids or []}
+        self.jobs: dict[str, dict[str, Any]] = {}
+        self.revoked: set[str] = set()
+
+    def _requeue(self, worker_id: str) -> int:
+        count = 0
+        for job in self.jobs.values():
+            if job["worker_id"] == worker_id and job["state"] in ("leased", "running"):
+                job["state"], job["worker_id"] = "queued", None
+                count += 1
+        return count
+
+    async def connect(self, worker_id: str, hello: Hello, now: datetime) -> bool:
+        if worker_id in self.revoked:
+            return False
+        row = self.rows.setdefault(worker_id, _Row())
+        row.state, row.last_heartbeat_at = ONLINE, now
+        row.hardware, row.security, row.mode = hello.hardware, hello.security, hello.mode
+        row.models = {
+            (m.name, m.runtime): {"loaded": m.loaded, "max_concurrency": m.max_concurrency} for m in hello.models
+        }
+        return True
+
+    async def heartbeat(self, worker_id: str, beat: Heartbeat, now: datetime) -> bool:
+        row = self.rows.get(worker_id)
+        if row is None or row.state not in (ONLINE, PAUSED):
+            return False
+        row.last_heartbeat_at = now
+        if beat.hardware is not None:
+            row.hardware = beat.hardware
+        if beat.security is not None:
+            row.security = beat.security
+        if beat.loaded_models is not None:
+            for (name, _), info in row.models.items():
+                info["loaded"] = name in beat.loaded_models
+        return True
+
+    async def set_paused(self, worker_id: str, paused: bool) -> None:
+        row = self.rows.get(worker_id)
+        if row is not None and row.state in (ONLINE, PAUSED):
+            row.state = PAUSED if paused else ONLINE
+
+    async def disconnect(self, worker_id: str) -> int:
+        row = self.rows.get(worker_id)
+        if row is not None and row.state != "revoked":
+            row.state = OFFLINE
+        return self._requeue(worker_id)
+
+    async def expire_stale(self, now: datetime, older_than_seconds: float) -> list[str]:
+        limit = now - timedelta(seconds=older_than_seconds)
+        expired = [
+            w
+            for w, row in self.rows.items()
+            if row.state in (ONLINE, PAUSED) and row.last_heartbeat_at is not None and row.last_heartbeat_at < limit
+        ]
+        for worker_id in expired:
+            self.rows[worker_id].state = OFFLINE
+            self._requeue(worker_id)
+        return expired
+
+
+class PostgresWorkerStateStore:
+    """``WorkerStateStore`` on PostgreSQL through SQLAlchemy, run in a worker thread."""
+
+    def __init__(self, database_url: str) -> None:
+        from sqlalchemy import create_engine  # noqa: PLC0415
+
+        from server.database import sqlalchemy_url  # noqa: PLC0415
+
+        self._engine = create_engine(sqlalchemy_url(database_url), pool_pre_ping=True, pool_size=2, max_overflow=0)
+
+    async def connect(self, worker_id: str, hello: Hello, now: datetime) -> bool:
+        return await asyncio.to_thread(self._connect, worker_id, hello, now)
+
+    def _connect(self, worker_id: str, hello: Hello, now: datetime) -> bool:
+        from sqlalchemy import text  # noqa: PLC0415
+
+        with self._engine.begin() as conn:
+            row = conn.execute(
+                text(
+                    'UPDATE "pleiades"."workers" SET state = \'online\', last_heartbeat_at = :now, '
+                    "hardware = CAST(:hw AS jsonb), security = CAST(:sec AS jsonb), mode = :mode "
+                    "WHERE id = :id AND state <> 'revoked' RETURNING id"
+                ),
+                {
+                    "now": now,
+                    "hw": json.dumps(hello.hardware),
+                    "sec": json.dumps(hello.security),
+                    "mode": hello.mode,
+                    "id": worker_id,
+                },
+            ).first()
+            if row is None:
+                return False
+            conn.execute(text('DELETE FROM "pleiades"."worker_models" WHERE worker_id = :id'), {"id": worker_id})
+            if hello.models:
+                conn.execute(
+                    text(
+                        'INSERT INTO "pleiades"."worker_models" (worker_id, model, runtime, loaded, max_concurrency) '
+                        "VALUES (:id, :model, :runtime, :loaded, :mc)"
+                    ),
+                    [
+                        {"id": worker_id, "model": m.name, "runtime": m.runtime, "loaded": m.loaded, "mc": m.max_concurrency}
+                        for m in hello.models
+                    ],
+                )
+        return True
+
+    async def heartbeat(self, worker_id: str, beat: Heartbeat, now: datetime) -> bool:
+        return await asyncio.to_thread(self._heartbeat, worker_id, beat, now)
+
+    def _heartbeat(self, worker_id: str, beat: Heartbeat, now: datetime) -> bool:
+        from sqlalchemy import text  # noqa: PLC0415
+
+        with self._engine.begin() as conn:
+            row = conn.execute(
+                text(
+                    'UPDATE "pleiades"."workers" SET last_heartbeat_at = :now, '
+                    "hardware = COALESCE(CAST(:hw AS jsonb), hardware), "
+                    "security = COALESCE(CAST(:sec AS jsonb), security) "
+                    "WHERE id = :id AND state IN ('online', 'paused') RETURNING id"
+                ),
+                {
+                    "now": now,
+                    "hw": None if beat.hardware is None else json.dumps(beat.hardware),
+                    "sec": None if beat.security is None else json.dumps(beat.security),
+                    "id": worker_id,
+                },
+            ).first()
+            if row is None:
+                return False
+            if beat.loaded_models is not None:
+                conn.execute(
+                    text(
+                        'UPDATE "pleiades"."worker_models" SET loaded = (model = ANY(:names)) WHERE worker_id = :id'
+                    ),
+                    {"names": sorted(beat.loaded_models), "id": worker_id},
+                )
+        return True
+
+    async def set_paused(self, worker_id: str, paused: bool) -> None:
+        await asyncio.to_thread(self._set_paused, worker_id, paused)
+
+    def _set_paused(self, worker_id: str, paused: bool) -> None:
+        from sqlalchemy import text  # noqa: PLC0415
+
+        with self._engine.begin() as conn:
+            conn.execute(
+                text(
+                    'UPDATE "pleiades"."workers" SET state = :state WHERE id = :id AND state IN (\'online\', \'paused\')'
+                ),
+                {"state": PAUSED if paused else ONLINE, "id": worker_id},
+            )
+
+    async def disconnect(self, worker_id: str) -> int:
+        return await asyncio.to_thread(self._disconnect, worker_id)
+
+    def _disconnect(self, worker_id: str) -> int:
+        from sqlalchemy import text  # noqa: PLC0415
+
+        with self._engine.begin() as conn:
+            conn.execute(
+                text('UPDATE "pleiades"."workers" SET state = \'offline\' WHERE id = :id AND state <> \'revoked\''),
+                {"id": worker_id},
+            )
+            return self._requeue(conn, [worker_id])
+
+    @staticmethod
+    def _requeue(conn: Any, worker_ids: list[str]) -> int:
+        from sqlalchemy import text  # noqa: PLC0415
+
+        result = conn.execute(
+            text(
+                'UPDATE "pleiades"."jobs" SET state = \'queued\', worker_id = NULL, lease_expires_at = NULL '
+                "WHERE worker_id = ANY(:ids) AND state IN ('leased', 'running')"
+            ),
+            {"ids": worker_ids},
+        )
+        return result.rowcount
+
+    async def expire_stale(self, now: datetime, older_than_seconds: float) -> list[str]:
+        return await asyncio.to_thread(self._expire_stale, now, older_than_seconds)
+
+    def _expire_stale(self, now: datetime, older_than_seconds: float) -> list[str]:
+        from sqlalchemy import text  # noqa: PLC0415
+
+        with self._engine.begin() as conn:
+            rows = conn.execute(
+                text(
+                    'UPDATE "pleiades"."workers" SET state = \'offline\' '
+                    "WHERE state IN ('online', 'paused') AND last_heartbeat_at < :limit RETURNING id"
+                ),
+                {"limit": now - timedelta(seconds=older_than_seconds)},
+            ).all()
+            ids = [r.id for r in rows]
+            if ids:
+                self._requeue(conn, ids)
+        return ids
+
+
+# --- hub ---------------------------------------------------------------------------------
+
+
+class _Session:
+    """One open connection. Sends are serialized, because a WebSocket accepts one send at a time."""
+
+    def __init__(self, worker: WorkerIdentity, websocket: WebSocket) -> None:
+        self.worker = worker
+        self.websocket = websocket
+        self.capacity = 0
+        self.send_lock = asyncio.Lock()
+
+    async def send(self, message: Mapping[str, Any]) -> None:
+        async with self.send_lock:
+            await self.websocket.send_text(json.dumps(message))
+
+    async def close(self, code: int, reason: str = "") -> None:
+        try:
+            await self.websocket.close(code=code, reason=reason)
+        except Exception:  # noqa: BLE001 - the peer may be gone already
+            pass
+
+
+class WorkerHub:
+    def __init__(
+        self,
+        registry: WorkerRegistry,
+        store: WorkerStateStore,
+        *,
+        heartbeat_interval: float = DEFAULT_HEARTBEAT_SECONDS,
+        policy_provider: Optional[PolicyProvider] = None,
+        on_announce: Optional[Callable[[Hello], Awaitable[None]]] = None,
+        on_change: Optional[ChangeCallback] = None,
+        audit: AuditSink = log_sink,
+        clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
+        hello_timeout: float = HELLO_TIMEOUT_SECONDS,
+    ) -> None:
+        self._registry = registry
+        self._store = store
+        self.heartbeat_interval = float(heartbeat_interval)
+        self._policy_provider = policy_provider
+        self._on_announce = on_announce
+        self._on_change = on_change
+        self._audit = audit
+        self._clock = clock
+        self._hello_timeout = hello_timeout
+        self._sessions: dict[str, _Session] = {}
+        self._listeners: list[JobListener] = []
+
+    # -- state --
+
+    @property
+    def stale_after_seconds(self) -> float:
+        """Three heartbeat intervals (Requirement 7.7)."""
+        return MISSED_INTERVALS * self.heartbeat_interval
+
+    def connected(self) -> list[str]:
+        return sorted(self._sessions)
+
+    def capacity(self, worker_id: str) -> int:
+        """Jobs the worker accepts now, from its last ``ready``. ``0`` when paused or not connected."""
+        session = self._sessions.get(worker_id)
+        return session.capacity if session is not None else 0
+
+    def add_job_listener(self, listener: JobListener) -> None:
+        """Call ``listener(event)`` for every ``chunk``, ``done``, ``error`` and ``preempted`` message."""
+        self._listeners.append(listener)
+
+    async def send(self, worker_id: str, message: Mapping[str, Any]) -> bool:
+        """Send a server message (``assign``, ``cancel``, ``preempt``, ``policy``). ``False`` when the worker is not connected."""
+        session = self._sessions.get(worker_id)
+        if session is None:
+            return False
+        try:
+            await session.send(message)
+        except Exception:  # noqa: BLE001 - a broken connection ends in its own handler
+            logger.warning("send to worker %s failed", worker_id)
+            return False
+        return True
+
+    async def broadcast_policy(self) -> None:
+        """Send the current Politica_Modelos to every connected worker."""
+        for session in list(self._sessions.values()):
+            await self._send_policy(session)
+
+    async def _send_policy(self, session: _Session) -> None:
+        if self._policy_provider is None:
+            return
+        try:
+            body = await self._policy_provider(session.worker)
+        except Exception:  # noqa: BLE001
+            logger.exception("policy could not be built")
+            return
+        try:
+            await session.send({"type": proto.POLICY, **body})
+        except Exception:  # noqa: BLE001
+            logger.warning("policy could not be sent to worker %s", session.worker.id)
+
+    async def _changed(self) -> None:
+        if self._on_change is None:
+            return
+        try:
+            await self._on_change()
+        except Exception:  # noqa: BLE001
+            logger.exception("worker change callback failed")
+
+    # -- liveness --
+
+    async def sweep(self) -> list[str]:
+        """Mark workers without a heartbeat for three intervals as unavailable and requeue their jobs."""
+        expired = await self._store.expire_stale(self._clock(), self.stale_after_seconds)
+        for worker_id in expired:
+            logger.warning("worker %s missed %d heartbeats", worker_id, MISSED_INTERVALS)
+            session = self._sessions.get(worker_id)
+            if session is not None:
+                await session.close(CLOSE_STALE, "heartbeat timeout")
+        if expired:
+            await self._changed()
+        return expired
+
+    async def run(self) -> None:
+        """Sweep every heartbeat interval until cancelled."""
+        while True:
+            try:
+                await self.sweep()
+            except asyncio.CancelledError:
+                raise
+            except Exception:  # noqa: BLE001
+                logger.exception("worker sweep failed")
+            await asyncio.sleep(self.heartbeat_interval)
+
+    # -- connection --
+
+    async def serve(self, websocket: WebSocket) -> None:
+        """Handle one connection until it ends."""
+        worker = await self._registry.authenticate(bearer_token(websocket))
+        if worker is None:
+            # Closing before accept answers the upgrade with 403.
+            await websocket.close(code=CLOSE_POLICY)
+            return
+        await websocket.accept()
+        session = _Session(worker, websocket)
+        registered = False
+        try:
+            try:
+                hello = await self._receive_hello(session)
+            except ProtocolError as exc:
+                await session.close(CLOSE_POLICY, str(exc)[:100])
+                return
+            if hello is None:
+                return
+            previous = self._sessions.get(worker.id)
+            if previous is not None:
+                # A new connection means the worker restarted: it knows nothing about its old jobs.
+                del self._sessions[worker.id]
+                await previous.close(CLOSE_REPLACED, "replaced by a new connection")
+                await self._store.disconnect(worker.id)
+            if not await self._store.connect(worker.id, hello, self._clock()):
+                await session.close(CLOSE_POLICY, "worker revoked")
+                return
+            self._sessions[worker.id] = session
+            registered = True
+            # No jobs until the worker says how many it accepts (`ready`).
+            await self._store.set_paused(worker.id, True)
+            await self._announce(hello)
+            await self._audit(AuditEvent(worker.owner_email or "worker", "worker.connect", worker.id, _origin(websocket), "success"))
+            await self._send_policy(session)
+            await self._changed()
+            await self._loop(session)
+        except WebSocketDisconnect:
+            pass
+        except ProtocolError as exc:
+            logger.warning("worker %s sent an invalid message: %s", worker.id, exc)
+            await session.close(CLOSE_POLICY, str(exc)[:100])
+        except Exception:  # noqa: BLE001
+            logger.exception("worker connection failed")
+            await session.close(1011)
+        finally:
+            if registered and self._sessions.get(worker.id) is session:
+                del self._sessions[worker.id]
+                requeued = await self._store.disconnect(worker.id)
+                logger.info("worker %s disconnected, %d jobs requeued", worker.id, requeued)
+                await self._changed()
+
+    async def _receive_hello(self, session: _Session) -> Optional[Hello]:
+        try:
+            raw = await asyncio.wait_for(session.websocket.receive_text(), self._hello_timeout)
+        except asyncio.TimeoutError:
+            await session.close(CLOSE_POLICY, "hello timeout")
+            return None
+        except WebSocketDisconnect:
+            return None
+        message = proto.parse_message(raw)
+        if message["type"] != proto.HELLO:
+            raise ProtocolError("the first message must be hello")
+        hello = proto.parse_hello(message)
+        if hello.worker_id is not None and hello.worker_id != session.worker.id:
+            raise ProtocolError("worker_id does not match the token")
+        return hello
+
+    async def _announce(self, hello: Hello) -> None:
+        if self._on_announce is None:
+            return
+        try:
+            await self._on_announce(hello)
+        except Exception:  # noqa: BLE001 - a catalog failure must not drop the worker
+            logger.exception("model announcement failed")
+
+    async def _loop(self, session: _Session) -> None:
+        worker_id = session.worker.id
+        while True:
+            message = proto.parse_message(await session.websocket.receive_text())
+            kind = message["type"]
+            if kind == proto.HEARTBEAT:
+                if not await self._store.heartbeat(worker_id, proto.parse_heartbeat(message), self._clock()):
+                    await session.close(CLOSE_STALE, "worker is not online")
+                    return
+            elif kind == proto.READY:
+                session.capacity = proto.parse_ready(message)
+                await self._store.set_paused(worker_id, session.capacity == 0)
+                await self._changed()
+            elif kind in proto.JOB_EVENT_TYPES:
+                await self._dispatch(proto.parse_job_event(message, worker_id))
+            elif kind == proto.HELLO:
+                raise ProtocolError("hello was already received")
+            else:
+                logger.debug("worker %s sent an unknown message type", worker_id)
+
+    async def _dispatch(self, event: JobEvent) -> None:
+        for listener in self._listeners:
+            try:
+                await listener(event)
+            except Exception:  # noqa: BLE001 - one listener must not break the others or the connection
+                logger.exception("job listener failed")
+
+
+def _origin(websocket: WebSocket) -> str:
+    return websocket.client.host if websocket.client else ""
+
+
+# --- wiring ------------------------------------------------------------------------------
+
+
+def catalog_policy_provider(catalog: Any) -> PolicyProvider:
+    """``policy`` body from a ``CatalogService``: the state and limits of every model."""
+
+    async def provide(worker: WorkerIdentity) -> dict[str, Any]:  # noqa: ARG001
+        return {
+            "models": [
+                {
+                    "model": e.model,
+                    "state": e.state.value,
+                    "max_input_tokens": e.max_input_tokens,
+                    "max_output_tokens": e.max_output_tokens,
+                    "timeout_seconds": e.timeout_seconds,
+                }
+                for e in await catalog.list_models()
+            ]
+        }
+
+    return provide
+
+
+def catalog_announcer(catalog: Any) -> Callable[[Hello], Awaitable[None]]:
+    """Register every announced model in the catalog. An unknown model becomes ``pending_approval``."""
+
+    async def announce(hello: Hello) -> None:
+        for model in hello.models:
+            await catalog.announce(
+                model.name,
+                model.runtime,
+                family=model.family,
+                size_b=model.size_b,
+                quantization=model.quantization,
+                context_window=model.context_window,
+                capabilities=model.capabilities,
+                vram_gb=model.vram_gb,
+            )
+
+    return announce
+
+
+def build_router(hub: WorkerHub) -> APIRouter:
+    router = APIRouter(tags=["pleiades"])
+
+    @router.websocket(WS_PATH)
+    async def worker_ws(websocket: WebSocket) -> None:
+        await hub.serve(websocket)
+
+    return router
+
+
+__all__ = [
+    "WS_PATH",
+    "MemoryWorkerStateStore",
+    "PostgresWorkerStateStore",
+    "WorkerHub",
+    "build_router",
+    "catalog_announcer",
+    "catalog_policy_provider",
+    "heartbeat_seconds",
+]
+
