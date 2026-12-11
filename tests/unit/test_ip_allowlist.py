@@ -69,6 +69,16 @@ def test_bootstrap_applies_only_while_the_table_is_empty():
     run(scenario())
 
 
+def test_mapped_form_ranges_in_the_configuration_match_ipv4_origins():
+    async def scenario():
+        ip_list = AdminIpList(MemoryAllowlistStore(), parse_addresses(f"::ffff:{HOST_A}, ::ffff:{v4(198, 51, 100, 0)}/120"))
+        assert await ip_list.allows(HOST_A)
+        assert await ip_list.allows(HOST_B)
+        assert not await ip_list.allows(OUTSIDE)
+
+    run(scenario())
+
+
 def test_changes_apply_to_the_next_request_despite_the_cache():
     async def scenario():
         ip_list = AdminIpList(MemoryAllowlistStore(), (), cache_seconds=3600)

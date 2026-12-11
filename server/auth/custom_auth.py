@@ -52,11 +52,28 @@ def _normalize_ip(value: str) -> Optional[Union[ipaddress.IPv4Address, ipaddress
     return address
 
 
+_MAPPED_PREFIX = ipaddress.IPv6Network("::ffff:0:0/96")
+
+
+def fold_mapped_network(network: IpNetwork) -> IpNetwork:
+    """A range inside the IPv4-mapped block becomes the IPv4 range it stands for.
+
+    Origin addresses are normalized the same way, so a mapped range written in the
+    configuration still matches.
+    """
+    if isinstance(network, ipaddress.IPv6Network) and network.prefixlen >= 96 and network.subnet_of(_MAPPED_PREFIX):
+        mapped = ipaddress.IPv4Address(int(network.network_address) & 0xFFFFFFFF)
+        return ipaddress.IPv4Network((mapped, network.prefixlen - 96))
+    return network
+
+
 def parse_addresses(raw: Optional[str]) -> tuple[IpNetwork, ...]:
     """Comma-separated IPs and CIDR ranges. An invalid entry raises ``ValueError``."""
     if raw is None:
         return ()
-    return tuple(ipaddress.ip_network(item.strip(), strict=False) for item in raw.split(",") if item.strip())
+    return tuple(
+        fold_mapped_network(ipaddress.ip_network(item.strip(), strict=False)) for item in raw.split(",") if item.strip()
+    )
 
 
 def address_allowed(origin: Optional[str], networks: Sequence[IpNetwork]) -> bool:

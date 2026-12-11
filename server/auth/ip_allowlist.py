@@ -28,7 +28,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from server.audit import AuditEvent, AuditSink, log_sink
-from server.auth.custom_auth import IpNetwork, address_allowed, parse_addresses
+from server.auth.custom_auth import IpNetwork, address_allowed, fold_mapped_network, parse_addresses
 from server.config import ADMIN, WORKER
 from server.errors import error_response
 
@@ -38,8 +38,6 @@ ROUTE_PREFIX = "/pleiades/admin/ip-allowlist"
 HEALTH_PATH = "/health"
 MAX_DESCRIPTION = 200
 DEFAULT_CACHE_SECONDS = 60.0
-
-_MAPPED_PREFIX = ipaddress.IPv6Network("::ffff:0:0/96")
 
 
 class DuplicateEntry(Exception):
@@ -70,11 +68,7 @@ def normalize_cidr(raw: str) -> IpNetwork:
     A range inside the IPv4-mapped block is stored as the IPv4 range it stands for, because
     the matcher normalizes mapped origin addresses to IPv4. Raises ``ValueError``.
     """
-    network = ipaddress.ip_network(raw.strip(), strict=False)
-    if isinstance(network, ipaddress.IPv6Network) and network.prefixlen >= 96 and network.subnet_of(_MAPPED_PREFIX):
-        mapped = ipaddress.IPv4Address(int(network.network_address) & 0xFFFFFFFF)
-        return ipaddress.IPv4Network((mapped, network.prefixlen - 96))
-    return network
+    return fold_mapped_network(ipaddress.ip_network(raw.strip(), strict=False))
 
 
 # --- storage -----------------------------------------------------------------------------
