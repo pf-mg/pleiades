@@ -1,0 +1,190 @@
+"""Personal key validation against the Rocket Web key-status endpoint.
+
+``KeyStatusClient.validate`` maps the endpoint answer to an ``Identity`` or raises
+``AuthError`` with one of the Pleiades codes:
+
+* 200 with role ``user`` or ``admin``: identity with the e-mail received.
+* 200 with role ``pending``: ``account_pending`` (403).
+* 401: ``invalid_token`` (401).
+* timeout, network error, 5xx, any other status or an invalid body:
+  ``identity_unavailable`` (503).
+
+``KeyCache`` keeps only ``sha256(key)`` and expires entries after
+``PLEIADES_KEY_CACHE_SECONDS``. Only successful identities are cached.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import time
+from dataclasses import dataclass
+from typing import Callable, Mapping, Optional
+
+import httpx
+
+KEY_STATUS_PATH = "/api/v1/rocket/key-status"
+DEFAULT_TIMEOUT_SECONDS = 5.0
+DEFAULT_CACHE_SECONDS = 60
+DEFAULT_CACHE_MAX_ENTRIES = 4096
+
+ROLE_USER = "user"
+ROLE_ADMIN = "admin"
+ROLE_PENDING = "pending"
+
+INVALID_TOKEN = "invalid_token"
+ACCOUNT_PENDING = "account_pending"
+IDENTITY_UNAVAILABLE = "identity_unavailable"
+
+_STATUS = {INVALID_TOKEN: 401, ACCOUNT_PENDING: 403, IDENTITY_UNAVAILABLE: 503}
+_MESSAGES = {
+    INVALID_TOKEN: "Invalid API key.",
+    ACCOUNT_PENDING: "Account pending approval.",
+    IDENTITY_UNAVAILABLE: "Identity service unavailable.",
+}
+
+
+class AuthError(Exception):
+    """Authentication failure. ``code`` is a key of ``server.errors.ERROR_TABLE``."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
+
+    @property
+    def status_code(self) -> int:
+        return _STATUS[self.code]
+
+    @property
+    def message(self) -> str:
+        return _MESSAGES[self.code]
+
+
+@dataclass(frozen=True)
+class Identity:
+    email: str
+    role: str = ROLE_USER
+    user_id: Optional[str] = None
+    name: Optional[str] = None
+
+
+def hash_key(key: str) -> str:
+    return hashlib.sha256(key.encode("utf-8")).hexdigest()
+
+
+def cache_seconds_from_env(env: Optional[Mapping[str, str]] = None) -> float:
+    env = os.environ if env is None else env
+    raw = env.get("PLEIADES_KEY_CACHE_SECONDS")
+    if raw is None or raw.strip() == "":
+        return float(DEFAULT_CACHE_SECONDS)
+    try:
+        value = float(raw)
+    except ValueError:
+        return float(DEFAULT_CACHE_SECONDS)
+    return value if value >= 0 else float(DEFAULT_CACHE_SECONDS)
+
+
+class KeyCache:
+    """Identity cache keyed by ``sha256(key)``. The plain key is never stored."""
+
+    def __init__(
+        self,
+        ttl_seconds: float = DEFAULT_CACHE_SECONDS,
+        *,
+        max_entries: int = DEFAULT_CACHE_MAX_ENTRIES,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._ttl = float(ttl_seconds)
+        self._max = max(1, int(max_entries))
+        self._clock = clock
+        self._entries: dict[str, tuple[Identity, float]] = {}
+
+    def __len__(self) -> int:
+        return len(self._entries)
+
+    def get(self, key: str) -> Optional[Identity]:
+        digest = hash_key(key)
+        entry = self._entries.get(digest)
+        if entry is None:
+            return None
+        identity, expires_at = entry
+        if self._clock() >= expires_at:
+            del self._entries[digest]
+            return None
+        return identity
+
+    def put(self, key: str, identity: Identity) -> None:
+        if self._ttl <= 0:
+            return
+        now = self._clock()
+        if len(self._entries) >= self._max:
+            self._entries = {d: e for d, e in self._entries.items() if e[1] > now}
+            while len(self._entries) >= self._max:
+                self._entries.pop(next(iter(self._entries)))
+        self._entries[hash_key(key)] = (identity, now + self._ttl)
+
+    def clear(self) -> None:
+        self._entries.clear()
+
+
+class KeyStatusClient:
+    """Validates a personal key at the Rocket Web ``key-status`` endpoint."""
+
+    def __init__(
+        self,
+        base_url: str,
+        *,
+        cache: Optional[KeyCache] = None,
+        timeout: float = DEFAULT_TIMEOUT_SECONDS,
+        transport: Optional[httpx.AsyncBaseTransport] = None,
+    ) -> None:
+        self._url = base_url.rstrip("/") + KEY_STATUS_PATH
+        self._cache = cache
+        self._http = httpx.AsyncClient(timeout=timeout, transport=transport, follow_redirects=False, trust_env=False)
+
+    async def aclose(self) -> None:
+        await self._http.aclose()
+
+    async def validate(self, key: str) -> Identity:
+        if not key:
+            raise AuthError(INVALID_TOKEN)
+        if self._cache is not None:
+            cached = self._cache.get(key)
+            if cached is not None:
+                return cached
+        try:
+            response = await self._http.get(self._url, headers={"Authorization": f"Bearer {key}"})
+        except httpx.HTTPError:
+            raise AuthError(IDENTITY_UNAVAILABLE) from None
+        identity = _map_response(response)
+        if self._cache is not None:
+            self._cache.put(key, identity)
+        return identity
+
+
+def _map_response(response: httpx.Response) -> Identity:
+    status = response.status_code
+    if status == 401:
+        raise AuthError(INVALID_TOKEN)
+    if status != 200:
+        raise AuthError(IDENTITY_UNAVAILABLE)
+    try:
+        body = response.json()
+    except ValueError:
+        raise AuthError(IDENTITY_UNAVAILABLE) from None
+    if not isinstance(body, dict):
+        raise AuthError(IDENTITY_UNAVAILABLE)
+    role = body.get("role")
+    if role == ROLE_PENDING:
+        raise AuthError(ACCOUNT_PENDING)
+    email = body.get("email")
+    if role not in (ROLE_USER, ROLE_ADMIN) or not isinstance(email, str) or not email.strip():
+        raise AuthError(IDENTITY_UNAVAILABLE)
+    user_id = body.get("id")
+    name = body.get("name")
+    return Identity(
+        email=email,
+        role=role,
+        user_id=user_id if isinstance(user_id, str) else None,
+        name=name if isinstance(name, str) else None,
+    )
