@@ -49,6 +49,8 @@ ERROR_TABLE: dict[str, tuple[int, str]] = {
     "worker_lost": (502, SERVER),
     "own_worker_unavailable": (503, SERVER),
     "internal_error": (500, SERVER),
+    "conflict": (409, INVALID_REQUEST),
+    "confirmation_required": (409, INVALID_REQUEST),
     # Generic codes for errors raised by the gateway or by FastAPI itself.
     "invalid_request": (400, INVALID_REQUEST),
     "unauthorized": (401, AUTHENTICATION),
@@ -67,6 +69,7 @@ _STATUS_TO_CODE: dict[int, str] = {
     403: "forbidden",
     404: "not_found",
     405: "method_not_allowed",
+    409: "conflict",
     413: "payload_too_large",
     429: "rate_limited",
     502: "bad_gateway",
