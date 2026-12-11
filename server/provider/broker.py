@@ -195,6 +195,10 @@ class JobBroker:
     async def _check_status(self, live: _Live) -> None:
         """Poll the job row. It catches what no worker message reports: a lost worker or an expired lease."""
         status = await self._queue.status(live.job_id)
+        if not live.events.empty():
+            # An event arrived while the row was being read (a chunk followed by a disconnect). The row may
+            # already show the effect of a later message, so handle the events first and poll again.
+            return
         if status is None:
             raise JobFailed("job_lost", "The job disappeared from the queue.", 502)
         if status.state in ("failed", "max_retries_exceeded", "cancelled", "done"):
