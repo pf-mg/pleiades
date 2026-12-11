@@ -44,6 +44,10 @@ DEFAULT_SWEEP_SECONDS = 5
 
 ACTIVE_STATES = ("leased", "running")
 
+NORMAL_PRIORITY = 0
+LOW_PRIORITY = 10
+ANY_MODEL = "auto"
+
 
 def lease_seconds(env: Optional[Mapping[str, str]] = None) -> int:
     env = os.environ if env is None else env
@@ -232,6 +236,76 @@ class PostgresJobQueue:
             worker_id=row.worker_id,
             lease_expires_at=row.lease_expires_at,
         )
+
+    # -- idle hardware --
+
+    async def idle_hardware(self, model: str, capacities: Mapping[str, int]) -> bool:
+        """Idle hardware for ``model`` (any model for ``auto``).
+
+        True when no job of an inside-quota user waits for the model and a connected worker is online, has a free
+        slot (``capacities`` is the ``ready`` capacity of each connected worker) and a free secure runtime slot
+        for the model.
+        """
+        return await asyncio.to_thread(self._idle_hardware, model, dict(capacities))
+
+    def _idle_hardware(self, model: str, capacities: dict[str, int]) -> bool:
+        from sqlalchemy import text  # noqa: PLC0415
+
+        any_model = model == ANY_MODEL
+        ids = [worker_id for worker_id, capacity in capacities.items() if capacity > 0]
+        if not ids:
+            return False
+        params = {"model": model, "any": any_model, "ids": ids, "low": LOW_PRIORITY, "states": list(ACTIVE_STATES)}
+        with self._engine.connect() as conn:
+            waiting = conn.execute(
+                text(
+                    'SELECT count(*) FROM "pleiades"."jobs" WHERE state = \'queued\' AND priority < :low '
+                    "AND (:any OR model = :model)"
+                ),
+                params,
+            ).scalar_one()
+            if waiting:
+                return False
+            workers = {
+                row.id: row
+                for row in conn.execute(
+                    text(
+                        'SELECT id, security, mode FROM "pleiades"."workers" '
+                        "WHERE id = ANY(:ids) AND state = 'online'"
+                    ),
+                    params,
+                )
+            }
+            active: dict[str, dict[str, int]] = {}
+            for row in conn.execute(
+                text(
+                    'SELECT worker_id, model, count(*) AS n FROM "pleiades"."jobs" '
+                    "WHERE worker_id = ANY(:ids) AND state = ANY(:states) GROUP BY worker_id, model"
+                ),
+                params,
+            ):
+                active.setdefault(row.worker_id, {})[row.model] = int(row.n)
+            limits: dict[str, dict[str, int]] = {}
+            for row in conn.execute(
+                text(
+                    'SELECT worker_id, model, runtime, max_concurrency FROM "pleiades"."worker_models" '
+                    "WHERE worker_id = ANY(:ids) AND (:any OR model = :model)"
+                ),
+                params,
+            ):
+                worker = workers.get(row.worker_id)
+                if worker is None:
+                    continue
+                if _runtime_secure(_as_dict(worker.security), row.runtime, worker.mode == "warn_only"):
+                    per_model = limits.setdefault(row.worker_id, {})
+                    per_model[row.model] = per_model.get(row.model, 0) + max(1, int(row.max_concurrency or 1))
+        for worker_id, per_model in limits.items():
+            running = active.get(worker_id, {})
+            if sum(running.values()) >= capacities[worker_id]:
+                continue
+            if any(running.get(name, 0) < limit for name, limit in per_model.items()):
+                return True
+        return False
 
     # -- lease --
 

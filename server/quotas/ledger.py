@@ -62,6 +62,8 @@ class UsageStore(Protocol):
 
     async def sum_between(self, email: str, since: datetime, until: datetime) -> float: ...
 
+    async def events_since(self, email: str, since: datetime, until: datetime) -> list[tuple[datetime, float]]: ...
+
 
 def _key(email: str) -> str:
     return email.strip().lower()
@@ -79,6 +81,11 @@ class MemoryUsageStore:
     async def sum_between(self, email: str, since: datetime, until: datetime) -> float:
         who = _key(email)
         return sum(r.weighted_tokens for r in self.records if _key(r.email) == who and since <= r.at <= until)
+
+    async def events_since(self, email: str, since: datetime, until: datetime) -> list[tuple[datetime, float]]:
+        who = _key(email)
+        rows = [(r.at, r.weighted_tokens) for r in self.records if _key(r.email) == who and since <= r.at <= until]
+        return sorted(rows, key=lambda row: row[0])
 
 
 class PostgresUsageStore:
@@ -135,6 +142,22 @@ class PostgresUsageStore:
             ).scalar_one()
         return float(total)
 
+    async def events_since(self, email: str, since: datetime, until: datetime) -> list[tuple[datetime, float]]:
+        return await asyncio.to_thread(self._events_since, email, since, until)
+
+    def _events_since(self, email: str, since: datetime, until: datetime) -> list[tuple[datetime, float]]:
+        from sqlalchemy import text  # noqa: PLC0415
+
+        with self._engine.connect() as conn:
+            rows = conn.execute(
+                text(
+                    'SELECT at, weighted_tokens FROM "pleiades"."usage" '
+                    "WHERE lower(email) = :email AND at >= :since AND at <= :until ORDER BY at"
+                ),
+                {"email": _key(email), "since": since, "until": until},
+            ).all()
+        return [(row.at, float(row.weighted_tokens)) for row in rows]
+
 
 class UsageLedger:
     def __init__(self, store: UsageStore, zone: Optional[ZoneInfo] = None) -> None:
@@ -153,3 +176,7 @@ class UsageLedger:
     async def window_totals(self, email: str, now: datetime) -> dict[str, float]:
         starts = window_starts(now, self._zone)
         return {name: await self._store.sum_between(email, starts[name], now) for name in WINDOWS}
+
+    async def events_5h(self, email: str, now: datetime) -> list[tuple[datetime, float]]:
+        """Usage rows of the last 5 h as ``(at, weighted_tokens)``, oldest first."""
+        return await self._store.events_since(email, now - FIVE_HOURS, now)

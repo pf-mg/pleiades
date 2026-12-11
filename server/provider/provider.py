@@ -21,6 +21,7 @@ from litellm.types.utils import GenericStreamingChunk, ModelResponseStream, Stre
 from litellm.utils import ModelResponse
 
 from server.provider.broker import Delta, Finished, JobFailed, active_broker
+from server.quotas.admission import PRIORITY_KEY, RETRY_AFTER_KEY, WAIT_KEY
 from server.quotas.meter import Ticket, active_meter, remember_weighted
 
 PASSED_PARAMS = (
@@ -95,8 +96,30 @@ async def _weighted(ticket: Optional[Ticket], email: str, done: Finished) -> Opt
     return await meter.close(ticket, email, done.worker_id, done.prompt_tokens, done.completion_tokens)
 
 
+class RetryableError(CustomLLMError):
+    """A provider error that tells the client when to retry (``Retry-After``)."""
+
+    def __init__(self, status_code: int, message: str, retry_after: int) -> None:
+        super().__init__(status_code, message)
+        self.headers = {"Retry-After": str(retry_after)}
+
+
 def _public_error(exc: JobFailed) -> CustomLLMError:
-    return CustomLLMError(status_code=exc.status_code, message=f"{exc.code}: {exc.message}")
+    message = f"{exc.code}: {exc.message}"
+    if exc.retry_after is not None:
+        return RetryableError(exc.status_code, message, exc.retry_after)
+    return CustomLLMError(status_code=exc.status_code, message=message)
+
+
+def admission_of(litellm_params: Optional[Mapping[str, Any]]) -> dict[str, Any]:
+    """Priority and wait limit the admission hook put in the request metadata."""
+    found: dict[str, Any] = {}
+    for source in ("metadata", "litellm_metadata"):
+        metadata = (litellm_params or {}).get(source) or {}
+        for key, name in ((PRIORITY_KEY, "priority"), (WAIT_KEY, "wait_seconds"), (RETRY_AFTER_KEY, "retry_after")):
+            if name not in found and metadata.get(key) is not None:
+                found[name] = metadata[key]
+    return found
 
 
 class PleiadesProvider(CustomLLM):
@@ -112,7 +135,9 @@ class PleiadesProvider(CustomLLM):
         broker = active_broker()
         if broker is None:
             raise ProviderNotReady()
-        return broker.submit(email, model, build_payload(messages, optional_params), stream=stream)
+        return broker.submit(
+            email, model, build_payload(messages, optional_params), stream=stream, **admission_of(litellm_params)
+        )
 
     async def astreaming(  # type: ignore[override]
         self,

@@ -82,11 +82,12 @@ class JobQueue(Protocol):
 class JobFailed(Exception):
     """The job ended without an answer. ``status_code`` is what the client receives."""
 
-    def __init__(self, code: str, message: str, status_code: int) -> None:
+    def __init__(self, code: str, message: str, status_code: int, retry_after: Optional[int] = None) -> None:
         super().__init__(message)
         self.code = code
         self.message = message
         self.status_code = status_code
+        self.retry_after = retry_after
 
 
 @dataclass(frozen=True)
@@ -110,6 +111,7 @@ class _Live:
     worker_id: Optional[str] = None
     next_seq: int = 0
     delivered: bool = False
+    started: bool = False
     last_renewed: float = field(default_factory=time.monotonic)
 
 
@@ -149,22 +151,41 @@ class JobBroker:
     # -- request side --
 
     async def submit(
-        self, email: str, model: str, payload: Mapping[str, Any], *, stream: bool
+        self,
+        email: str,
+        model: str,
+        payload: Mapping[str, Any],
+        *,
+        stream: bool,
+        priority: int = 0,
+        wait_seconds: Optional[float] = None,
+        retry_after: Optional[int] = None,
     ) -> AsyncIterator[Delta | Finished]:
+        """``wait_seconds`` limits how long an over-quota job may wait for its first worker (Requirement 13.5)."""
         job_id = f"job-{uuid.uuid4().hex}"
         live = _Live(job_id)
         self._live[job_id] = live
         finished = False
         try:
-            await self._queue.enqueue(job_id, email, model, payload, stream=stream)
+            await self._queue.enqueue(job_id, email, model, payload, priority=priority, stream=stream)
             self._wake.set()
-            deadline = time.monotonic() + self._job_timeout
+            started_at = time.monotonic()
+            deadline = started_at + self._job_timeout
+            wait_deadline = None if wait_seconds is None else started_at + wait_seconds
             while True:
-                remaining = deadline - time.monotonic()
+                now = time.monotonic()
+                remaining = deadline - now
                 if remaining <= 0:
                     raise JobFailed("timeout", "The job did not finish in time.", 504)
+                wait_left = remaining
+                if wait_deadline is not None and not live.started:
+                    wait_left = wait_deadline - now
+                    if wait_left <= 0:
+                        raise JobFailed(
+                            "quota_wait_timeout", "No worker became free for a request over the quota.", 429, retry_after
+                        )
                 try:
-                    event = await asyncio.wait_for(live.events.get(), min(self._poll_interval, remaining))
+                    event = await asyncio.wait_for(live.events.get(), min(self._poll_interval, remaining, wait_left))
                 except asyncio.TimeoutError:
                     await self._check_status(live)
                     continue
@@ -278,6 +299,7 @@ class JobBroker:
             await self._queue.cancel(job.id)
             return
         live.worker_id, live.next_seq, live.last_renewed = worker_id, 0, time.monotonic()
+        live.started = True
         await self._queue.mark_running(job.id, worker_id)
         payload = job.payload or {}
         message = {

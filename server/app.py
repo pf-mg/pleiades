@@ -37,6 +37,12 @@ from server.governance.model_catalog import (
 )
 from server.privacy.log_filter import install_log_redaction
 from server.provider.broker import JobBroker, job_timeout_seconds, set_active_broker
+from server.quotas.admission import (
+    AdmissionService,
+    low_priority_wait_seconds,
+    over_quota_mode,
+    set_active_admission,
+)
 from server.quotas.ledger import PostgresUsageStore, UsageLedger
 from server.quotas.limits import PostgresOverrideStore, QuotaRouteMiddleware, QuotaService
 from server.quotas.meter import PostgresWorkerOwners, UsageMeter, set_active_meter
@@ -313,6 +319,18 @@ def main() -> None:
         set_active_broker(broker)
         ledger = UsageLedger(PostgresUsageStore(database_url))
         quota = QuotaService(ledger, PostgresOverrideStore(database_url))
+        async def idle_hardware(model: str) -> bool:
+            return await queue.idle_hardware(model, {w: hub.capacity(w) for w in hub.connected()})
+
+        set_active_admission(
+            AdmissionService(
+                quota,
+                ledger,
+                idle_hardware,
+                mode=over_quota_mode(),
+                wait_seconds=low_priority_wait_seconds(),
+            )
+        )
         set_active_meter(
             UsageMeter(
                 ledger,
