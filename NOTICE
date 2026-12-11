@@ -35,3 +35,8 @@ Other license files inside the fork
   MIT, Copyright Berri AI.
 
 Python and npm dependencies installed by the gateway keep their own licenses.
+
+Auto model rules
+-----------------
+server/provider/auto.py ports the keyword lists, weights and tier boundaries of the
+complexity router of LiteLLM (MIT, Copyright (c) 2023 Berri AI). No Apache-2.0 code is used.
