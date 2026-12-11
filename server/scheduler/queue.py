@@ -1,0 +1,305 @@
+"""The job queue in PostgreSQL (Requirements 7.8, 7.9, 7.10, 9.9 and 10.6).
+
+``pleiades.jobs`` is the queue. ``claim_next`` hands one ``queued`` job to a worker with
+``SELECT ... FOR UPDATE SKIP LOCKED`` and gives it a lease (state ``leased``). Two claims can
+never receive the same job: the row lock is taken inside the transaction that changes the state.
+
+A worker only receives a job when all of these hold:
+
+* the worker is ``online`` (not paused, offline or revoked) and has a free slot, where the number of
+  slots is the ``ready`` capacity it announced (the ``capacity`` argument);
+* the model is announced by the worker on a secure runtime, or the worker is in ``warn_only`` mode
+  (the same rule as ``server.governance.model_catalog``);
+* the worker has fewer active jobs (``leased`` or ``running``) of that model than the sum of the
+  ``max_concurrency`` of its secure runtimes for the model;
+* the job is ``queued`` and its ``not_before`` has passed.
+
+Claims of one worker are serialized by a row lock on the worker, so the two limits cannot be
+exceeded by concurrent claims. It also orders a claim against ``disconnect`` and ``expire_stale``
+of the worker hub, which update the same row.
+
+``requeue_expired`` returns jobs whose lease ended to ``queued``. It does not count an attempt and
+does not set a delay: the retry schedule (10, 30 and 90 s) belongs to the retry task.
+
+The module does not import the gateway, so it can be tested alone.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import os
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from typing import Any, Callable, Mapping, Optional
+
+logger = logging.getLogger(__name__)
+
+DEFAULT_LEASE_SECONDS = 60
+DEFAULT_SWEEP_SECONDS = 5
+
+ACTIVE_STATES = ("leased", "running")
+
+
+def lease_seconds(env: Optional[Mapping[str, str]] = None) -> int:
+    env = os.environ if env is None else env
+    try:
+        return max(1, int(env.get("PLEIADES_LEASE_SECONDS") or DEFAULT_LEASE_SECONDS))
+    except ValueError:
+        return DEFAULT_LEASE_SECONDS
+
+
+@dataclass(frozen=True)
+class Job:
+    id: str
+    email: str
+    model: str
+    priority: int
+    attempt: int
+    stream: bool
+    payload: Optional[dict[str, Any]]
+    worker_id: Optional[str] = None
+    lease_expires_at: Optional[datetime] = None
+
+
+def _utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _as_dict(value: Any) -> dict[str, Any]:
+    if isinstance(value, Mapping):
+        return dict(value)
+    if isinstance(value, (str, bytes)) and value:
+        loaded = json.loads(value)
+        return loaded if isinstance(loaded, dict) else {}
+    return {}
+
+
+def _runtime_secure(security: Mapping[str, Any], runtime: str, warn_only: bool) -> bool:
+    """Same rule as the model catalog: the check passed, or the worker is in warn-only mode."""
+    if warn_only:
+        return True
+    report = (security.get("runtimes") or {}).get(runtime)
+    return isinstance(report, Mapping) and report.get("ok") is True
+
+
+class PostgresJobQueue:
+    """The queue on PostgreSQL through SQLAlchemy, run in worker threads."""
+
+    def __init__(
+        self,
+        database_url: str,
+        *,
+        lease_seconds: float = DEFAULT_LEASE_SECONDS,
+        clock: Callable[[], datetime] = _utcnow,
+    ) -> None:
+        from sqlalchemy import create_engine  # noqa: PLC0415
+
+        from server.database import sqlalchemy_url  # noqa: PLC0415
+
+        self._engine = create_engine(sqlalchemy_url(database_url), pool_pre_ping=True, pool_size=5, max_overflow=5)
+        self.lease_seconds = float(lease_seconds)
+        self._clock = clock
+
+    def dispose(self) -> None:
+        self._engine.dispose()
+
+    # -- enqueue --
+
+    async def enqueue(
+        self,
+        job_id: str,
+        email: str,
+        model: str,
+        payload: Optional[Mapping[str, Any]] = None,
+        *,
+        priority: int = 0,
+        stream: bool = False,
+        not_before: Optional[datetime] = None,
+    ) -> None:
+        await asyncio.to_thread(self._enqueue, job_id, email, model, payload, priority, stream, not_before)
+
+    def _enqueue(
+        self,
+        job_id: str,
+        email: str,
+        model: str,
+        payload: Optional[Mapping[str, Any]],
+        priority: int,
+        stream: bool,
+        not_before: Optional[datetime],
+    ) -> None:
+        from sqlalchemy import text  # noqa: PLC0415
+
+        with self._engine.begin() as conn:
+            conn.execute(
+                text(
+                    'INSERT INTO "pleiades"."jobs" (id, email, model, priority, payload, stream, not_before) '
+                    "VALUES (:id, :email, :model, :priority, CAST(:payload AS jsonb), :stream, COALESCE(:nb, now()))"
+                ),
+                {
+                    "id": job_id,
+                    "email": email,
+                    "model": model,
+                    "priority": priority,
+                    "payload": None if payload is None else json.dumps(payload),
+                    "stream": stream,
+                    "nb": not_before,
+                },
+            )
+
+    # -- claim --
+
+    async def claim_next(self, worker_id: str, capacity: int) -> Optional[Job]:
+        """Lease the best queued job the worker may run, or ``None``.
+
+        ``capacity`` is the number of jobs the worker accepts now (``WorkerHub.capacity``).
+        """
+        if capacity <= 0:
+            return None
+        return await asyncio.to_thread(self._claim_next, worker_id, capacity)
+
+    def _claim_next(self, worker_id: str, capacity: int) -> Optional[Job]:
+        from sqlalchemy import text  # noqa: PLC0415
+
+        now = self._clock()
+        with self._engine.begin() as conn:
+            worker = conn.execute(
+                text('SELECT state, security, mode FROM "pleiades"."workers" WHERE id = :id FOR UPDATE'),
+                {"id": worker_id},
+            ).first()
+            if worker is None or worker.state != "online":
+                return None
+            active = conn.execute(
+                text(
+                    'SELECT model, count(*) AS n FROM "pleiades"."jobs" '
+                    "WHERE worker_id = :id AND state = ANY(:states) GROUP BY model"
+                ),
+                {"id": worker_id, "states": list(ACTIVE_STATES)},
+            ).all()
+            running = {row.model: int(row.n) for row in active}
+            if sum(running.values()) >= capacity:
+                return None
+            security = _as_dict(worker.security)
+            warn_only = worker.mode == "warn_only"
+            limits: dict[str, int] = {}
+            for row in conn.execute(
+                text('SELECT model, runtime, max_concurrency FROM "pleiades"."worker_models" WHERE worker_id = :id'),
+                {"id": worker_id},
+            ):
+                if _runtime_secure(security, row.runtime, warn_only):
+                    limits[row.model] = limits.get(row.model, 0) + max(1, int(row.max_concurrency or 1))
+            models = sorted(m for m, limit in limits.items() if running.get(m, 0) < limit)
+            if not models:
+                return None
+            job = conn.execute(
+                text(
+                    'SELECT id FROM "pleiades"."jobs" '
+                    "WHERE state = 'queued' AND model = ANY(:models) AND not_before <= :now "
+                    "ORDER BY priority, created_at FOR UPDATE SKIP LOCKED LIMIT 1"
+                ),
+                {"models": models, "now": now},
+            ).first()
+            if job is None:
+                return None
+            row = conn.execute(
+                text(
+                    'UPDATE "pleiades"."jobs" SET state = \'leased\', worker_id = :w, lease_expires_at = :lease '
+                    "WHERE id = :id "
+                    "RETURNING id, email, model, priority, attempt, stream, payload, worker_id, lease_expires_at"
+                ),
+                {"w": worker_id, "lease": now + timedelta(seconds=self.lease_seconds), "id": job.id},
+            ).one()
+        return Job(
+            id=row.id,
+            email=row.email,
+            model=row.model,
+            priority=row.priority,
+            attempt=row.attempt,
+            stream=row.stream,
+            payload=None if row.payload is None else _as_dict(row.payload),
+            worker_id=row.worker_id,
+            lease_expires_at=row.lease_expires_at,
+        )
+
+    # -- lease --
+
+    async def mark_running(self, job_id: str, worker_id: str) -> bool:
+        """``leased`` to ``running`` when the worker starts the job. ``False`` when the job is not its leased job."""
+        return await asyncio.to_thread(self._mark_running, job_id, worker_id)
+
+    def _mark_running(self, job_id: str, worker_id: str) -> bool:
+        from sqlalchemy import text  # noqa: PLC0415
+
+        with self._engine.begin() as conn:
+            row = conn.execute(
+                text(
+                    'UPDATE "pleiades"."jobs" SET state = \'running\', started_at = COALESCE(started_at, :now), '
+                    "lease_expires_at = :lease WHERE id = :id AND worker_id = :w AND state = 'leased' RETURNING id"
+                ),
+                {
+                    "now": self._clock(),
+                    "lease": self._clock() + timedelta(seconds=self.lease_seconds),
+                    "id": job_id,
+                    "w": worker_id,
+                },
+            ).first()
+        return row is not None
+
+    async def renew_lease(self, job_id: str, worker_id: str) -> bool:
+        """Extend the lease of an active job of this worker. ``False`` when the worker no longer holds it."""
+        return await asyncio.to_thread(self._renew_lease, job_id, worker_id)
+
+    def _renew_lease(self, job_id: str, worker_id: str) -> bool:
+        from sqlalchemy import text  # noqa: PLC0415
+
+        with self._engine.begin() as conn:
+            row = conn.execute(
+                text(
+                    'UPDATE "pleiades"."jobs" SET lease_expires_at = :lease '
+                    "WHERE id = :id AND worker_id = :w AND state = ANY(:states) RETURNING id"
+                ),
+                {
+                    "lease": self._clock() + timedelta(seconds=self.lease_seconds),
+                    "id": job_id,
+                    "w": worker_id,
+                    "states": list(ACTIVE_STATES),
+                },
+            ).first()
+        return row is not None
+
+    async def requeue_expired(self) -> list[str]:
+        """Return the jobs whose lease ended to ``queued``. Returns their ids."""
+        return await asyncio.to_thread(self._requeue_expired)
+
+    def _requeue_expired(self) -> list[str]:
+        from sqlalchemy import text  # noqa: PLC0415
+
+        with self._engine.begin() as conn:
+            rows = conn.execute(
+                text(
+                    'UPDATE "pleiades"."jobs" SET state = \'queued\', worker_id = NULL, lease_expires_at = NULL '
+                    "WHERE id IN (SELECT id FROM \"pleiades\".\"jobs\" "
+                    "WHERE state = ANY(:states) AND lease_expires_at < :now FOR UPDATE SKIP LOCKED) "
+                    "RETURNING id"
+                ),
+                {"states": list(ACTIVE_STATES), "now": self._clock()},
+            ).all()
+        return [r.id for r in rows]
+
+    async def run(self, interval: float = DEFAULT_SWEEP_SECONDS) -> None:
+        """Requeue expired leases every ``interval`` seconds until cancelled."""
+        while True:
+            try:
+                expired = await self.requeue_expired()
+                if expired:
+                    logger.warning("%d jobs lost their lease and went back to the queue", len(expired))
+            except asyncio.CancelledError:
+                raise
+            except Exception:  # noqa: BLE001
+                logger.exception("lease sweep failed")
+            await asyncio.sleep(interval)
+
+
+__all__ = ["Job", "PostgresJobQueue", "lease_seconds"]
