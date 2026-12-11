@@ -6,19 +6,21 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
-from .api_keys import create_api_key, revoke_key
-from .auth import AuthContext, authenticate, require_admin, require_application, require_worker
-from .api import admin as admin_api, worker as worker_api, worker_legacy
-from .bootstrap import bootstrap_seed
-from .config import get_settings
-from .database import SessionLocal, get_db, init_db
-from .logging_config import configure_logging
-from .model_governance import available_models, detected_models
-from .models_orm import ApiKey, Application, CentralModelWhitelist, Job, Worker, WorkerModel, as_aware_utc, now
-from .orchestrator.jobs import create_job, dispatch_job
-from .sanitizer import REDACTED, redact_if_disabled
-from .worker_compat import dual_worker_fields, resolve_worker_id, resolve_worker_name
-from .worker_console import WORKER_CONSOLE_TYPE, normalize_application_type
+from server.legacy.api_keys import create_api_key, revoke_key
+from server.legacy.auth import AuthContext, authenticate, require_admin, require_application, require_worker
+from server.legacy.api import admin as admin_api
+from server.workers import worker as worker_api
+from server.legacy.api import worker_legacy
+from server.legacy.bootstrap import bootstrap_seed
+from server.config import get_settings
+from server.legacy.database import SessionLocal, get_db, init_db
+from server.logging_config import configure_logging
+from server.governance.model_governance import available_models, detected_models
+from server.legacy.models_orm import ApiKey, Application, CentralModelWhitelist, Job, Worker, WorkerModel, as_aware_utc, now
+from server.scheduler.jobs import create_job, dispatch_job
+from server.privacy.sanitizer import REDACTED, redact_if_disabled
+from server.legacy.worker_compat import dual_worker_fields, resolve_worker_id, resolve_worker_name
+from server.legacy.worker_console import WORKER_CONSOLE_TYPE, normalize_application_type
 
 
 configure_logging()

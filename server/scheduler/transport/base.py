@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 from typing import Protocol, Any
-from ...models_orm import Job, Worker
+from server.legacy.models_orm import Job, Worker
 
 
 @dataclass

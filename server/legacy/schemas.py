@@ -2,7 +2,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from app.worker_compat import resolve_worker_id, resolve_worker_name
+from server.legacy.worker_compat import resolve_worker_id, resolve_worker_name
 
 
 class ErrorResponse(BaseModel):

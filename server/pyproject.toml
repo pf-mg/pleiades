@@ -1,0 +1,27 @@
+[project]
+name = "pleiades-server"
+version = "1.0.0"
+description = "Pleiades Server (transitional v0 API, replaced by the gateway)"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi",
+    "uvicorn[standard]",
+    "httpx",
+    "pydantic",
+    "pydantic-settings",
+    "SQLAlchemy",
+    "structlog",
+    "typer",
+    "redis",
+    "rq",
+    "pypdf",
+    "python-docx",
+]
+
+[dependency-groups]
+dev = ["pytest", "pytest-asyncio", "fakeredis"]
+
+[tool.uv]
+# The code is imported as the `server` package from the repository root. It is
+# not installed as a distribution.
+package = false

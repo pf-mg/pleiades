@@ -1,6 +1,6 @@
 from sqlalchemy.orm import Session
-from ..model_governance import runtime_safe, worker_state
-from ..models_orm import Worker, WorkerModel
+from server.governance.model_governance import runtime_safe, worker_state
+from server.legacy.models_orm import Worker, WorkerModel
 
 
 def select_worker(db: Session, model_name: str) -> Worker | None:

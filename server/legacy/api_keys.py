@@ -3,8 +3,8 @@ import secrets
 from hashlib import sha256
 from uuid import uuid4
 from sqlalchemy.orm import Session
-from .config import get_settings
-from .models_orm import ApiKey, now
+from server.config import get_settings
+from server.legacy.models_orm import ApiKey, now
 
 
 def hash_api_key(api_key: str) -> str:

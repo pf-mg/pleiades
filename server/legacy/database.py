@@ -3,7 +3,7 @@ from pathlib import Path
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
-from .config import get_settings
+from server.config import get_settings
 
 logger = logging.getLogger(__name__)
 
@@ -146,6 +146,6 @@ def migrate(target: Engine | None = None) -> None:
 
 
 def init_db():
-    from . import models_orm  # noqa
+    from server.legacy import models_orm  # noqa
     migrate(engine)
     Base.metadata.create_all(bind=engine)

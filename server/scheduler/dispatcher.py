@@ -1,1 +1,1 @@
-from .jobs import dispatch_job
+from server.scheduler.jobs import dispatch_job

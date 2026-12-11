@@ -1,7 +1,7 @@
 from datetime import timedelta
 from sqlalchemy.orm import Session
-from .config import get_settings
-from .models_orm import CentralModelWhitelist, Worker, WorkerModel, as_aware_utc, now
+from server.config import get_settings
+from server.legacy.models_orm import CentralModelWhitelist, Worker, WorkerModel, as_aware_utc, now
 
 
 ALLOWED_STATUS = {"approved", "testing"}
@@ -63,7 +63,7 @@ def available_models(db: Session) -> list[dict]:
 
 
 def detected_models(db: Session) -> list[dict]:
-    from .api.worker import runtime_preference  # local import: api.worker imports this module
+    from server.workers.worker import runtime_preference  # local import: api.worker imports this module
 
     order = runtime_preference()
     names = sorted({m.model_name for m in db.query(WorkerModel).all()})

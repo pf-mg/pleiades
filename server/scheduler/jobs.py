@@ -3,14 +3,14 @@ import time
 from uuid import uuid4
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
-from ..auth import AuthContext
-from ..config import get_settings
-from ..model_governance import central_allowed
-from ..models_orm import Application, Job, as_aware_utc, now
-from ..rate_limit import rate_limiter
-from ..sanitizer import REDACTED, redact_if_disabled
-from .worker_selector import select_worker
-from .transport.http_push import HttpPushTransport
+from server.legacy.auth import AuthContext
+from server.config import get_settings
+from server.governance.model_governance import central_allowed
+from server.legacy.models_orm import Application, Job, as_aware_utc, now
+from server.legacy.rate_limit import rate_limiter
+from server.privacy.sanitizer import REDACTED, redact_if_disabled
+from server.scheduler.worker_selector import select_worker
+from server.scheduler.transport.http_push import HttpPushTransport
 
 
 def create_job(db: Session, ctx: AuthContext, model: str, prompt: str, session_id: str | None, raw: dict) -> Job:

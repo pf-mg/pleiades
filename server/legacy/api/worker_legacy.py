@@ -15,9 +15,9 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
 from sqlalchemy.orm import Session
 
-from ..auth import AuthContext, require_worker
-from ..database import get_db
-from . import worker as worker_api
+from server.legacy.auth import AuthContext, require_worker
+from server.legacy.database import get_db
+from server.workers import worker as worker_api
 
 logger = logging.getLogger("pleiades.server.worker.legacy")
 

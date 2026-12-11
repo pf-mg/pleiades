@@ -1,6 +1,6 @@
 from uuid import uuid4
 from sqlalchemy.orm import Session
-from .models_orm import Application
+from server.legacy.models_orm import Application
 
 
 def create_application(db: Session, name: str, owner_id: str, system_id: str, application_type: str = "external") -> Application:

@@ -1,1 +1,1 @@
-from ..model_governance import available_models
+from server.governance.model_governance import available_models

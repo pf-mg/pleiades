@@ -5,6 +5,7 @@ RUN apt-get update && apt-get upgrade -y --no-install-recommends && rm -rf /var/
     pip install --no-cache-dir --upgrade pip setuptools wheel
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt && pip uninstall -y pip
-COPY app ./app
+COPY . ./server
 ENV PYTHONPATH=/app
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uvicorn", "server.legacy.main:app", "--host", "0.0.0.0", "--port", "8000"]
+

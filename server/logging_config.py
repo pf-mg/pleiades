@@ -3,7 +3,7 @@ try:
     import structlog
 except ModuleNotFoundError:  # lets tests run before dependencies are installed
     structlog = None
-from .sanitizer import redact_mapping
+from server.privacy.sanitizer import redact_mapping
 
 
 def configure_logging():

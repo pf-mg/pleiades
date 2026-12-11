@@ -1,8 +1,8 @@
 from datetime import datetime, timezone
 from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, synonym
-from .database import Base
-from .sanitizer import REDACTED
+from server.legacy.database import Base
+from server.privacy.sanitizer import REDACTED
 
 
 # Datetime rule: columns are plain DateTime (no timezone=True), so SQLite drops

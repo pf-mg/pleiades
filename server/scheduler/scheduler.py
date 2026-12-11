@@ -1,1 +1,1 @@
-from .worker_selector import select_worker
+from server.scheduler.worker_selector import select_worker

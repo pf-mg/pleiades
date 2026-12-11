@@ -1,8 +1,8 @@
 import time
 import httpx
-from .base import DispatchResult
-from ...models_orm import Job, Worker
-from ...sanitizer import sanitize_error
+from server.scheduler.transport.base import DispatchResult
+from server.legacy.models_orm import Job, Worker
+from server.privacy.sanitizer import sanitize_error
 
 
 class HttpPushTransport:

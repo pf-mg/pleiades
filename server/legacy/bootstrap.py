@@ -1,8 +1,8 @@
 from uuid import uuid4
 from sqlalchemy.orm import Session
-from .api_keys import create_api_key
-from .config import get_settings
-from .models_orm import Application, CentralModelWhitelist
+from server.legacy.api_keys import create_api_key
+from server.config import get_settings
+from server.legacy.models_orm import Application, CentralModelWhitelist
 
 
 def bootstrap_seed(db: Session):

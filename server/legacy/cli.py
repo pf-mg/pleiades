@@ -1,9 +1,9 @@
 import os
 import typer
-from .api_keys import create_api_key, revoke_key
-from .applications import create_application
-from .database import SessionLocal, init_db
-from .models_orm import Application, CentralModelWhitelist, Worker
+from server.legacy.api_keys import create_api_key, revoke_key
+from server.legacy.applications import create_application
+from server.legacy.database import SessionLocal, init_db
+from server.legacy.models_orm import Application, CentralModelWhitelist, Worker
 from uuid import uuid4
 
 cli = typer.Typer(name="pleiades")

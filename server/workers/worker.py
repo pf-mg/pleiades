@@ -14,16 +14,16 @@ from uuid import uuid4
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
-from ..api_keys import create_api_key, revoke_key
-from ..auth import AuthContext, require_worker
-from ..config import get_settings
-from ..database import get_db
-from ..model_governance import available_models
-from ..models_orm import ApiKey, Application, CentralModelWhitelist, Job, Worker, WorkerModel, now
-from ..sanitizer import redact_if_disabled
-from ..schemas import WorkerHeartbeatRequest, WorkerRegisterRequest
-from ..worker_compat import dual_worker_fields, resolve_worker_id, resolve_worker_name
-from ..worker_console import WORKER_CONSOLE_TYPE
+from server.legacy.api_keys import create_api_key, revoke_key
+from server.legacy.auth import AuthContext, require_worker
+from server.config import get_settings
+from server.legacy.database import get_db
+from server.governance.model_governance import available_models
+from server.legacy.models_orm import ApiKey, Application, CentralModelWhitelist, Job, Worker, WorkerModel, now
+from server.privacy.sanitizer import redact_if_disabled
+from server.legacy.schemas import WorkerHeartbeatRequest, WorkerRegisterRequest
+from server.legacy.worker_compat import dual_worker_fields, resolve_worker_id, resolve_worker_name
+from server.legacy.worker_console import WORKER_CONSOLE_TYPE
 
 logger = logging.getLogger("pleiades.server.worker")
 

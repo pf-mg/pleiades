@@ -5,10 +5,10 @@ import logging
 from fastapi import APIRouter, Depends, Response
 from sqlalchemy.orm import Session
 
-from ..auth import AuthContext, require_admin
-from ..database import get_db
-from ..models_orm import Worker
-from ..worker_compat import dual_worker_fields
+from server.legacy.auth import AuthContext, require_admin
+from server.legacy.database import get_db
+from server.legacy.models_orm import Worker
+from server.legacy.worker_compat import dual_worker_fields
 
 logger = logging.getLogger("pleiades.server.admin")
 
