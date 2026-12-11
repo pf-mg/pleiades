@@ -35,7 +35,9 @@ from server.governance.model_catalog import (
     PostgresWorkerDirectory,
     gateway_router_updater,
 )
+from server.privacy.content_logging import ContentLoggingBannerMiddleware, apply_content_logging
 from server.privacy.log_filter import install_log_redaction
+from server.privacy.retention import PayloadPurger, payload_ttl_hours
 from server.provider.auto import AutoSettings
 from server.provider.auto_router import (
     AutoRouter,
@@ -189,6 +191,7 @@ def install_pleiades(
     """Attach the Pleiades middlewares to the gateway app. Call before the app starts."""
     # Added first, so it runs inside the port routing: /v1/app-version is 404 off the client port.
     app.add_middleware(ContractRoutesMiddleware)
+    app.add_middleware(ContentLoggingBannerMiddleware)
     if models is not None:
         # A model announced a moment ago must be in the router when the request names it.
         app.add_middleware(ModelReadyMiddleware, catalog=models)
@@ -286,6 +289,8 @@ async def serve(app: Any, config: GatewayConfig, background: Sequence[Callable[[
 def main() -> None:
     # Before the gateway loads, so its log records are redacted from the first line.
     install_log_redaction()
+    if apply_content_logging():
+        logger.warning("content logging is ON: prompts and responses are stored in the spend logs")
     config = GatewayConfig.from_env()
     sso_config = SsoConfig.from_env()
     if sso_config is None:
@@ -363,7 +368,8 @@ def main() -> None:
                 AutoSettings.from_env(),
             )
         )
-        background.extend((broker.run, queue.run))
+        purger = PayloadPurger(database_url, payload_ttl_hours())
+        background.extend((broker.run, queue.run, purger.run))
     app = install_pleiades(
         load_gateway_app(),
         config,

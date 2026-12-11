@@ -117,7 +117,11 @@ Both lists apply equally to every runtime. A model is available only when both a
 
 ## Data handling
 
-Prompts, responses and file text are redacted by default. Store, log and display are independent switches, all off by default. The LiteLLM spend logs must keep the same default (to be checked in the Phase 2 report).
+Prompts, responses and file text are redacted by default. Store, log and display are independent switches, all off by default. The gateway keeps the same default: `store_prompts_in_spend_logs` is `false` in `deploy/gateway-config.yaml`, so the spend logs hold no prompt or response.
+
+- `PLEIADES_PAYLOAD_TTL_HOURS` (default 24): once an hour the server clears `pleiades.jobs.payload` and deletes the `job_checkpoints` of jobs that finished before the TTL. Jobs still in progress are not touched.
+- `PLEIADES_DEBUG_CONTENT_LOGGING=true` stores prompts and responses in the spend logs for debugging. While it is on (or while the gateway's own `STORE_PROMPTS_IN_SPEND_LOGS` is true), every HTML page of the panel shows a fixed red warning banner.
+- `scripts/e2e-privacy.py` scans every table of the gateway and Pleiades schemas for the text of a test prompt and answer.
 
 ## Deployment topology (reference)
 
