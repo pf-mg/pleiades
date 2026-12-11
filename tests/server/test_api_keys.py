@@ -1,6 +1,6 @@
-from app.api_keys import create_api_key, hash_api_key, verify_api_key, revoke_key
-from app.database import Base, engine, SessionLocal
-from app.models_orm import Application
+from server.legacy.api_keys import create_api_key, hash_api_key, verify_api_key, revoke_key
+from server.legacy.database import Base, engine, SessionLocal
+from server.legacy.models_orm import Application
 
 
 def setup_function():

@@ -14,10 +14,8 @@ import pytest
 from pydantic import ValidationError
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.modules.pop("app", None)
-sys.path.insert(0, str(ROOT / "pleiades-worker"))
-from app import config as cfg  # noqa: E402
-from app.config import WorkerSettings  # noqa: E402
+from cli import config as cfg  # noqa: E402
+from cli.config import WorkerSettings  # noqa: E402
 
 _ENV_VARS = (
     "WORKER_NAME", "NODE_NAME", "PLEIADES_WORKER_TOKEN", "PLEIADES_NODE_TOKEN",

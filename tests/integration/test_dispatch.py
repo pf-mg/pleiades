@@ -5,20 +5,16 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-for name in list(sys.modules):
-    if name == "app" or name.startswith("app."):
-        sys.modules.pop(name, None)
-sys.path.insert(0, str(ROOT / "pleiades-server"))
 
-from app.database import Base, engine, SessionLocal
-from app.models_orm import Application, ApiKey, CentralModelWhitelist, Job, Node, NodeModel
-from app.orchestrator import jobs as job_module
-from app.sanitizer import REDACTED
+from server.legacy.database import Base, engine, SessionLocal
+from server.legacy.models_orm import Application, ApiKey, CentralModelWhitelist, Job, Node, NodeModel
+from server.scheduler import jobs as job_module
+from server.privacy.sanitizer import REDACTED
 
 
 class FakeTransport:
     async def dispatch(self, node, job, payload, timeout_seconds):
-        from app.orchestrator.transport.base import DispatchResult
+        from server.scheduler.transport.base import DispatchResult
         assert payload["messages"][0]["content"] == "hello"
         assert node.local_api_shared_secret == "secret"
         return DispatchResult(True, "success", response_text="world", raw_response={"ok": True}, duration_ms=7)

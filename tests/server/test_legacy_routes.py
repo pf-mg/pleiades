@@ -16,18 +16,14 @@ import pytest
 from fastapi.testclient import TestClient
 
 ROOT = Path(__file__).resolve().parents[2]
-for _name in list(sys.modules):
-    if _name == "app" or _name.startswith("app."):
-        sys.modules.pop(_name, None)
-sys.path.insert(0, str(ROOT / "pleiades-server"))
 
-from app.api_keys import create_api_key
-from app.database import Base, SessionLocal, engine
-from app.main import app
-from app.models_orm import Application, CentralModelWhitelist, Job, Worker, WorkerModel
-from app.orchestrator.transport.base import DispatchResult
-from app.orchestrator.transport.http_push import HttpPushTransport
-from app.worker_compat import dual_worker_fields, resolve_worker_id, resolve_worker_name
+from server.legacy.api_keys import create_api_key
+from server.legacy.database import Base, SessionLocal, engine
+from server.legacy.main import app
+from server.legacy.models_orm import Application, CentralModelWhitelist, Job, Worker, WorkerModel
+from server.scheduler.transport.base import DispatchResult
+from server.scheduler.transport.http_push import HttpPushTransport
+from server.legacy.worker_compat import dual_worker_fields, resolve_worker_id, resolve_worker_name
 
 WORKER = {"Authorization": "Bearer demo-worker-token"}
 ADMIN = {"Authorization": "Bearer demo-admin-key"}

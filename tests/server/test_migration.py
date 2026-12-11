@@ -13,8 +13,9 @@ import sqlite3
 import pytest
 from sqlalchemy import create_engine
 
-from app import database, models_orm  # noqa: F401  (registers tables on Base)
-from app.database import Base, migrate
+from server.legacy import database
+from server.legacy import models_orm  # noqa: F401  (registers tables on Base)
+from server.legacy.database import Base, migrate
 
 OLD_NODES = """
 CREATE TABLE nodes (

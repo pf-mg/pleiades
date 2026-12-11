@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
-from app.database import Base, engine, SessionLocal
-from app.model_governance import available_models
-from app.models_orm import CentralModelWhitelist, Node, NodeModel
+from server.legacy.database import Base, engine, SessionLocal
+from server.governance.model_governance import available_models
+from server.legacy.models_orm import CentralModelWhitelist, Node, NodeModel
 
 
 def setup_function():

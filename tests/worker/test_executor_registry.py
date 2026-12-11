@@ -4,12 +4,10 @@ from pathlib import Path
 import httpx
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.modules.pop("app", None)
-sys.path.insert(0, str(ROOT / "pleiades-worker"))
-from app.executor import WorkerExecutor
-from app.runtime.base import GenResult, RuntimeHealth
-from app.runtime.registry import RuntimeRegistry
-from app.runtime.vllm import VllmRuntimeError
+from cli.executor import WorkerExecutor
+from runtimes.base import GenResult, RuntimeHealth
+from runtimes.registry import RuntimeRegistry
+from runtimes.vllm import VllmRuntimeError
 
 MSG = [{"role": "user", "content": "secret prompt"}]
 

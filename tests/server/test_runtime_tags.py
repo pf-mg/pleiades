@@ -10,11 +10,11 @@ import random
 
 import pytest
 
-from app.api.worker import aggregated_models_logic, heartbeat_logic, register_logic
-from app.database import Base, SessionLocal, engine
-from app.model_governance import runtime_safe
-from app.models_orm import Worker, WorkerModel
-from app.orchestrator.worker_selector import select_worker
+from server.workers.worker import aggregated_models_logic, heartbeat_logic, register_logic
+from server.legacy.database import Base, SessionLocal, engine
+from server.governance.model_governance import runtime_safe
+from server.legacy.models_orm import Worker, WorkerModel
+from server.scheduler.worker_selector import select_worker
 
 ITERATIONS = 150
 RUNTIMES = ("ollama", "vllm")
@@ -141,7 +141,7 @@ def test_dispatcher_ignores_safe_runtime_not_serving_model(db):
 
 def test_legacy_worker_heartbeat_unchanged_whitelist(db):
     """Old Worker (no `models`, `ollama_security`) is selectable; whitelist flag is runtime-independent."""
-    from app.models_orm import CentralModelWhitelist
+    from server.legacy.models_orm import CentralModelWhitelist
 
     db.add(CentralModelWhitelist(model_id="m1", model_name="qwen", display_name="Qwen", status="approved", is_enabled=True))
     db.commit()
@@ -164,7 +164,7 @@ def test_legacy_worker_heartbeat_unchanged_whitelist(db):
 
 def test_admin_detected_models_carry_runtime_tag(db):
     """`/admin/models/detected` entries show the runtime tag (preferred first, then all)."""
-    from app.model_governance import detected_models
+    from server.governance.model_governance import detected_models
 
     register_logic(db, {"worker_id": "a", "models": [{"name": "qwen", "runtime": "vllm"}, {"name": "phi", "runtime": "ollama"}]})
     register_logic(db, {"worker_id": "b", "models": [{"name": "qwen", "runtime": "ollama"}]})

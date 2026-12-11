@@ -9,12 +9,11 @@ import random
 import string
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "pleiades-worker"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from app import security  # noqa: E402
-from app.runtime.vllm import VllmRuntime  # noqa: E402
-from app.security import validate_ollama_security, validate_runtime_security  # noqa: E402
+from cli import security  # noqa: E402
+from runtimes.vllm import VllmRuntime  # noqa: E402
+from cli.security import validate_ollama_security, validate_runtime_security  # noqa: E402
 from fakes import FakeOllamaServer, FakeVllmServer  # noqa: E402
 
 

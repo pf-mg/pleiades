@@ -13,9 +13,9 @@ import logging
 
 import pytest
 
-from app import config
-from app.config import _BUILTIN_LEGACY_MAP, Settings, read_setting
-from app.worker_console import normalize_application_type
+from server import config
+from server.config import _BUILTIN_LEGACY_MAP, Settings, read_setting
+from server.legacy.worker_console import normalize_application_type
 
 VALUES = [
     "x",
@@ -27,7 +27,7 @@ VALUES = [
     "123456",
 ]
 PAIRS = sorted(_BUILTIN_LEGACY_MAP.items())
-LOGGER = "app.config"
+LOGGER = "server.config"
 
 
 @pytest.fixture(autouse=True)

@@ -8,16 +8,16 @@ import httpx
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "pleiades-worker"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from app import heartbeat  # noqa: E402
-from app.config import WorkerSettings  # noqa: E402
-from app.executor import WorkerExecutor  # noqa: E402
-from app.runtime.registry import RuntimeRegistry  # noqa: E402
-from app.runtime.vllm import VllmRuntimeError  # noqa: E402
+from cli import heartbeat  # noqa: E402
+from cli.config import WorkerSettings  # noqa: E402
+from cli.executor import WorkerExecutor  # noqa: E402
+from runtimes.registry import RuntimeRegistry  # noqa: E402
+from runtimes.vllm import VllmRuntimeError  # noqa: E402
 from fakes import FakeOllamaRuntime, FakeVllmRuntime, _FakeServer  # noqa: E402
 
 SECRET_KEY = "sk-vllm-secret-key"
+VLLM_KEY_ENV = "PLEIADES_VLLM_API_KEY"
 MSG = [{"role": "user", "content": "secret prompt"}]
 
 
@@ -148,7 +148,7 @@ def test_vllm_api_key_never_in_advertisement(patch_security):
     patch_security()
     reg, _, vllm = registry_for(["a"], ["c"])
     vllm.api_key = SECRET_KEY
-    settings = make_settings(PLEIADES_VLLM_API_KEY=SECRET_KEY)
+    settings = make_settings(**{VLLM_KEY_ENV: SECRET_KEY})
     ad = heartbeat.build_advertisement(settings, reg)
     body = {**heartbeat.worker_identity("w1", "name"), "local_api_url": settings.advertised_local_api_url, **ad}
     assert SECRET_KEY not in json.dumps(body)
@@ -288,7 +288,7 @@ def test_error_mapping_does_not_leak_prompt_or_key(error, expected):
 
 
 def test_real_http_error_and_timeout_map_via_fake_server():
-    from app.runtime.vllm import VllmRuntime
+    from runtimes.vllm import VllmRuntime
     from fakes import FakeVllmServer
 
     with FakeVllmServer(models=["b"], api_key=SECRET_KEY) as srv:

@@ -1,4 +1,4 @@
-from app.sanitizer import REDACTED, redact_if_disabled, sanitize_error
+from server.privacy.sanitizer import REDACTED, redact_if_disabled, sanitize_error
 
 
 def test_redacted_layers():

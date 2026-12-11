@@ -1,6 +1,6 @@
 import pytest
 from fastapi import HTTPException
-from app.rate_limit import InMemoryRateLimiter
+from server.legacy.rate_limit import InMemoryRateLimiter
 
 
 def test_rate_limit_window_blocks():

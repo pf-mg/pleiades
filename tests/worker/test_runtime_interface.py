@@ -2,11 +2,9 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.modules.pop("app", None)
-sys.path.insert(0, str(ROOT / "pleiades-worker"))
-from app.executor import WorkerExecutor
-from app.runtime.base import GenParams, GenResult, RuntimeHealth
-from app.runtime.registry import RuntimeRegistry
+from cli.executor import WorkerExecutor
+from runtimes.base import GenParams, GenResult, RuntimeHealth
+from runtimes.registry import RuntimeRegistry
 
 
 class FakeRuntime:

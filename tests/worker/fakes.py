@@ -13,8 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT / "pleiades-worker") not in sys.path:
-    sys.path.insert(0, str(ROOT / "pleiades-worker"))
-from app.runtime.base import GenParams, GenResult, RuntimeHealth  # noqa: E402
+    from runtimes.base import GenParams, GenResult, RuntimeHealth  # noqa: E402
 
 
 # ---------------------------------------------------------------- in-process fakes

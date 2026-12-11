@@ -4,15 +4,11 @@ from datetime import datetime, timezone
 from fastapi.testclient import TestClient
 
 ROOT = Path(__file__).resolve().parents[2]
-for name in list(sys.modules):
-    if name == "app" or name.startswith("app."):
-        sys.modules.pop(name, None)
-sys.path.insert(0, str(ROOT / "pleiades-server"))
 
-from app.api_keys import create_api_key
-from app.database import Base, engine, SessionLocal
-from app.main import app
-from app.models_orm import Application, CentralModelWhitelist, Node, NodeModel
+from server.legacy.api_keys import create_api_key
+from server.legacy.database import Base, engine, SessionLocal
+from server.legacy.main import app
+from server.legacy.models_orm import Application, CentralModelWhitelist, Node, NodeModel
 
 
 def setup_function():

@@ -15,14 +15,12 @@ import httpx
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.modules.pop("app", None)
-sys.path.insert(0, str(ROOT / "pleiades-worker"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from app.runtime.base import GenParams  # noqa: E402
-from app.runtime.ollama import OllamaRuntime  # noqa: E402
-from app.runtime.registry import RuntimeRegistry  # noqa: E402
-from app.runtime.vllm import VllmRuntime, VllmRuntimeError  # noqa: E402
+from runtimes.base import GenParams  # noqa: E402
+from runtimes.ollama import OllamaRuntime  # noqa: E402
+from runtimes.registry import RuntimeRegistry  # noqa: E402
+from runtimes.vllm import VllmRuntime, VllmRuntimeError  # noqa: E402
 from fakes import (  # noqa: E402
     FakeOllamaRuntime,
     FakeOllamaServer,
