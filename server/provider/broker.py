@@ -34,6 +34,7 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any, AsyncIterator, Mapping, Optional, Protocol
 
+from server.audit import AuditEvent, AuditSink, log_sink
 from server.scheduler import retry
 from server.scheduler.preemption import plan_preemptions
 from server.scheduler.queue import (
@@ -175,7 +176,9 @@ class JobBroker:
         dispatch_interval: float = DEFAULT_DISPATCH_SECONDS,
         checkpoint_interval: float = DEFAULT_CHECKPOINT_SECONDS,
         preempt_timeout: float = DEFAULT_PREEMPT_TIMEOUT_SECONDS,
+        audit: AuditSink = log_sink,
     ) -> None:
+        self._audit = audit
         self._queue = queue
         self._hub = hub
         self._job_timeout = job_timeout
@@ -315,6 +318,7 @@ class JobBroker:
     async def _on_event(self, event: JobEvent) -> None:
         live = self._live.get(event.job_id)
         if live is None or live.worker_id != event.worker_id:
+            await self._discarded(event, "job_not_assigned")
             return
         if event.type == proto.CHUNK:
             await self._on_chunk(live, event)
@@ -322,11 +326,34 @@ class JobBroker:
             adjusted = self._total_usage(live, event)
             if await self._queue.complete(event.job_id, event.worker_id, event.data["finish_reason"], adjusted["usage"]):
                 live.events.put_nowait(JobEvent(proto.DONE, event.worker_id, event.job_id, adjusted))
+            else:
+                await self._discarded(event, "job_not_running")
         elif event.type == proto.ERROR:
             await self._on_error(live, event)
         elif event.type == proto.PREEMPTED:
             await self._on_preempted(live, event)
 
+    async def _discarded(self, event: JobEvent, reason: str) -> None:
+        """A worker returned the final result of a job the server no longer waits for (Requirement 17.4).
+
+        Only `done` and `error` count: they end a job. Chunks of a cancelled job are dropped without a record.
+        The record names the job, the worker and the reason, never the text of the result.
+        """
+        if event.type not in (proto.DONE, proto.ERROR):
+            return
+        try:
+            await self._audit(
+                AuditEvent(
+                    event.worker_id,
+                    "job.result_discarded",
+                    event.job_id,
+                    "",
+                    "discarded",
+                    {"event": event.type, "reason": reason},
+                )
+            )
+        except Exception:  # noqa: BLE001 - the audit must not break the worker connection
+            logger.exception("discarded result of job %s could not be audited", event.job_id)
     async def _on_chunk(self, live: _Live, event: JobEvent) -> None:
         seq = event.data["seq"]
         if seq <= live.accepted_seq:

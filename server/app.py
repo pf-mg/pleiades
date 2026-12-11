@@ -19,6 +19,7 @@ import os
 import signal
 from typing import Any, Callable, Iterator, Optional, Sequence
 
+from server.audit import AuditSink, PostgresAuditLog, log_sink
 from server.auth.custom_auth import IpNetwork, parse_addresses
 from server.auth.ip_allowlist import AdminIpList, IpRestrictionMiddleware, build_router
 from server.auth.sso import PasswordLoginBlockMiddleware, SsoConfig, SsoService, litellm_session_issuer
@@ -52,8 +53,9 @@ from server.quotas.admission import (
     over_quota_mode,
     set_active_admission,
 )
+from server.quotas.admin import build_router as build_quota_admin_router
 from server.quotas.ledger import PostgresUsageStore, UsageLedger
-from server.quotas.limits import PostgresOverrideStore, QuotaRouteMiddleware, QuotaService
+from server.quotas.limits import OverrideStore, PostgresOverrideStore, QuotaRouteMiddleware, QuotaService
 from server.quotas.meter import PostgresWorkerOwners, UsageMeter, set_active_meter
 from server.scheduler.queue import PostgresJobQueue, lease_seconds
 from server.workers.hub import (
@@ -187,6 +189,8 @@ def install_pleiades(
     benchmarks: Optional[BenchmarkStore] = None,
     quota: Optional[QuotaService] = None,
     allocations: Optional[AllocationService] = None,
+    overrides: Optional[OverrideStore] = None,
+    audit: AuditSink = log_sink,
 ) -> Any:
     """Attach the Pleiades middlewares to the gateway app. Call before the app starts."""
     # Added first, so it runs inside the port routing: /v1/app-version is 404 off the client port.
@@ -202,7 +206,7 @@ def install_pleiades(
         app.add_middleware(QuotaRouteMiddleware, quota=quota, authenticate=authenticate)
     if workers is not None and authenticate is not None:
         # A person with a key issues the registration code of their own GPU.
-        app.add_middleware(PersonalCodeMiddleware, registry=workers, authenticate=authenticate)
+        app.add_middleware(PersonalCodeMiddleware, registry=workers, authenticate=authenticate, audit=audit)
     # Panel sign-in is by SSO only: the gateway password routes answer 404.
     app.add_middleware(PasswordLoginBlockMiddleware, sso_enabled=sso is not None)
     if admin_list is not None or worker_ranges:
@@ -216,17 +220,19 @@ def install_pleiades(
     app.add_middleware(PortRoutingMiddleware, port_to_listener=config.port_to_listener)
     install_error_handlers(app)
     if admin_list is not None:
-        app.include_router(build_router(admin_list))
+        app.include_router(build_router(admin_list, audit=audit))
     if sso is not None:
         app.include_router(build_sso_router(sso))
     if workers is not None:
-        app.include_router(build_workers_router(workers))
+        app.include_router(build_workers_router(workers, audit=audit))
     if workers is not None:
-        app.include_router(build_personal_router(workers, allocations, on_change=models.sync if models else None))
+        app.include_router(build_personal_router(workers, allocations, audit=audit, on_change=models.sync if models else None))
     if hub is not None:
         app.include_router(build_hub_router(hub))
     if workers is not None and benchmarks is not None:
-        app.include_router(build_benchmarks_router(workers, benchmarks, hub))
+        app.include_router(build_benchmarks_router(workers, benchmarks, hub, audit=audit))
+    if quota is not None and overrides is not None:
+        app.include_router(build_quota_admin_router(quota, overrides, audit=audit))
     return app
 
 
@@ -301,13 +307,16 @@ def main() -> None:
     benchmarks: Optional[BenchmarkStore] = None
     quota: Optional[QuotaService] = None
     allocations: Optional[AllocationService] = None
+    overrides: Optional[OverrideStore] = None
+    audit: AuditSink = log_sink
     background: list[Callable[[], Any]] = []
     workers = WorkerRegistry.from_env()
     database_url = os.environ.get("DATABASE_URL")
     if database_url:
         from server.auth.custom_auth import build_authenticator  # noqa: PLC0415
 
-        catalog_service = CatalogService(PostgresCatalogStore(database_url))
+        audit = PostgresAuditLog(database_url)
+        catalog_service = CatalogService(PostgresCatalogStore(database_url), audit)
         models = ModelCatalog(
             catalog_service,
             PostgresWorkerDirectory(database_url, int(os.environ.get("PLEIADES_HEARTBEAT_SECONDS") or 15)),
@@ -317,7 +326,7 @@ def main() -> None:
         interval = heartbeat_seconds()
         benchmarks = PostgresBenchmarkStore(database_url)
         allocations = AllocationService(
-            catalog_service, PostgresHardwareDirectory(database_url), PostgresAllocationStore(database_url)
+            catalog_service, PostgresHardwareDirectory(database_url), PostgresAllocationStore(database_url), audit
         )
 
         async def allocation_body(worker: Any) -> dict[str, Any]:
@@ -332,14 +341,16 @@ def main() -> None:
             on_change=models.sync,
             on_benchmark=benchmark_recorder(benchmarks),
             allocation_provider=allocation_body,
+            audit=audit,
         )
         allocations.add_listener(hub.send_allocation)
         catalog_service.add_listener(lambda _model: hub.broadcast_policy())
         queue = PostgresJobQueue(database_url, lease_seconds=lease_seconds())
-        broker = JobBroker(queue, hub, job_timeout=job_timeout_seconds())
+        broker = JobBroker(queue, hub, job_timeout=job_timeout_seconds(), audit=audit)
         set_active_broker(broker)
         ledger = UsageLedger(PostgresUsageStore(database_url))
-        quota = QuotaService(ledger, PostgresOverrideStore(database_url))
+        overrides = PostgresOverrideStore(database_url)
+        quota = QuotaService(ledger, overrides)
         async def idle_hardware(model: str) -> bool:
             return await queue.idle_hardware(model, {w: hub.capacity(w) for w in hub.connected()})
 
@@ -375,7 +386,7 @@ def main() -> None:
         config,
         admin_list=AdminIpList.from_env(),
         worker_ranges=parse_addresses(os.environ.get("PLEIADES_WORKER_ALLOWED_RANGES")),
-        sso=SsoService(sso_config, litellm_session_issuer) if sso_config else None,
+        sso=SsoService(sso_config, litellm_session_issuer, audit=audit) if sso_config else None,
         models=models,
         authenticate=authenticate,
         workers=workers,
@@ -383,6 +394,8 @@ def main() -> None:
         benchmarks=benchmarks,
         quota=quota,
         allocations=allocations,
+        overrides=overrides,
+        audit=audit,
     )
     install_log_redaction()  # again: the gateway may have added handlers while loading
     if models is not None:

@@ -188,6 +188,10 @@ class QuotaService:
         self._defaults = _checked(default_limits() if defaults is None else defaults)
         self._clock = clock
 
+    @property
+    def defaults(self) -> Limits:
+        return dict(self._defaults)
+
     async def limits_for(self, email: str) -> Limits:
         """Limit of each window for a person: the override where it has a value, else the default."""
         override = await self._overrides.get(email)
