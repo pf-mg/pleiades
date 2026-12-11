@@ -27,6 +27,8 @@ DEMO_ALLOWLIST = (
     "pleiades-observatory/app.py",
     "tests/conftest.py",
     "tests/server/test_auth.py",
+    "tests/server/test_env_fallback.py",
+    "tests/server/test_legacy_routes.py",
     "scripts/test-*.sh",
 )
 DEMO_LABELS = ("demo-admin-key", "demo-node-token", "demo-worker-token")

@@ -1,4 +1,4 @@
 #!/usr/bin/env bash
 set -euo pipefail
-cd "$(dirname "$0")/../pleiades-worker"
-python -m app.headless
+cd "$(dirname "$0")/../worker"
+python -m cli.headless

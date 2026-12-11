@@ -6,12 +6,9 @@ if ! command -v uv >/dev/null 2>&1; then
   exit 1
 fi
 uv venv --allow-existing
-uv pip install -r pleiades-server/requirements-dev.txt -r pleiades-worker/requirements-dev.txt -r scripts/requirements-tools.txt
-# pleiades-server and pleiades-worker both define a top-level `app` package, so
-# they cannot share one PYTHONPATH. Each suite runs in its own process.
+uv pip install -r server/requirements.txt -r worker/requirements.txt --group server/pyproject.toml:dev --group worker/pyproject.toml:dev -r scripts/requirements-tools.txt
 pytest_status=0
-PYTHONPATH="pleiades-server" uv run pytest -W error -v tests/server tests/integration || pytest_status=$?
-PYTHONPATH="pleiades-worker" uv run pytest -W error -v tests/worker || pytest_status=$?
+uv run pytest -W error -v || pytest_status=$?
 
 neutrality_status=0
 uv run python scripts/scan-neutrality.py || neutrality_status=$?
