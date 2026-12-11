@@ -1,0 +1,217 @@
+"""Gateway ``custom_auth``: Rocket Web service key and personal keys.
+
+Configured as ``general_settings.custom_auth: server.auth.custom_auth.custom_auth`` with
+``custom_auth_run_common_checks: true``.
+
+* Client listener, key equal to ``PLEIADES_ROCKET_WEB_SERVICE_KEY`` (constant-time
+  comparison): the request must come from an address in ``PLEIADES_ROCKET_WEB_ADDRESSES``
+  and carry the user e-mail header. The user is that e-mail. Otherwise 403 ``forbidden_origin``.
+* Client listener, any other key: personal key, validated at the Rocket Web key-status
+  endpoint (``PLEIADES_ROCKET_WEB_URL``) through ``KeyStatusClient``.
+* Admin listener: handed to ``admin_delegate`` (master key and virtual keys, which
+  include the dashboard session). The service key is never accepted there.
+* Worker listener: no ``custom_auth`` (worker routes use the worker token).
+
+The class does not import the gateway, so it can be tested alone.
+"""
+
+from __future__ import annotations
+
+import hmac
+import ipaddress
+import os
+from dataclasses import dataclass
+from typing import Any, Awaitable, Callable, Mapping, Optional, Sequence, Union
+
+from server.auth.key_status import (
+    FORBIDDEN_ORIGIN,
+    INVALID_TOKEN,
+    AuthError,
+    Identity,
+    KeyCache,
+    KeyStatusClient,
+    cache_seconds_from_env,
+)
+from server.config import ADMIN, CLIENT, GatewayConfig
+
+EMAIL_HEADER = "x-openwebui-user-email"
+USER_ROLE = "internal_user"
+
+IpNetwork = Union[ipaddress.IPv4Network, ipaddress.IPv6Network]
+AdminDelegate = Callable[[Any, str], Awaitable[Any]]
+TokenFactory = Callable[[str], Any]
+
+
+def _normalize_ip(value: str) -> Optional[Union[ipaddress.IPv4Address, ipaddress.IPv6Address]]:
+    try:
+        address = ipaddress.ip_address(value.strip())
+    except ValueError:
+        return None
+    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
+        return address.ipv4_mapped
+    return address
+
+
+def parse_addresses(raw: Optional[str]) -> tuple[IpNetwork, ...]:
+    """Comma-separated IPs and CIDR ranges. An invalid entry raises ``ValueError``."""
+    if raw is None:
+        return ()
+    return tuple(ipaddress.ip_network(item.strip(), strict=False) for item in raw.split(",") if item.strip())
+
+
+def address_allowed(origin: Optional[str], networks: Sequence[IpNetwork]) -> bool:
+    if not origin:
+        return False
+    address = _normalize_ip(origin)
+    if address is None:
+        return False
+    return any(address.version == network.version and address in network for network in networks)
+
+
+def is_service_key(candidate: str, service_key: str) -> bool:
+    """Constant-time comparison. An empty configured key never matches."""
+    if not service_key or not candidate:
+        return False
+    return hmac.compare_digest(candidate.encode("utf-8"), service_key.encode("utf-8"))
+
+
+def service_identity(
+    candidate: str,
+    service_key: str,
+    origin: Optional[str],
+    email: Optional[str],
+    allowed: Sequence[IpNetwork],
+) -> Optional[Identity]:
+    """Identity for a service-key request, ``None`` when the key is not the service key.
+
+    Raises ``AuthError(forbidden_origin)`` when the key matches but the origin or e-mail is missing.
+    """
+    if not is_service_key(candidate, service_key):
+        return None
+    cleaned = (email or "").strip()
+    if not cleaned or not address_allowed(origin, allowed):
+        raise AuthError(FORBIDDEN_ORIGIN)
+    return Identity(email=cleaned)
+
+
+@dataclass
+class RocketAuthenticator:
+    service_key: str
+    allowed_addresses: tuple[IpNetwork, ...]
+    key_status: KeyStatusClient
+    port_to_listener: Mapping[int, str]
+    admin_delegate: AdminDelegate
+    make_token: TokenFactory
+
+    async def authenticate(self, request: Any, api_key: str) -> Any:
+        api_key = _bearer(api_key)
+        listener = self._listener(request)
+        if listener == ADMIN:
+            return await self.admin_delegate(request, api_key)
+        if listener != CLIENT:
+            raise AuthError(FORBIDDEN_ORIGIN)
+        identity = service_identity(
+            api_key,
+            self.service_key,
+            request.client.host if request.client else None,
+            request.headers.get(EMAIL_HEADER),
+            self.allowed_addresses,
+        )
+        if identity is None:
+            identity = await self.key_status.validate(api_key)
+        return self.make_token(identity.email)
+
+    def _listener(self, request: Any) -> Optional[str]:
+        server = request.scope.get("server")
+        if not server or len(server) < 2 or not isinstance(server[1], int):
+            return None
+        return self.port_to_listener.get(server[1])
+
+
+def _bearer(api_key: str) -> str:
+    return api_key[7:].strip() if api_key.lower().startswith("bearer ") else api_key
+
+
+def _proxy_exception(error: AuthError) -> Any:
+    from litellm.proxy._types import ProxyException  # noqa: PLC0415
+
+    return ProxyException(
+        message=error.message,
+        type="auth_error",
+        param=None,
+        code=error.status_code,
+        openai_code=error.code,
+    )
+
+
+def _make_token(email: str) -> Any:
+    from litellm.proxy._types import UserAPIKeyAuth  # noqa: PLC0415
+
+    return UserAPIKeyAuth(user_id=email, end_user_id=email, user_email=email, user_role=USER_ROLE, api_key=None)
+
+
+async def _default_admin_delegate(request: Any, api_key: str) -> Any:
+    """Master key or virtual key (the dashboard session is one), as the gateway checks them."""
+    from litellm.proxy import proxy_server  # noqa: PLC0415
+    from litellm.proxy._types import LitellmUserRoles, UserAPIKeyAuth  # noqa: PLC0415
+    from litellm.proxy.auth.auth_checks import get_key_object  # noqa: PLC0415
+    from litellm.proxy.utils import hash_token  # noqa: PLC0415
+
+    token = _bearer(api_key)
+    if not token:
+        raise AuthError(INVALID_TOKEN)
+    master = proxy_server.master_key
+    if master and is_service_key(token, master):
+        return UserAPIKeyAuth(
+            api_key=master,
+            user_role=LitellmUserRoles.PROXY_ADMIN,
+            user_id=proxy_server.litellm_proxy_admin_name,
+        )
+    try:
+        found = await get_key_object(
+            hashed_token=hash_token(token),
+            prisma_client=proxy_server.prisma_client,
+            user_api_key_cache=proxy_server.user_api_key_cache,
+            proxy_logging_obj=proxy_server.proxy_logging_obj,
+        )
+    except Exception:  # noqa: BLE001 - unknown key, database down: the key is not accepted
+        raise AuthError(INVALID_TOKEN) from None
+    return found
+
+
+def build_authenticator(
+    env: Optional[Mapping[str, str]] = None,
+    *,
+    config: Optional[GatewayConfig] = None,
+    admin_delegate: Optional[AdminDelegate] = None,
+    make_token: Optional[TokenFactory] = None,
+    key_status: Optional[KeyStatusClient] = None,
+) -> RocketAuthenticator:
+    env = os.environ if env is None else env
+    config = config or GatewayConfig.from_env(env)
+    client = key_status or KeyStatusClient(
+        env.get("PLEIADES_ROCKET_WEB_URL", ""),
+        cache=KeyCache(cache_seconds_from_env(env)),
+    )
+    return RocketAuthenticator(
+        service_key=env.get("PLEIADES_ROCKET_WEB_SERVICE_KEY", ""),
+        allowed_addresses=parse_addresses(env.get("PLEIADES_ROCKET_WEB_ADDRESSES")),
+        key_status=client,
+        port_to_listener=config.port_to_listener,
+        admin_delegate=admin_delegate or _default_admin_delegate,
+        make_token=make_token or _make_token,
+    )
+
+
+_authenticator: Optional[RocketAuthenticator] = None
+
+
+async def custom_auth(request: Any, api_key: str) -> Any:
+    """Entry point called by the gateway."""
+    global _authenticator
+    if _authenticator is None:
+        _authenticator = build_authenticator()
+    try:
+        return await _authenticator.authenticate(request, api_key)
+    except AuthError as error:
+        raise _proxy_exception(error) from None

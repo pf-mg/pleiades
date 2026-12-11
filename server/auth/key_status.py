@@ -35,12 +35,14 @@ ROLE_PENDING = "pending"
 INVALID_TOKEN = "invalid_token"
 ACCOUNT_PENDING = "account_pending"
 IDENTITY_UNAVAILABLE = "identity_unavailable"
+FORBIDDEN_ORIGIN = "forbidden_origin"
 
-_STATUS = {INVALID_TOKEN: 401, ACCOUNT_PENDING: 403, IDENTITY_UNAVAILABLE: 503}
+_STATUS = {INVALID_TOKEN: 401, ACCOUNT_PENDING: 403, IDENTITY_UNAVAILABLE: 503, FORBIDDEN_ORIGIN: 403}
 _MESSAGES = {
     INVALID_TOKEN: "Invalid API key.",
     ACCOUNT_PENDING: "Account pending approval.",
     IDENTITY_UNAVAILABLE: "Identity service unavailable.",
+    FORBIDDEN_ORIGIN: "Request origin not allowed.",
 }
 
 
