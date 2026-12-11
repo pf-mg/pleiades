@@ -1,0 +1,99 @@
+import asyncio
+
+import pytest
+
+from server.governance.allocation import (
+    ACTIVE,
+    PENDING_OWNER,
+    AllocationItem,
+    AllocationRefused,
+    AllocationService,
+    Gpu,
+    MemoryAllocationStore,
+    MemoryHardwareDirectory,
+    UnknownWorker,
+    WorkerHardware,
+    check_allocation,
+    fit_workers,
+    parse_hardware,
+)
+from server.governance.catalog import CatalogService, MemoryCatalogStore, ModelProfile
+
+
+def profile(name, **vram):
+    return ModelProfile(model=name, updated_by="t", vram_gb=vram)
+
+
+def worker(wid, total, free=None, owner=None):
+    return WorkerHardware(wid, (Gpu("g", total, total if free is None else free),), owner)
+
+
+def test_sum_must_fit_usable_vram():
+    profiles = {"a": profile("a", ollama=10), "b": profile("b", ollama=14)}
+    items = [AllocationItem("a", "ollama"), AllocationItem("b", "ollama")]
+    assert check_allocation(items, profiles, worker("w", 24)).fits
+    refused = check_allocation(items, profiles, worker("w", 23.9))
+    assert not refused.fits
+    assert (refused.required_gb, refused.available_gb) == (24.0, 23.9)
+
+
+def test_runtime_selects_the_figure_and_unknown_is_refused():
+    profiles = {"a": profile("a", ollama=10, vllm=30), "q": profile("q", ollama={"q4": 5})}
+    w = worker("w", 16)
+    assert check_allocation([AllocationItem("a", "ollama")], profiles, w).fits
+    assert not check_allocation([AllocationItem("a", "vllm")], profiles, w).fits
+    missing = check_allocation([AllocationItem("x", "ollama"), AllocationItem("a", "other")], profiles, w)
+    assert not missing.fits and missing.unknown == ("x", "a")
+
+
+def test_fit_list_uses_free_vram():
+    p = profile("a", ollama=10)
+    workers = [worker("w1", 24, free=12), worker("w2", 24, free=8), worker("w3", 8)]
+    assert fit_workers(p, "ollama", workers) == ["w1"]
+    assert fit_workers(p, "vllm", workers) == []
+
+
+def test_parse_hardware():
+    hw = parse_hardware("w", '{"gpus": [{"name": "x", "vram_total_gb": 24, "vram_free_gb": 20}, "bad"]}', "owner-id")
+    assert hw.total_gb == 24 and hw.free_gb == 20 and hw.owner_email == "owner-id"
+    assert parse_hardware("w", {}).gpus == ()
+
+
+def _service(workers):
+    async def build():
+        catalog = CatalogService(MemoryCatalogStore())
+        await catalog.save_profile(profile("a", ollama=10), actor="admin")
+        await catalog.save_profile(profile("b", ollama=20), actor="admin")
+        return catalog
+
+    catalog = asyncio.run(build())
+    store = MemoryAllocationStore()
+    return AllocationService(catalog, MemoryHardwareDirectory(workers), store), store
+
+
+def test_service_stores_active_and_refuses_with_numbers():
+    service, store = _service([worker("w", 24)])
+
+    async def run():
+        rows = await service.set_allocation("w", [AllocationItem("a", "ollama")], actor="admin")
+        assert [r.state for r in rows] == [ACTIVE]
+        with pytest.raises(AllocationRefused) as error:
+            await service.set_allocation("w", [AllocationItem("a", "ollama"), AllocationItem("b", "ollama")], actor="admin")
+        assert (error.value.check.required_gb, error.value.check.available_gb) == (30.0, 24.0)
+        assert [r.model for r in await store.list_for("w")] == ["a"]
+        with pytest.raises(UnknownWorker):
+            await service.set_allocation("nope", [], actor="admin")
+        assert await service.fit_workers("b", "ollama") == ["w"]
+
+    asyncio.run(run())
+
+
+def test_personal_worker_needs_owner_agreement():
+    service, _ = _service([worker("w", 24, owner="owner-user")])
+
+    async def run():
+        by_admin = await service.set_allocation("w", [AllocationItem("a", "ollama")], actor="admin")
+        by_owner = await service.set_allocation("w", [AllocationItem("a", "ollama")], actor="owner-user")
+        assert by_admin[0].state == PENDING_OWNER and by_owner[0].state == ACTIVE
+
+    asyncio.run(run())
