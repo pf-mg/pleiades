@@ -26,6 +26,7 @@ LABEL_PATH_TERM = "path-term"
 LABEL_PRIVATE_IP = "private-ip"
 LABEL_GOV_DOMAIN = "gov-domain"
 LABEL_EMAIL = "email"
+UPSTREAM_PREFIX = "gateway/"
 
 INVENTORY_ACTIONS = ("rewrite", "placeholder", "rename-key", "delete-file")
 
@@ -82,15 +83,23 @@ def resolve_terms_path(env: Mapping[str, str]) -> Path | None:
     return default if default.is_file() else None
 
 
-def scan_text(lines: Iterable[str], terms: list[str]) -> list[int]:
-    """Return 1-based numbers of lines that contain any term (normalized match)."""
+def scan_text(lines: Iterable[str], terms: list[str], whole_words: bool = False) -> list[int]:
+    """Return 1-based numbers of lines that contain any term (normalized match).
+
+    With whole_words, a term must not touch letters or digits on either side, so
+    short terms do not match inside hashes or base64 data.
+    """
     wanted = [t for t in (normalize(t) for t in terms) if t]
     if not wanted:
         return []
+    if whole_words:
+        pattern = re.compile("|".join(rf"(?<![0-9a-z+/=]){re.escape(w)}(?![0-9a-z+/=])" for w in wanted))
+        match = lambda text: pattern.search(text) is not None
+    else:
+        match = lambda text: any(term in text for term in wanted)
     hits: list[int] = []
     for number, line in enumerate(lines, start=1):
-        normalized = normalize(line)
-        if any(term in normalized for term in wanted):
+        if match(normalize(line)):
             hits.append(number)
     return hits
 
@@ -209,10 +218,15 @@ def scan_content(
     """Findings for the content of one text file."""
     lines = data.decode("utf-8").splitlines()
     found: dict[tuple[int, str], Finding] = {}
-    for number in scan_text(lines, terms):
+    upstream = path.replace("\\", "/").startswith(UPSTREAM_PREFIX)
+    for number in scan_text(lines, terms, whole_words=upstream):
         found[(number, LABEL_TERM)] = Finding(path, number, LABEL_TERM)
+    # Upstream code imported in gateway/ (LiteLLM) keeps its own sample e-mails and
+    # private IPs; only institutional terms are checked there. Files Pleiades adds
+    # under gateway/ are listed in gateway/UPSTREAM.md and reviewed by hand.
+    generic = not upstream
     for number, line in enumerate(lines, start=1):
-        for label in generic_checks(line):
+        for label in (generic_checks(line) if generic else ()):
             found[(number, label)] = Finding(path, number, label)
     return sorted(found.values(), key=lambda f: (f.line or 0, f.label))
 
