@@ -35,7 +35,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from server.audit import AuditEvent, AuditSink, log_sink
 from server.scheduler import retry
 from server.workers import protocol as proto
-from server.workers.protocol import Heartbeat, Hello, JobEvent, ProtocolError
+from server.workers.protocol import BenchmarkResult, Heartbeat, Hello, JobEvent, ProtocolError
 from server.workers.registry import WORKER_ROUTE_PREFIX, WorkerIdentity, WorkerRegistry, bearer_token
 
 logger = logging.getLogger(__name__)
@@ -343,6 +343,7 @@ class WorkerHub:
         policy_provider: Optional[PolicyProvider] = None,
         on_announce: Optional[Callable[[Hello], Awaitable[None]]] = None,
         on_change: Optional[ChangeCallback] = None,
+        on_benchmark: Optional[Callable[[str, BenchmarkResult], Awaitable[None]]] = None,
         audit: AuditSink = log_sink,
         clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
         hello_timeout: float = HELLO_TIMEOUT_SECONDS,
@@ -353,6 +354,7 @@ class WorkerHub:
         self._policy_provider = policy_provider
         self._on_announce = on_announce
         self._on_change = on_change
+        self._on_benchmark = on_benchmark
         self._audit = audit
         self._clock = clock
         self._hello_timeout = hello_timeout
@@ -389,6 +391,10 @@ class WorkerHub:
             logger.warning("send to worker %s failed", worker_id)
             return False
         return True
+
+    async def request_benchmark(self, worker_id: str, model: str) -> bool:
+        """Ask a worker to measure ``model``. It runs when the worker has no job. ``False`` when it is not connected."""
+        return await self.send(worker_id, {"type": proto.BENCHMARK, "model": model})
 
     async def broadcast_policy(self) -> None:
         """Send the current Politica_Modelos to every connected worker."""
@@ -533,10 +539,20 @@ class WorkerHub:
                 await self._changed()
             elif kind in proto.JOB_EVENT_TYPES:
                 await self._dispatch(proto.parse_job_event(message, worker_id))
+            elif kind == proto.BENCHMARK_RESULT:
+                await self._benchmark_result(worker_id, proto.parse_benchmark_result(message))
             elif kind == proto.HELLO:
                 raise ProtocolError("hello was already received")
             else:
                 logger.debug("worker %s sent an unknown message type", worker_id)
+
+    async def _benchmark_result(self, worker_id: str, result: BenchmarkResult) -> None:
+        if self._on_benchmark is None:
+            return
+        try:
+            await self._on_benchmark(worker_id, result)
+        except Exception:  # noqa: BLE001 - a storage failure must not drop the worker
+            logger.exception("benchmark result could not be stored")
 
     async def _dispatch(self, event: JobEvent) -> None:
         for listener in self._listeners:

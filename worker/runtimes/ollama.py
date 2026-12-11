@@ -2,7 +2,7 @@ import json
 
 import httpx
 
-from .base import GenParams, GenResult, RuntimeHealth, RuntimeStreamError, StreamEvent
+from .base import OUT_OF_MEMORY, GenParams, GenResult, RuntimeHealth, RuntimeStreamError, StreamEvent, is_out_of_memory
 from cli.security import validate_ollama_security
 
 
@@ -40,6 +40,8 @@ class OllamaRuntime:
             async with httpx.AsyncClient(timeout=httpx.Timeout(timeout, connect=5), trust_env=False) as client:
                 async with client.stream("POST", f"{self.base_url}/api/chat", json=body) as res:
                     if res.status_code >= 400:
+                        if is_out_of_memory((await res.aread()).decode("utf-8", "replace")):
+                            raise RuntimeStreamError(OUT_OF_MEMORY, False)
                         raise RuntimeStreamError(f"runtime_http_{res.status_code}", res.status_code >= 500)
                     async for line in res.aiter_lines():
                         if not line.strip():
@@ -49,6 +51,8 @@ class OllamaRuntime:
                         except ValueError:
                             raise RuntimeStreamError("runtime_invalid_response") from None
                         if data.get("error"):
+                            if is_out_of_memory(str(data["error"])):
+                                raise RuntimeStreamError(OUT_OF_MEMORY, False)
                             raise RuntimeStreamError("runtime_error")
                         message = data.get("message") or {}
                         event = StreamEvent(delta=message.get("content") or "", reasoning_delta=message.get("thinking") or "")

@@ -44,6 +44,11 @@ PREEMPT = "preempt"
 POLICY = "policy"
 
 
+BENCHMARK_RESULT = "benchmark_result"  # worker -> server, answer to ``benchmark`` (also the body of the HTTP route)
+BENCHMARK = "benchmark"  # server -> worker: measure one model when no job is running
+MAX_BENCHMARK_LEVELS = 16
+
+
 class ProtocolError(ValueError):
     """The message does not follow the protocol."""
 
@@ -90,6 +95,58 @@ class JobEvent:
     worker_id: str
     job_id: str
     data: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class BenchmarkLevel:
+    """One concurrency level of a model measurement. When ``fits`` is false, ``peak_vram_gb`` is the free VRAM."""
+
+    concurrency: int
+    fits: bool
+    tokens_per_second: Optional[float]
+    ttft_p50_ms: Optional[float]
+    ttft_p95_ms: Optional[float]
+    peak_vram_gb: Optional[float]
+
+
+@dataclass(frozen=True)
+class BenchmarkResult:
+    model: str
+    runtime: Optional[str]
+    levels: tuple[BenchmarkLevel, ...]
+    error: Optional[str]  # set when the worker could not measure; ``levels`` is empty then
+
+
+def parse_benchmark_result(message: Mapping[str, Any]) -> BenchmarkResult:
+    model = _text(message.get("model"), "model", limit=MAX_NAME, required=True) or ""
+    error = _text(message.get("error"), "error", limit=100)
+    runtime = message.get("runtime")
+    if runtime is not None and runtime not in SUPPORTED_RUNTIMES:
+        raise ProtocolError("runtime must be one of: " + ", ".join(SUPPORTED_RUNTIMES))
+    raw_levels = message.get("levels") or []
+    if not isinstance(raw_levels, list) or len(raw_levels) > MAX_BENCHMARK_LEVELS:
+        raise ProtocolError("levels must be a list of at most %d items" % MAX_BENCHMARK_LEVELS)
+    levels: dict[int, BenchmarkLevel] = {}
+    for raw in raw_levels:
+        if not isinstance(raw, Mapping):
+            raise ProtocolError("each level must be an object")
+        fits = raw.get("fits", True)
+        if not isinstance(fits, bool):
+            raise ProtocolError("fits must be a boolean")
+        level = BenchmarkLevel(
+            concurrency=_integer(raw.get("concurrency"), "concurrency", minimum=1, maximum=MAX_CONCURRENCY),
+            fits=fits,
+            tokens_per_second=_number(raw.get("tokens_per_second"), "tokens_per_second"),
+            ttft_p50_ms=_number(raw.get("ttft_p50_ms"), "ttft_p50_ms"),
+            ttft_p95_ms=_number(raw.get("ttft_p95_ms"), "ttft_p95_ms"),
+            peak_vram_gb=_number(raw.get("peak_vram_gb"), "peak_vram_gb"),
+        )
+        levels[level.concurrency] = level
+    if error is None and not levels:
+        raise ProtocolError("levels is required")
+    if error is None and runtime is None:
+        raise ProtocolError("runtime is required")
+    return BenchmarkResult(model, runtime, tuple(levels[k] for k in sorted(levels)), error)
 
 
 def parse_message(raw: str | bytes) -> dict[str, Any]:

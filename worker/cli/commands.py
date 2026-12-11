@@ -9,12 +9,14 @@ import platform
 import signal
 import socket
 import sys
+import time
 from typing import Optional
 
 import httpx
 
 from . import state
-from .agent import Agent, FatalError, RuntimeSettings
+from .agent import Agent, FatalError, RuntimeSettings, build_registry, security_reports
+from .benchmark import BenchmarkError, BenchmarkReport, run_benchmark
 from .proxy import force_loopback_no_proxy, server_proxy_url
 
 REGISTER_PATH = "/pleiades/worker/register"
@@ -139,6 +141,86 @@ def cmd_unregister(args: argparse.Namespace) -> int:
     return 0
 
 
+BENCHMARK_PATH = "/pleiades/worker/benchmarks"
+IDLE_WAIT_SECONDS = 30
+
+
+def _wait_for_idle() -> bool:
+    """With an agent running here, wait until it has no job in progress. ``True`` when the machine is idle."""
+    deadline = time.monotonic() + IDLE_WAIT_SECONDS
+    while True:
+        status = state.read_status()
+        if not status or not status.get("active_jobs"):
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(1)
+
+
+def _print_benchmark(report: BenchmarkReport) -> None:
+    print(f"Model {report.model} on {report.runtime}")
+    print("conc  tokens/s  ttft p50 ms  ttft p95 ms  vram GB")
+    for row in report.levels:
+        if not row.fits:
+            free = "unknown" if row.peak_vram_gb is None else f"{row.peak_vram_gb} GB free"
+            print(f"{row.concurrency:>4}  does not fit ({free})")
+            continue
+        vram = "-" if row.peak_vram_gb is None else f"{row.peak_vram_gb:.2f}"
+        print(f"{row.concurrency:>4}  {row.tokens_per_second:>8.2f}  {row.ttft_p50_ms:>11.1f}  {row.ttft_p95_ms:>11.1f}  {vram:>7}")
+    for skipped in report.skipped:
+        print(f"{skipped['concurrency']:>4}  not sustained ({skipped['code']})")
+
+
+def cmd_benchmark(args: argparse.Namespace) -> int:
+    try:
+        levels = tuple(int(part) for part in args.levels.split(",") if part.strip())
+    except ValueError:
+        return _fail("--levels must be a comma separated list of integers, for example 1,4,16.")
+    if not levels or min(levels) < 1:
+        return _fail("--levels needs at least one level, and each level must be 1 or more.")
+    token, config = state.load_token(), state.load_config()
+    settings = RuntimeSettings.from_env(config)
+    registry = build_registry(settings)
+    adapter = registry.resolve(args.model)
+    if adapter is None or not hasattr(adapter, "astream_chat"):
+        return _fail(f"model '{args.model}' is not served by a local runtime.")
+    report_security = security_reports(settings, registry)["runtimes"].get(adapter.name, {})
+    if settings.mode == "strict" and not report_security.get("ok", False):
+        return _fail(f"the {adapter.name} runtime is not safe to use ({'; '.join(report_security.get('issues') or [])}).")
+    if not _wait_for_idle():
+        return _fail("the worker has jobs in progress. Try again when it is idle.")
+    try:
+        with state.benchmark_lock():  # a running agent accepts no job while the lock exists
+            if not _wait_for_idle():
+                return _fail("the worker has jobs in progress. Try again when it is idle.")
+            report = asyncio.run(
+                run_benchmark(
+                    adapter,
+                    args.model,
+                    levels=levels,
+                    prompt_count=args.prompts,
+                    max_tokens=args.max_tokens,
+                    progress=lambda message: print(message, file=sys.stderr),
+                )
+            )
+    except BenchmarkError as exc:
+        return _fail(f"the benchmark failed ({exc.code}).")
+    _print_benchmark(report)
+    if args.no_upload or not token or not config.get("server_url"):
+        return 0
+    try:
+        with _http(config["server_url"], timeout=30) as client:
+            res = client.post(
+                config["server_url"] + BENCHMARK_PATH, json=report.as_payload(), headers={"Authorization": f"Bearer {token}"}
+            )
+    except httpx.HTTPError as exc:
+        return _fail(f"the result could not be sent to the server ({type(exc).__name__}).")
+    if res.status_code != 201:
+        return _fail(f"the server refused the result ({_server_error(res)}).")
+    print("Result sent to the server.")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="pleiades-worker", description="Pleiades worker agent.")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -147,6 +229,13 @@ def build_parser() -> argparse.ArgumentParser:
     reg.add_argument("--code", help="registration code (pld_rc_...)")
     reg.add_argument("--name", help="worker name (default: the machine name)")
     reg.set_defaults(func=cmd_register)
+    bench = sub.add_parser("benchmark", help="measure a model on the local runtime and send the result to the server")
+    bench.add_argument("model", help="model name as the local runtime lists it")
+    bench.add_argument("--levels", default="1,4,16", help="concurrency levels, comma separated (default: 1,4,16)")
+    bench.add_argument("--prompts", type=int, help="use only the first N fixed prompts (shorter run)")
+    bench.add_argument("--max-tokens", type=int, help="limit of generated tokens per request (default: from the prompt set)")
+    bench.add_argument("--no-upload", action="store_true", help="only print the result")
+    bench.set_defaults(func=cmd_benchmark)
     sub.add_parser("run", help="connect to the server and run jobs").set_defaults(func=cmd_run)
     sub.add_parser("pause", help="stop accepting new jobs").set_defaults(func=lambda a: _set_paused(True))
     sub.add_parser("resume", help="accept jobs again").set_defaults(func=lambda a: _set_paused(False))

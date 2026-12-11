@@ -44,6 +44,8 @@ from server.workers.hub import (
     heartbeat_seconds,
 )
 from server.workers.hub import build_router as build_hub_router
+from server.workers.benchmarks import BenchmarkStore, PostgresBenchmarkStore, benchmark_recorder
+from server.workers.benchmarks import build_router as build_benchmarks_router
 from server.workers.registry import WorkerRegistry
 from server.workers.registry import build_router as build_workers_router
 
@@ -160,6 +162,7 @@ def install_pleiades(
     authenticate: Optional[Any] = None,
     workers: Optional[WorkerRegistry] = None,
     hub: Optional[WorkerHub] = None,
+    benchmarks: Optional[BenchmarkStore] = None,
 ) -> Any:
     """Attach the Pleiades middlewares to the gateway app. Call before the app starts."""
     # Added first, so it runs inside the port routing: /v1/app-version is 404 off the client port.
@@ -187,6 +190,8 @@ def install_pleiades(
         app.include_router(build_workers_router(workers))
     if hub is not None:
         app.include_router(build_hub_router(hub))
+    if workers is not None and benchmarks is not None:
+        app.include_router(build_benchmarks_router(workers, benchmarks, hub))
     return app
 
 
@@ -256,6 +261,7 @@ def main() -> None:
     models: Optional[ModelCatalog] = None
     authenticate = None
     hub: Optional[WorkerHub] = None
+    benchmarks: Optional[BenchmarkStore] = None
     background: list[Callable[[], Any]] = []
     workers = WorkerRegistry.from_env()
     database_url = os.environ.get("DATABASE_URL")
@@ -270,6 +276,7 @@ def main() -> None:
         )
         authenticate = build_authenticator(config=config).authenticate
         interval = heartbeat_seconds()
+        benchmarks = PostgresBenchmarkStore(database_url)
         hub = WorkerHub(
             workers,
             PostgresWorkerStateStore(database_url),
@@ -277,6 +284,7 @@ def main() -> None:
             policy_provider=catalog_policy_provider(catalog_service),
             on_announce=catalog_announcer(catalog_service),
             on_change=models.sync,
+            on_benchmark=benchmark_recorder(benchmarks),
         )
         catalog_service.add_listener(lambda _model: hub.broadcast_policy())
         queue = PostgresJobQueue(database_url, lease_seconds=lease_seconds())
@@ -293,6 +301,7 @@ def main() -> None:
         authenticate=authenticate,
         workers=workers,
         hub=hub,
+        benchmarks=benchmarks,
     )
     install_log_redaction()  # again: the gateway may have added handlers while loading
     if models is not None:

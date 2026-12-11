@@ -95,7 +95,7 @@ if [ ! -f "$ENV_FILE" ] || [ -n "$RUNTIME$MODELS$OLLAMA_URL$VLLM_URL" ]; then
         [ -z "$MODELS" ] || echo "PLEIADES_WORKER_MODELS=${MODELS}"
         [ -z "$OLLAMA_URL" ] || echo "OLLAMA_URL=${OLLAMA_URL}"
         [ -z "$VLLM_URL" ] || echo "PLEIADES_VLLM_URL=${VLLM_URL}"
-        [ -z "${PLEIADES_VLLM_API_KEY:-}" ] || echo "PLEIADES_VLLM_API_KEY=${PLEIADES_VLLM_API_KEY}"
+        [ -z "${PLEIADES_VLLM_API_KEY-}" ] || echo "PLEIADES_VLLM_API_KEY=${PLEIADES_VLLM_API_KEY}"
     } > "${ENV_FILE}.new"
     chown "root:${SVC_USER}" "${ENV_FILE}.new"
     chmod 0640 "${ENV_FILE}.new"

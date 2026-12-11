@@ -4,7 +4,17 @@ import os
 
 import httpx
 
-from .base import SAMPLING_PARAMS, GenParams, GenResult, Message, RuntimeHealth, RuntimeStreamError, StreamEvent
+from .base import (
+    OUT_OF_MEMORY,
+    SAMPLING_PARAMS,
+    GenParams,
+    GenResult,
+    Message,
+    RuntimeHealth,
+    RuntimeStreamError,
+    StreamEvent,
+    is_out_of_memory,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -104,6 +114,8 @@ class VllmRuntime:
                     if res.status_code in (401, 403):
                         raise RuntimeStreamError("vllm_auth_failed", False)
                     if res.status_code >= 400:
+                        if is_out_of_memory((await res.aread()).decode("utf-8", "replace")):
+                            raise RuntimeStreamError(OUT_OF_MEMORY, False)
                         raise RuntimeStreamError(f"runtime_http_{res.status_code}", res.status_code >= 500)
                     async for line in res.aiter_lines():
                         if not line.startswith("data:"):

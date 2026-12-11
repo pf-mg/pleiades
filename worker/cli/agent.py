@@ -25,6 +25,7 @@ from runtimes.registry import RuntimeRegistry
 from runtimes.vllm import VllmRuntime
 
 from . import state
+from .benchmark import BenchmarkError, run_benchmark
 from .proxy import server_proxy_url
 from .security import validate_runtime_security
 from .system_info import collect_hardware
@@ -170,6 +171,7 @@ class Agent:
         self._last_capacity: Optional[int] = None
         self._connected_since: Optional[float] = None
         self._last_error = ""
+        self._benchmark_task: Optional[asyncio.Task] = None
 
     # -- public ------------------------------------------------------------------------
     async def run(self) -> None:
@@ -186,6 +188,7 @@ class Agent:
                 self._last_error = type(exc).__name__
                 logger.warning("connection lost (%s)", type(exc).__name__)
             finally:
+                await self._cancel_benchmark()
                 await self._cancel_jobs()
                 self._connected_since = None
                 self._status(False)
@@ -280,6 +283,9 @@ class Agent:
                 seq = self._seq.get(job_id, -1)
                 if await self._cancel(job_id):
                     await self._send(ws, {"type": "preempted", "job_id": job_id, "seq": seq})
+            elif kind == "benchmark":
+                if self._benchmark_task is None or self._benchmark_task.done():
+                    self._benchmark_task = asyncio.create_task(self._benchmark(ws, message))
             elif kind == "policy":
                 self.policy = {m["model"]: m for m in message.get("models", []) if isinstance(m, dict) and "model" in m}
 
@@ -296,7 +302,7 @@ class Agent:
     async def _control(self, ws) -> None:
         """Send ``ready`` whenever the pause flag or the free capacity changes."""
         while True:
-            paused = bool(state.load_config().get("paused"))
+            paused = bool(state.load_config().get("paused")) or self._measuring()
             capacity = 0 if paused else max(0, self._capacity() - len(self._jobs))
             if capacity != self._last_capacity:
                 self._last_capacity = capacity
@@ -319,7 +325,7 @@ class Agent:
             await self._send(ws, _error(job_id, "model_not_available", "The model is not available on this worker.", False))
             return
         running = sum(1 for m in self._job_model.values() if m == model)
-        if len(self._jobs) >= self._capacity() or running >= self.settings.limit_for(model):
+        if self._measuring() or len(self._jobs) >= self._capacity() or running >= self.settings.limit_for(model):
             await self._send(ws, _error(job_id, "worker_busy", "The worker has no free slot.", True))
             return
         adapter = self._registry.resolve(model) if self._registry else None
@@ -382,6 +388,42 @@ class Agent:
         self._last_capacity = None
         return True
 
+    # -- benchmark ---------------------------------------------------------------------
+    def _measuring(self) -> bool:
+        """A benchmark runs here (asked by the server or started by the CLI): no new job is accepted."""
+        return self._benchmark_task is not None and not self._benchmark_task.done() or state.benchmark_active()
+
+    async def _benchmark(self, ws, message: dict[str, Any]) -> None:
+        """Measure one model when no job is running, then report the result. Never logs prompts or answers."""
+        model = str(message.get("model") or "")
+        self._last_capacity = None  # ready 0 on the next control tick, so the server stops assigning
+        try:
+            adapter = self._registry.resolve(model) if self._registry and model in self._announced else None
+            if adapter is None or not hasattr(adapter, "astream_chat"):
+                raise BenchmarkError("model_not_available")
+            while self._jobs:  # jobs in progress finish first
+                await asyncio.sleep(CONTROL_POLL_SECONDS)
+            report = await run_benchmark(
+                adapter, model, prompt_count=_env_int("PLEIADES_BENCHMARK_PROMPTS"), max_tokens=_env_int("PLEIADES_BENCHMARK_MAX_TOKENS")
+            )
+            payload = {"type": "benchmark_result", **report.as_payload()}
+        except asyncio.CancelledError:
+            raise
+        except BenchmarkError as exc:
+            payload = {"type": "benchmark_result", "model": model, "error": exc.code}
+        except Exception:  # noqa: BLE001 - a failed measurement must not stop the worker
+            logger.exception("benchmark failed")
+            payload = {"type": "benchmark_result", "model": model, "error": "worker_error"}
+        finally:
+            self._last_capacity = None
+        await self._send(ws, payload)
+
+    async def _cancel_benchmark(self) -> None:
+        task, self._benchmark_task = self._benchmark_task, None
+        if task is not None and not task.done():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
     def _capacity(self) -> int:
         return self.settings.total_capacity(list(self._announced))
 
@@ -407,6 +449,15 @@ class Agent:
             last_error=self._last_error,
             paused=bool(state.load_config().get("paused")),
         )
+
+
+def _env_int(name: str) -> Optional[int]:
+    """A positive integer from the environment, or ``None`` (shortens a benchmark asked by the server)."""
+    try:
+        value = int(os.environ.get(name, ""))
+    except ValueError:
+        return None
+    return value if value > 0 else None
 
 
 def _error(job_id: str, code: str, message: str, retryable: bool) -> dict[str, Any]:

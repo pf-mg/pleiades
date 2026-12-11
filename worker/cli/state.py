@@ -5,6 +5,7 @@ answers. Files are written next to each other in one directory (``PLEIADES_WORKE
 """
 from __future__ import annotations
 
+import contextlib
 import getpass
 import json
 import os
@@ -12,13 +13,15 @@ import subprocess
 import tempfile
 import time
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Iterator, Optional
 
 CONFIG_FILE = "worker.json"
 TOKEN_FILE = "worker.token"
 STATUS_FILE = "status.json"
 TOKEN_PREFIX = "pld_wk_"
 STATUS_FRESH_SECONDS = 45
+BENCHMARK_LOCK = "benchmark.lock"
+BENCHMARK_LOCK_MAX_SECONDS = 3600
 
 
 def state_dir() -> Path:
@@ -108,6 +111,26 @@ def load_token() -> Optional[str]:
 def clear_registration() -> None:
     for name in (TOKEN_FILE, CONFIG_FILE, STATUS_FILE):
         (state_dir() / name).unlink(missing_ok=True)
+
+
+@contextlib.contextmanager
+def benchmark_lock() -> Iterator[None]:
+    """Marks a benchmark in progress, so a running agent accepts no job meanwhile."""
+    path = state_dir() / BENCHMARK_LOCK
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(str(os.getpid()), encoding="utf-8")
+    try:
+        yield
+    finally:
+        path.unlink(missing_ok=True)
+
+
+def benchmark_active() -> bool:
+    """Whether a benchmark started by the CLI is running. A lock older than an hour is a crash leftover."""
+    try:
+        return time.time() - (state_dir() / BENCHMARK_LOCK).stat().st_mtime < BENCHMARK_LOCK_MAX_SECONDS
+    except OSError:
+        return False
 
 
 def write_status(**fields: Any) -> None:

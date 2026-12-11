@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import shutil
 import subprocess
-from typing import Any
+from typing import Any, Optional
 
 import psutil
 
@@ -32,6 +32,34 @@ def _gpus() -> list[dict[str, Any]]:
         except ValueError:
             continue
     return gpus
+
+
+def gpu_memory_gb() -> Optional[tuple[float, float]]:
+    """``(used, free)`` GPU memory in GB summed over all GPUs, or ``None`` when there is no NVIDIA GPU."""
+    exe = shutil.which("nvidia-smi")
+    if not exe:
+        return None
+    try:
+        out = subprocess.run(
+            [exe, "--query-gpu=memory.used,memory.free", "--format=csv,noheader,nounits"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        ).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    used = free = 0.0
+    found = False
+    for line in out.splitlines():
+        parts = [p.strip() for p in line.split(",")]
+        try:
+            used += float(parts[0]) / 1024
+            free += float(parts[1]) / 1024
+            found = True
+        except (ValueError, IndexError):
+            continue
+    return (used, free) if found else None
 
 
 def collect_hardware() -> dict[str, Any]:

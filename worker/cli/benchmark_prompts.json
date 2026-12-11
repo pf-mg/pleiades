@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "max_tokens": 128,
+  "prompts": [
+    "Explain in two short paragraphs how a hash table works and why lookups are fast on average.",
+    "Write a Python function that returns the n-th Fibonacci number iteratively, with a short docstring.",
+    "List five practical tips for writing readable commit messages, one sentence each.",
+    "Summarize the difference between TCP and UDP for a first-year computer science student.",
+    "Describe the steps to reverse a singly linked list, then give the pseudocode.",
+    "Write a short, polite email asking a colleague to review a document by Friday.",
+    "Explain what a database index is and one situation where it hurts performance.",
+    "Give three examples of when to prefer composition over inheritance, with one line each."
+  ]
+}
