@@ -4,8 +4,7 @@ Tables: ``models`` (the model policy), ``model_profiles`` (the model sheet),
 ``worker_models`` (models announced by each worker), ``worker_allocations`` and
 ``model_benchmarks``.
 
-``worker_id`` is plain ``text`` without a foreign key: the ``workers`` table is created
-by the worker registration migration, which comes later.
+``worker_id`` is plain ``text`` here. Revision 0004 creates ``workers`` and adds the foreign keys.
 
 Revision ID: 0003
 Revises: 0002

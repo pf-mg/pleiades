@@ -34,6 +34,8 @@ from server.governance.model_catalog import (
     gateway_router_updater,
 )
 from server.privacy.log_filter import install_log_redaction
+from server.workers.registry import WorkerRegistry
+from server.workers.registry import build_router as build_workers_router
 
 logger = logging.getLogger(__name__)
 
@@ -146,6 +148,7 @@ def install_pleiades(
     sso: Optional[SsoService] = None,
     models: Optional[ModelCatalog] = None,
     authenticate: Optional[Any] = None,
+    workers: Optional[WorkerRegistry] = None,
 ) -> Any:
     """Attach the Pleiades middlewares to the gateway app. Call before the app starts."""
     # Added first, so it runs inside the port routing: /v1/app-version is 404 off the client port.
@@ -169,6 +172,8 @@ def install_pleiades(
         app.include_router(build_router(admin_list))
     if sso is not None:
         app.include_router(build_sso_router(sso))
+    if workers is not None:
+        app.include_router(build_workers_router(workers))
     return app
 
 
@@ -255,6 +260,7 @@ def main() -> None:
         sso=SsoService(sso_config, litellm_session_issuer) if sso_config else None,
         models=models,
         authenticate=authenticate,
+        workers=WorkerRegistry.from_env(),
     )
     install_log_redaction()  # again: the gateway may have added handlers while loading
     asyncio.run(serve(app, config, [models.run] if models is not None else []))
