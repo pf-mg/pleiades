@@ -13,7 +13,8 @@ general_settings:
 litellm_settings:
   telemetry: false
   # usage_hook adds usage.pleiades.weighted_tokens to the last chunk of a stream (Requirement 27.4).\n  # admission_hook sets the queue priority by quota and answers 429 when over quota (Requirement 13).
-  callbacks: ["server.quotas.usage_hook.usage_hook", "server.quotas.admission_hook.admission_hook"]
+  # auto_hook runs after admission_hook and rewrites the Auto model to the chosen model (Requirement 26).
+  callbacks: ["server.quotas.usage_hook.usage_hook", "server.quotas.admission_hook.admission_hook", "server.provider.auto_hook.auto_hook"]
   # Models offered by workers are routed as pleiades/<model> (ModelCatalog.sync).
   custom_provider_map:
     - provider: pleiades

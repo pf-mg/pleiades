@@ -20,6 +20,7 @@ from litellm.types.utils import Delta as StreamDelta
 from litellm.types.utils import GenericStreamingChunk, ModelResponseStream, StreamingChoices, Usage
 from litellm.utils import ModelResponse
 
+from server.provider.auto_router import REQUESTED_MODEL_KEY
 from server.provider.broker import Delta, Finished, JobFailed, active_broker
 from server.quotas.admission import PRIORITY_KEY, RETRY_AFTER_KEY, WAIT_KEY
 from server.quotas.meter import Ticket, active_meter, remember_weighted
@@ -39,7 +40,6 @@ PASSED_PARAMS = (
     "reasoning_effort",
 )
 
-REQUESTED_MODEL_KEY = "pleiades_requested_model"
 _EMAIL_KEYS = ("user_api_key_user_id", "user_api_key_end_user_id", "user_api_key_user_email")
 
 

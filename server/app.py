@@ -36,6 +36,13 @@ from server.governance.model_catalog import (
     gateway_router_updater,
 )
 from server.privacy.log_filter import install_log_redaction
+from server.provider.auto import AutoSettings
+from server.provider.auto_router import (
+    AutoRouter,
+    PostgresDecisionStore,
+    PostgresLoadProbe,
+    set_active_auto,
+)
 from server.provider.broker import JobBroker, job_timeout_seconds, set_active_broker
 from server.quotas.admission import (
     AdmissionService,
@@ -336,6 +343,15 @@ def main() -> None:
                 ledger,
                 catalog_service.multiplier_of,
                 PostgresWorkerOwners(database_url),
+            )
+        )
+        set_active_auto(
+            AutoRouter(
+                models,
+                catalog_service,
+                PostgresLoadProbe(database_url),
+                PostgresDecisionStore(database_url),
+                AutoSettings.from_env(),
             )
         )
         background.extend((broker.run, queue.run))
