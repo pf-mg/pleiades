@@ -69,3 +69,51 @@ def test_migration_adds_the_foreign_keys_and_single_use_codes(database_url):
 
     # Migrations can be applied again.
     upgrade(database_url)
+
+
+def test_personal_worker_sharing_and_pending_allocation(database_url):
+    from server.governance.allocation import (  # noqa: PLC0415
+        ACTIVE,
+        PENDING_OWNER,
+        Allocation,
+        AllocationService,
+        PostgresAllocationStore,
+        PostgresHardwareDirectory,
+    )
+    from server.governance.catalog import CatalogService, MemoryCatalogStore  # noqa: PLC0415
+
+    upgrade(database_url)
+    engine = create_engine(sqlalchemy_url(database_url))
+    registry = WorkerRegistry(PostgresWorkerStore(database_url))
+    owner = "owner-user"
+
+    async def scenario():
+        issued = await registry.create_code(owner, owner_email=owner)
+        mine = await registry.register(issued.code, "mine", "windows", "shared")
+        assert (mine.worker.owner_email, mine.worker.sharing) == (owner, "shared")
+        default = await registry.register((await registry.create_code(owner, owner_email=owner)).code, "default")
+        assert default.worker.sharing == "private"
+        farm = await registry.register((await registry.create_code("admin")).code, "farm", None, "private")
+        assert (farm.worker.owner_email, farm.worker.sharing) == (None, "shared")
+
+        assert await registry.set_sharing(mine.worker, "private") is True
+        assert (await registry.authenticate(mine.token)).sharing == "private"
+        assert await registry.set_sharing(farm.worker, "private") is False
+        assert (await registry.authenticate(farm.token)).sharing == "shared"
+
+        store = PostgresAllocationStore(database_url)
+        service = AllocationService(CatalogService(MemoryCatalogStore()), PostgresHardwareDirectory(database_url), store)
+        await store.replace(mine.worker.id, [Allocation(mine.worker.id, "m1", "admin", PENDING_OWNER)])
+        assert [a.model for a in await service.pending(mine.worker.id)] == ["m1"]
+        assert (await service.worker_body(mine.worker.id))["managed"] is False
+        accepted = await service.accept(mine.worker.id, actor=owner)
+        assert [a.state for a in accepted] == [ACTIVE]
+        assert [a.state for a in await store.list_for(mine.worker.id)] == [ACTIVE]
+        assert await service.accept(mine.worker.id, actor=owner) == []
+
+        # A revoked worker can no longer change its mode.
+        await registry.unregister(mine.worker)
+        assert await registry.set_sharing(mine.worker, "shared") is False
+
+    asyncio.run(scenario())
+    engine.dispose()

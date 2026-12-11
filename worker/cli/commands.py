@@ -21,6 +21,9 @@ from .proxy import force_loopback_no_proxy, server_proxy_url
 
 REGISTER_PATH = "/pleiades/worker/register"
 UNREGISTER_PATH = "/pleiades/worker/unregister"
+SHARING_PATH = "/pleiades/worker/sharing"
+ALLOCATION_PATH = "/pleiades/worker/allocation"
+PERSONAL_CODE_PATH = "/v1/pleiades/workers/registration-code"
 
 
 def _http(server_url: str, timeout: float = 20) -> httpx.Client:
@@ -48,20 +51,108 @@ def cmd_register(args: argparse.Namespace) -> int:
         return _fail("this machine is already registered. Run 'unregister' first.")
     code = args.code or os.environ.get("PLEIADES_REGISTRATION_CODE", "")
     server = (args.server or os.environ.get("PLEIADES_SERVER_URL", "")).rstrip("/")
+    if args.personal and not code:
+        # The GPU of the person who runs this command: the code comes from the client port, with the personal key.
+        issued = _personal_code(args)
+        if isinstance(issued, int):
+            return issued
+        code = issued
     if not code or not server:
         return _fail("--server and --code are required (or PLEIADES_SERVER_URL and PLEIADES_REGISTRATION_CODE).")
     name = args.name or socket.gethostname()
+    payload = {"code": code, "name": name, "os": platform.system()}
+    if args.sharing:
+        payload["sharing"] = args.sharing
     try:
         with _http(server) as client:
-            res = client.post(server + REGISTER_PATH, json={"code": code, "name": name, "os": platform.system()})
+            res = client.post(server + REGISTER_PATH, json=payload)
     except httpx.HTTPError as exc:
         return _fail(f"could not reach the server ({type(exc).__name__}).")
     if res.status_code != 201:
         return _fail(f"registration refused ({_server_error(res)}).")
     data = res.json()
     state.save_token(data["token"])
-    state.save_config({"server_url": server, "worker_id": data["worker_id"], "name": data["name"], "paused": False})
+    config = {"server_url": server, "worker_id": data["worker_id"], "name": data["name"], "paused": False}
+    if data.get("owner_email"):
+        config["owner_email"] = data["owner_email"]
+        config["sharing"] = data.get("sharing")
+    state.save_config(config)
     print(f"Registered as '{data['name']}' ({data['worker_id']}). The token is stored in {state.state_dir() / state.TOKEN_FILE}.")
+    if data.get("owner_email"):
+        print(f"Personal worker of {data['owner_email']}, sharing: {data.get('sharing')}.")
+    elif args.sharing == "private":
+        print("This code is not personal, so the worker serves the cluster (shared).")
+    return 0
+
+
+def _personal_code(args: argparse.Namespace) -> "str | int":
+    """Ask the client port for a personal registration code. The key comes from the environment, never from an argument."""
+    client_url = (args.client_url or os.environ.get("PLEIADES_CLIENT_URL", "")).rstrip("/")
+    key = os.environ.get("PLEIADES_API_KEY", "")
+    if not client_url or not key:
+        return _fail("--personal needs --client-url (or PLEIADES_CLIENT_URL) and your key in PLEIADES_API_KEY.")
+    try:
+        with _http(client_url) as client:
+            res = client.post(client_url + PERSONAL_CODE_PATH, headers={"Authorization": f"Bearer {key}"})
+    except httpx.HTTPError as exc:
+        return _fail(f"could not reach the server ({type(exc).__name__}).")
+    if res.status_code != 201:
+        return _fail(f"the personal code was refused ({_server_error_flat(res)}).")
+    return str(res.json()["code"])
+
+
+def _server_error_flat(res: httpx.Response) -> str:
+    """Error text of the flat format of the client port (``{"error": code, "message": text}``)."""
+    try:
+        body = res.json()
+        if isinstance(body, dict) and body.get("message"):
+            return f"{res.status_code}: {body['message']}"
+    except ValueError:
+        pass
+    return f"HTTP {res.status_code}"
+
+
+def _authorized(method: str, path: str, **kwargs: object) -> "httpx.Response | int":
+    token, config = state.load_token(), state.load_config()
+    if not token or not config.get("server_url"):
+        return _fail("this machine is not registered.")
+    try:
+        with _http(config["server_url"]) as client:
+            return client.request(method, config["server_url"] + path, headers={"Authorization": f"Bearer {token}"}, **kwargs)
+    except httpx.HTTPError as exc:
+        return _fail(f"could not reach the server ({type(exc).__name__}).")
+
+
+def cmd_sharing(args: argparse.Namespace) -> int:
+    res = _authorized("POST", SHARING_PATH, json={"sharing": args.mode})
+    if isinstance(res, int):
+        return res
+    if res.status_code != 200:
+        return _fail(f"the server refused ({_server_error(res)}).")
+    state.update_config(sharing=args.mode)
+    print("Sharing: private. Only you are served." if args.mode == "private" else "Sharing: shared. The cluster is served too.")
+    return 0
+
+
+def cmd_allocation(args: argparse.Namespace) -> int:
+    if args.action == "accept":
+        res = _authorized("POST", ALLOCATION_PATH + "/accept")
+    else:
+        res = _authorized("GET", ALLOCATION_PATH)
+    if isinstance(res, int):
+        return res
+    if res.status_code != 200:
+        return _fail(f"the server refused ({_server_error(res)}).")
+    body = res.json()
+    if args.action == "accept":
+        accepted = body.get("accepted") or []
+        print("Accepted: " + ", ".join(accepted) if accepted else "Nothing is waiting for you.")
+        return 0
+    print("Active:  " + (", ".join(body.get("active") or []) or "none"))
+    waiting = body.get("pending") or []
+    print("Waiting: " + (", ".join(f"{p['model']} (asked by {p['requested_by']})" for p in waiting) or "none"))
+    if waiting:
+        print("Run 'allocation accept' to serve them.")
     return 0
 
 
@@ -110,6 +201,8 @@ def cmd_status(args: argparse.Namespace) -> int:
     print(f"Name:      {config.get('name')}")
     print(f"Worker id: {config.get('worker_id')}")
     print(f"Server:    {config.get('server_url')}")
+    if config.get("owner_email"):
+        print(f"Owner:     {config['owner_email']} (sharing: {config.get('sharing') or 'private'})")
     if not status:
         print("State:     not running")
     else:
@@ -228,7 +321,16 @@ def build_parser() -> argparse.ArgumentParser:
     reg.add_argument("--server", help="worker port URL, e.g. http://host:4001")
     reg.add_argument("--code", help="registration code (pld_rc_...)")
     reg.add_argument("--name", help="worker name (default: the machine name)")
+    reg.add_argument("--sharing", choices=("private", "shared"), help="personal worker: serve only you (default) or the cluster too")
+    reg.add_argument("--personal", action="store_true", help="make this your own GPU: get the code with your key (PLEIADES_API_KEY)")
+    reg.add_argument("--client-url", help="client port URL for --personal, e.g. http://host:4000")
     reg.set_defaults(func=cmd_register)
+    share = sub.add_parser("sharing", help="personal worker: serve only you (private) or the cluster too (shared)")
+    share.add_argument("mode", choices=("private", "shared"))
+    share.set_defaults(func=cmd_sharing)
+    alloc = sub.add_parser("allocation", help="personal worker: show or accept the models an administrator asked for")
+    alloc.add_argument("action", choices=("show", "accept"), nargs="?", default="show")
+    alloc.set_defaults(func=cmd_allocation)
     bench = sub.add_parser("benchmark", help="measure a model on the local runtime and send the result to the server")
     bench.add_argument("model", help="model name as the local runtime lists it")
     bench.add_argument("--levels", default="1,4,16", help="concurrency levels, comma separated (default: 1,4,16)")

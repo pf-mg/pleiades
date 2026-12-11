@@ -1,0 +1,194 @@
+"""Personal workers: the GPU of one user (Requirements 25.5, 28.1, 28.2 and 28.8).
+
+* ``POST /v1/pleiades/workers/registration-code`` (client port): a person with a valid key gets a one-time
+  registration code that makes the worker personal. The code carries the e-mail the key names, so the worker
+  starts ``private`` with that person as its owner. The person is never read from the body.
+* ``POST /pleiades/worker/sharing`` (worker port, Worker_Token): the owner switches the worker between
+  ``private`` (serves only the owner) and ``shared`` (serves the cluster too).
+* ``GET /pleiades/worker/allocation`` and ``POST /pleiades/worker/allocation/accept`` (worker port): the owner
+  sees and accepts an allocation an administrator requested. Until then it stays ``pending_owner`` and the
+  worker does not receive it.
+
+Pause, resume and unregister need no new route: the worker CLI pauses and resumes through the ``ready``
+message of the connection, and ``POST /pleiades/worker/unregister`` already answers to the Worker_Token alone.
+
+The module does not import the gateway, so it can be tested alone.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from typing import Any, Awaitable, Callable, Literal, Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel
+
+from server.audit import AuditEvent, AuditSink, log_sink
+from server.governance.allocation import ACTIVE, PENDING_OWNER, AllocationService
+from server.workers.registry import (
+    DEFAULT_CODE_TTL_SECONDS,
+    MAX_CODE_TTL_SECONDS,
+    MIN_CODE_TTL_SECONDS,
+    WorkerIdentity,
+    WorkerRegistry,
+    worker_dependency,
+)
+
+logger = logging.getLogger(__name__)
+
+CODE_PATH = "/v1/pleiades/workers/registration-code"
+Authenticate = Callable[[Any, str], Awaitable[Any]]
+
+
+class PersonalCodeMiddleware:
+    """Answers ``POST /v1/pleiades/workers/registration-code`` for the person the key names.
+
+    Authentication is the one of the client listener (``authenticate(request, api_key)``), so a personal key and
+    the service key with the e-mail header both work. The optional JSON body is ``{"ttl_seconds": int}``.
+    """
+
+    def __init__(
+        self, app: Any, registry: WorkerRegistry, authenticate: Authenticate, audit: AuditSink = log_sink
+    ) -> None:
+        self.app = app
+        self.registry = registry
+        self.authenticate = authenticate
+        self.audit = audit
+
+    async def __call__(self, scope: dict, receive: Callable, send: Callable) -> None:
+        if scope["type"] != "http" or scope.get("method") != "POST" or scope.get("path") != CODE_PATH:
+            await self.app(scope, receive, send)
+            return
+        from starlette.requests import Request as StarletteRequest  # noqa: PLC0415
+        from starlette.responses import JSONResponse  # noqa: PLC0415
+
+        from server.auth.key_status import AuthError  # noqa: PLC0415
+        from server.errors import error_response  # noqa: PLC0415
+
+        request = StarletteRequest(scope, receive)
+        try:
+            key = request.headers.get("authorization") or request.headers.get("x-api-key") or ""
+            token = await self.authenticate(request, key)
+            email = getattr(token, "user_email", None) or getattr(token, "user_id", None) or ""
+            if not email:
+                raise AuthError("invalid_token")
+            ttl = await self._ttl(request)
+            if ttl is None:
+                response: Any = error_response(
+                    "invalid_request",
+                    f"ttl_seconds must be an integer from {MIN_CODE_TTL_SECONDS} to {MAX_CODE_TTL_SECONDS}.",
+                    chat=False,
+                )
+            else:
+                issued = await self.registry.create_code(email, owner_email=email, ttl_seconds=ttl)
+                origin = request.client.host if request.client else ""
+                await self.audit(
+                    AuditEvent(
+                        issued.owner_email or email,
+                        "registration_code.create_personal",
+                        "-",
+                        origin,
+                        "success",
+                        {"ttl_seconds": ttl},
+                    )
+                )
+                response = JSONResponse(
+                    {
+                        "code": issued.code,
+                        "expires_at": issued.expires_at.isoformat(),
+                        "owner_email": issued.owner_email,
+                    },
+                    status_code=201,
+                    headers={"cache-control": "no-store"},
+                )
+        except AuthError as error:
+            response = error_response(error.code, error.message, chat=False)
+        except Exception:  # noqa: BLE001
+            logger.exception("personal registration code failed")
+            response = error_response("internal_error", "Internal server error.", chat=False)
+        await response(scope, receive, send)
+
+    @staticmethod
+    async def _ttl(request: Any) -> Optional[int]:
+        """The requested lifetime, the default for an empty body, or ``None`` for an invalid one."""
+        raw = await request.body()
+        if not raw.strip():
+            return DEFAULT_CODE_TTL_SECONDS
+        try:
+            value = json.loads(raw)
+        except ValueError:
+            return None
+        if not isinstance(value, dict):
+            return None
+        ttl = value.get("ttl_seconds", DEFAULT_CODE_TTL_SECONDS)
+        if isinstance(ttl, bool) or not isinstance(ttl, int) or not MIN_CODE_TTL_SECONDS <= ttl <= MAX_CODE_TTL_SECONDS:
+            return None
+        return ttl
+
+
+class SharingIn(BaseModel):
+    sharing: Literal["private", "shared"]
+
+
+def _forbidden() -> HTTPException:
+    return HTTPException(
+        403, detail={"code": "forbidden", "message": "Only the owner of a personal worker can do this."}
+    )
+
+
+def build_router(
+    registry: WorkerRegistry,
+    allocations: Optional[AllocationService] = None,
+    *,
+    audit: AuditSink = log_sink,
+    on_change: Optional[Callable[[], Awaitable[Any]]] = None,
+) -> APIRouter:
+    """Worker-port routes of the owner. ``on_change`` runs after the sharing mode changes (catalog sync)."""
+    require_worker = worker_dependency(registry)
+    router = APIRouter(tags=["pleiades"])
+
+    def origin(request: Request) -> str:
+        return request.client.host if request.client else ""
+
+    def owner_of(worker: WorkerIdentity) -> str:
+        if not worker.owner_email:
+            raise _forbidden()
+        return worker.owner_email
+
+    @router.post("/pleiades/worker/sharing")
+    async def set_sharing(
+        body: SharingIn, request: Request, worker: WorkerIdentity = Depends(require_worker)
+    ) -> dict[str, Any]:
+        owner = owner_of(worker)
+        if not await registry.set_sharing(worker, body.sharing):
+            raise _forbidden()
+        await audit(
+            AuditEvent(owner, "worker.sharing", worker.id, origin(request), "success", {"sharing": body.sharing})
+        )
+        if on_change is not None:
+            try:
+                await on_change()
+            except Exception:  # noqa: BLE001 - the mode is stored; the catalog catches up on its next sync
+                logger.exception("catalog sync after a sharing change failed")
+        return {"worker_id": worker.id, "sharing": body.sharing}
+
+    if allocations is not None:
+
+        @router.get("/pleiades/worker/allocation")
+        async def show_allocation(worker: WorkerIdentity = Depends(require_worker)) -> dict[str, Any]:
+            owner_of(worker)
+            rows = await allocations.list_for(worker.id)
+            return {
+                "worker_id": worker.id,
+                "active": [a.model for a in rows if a.state == ACTIVE],
+                "pending": [{"model": a.model, "requested_by": a.requested_by} for a in rows if a.state == PENDING_OWNER],
+            }
+
+        @router.post("/pleiades/worker/allocation/accept")
+        async def accept_allocation(request: Request, worker: WorkerIdentity = Depends(require_worker)) -> dict[str, Any]:
+            owner = owner_of(worker)
+            accepted = await allocations.accept(worker.id, actor=owner, origin_ip=origin(request))
+            return {"worker_id": worker.id, "accepted": [a.model for a in accepted]}
+
+    return router

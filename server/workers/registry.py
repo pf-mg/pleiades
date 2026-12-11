@@ -2,7 +2,7 @@
 
 * An administrator creates a one-time *registration code* in the panel
   (``POST /pleiades/admin/workers/registration-codes``). A personal code, for the GPU of one
-  user, is created with ``owner_email`` by the client-port route of a later task.
+  user, is created with ``owner_email`` by the client-port route in ``server/workers/personal.py``.
 * The worker exchanges the code for a Worker_Token with ``POST /pleiades/worker/register``.
   The token is shown once. Only its SHA-256 hash is stored, and so is the hash of the code.
 * ``POST /pleiades/worker/unregister`` revokes the token and takes the worker out of the
@@ -24,7 +24,7 @@ import secrets
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from typing import Any, Awaitable, Callable, Mapping, Optional, Protocol
+from typing import Any, Awaitable, Callable, Literal, Mapping, Optional, Protocol
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -45,6 +45,7 @@ INVALID_CODE_MESSAGE = "The registration code is invalid, expired or already use
 
 PRIVATE = "private"
 SHARED = "shared"
+SHARING_MESSAGE = "The sharing mode must be 'private' or 'shared'."
 
 
 def hash_secret(value: str) -> str:
@@ -98,6 +99,10 @@ class InvalidWorkerName(RegistryError):
     pass
 
 
+class InvalidSharing(RegistryError):
+    pass
+
+
 # --- storage -----------------------------------------------------------------------------
 
 
@@ -107,14 +112,29 @@ class WorkerStore(Protocol):
     ) -> None: ...
 
     async def register(
-        self, code_hash: str, worker_id: str, name: str, token_hash: str, os_name: Optional[str], now: datetime
+        self,
+        code_hash: str,
+        worker_id: str,
+        name: str,
+        token_hash: str,
+        os_name: Optional[str],
+        now: datetime,
+        sharing: Optional[str] = None,
     ) -> Optional[WorkerIdentity]:
-        """Consume the code and create the worker in one step. ``None`` when the code is not usable."""
+        """Consume the code and create the worker in one step. ``None`` when the code is not usable.
+
+        ``sharing`` only applies to a personal code (one with an owner) and defaults to ``private``.
+        A worker without an owner is always ``shared``.
+        """
         ...
 
     async def find_by_token_hash(self, token_hash: str) -> Optional[WorkerIdentity]: ...
 
     async def revoke(self, worker_id: str) -> bool: ...
+
+    async def set_sharing(self, worker_id: str, sharing: str) -> bool:
+        """Change the sharing mode of a personal worker. ``False`` when it has no owner or is revoked."""
+        ...
 
 
 @dataclass
@@ -137,7 +157,14 @@ class MemoryWorkerStore:
         self._codes[code_hash] = _Code(created_by, owner_email, expires_at)
 
     async def register(
-        self, code_hash: str, worker_id: str, name: str, token_hash: str, os_name: Optional[str], now: datetime
+        self,
+        code_hash: str,
+        worker_id: str,
+        name: str,
+        token_hash: str,
+        os_name: Optional[str],
+        now: datetime,
+        sharing: Optional[str] = None,
     ) -> Optional[WorkerIdentity]:
         async with self._lock:
             code = self._codes.get(code_hash)
@@ -150,7 +177,7 @@ class MemoryWorkerStore:
                 "token_hash": token_hash,
                 "state": "offline",
                 "owner_email": owner,
-                "sharing": PRIVATE if owner else SHARED,
+                "sharing": (sharing or PRIVATE) if owner else SHARED,
                 "os": os_name,
             }
             return self._identity(worker_id)
@@ -171,6 +198,13 @@ class MemoryWorkerStore:
             return False
         row["state"] = "revoked"
         row["token_hash"] = None
+        return True
+
+    async def set_sharing(self, worker_id: str, sharing: str) -> bool:
+        row = self._workers.get(worker_id)
+        if row is None or row["state"] == "revoked" or not row["owner_email"]:
+            return False
+        row["sharing"] = sharing
         return True
 
 
@@ -200,12 +234,26 @@ class PostgresWorkerStore:
             )
 
     async def register(
-        self, code_hash: str, worker_id: str, name: str, token_hash: str, os_name: Optional[str], now: datetime
+        self,
+        code_hash: str,
+        worker_id: str,
+        name: str,
+        token_hash: str,
+        os_name: Optional[str],
+        now: datetime,
+        sharing: Optional[str] = None,
     ) -> Optional[WorkerIdentity]:
-        return await asyncio.to_thread(self._register, code_hash, worker_id, name, token_hash, os_name, now)
+        return await asyncio.to_thread(self._register, code_hash, worker_id, name, token_hash, os_name, now, sharing)
 
     def _register(
-        self, code_hash: str, worker_id: str, name: str, token_hash: str, os_name: Optional[str], now: datetime
+        self,
+        code_hash: str,
+        worker_id: str,
+        name: str,
+        token_hash: str,
+        os_name: Optional[str],
+        now: datetime,
+        requested_sharing: Optional[str] = None,
     ) -> Optional[WorkerIdentity]:
         from sqlalchemy import text  # noqa: PLC0415
 
@@ -222,7 +270,7 @@ class PostgresWorkerStore:
             if code is None:
                 return None
             owner = code.owner_email or None
-            sharing = PRIVATE if owner else SHARED
+            sharing = (requested_sharing or PRIVATE) if owner else SHARED
             conn.execute(
                 text(
                     'INSERT INTO "pleiades"."workers" (id, name, token_hash, state, owner_email, sharing, os) '
@@ -253,6 +301,22 @@ class PostgresWorkerStore:
         if row is None:
             return None
         return WorkerIdentity(row.id, row.name, row.owner_email or None, row.sharing, row.state)
+
+    async def set_sharing(self, worker_id: str, sharing: str) -> bool:
+        return await asyncio.to_thread(self._set_sharing, worker_id, sharing)
+
+    def _set_sharing(self, worker_id: str, sharing: str) -> bool:
+        from sqlalchemy import text  # noqa: PLC0415
+
+        with self._engine.begin() as conn:
+            row = conn.execute(
+                text(
+                    'UPDATE "pleiades"."workers" SET sharing = :s '
+                    "WHERE id = :id AND state <> 'revoked' AND owner_email IS NOT NULL RETURNING id"
+                ),
+                {"s": sharing, "id": worker_id},
+            ).first()
+        return row is not None
 
     async def revoke(self, worker_id: str) -> bool:
         return await asyncio.to_thread(self._revoke, worker_id)
@@ -320,8 +384,16 @@ class WorkerRegistry:
         await self._store.add_code(hash_secret(code), created_by, owner, expires_at)
         return IssuedCode(code, expires_at, owner)
 
-    async def register(self, code: str, name: str, os_name: Optional[str] = None) -> Registration:
-        """Exchange a registration code for a Worker_Token. The code is consumed on success only."""
+    async def register(
+        self, code: str, name: str, os_name: Optional[str] = None, sharing: Optional[str] = None
+    ) -> Registration:
+        """Exchange a registration code for a Worker_Token. The code is consumed on success only.
+
+        ``sharing`` (``private`` or ``shared``) is the mode a personal worker starts with. It is ignored for a
+        worker without an owner, which always serves the cluster.
+        """
+        if sharing is not None and sharing not in (PRIVATE, SHARED):
+            raise InvalidSharing(SHARING_MESSAGE)
         clean = clean_name(name)
         token = new_token()
         worker = await self._store.register(
@@ -331,6 +403,7 @@ class WorkerRegistry:
             hash_secret(token),
             (os_name or "").strip()[:50] or None,
             self._clock(),
+            sharing,
         )
         if worker is None:
             raise InvalidRegistrationCode(INVALID_CODE_MESSAGE)
@@ -345,6 +418,12 @@ class WorkerRegistry:
     async def unregister(self, worker: WorkerIdentity) -> bool:
         return await self._store.revoke(worker.id)
 
+    async def set_sharing(self, worker: WorkerIdentity, sharing: str) -> bool:
+        """Change the sharing mode of a personal worker. ``False`` for a worker without an owner."""
+        if sharing not in (PRIVATE, SHARED):
+            raise InvalidSharing(SHARING_MESSAGE)
+        return await self._store.set_sharing(worker.id, sharing)
+
 
 # --- routes ------------------------------------------------------------------------------
 
@@ -353,6 +432,7 @@ class RegisterIn(BaseModel):
     code: str = Field(min_length=1, max_length=200)
     name: str = Field(min_length=1, max_length=400)
     os: Optional[str] = Field(default=None, max_length=100)
+    sharing: Optional[Literal["private", "shared"]] = None
 
 
 class CodeIn(BaseModel):
@@ -401,7 +481,7 @@ def build_router(
     @router.post(f"{WORKER_ROUTE_PREFIX}/register", status_code=201)
     async def register(body: RegisterIn, request: Request) -> dict[str, Any]:
         try:
-            result = await registry.register(body.code, body.name, body.os)
+            result = await registry.register(body.code, body.name, body.os, body.sharing)
         except InvalidWorkerName as exc:
             raise HTTPException(400, detail={"code": "invalid_request", "message": str(exc)}) from None
         except InvalidRegistrationCode:

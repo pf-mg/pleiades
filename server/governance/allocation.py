@@ -369,6 +369,32 @@ class AllocationService:
         await self._notify(worker_id)
         return rows
 
+    async def list_for(self, worker_id: str) -> list[Allocation]:
+        return await self._store.list_for(worker_id)
+
+    async def pending(self, worker_id: str) -> list[Allocation]:
+        """Rows of a personal worker that wait for the owner to accept them."""
+        return [a for a in await self._store.list_for(worker_id) if a.state == PENDING_OWNER]
+
+    async def accept(self, worker_id: str, *, actor: str, origin_ip: str = "") -> list[Allocation]:
+        """The owner accepts the allocation an administrator requested (Requirement 25.5).
+
+        Every ``pending_owner`` row becomes ``active`` and the worker receives the new allocation. The fit
+        was checked when the administrator set it, so it is not checked again. Returns the accepted rows
+        (empty when nothing was waiting, and then nothing is written).
+        """
+        rows = await self._store.list_for(worker_id)
+        waiting = [a for a in rows if a.state == PENDING_OWNER]
+        if not waiting:
+            return []
+        accepted = [Allocation(a.worker_id, a.model, a.requested_by, ACTIVE) for a in waiting]
+        await self._store.replace(worker_id, [a for a in rows if a.state != PENDING_OWNER] + accepted)
+        await self._audit(
+            AuditEvent(actor, "worker_allocation.accept", worker_id, origin_ip, details={"models": len(accepted)})
+        )
+        await self._notify(worker_id)
+        return accepted
+
     async def fit_workers(self, model: str, runtime: str) -> list[str]:
         """Workers with enough free VRAM for the profile of ``model`` on ``runtime``."""
         profile = await self._catalog.get_profile(model)

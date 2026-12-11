@@ -64,6 +64,8 @@ from server.workers.hub import (
 from server.workers.hub import build_router as build_hub_router
 from server.workers.benchmarks import BenchmarkStore, PostgresBenchmarkStore, benchmark_recorder
 from server.workers.benchmarks import build_router as build_benchmarks_router
+from server.workers.personal import PersonalCodeMiddleware
+from server.workers.personal import build_router as build_personal_router
 from server.workers.registry import WorkerRegistry
 from server.workers.registry import build_router as build_workers_router
 
@@ -182,6 +184,7 @@ def install_pleiades(
     hub: Optional[WorkerHub] = None,
     benchmarks: Optional[BenchmarkStore] = None,
     quota: Optional[QuotaService] = None,
+    allocations: Optional[AllocationService] = None,
 ) -> Any:
     """Attach the Pleiades middlewares to the gateway app. Call before the app starts."""
     # Added first, so it runs inside the port routing: /v1/app-version is 404 off the client port.
@@ -194,6 +197,9 @@ def install_pleiades(
         app.add_middleware(ModelsRouteMiddleware, catalog=models, authenticate=authenticate)
     if quota is not None and authenticate is not None:
         app.add_middleware(QuotaRouteMiddleware, quota=quota, authenticate=authenticate)
+    if workers is not None and authenticate is not None:
+        # A person with a key issues the registration code of their own GPU.
+        app.add_middleware(PersonalCodeMiddleware, registry=workers, authenticate=authenticate)
     # Panel sign-in is by SSO only: the gateway password routes answer 404.
     app.add_middleware(PasswordLoginBlockMiddleware, sso_enabled=sso is not None)
     if admin_list is not None or worker_ranges:
@@ -212,6 +218,8 @@ def install_pleiades(
         app.include_router(build_sso_router(sso))
     if workers is not None:
         app.include_router(build_workers_router(workers))
+    if workers is not None:
+        app.include_router(build_personal_router(workers, allocations, on_change=models.sync if models else None))
     if hub is not None:
         app.include_router(build_hub_router(hub))
     if workers is not None and benchmarks is not None:
@@ -287,6 +295,7 @@ def main() -> None:
     hub: Optional[WorkerHub] = None
     benchmarks: Optional[BenchmarkStore] = None
     quota: Optional[QuotaService] = None
+    allocations: Optional[AllocationService] = None
     background: list[Callable[[], Any]] = []
     workers = WorkerRegistry.from_env()
     database_url = os.environ.get("DATABASE_URL")
@@ -367,6 +376,7 @@ def main() -> None:
         hub=hub,
         benchmarks=benchmarks,
         quota=quota,
+        allocations=allocations,
     )
     install_log_redaction()  # again: the gateway may have added handlers while loading
     if models is not None:
