@@ -77,6 +77,22 @@ class JobStatus:
     error_code: Optional[str]
 
 
+@dataclass(frozen=True)
+class Checkpoint:
+    """The output of a job generated so far: ``seq`` is the last chunk it holds."""
+
+    seq: int
+    text: str
+    reasoning: str
+
+
+@dataclass(frozen=True)
+class PreemptionSnapshot:
+    waiting: tuple[Any, ...]
+    loads: tuple[Any, ...]
+    running: tuple[Any, ...]
+
+
 def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
@@ -307,6 +323,149 @@ class PostgresJobQueue:
                 return True
         return False
 
+    # -- preemption --
+
+    async def preemption_snapshot(self, capacities: Mapping[str, int]) -> "PreemptionSnapshot":
+        """Waiting inside-quota jobs, the load of the workers and their running jobs (Requirement 14.1).
+
+        Empty when no inside-quota job waits, which is the usual case and costs one query.
+        """
+        return await asyncio.to_thread(self._preemption_snapshot, dict(capacities))
+
+    def _preemption_snapshot(self, capacities: dict[str, int]) -> "PreemptionSnapshot":
+        from sqlalchemy import text  # noqa: PLC0415
+
+        from server.scheduler.preemption import RunningJob, WaitingJob, WorkerLoad  # noqa: PLC0415
+
+        ids = list(capacities)
+        params = {"low": LOW_PRIORITY, "now": self._clock(), "ids": ids, "states": list(ACTIVE_STATES)}
+        with self._engine.connect() as conn:
+            waiting = [
+                WaitingJob(r.id, r.model)
+                for r in conn.execute(
+                    text(
+                        'SELECT id, model FROM "pleiades"."jobs" WHERE state = \'queued\' AND priority < :low '
+                        "AND not_before <= :now ORDER BY priority, created_at"
+                    ),
+                    params,
+                )
+            ]
+            if not waiting or not ids:
+                return PreemptionSnapshot((), (), ())
+            workers = {
+                r.id: r
+                for r in conn.execute(
+                    text(
+                        'SELECT id, state, security, mode FROM "pleiades"."workers" '
+                        "WHERE id = ANY(:ids) AND state IN ('online', 'paused')"
+                    ),
+                    params,
+                )
+            }
+            running: dict[str, dict[str, int]] = {}
+            for r in conn.execute(
+                text(
+                    'SELECT worker_id, model, count(*) AS n FROM "pleiades"."jobs" '
+                    "WHERE worker_id = ANY(:ids) AND state = ANY(:states) GROUP BY worker_id, model"
+                ),
+                params,
+            ):
+                running.setdefault(r.worker_id, {})[r.model] = int(r.n)
+            limits: dict[str, dict[str, int]] = {}
+            for r in conn.execute(
+                text(
+                    'SELECT worker_id, model, runtime, max_concurrency FROM "pleiades"."worker_models" '
+                    "WHERE worker_id = ANY(:ids)"
+                ),
+                params,
+            ):
+                worker = workers.get(r.worker_id)
+                if worker is not None and _runtime_secure(_as_dict(worker.security), r.runtime, worker.mode == "warn_only"):
+                    per_model = limits.setdefault(r.worker_id, {})
+                    per_model[r.model] = per_model.get(r.model, 0) + max(1, int(r.max_concurrency or 1))
+            victims = [
+                RunningJob(r.id, r.worker_id, r.model, r.priority, r.started_at)
+                for r in conn.execute(
+                    text(
+                        'SELECT id, worker_id, model, priority, started_at FROM "pleiades"."jobs" '
+                        "WHERE worker_id = ANY(:ids) AND state = 'running' AND priority >= :low"
+                    ),
+                    params,
+                )
+            ]
+        loads = tuple(
+            WorkerLoad(
+                worker_id,
+                capacities[worker_id] if row.state == "online" else sum(running.get(worker_id, {}).values()),
+                limits.get(worker_id, {}),
+                running.get(worker_id, {}),
+            )
+            for worker_id, row in workers.items()
+        )
+        return PreemptionSnapshot(tuple(waiting), loads, tuple(victims))
+
+    async def preempt(self, job_id: str, worker_id: str) -> bool:
+        """The worker stopped the job on request. It goes back to the queue at once, without counting a failure."""
+        return await asyncio.to_thread(self._preempt, job_id, worker_id)
+
+    def _preempt(self, job_id: str, worker_id: str) -> bool:
+        from sqlalchemy import text  # noqa: PLC0415
+
+        with self._engine.begin() as conn:
+            row = conn.execute(
+                text(
+                    'UPDATE "pleiades"."jobs" SET state = \'queued\', worker_id = NULL, lease_expires_at = NULL, '
+                    "not_before = :now, error_code = 'preempted' "
+                    "WHERE id = :id AND worker_id = :w AND state = ANY(:states) RETURNING id"
+                ),
+                {"now": self._clock(), "id": job_id, "w": worker_id, "states": list(ACTIVE_STATES)},
+            ).first()
+        return row is not None
+
+    # -- checkpoints --
+
+    async def save_checkpoint(self, job_id: str, seq: int, text_: str, reasoning: str) -> None:
+        """Store the output generated up to chunk ``seq`` that no earlier checkpoint holds."""
+        await asyncio.to_thread(self._save_checkpoint, job_id, seq, text_, reasoning)
+
+    def _save_checkpoint(self, job_id: str, seq: int, text_: str, reasoning: str) -> None:
+        from sqlalchemy import text  # noqa: PLC0415
+
+        with self._engine.begin() as conn:
+            conn.execute(
+                text(
+                    'INSERT INTO "pleiades"."job_checkpoints" (job_id, seq, text, reasoning) '
+                    "VALUES (:id, :seq, :text, :reasoning) ON CONFLICT DO NOTHING"
+                ),
+                {"id": job_id, "seq": seq, "text": text_, "reasoning": reasoning},
+            )
+
+    async def load_checkpoint(self, job_id: str) -> Optional["Checkpoint"]:
+        """All the output stored for the job, joined in order, or ``None`` when nothing was stored."""
+        return await asyncio.to_thread(self._load_checkpoint, job_id)
+
+    def _load_checkpoint(self, job_id: str) -> Optional["Checkpoint"]:
+        from sqlalchemy import text  # noqa: PLC0415
+
+        with self._engine.connect() as conn:
+            rows = conn.execute(
+                text('SELECT seq, text, reasoning FROM "pleiades"."job_checkpoints" WHERE job_id = :id ORDER BY seq'),
+                {"id": job_id},
+            ).all()
+        if not rows:
+            return None
+        return Checkpoint(rows[-1].seq, "".join(r.text for r in rows), "".join(r.reasoning for r in rows))
+
+    async def purge_checkpoints(self, job_id: str) -> None:
+        """The answer is not kept after the job ended."""
+        await asyncio.to_thread(self._purge_checkpoints, job_id)
+
+    def _purge_checkpoints(self, job_id: str) -> None:
+        from sqlalchemy import text  # noqa: PLC0415
+
+        with self._engine.begin() as conn:
+            conn.execute(text('DELETE FROM "pleiades"."job_checkpoints" WHERE job_id = :id'), {"id": job_id})
+
     # -- lease --
 
     async def mark_running(self, job_id: str, worker_id: str) -> bool:
@@ -468,4 +627,4 @@ class PostgresJobQueue:
             await asyncio.sleep(interval)
 
 
-__all__ = ["Job", "JobStatus", "PostgresJobQueue", "lease_seconds"]
+__all__ = ["Checkpoint", "Job", "JobStatus", "PreemptionSnapshot", "PostgresJobQueue", "lease_seconds"]

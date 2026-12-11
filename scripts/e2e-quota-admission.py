@@ -189,8 +189,8 @@ async def main() -> None:
             after = priorities(OVER)
             waiting = os.environ.get("E2E_QUOTA_MODE") == "wait"
             check(
-                (len(after) > 1 and set(after) == {10}) if waiting else after == [10],
-                f"a rejected request creates no job, a waiting one only low-priority jobs ({after})",
+                after == [10, 10] if waiting else after == [10],
+                f"a rejected request creates no job, a waiting one creates exactly one low-priority job, with no router retry ({after})",
             )
             worker.release.set()
             check((await holder).status_code == 200, "the held request finishes")

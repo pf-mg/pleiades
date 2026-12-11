@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 
-from server.provider.broker import Delta, JobBroker, JobFailed, _Live
+from server.provider.broker import Delta, JobBroker, _Live
 from server.scheduler.queue import JobStatus
 from server.workers import protocol as proto
 from server.workers.protocol import JobEvent
@@ -42,13 +42,8 @@ def test_chunk_that_arrives_during_the_poll_is_delivered_before_the_loss_is_seen
         assert live.worker_id == "w1"
         assert broker._consume(live, live.events.get_nowait()) == Delta("partial", "")
 
-        live.delivered = True
         queue.inject_chunk = False
-        try:
-            await broker._check_status(live)
-        except JobFailed as exc:
-            assert exc.code == "worker_lost"
-        else:
-            raise AssertionError("the loss after output must fail the request")
+        await broker._check_status(live)  # no chunk pending: the loss is seen and the job waits for a new worker
+        assert live.worker_id is None
 
     asyncio.run(scenario())

@@ -397,15 +397,24 @@ class Agent:
         if isinstance(cap, int) and cap > 0:
             params["max_tokens"] = min(int(params.get("max_tokens") or cap), cap)
         timeout = float(entry.get("timeout_seconds") or self.settings.timeout_seconds)
-        self._seq[job_id] = -1
+        prefix, first_seq = _resume_of(message.get("resume"))
+        if prefix and isinstance(params.get("max_tokens"), int):
+            done = int((message.get("resume") or {}).get("chunks") or 0)
+            params["max_tokens"] = max(1, params["max_tokens"] - done)
+        self._seq[job_id] = first_seq - 1
         self._job_model[job_id] = model
-        self._jobs[job_id] = asyncio.create_task(self._generate(ws, adapter, job_id, model, message.get("messages") or [], params, timeout))
+        self._jobs[job_id] = asyncio.create_task(
+            self._generate(ws, adapter, job_id, model, message.get("messages") or [], params, timeout, prefix, first_seq)
+        )
         self._last_capacity = None  # tell the server the new free capacity on the next control tick
 
-    async def _generate(self, ws, adapter, job_id: str, model: str, messages: list, params: dict, timeout: float) -> None:
-        seq = 0
+    async def _generate(
+        self, ws, adapter, job_id: str, model: str, messages: list, params: dict, timeout: float, prefix: str = "", first_seq: int = 0
+    ) -> None:
+        seq = first_seq
+        extra = {"prefix": prefix} if prefix else {}
         try:
-            async for event in adapter.astream_chat(model, messages, params, timeout=timeout):
+            async for event in adapter.astream_chat(model, messages, params, timeout=timeout, **extra):
                 if event.delta or event.reasoning_delta:
                     chunk: dict[str, Any] = {"type": "chunk", "job_id": job_id, "seq": seq}
                     if event.delta:
@@ -607,6 +616,15 @@ def _env_int(name: str) -> Optional[int]:
     except ValueError:
         return None
     return value if value > 0 else None
+
+
+def _resume_of(resume: Any) -> tuple[str, int]:
+    """The answer already generated and the ``seq`` of the next chunk, from the ``resume`` field of ``assign``."""
+    if not isinstance(resume, dict):
+        return "", 0
+    text = resume.get("text")
+    next_seq = resume.get("next_seq")
+    return (text if isinstance(text, str) else ""), (next_seq if isinstance(next_seq, int) and next_seq >= 0 else 0)
 
 
 def _error(job_id: str, code: str, message: str, retryable: bool) -> dict[str, Any]:

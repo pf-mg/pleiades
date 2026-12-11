@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 
 import pytest
 
@@ -56,16 +57,28 @@ class Env:
         ws.send_text(json.dumps(HELLO))
         ws.send_text(json.dumps({"type": "ready", "capacity": 2}))
 
-    def collect(self, stream: bool = True):
+    def collect(self, stream: bool = True, priority: int = 0):
         """Run one request in the server loop. Returns a future of the list of pieces, or the failure."""
 
         async def consume():
             try:
-                return [p async for p in self.broker.submit("user-1", "model-a", PAYLOAD, stream=stream)]
+                return [p async for p in self.broker.submit("user-1", "model-a", PAYLOAD, stream=stream, priority=priority)]
             except JobFailed as exc:
                 return exc
 
         return self.client.portal.start_task_soon(consume)
+
+    def checkpoints(self):
+        with self.engine.connect() as conn:
+            return [tuple(r) for r in conn.execute(text('SELECT seq, text FROM "pleiades"."job_checkpoints" ORDER BY seq'))]
+
+    def attempts(self):
+        with self.engine.connect() as conn:
+            return {r[0] for r in conn.execute(text('SELECT attempt FROM "pleiades"."jobs"'))}
+
+    def release_retry_delay(self) -> None:
+        with self.engine.begin() as conn:
+            conn.execute(text('UPDATE "pleiades"."jobs" SET not_before = now() WHERE state = \'queued\''))
 
     def job(self):
         with self.engine.connect() as conn:
@@ -162,12 +175,60 @@ def test_closing_the_request_cancels_the_job_on_the_worker(env):
     assert env.job().state == "cancelled"
 
 
-def test_worker_lost_after_output_fails_instead_of_repeating_text(env):
-    reg = env.register("w1")
-    with env.connect(reg.token) as ws:
+def test_worker_lost_after_output_resumes_on_another_worker_without_repeating_text(env):
+    first, second = env.register("w1"), env.register("w2")
+    with env.connect(first.token) as ws:
         env.start(ws)
         result = env.collect()
         assign = json.loads(ws.receive_text())
+        assert "resume" not in assign
         send(ws, type="chunk", job_id=assign["job_id"], seq=0, delta="partial")
-    failure = result.result(timeout=10)
-    assert isinstance(failure, JobFailed) and failure.code == "worker_lost"
+        send(ws, type="chunk", job_id=assign["job_id"], seq=1, delta=" text")
+    deadline = time.monotonic() + 10
+    while env.job().attempt == 0 and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert env.job().state == "queued" and env.job().error_code == "worker_lost"
+    env.release_retry_delay()
+    with env.connect(second.token) as other:
+        env.start(other)
+        resumed = json.loads(other.receive_text())
+        assert resumed["job_id"] == assign["job_id"]
+        assert resumed["resume"] == {"text": "partial text", "reasoning": "", "next_seq": 2, "chunks": 2}
+        send(other, type="chunk", job_id=resumed["job_id"], seq=2, delta=" and the rest")
+        send(other, type="done", job_id=resumed["job_id"], finish_reason="stop", usage={"prompt_tokens": 6, "completion_tokens": 3})
+        pieces = result.result(timeout=10)
+    assert [p.text for p in pieces[:-1]] == ["partial", " text", " and the rest"]
+    assert pieces[-1] == Finished("stop", 4, 5, second.worker.id)
+    assert env.checkpoints() == []
+
+
+def test_preemption_interrupts_an_over_quota_job_and_resumes_it_later(env):
+    reg = env.register("w1")
+    hello = {**HELLO, "models": [{"name": "model-a", "runtime": "ollama", "max_concurrency": 1}]}
+    with env.connect(reg.token) as ws:
+        ws.send_text(json.dumps(hello))
+        ws.send_text(json.dumps({"type": "ready", "capacity": 1}))
+        low = env.collect(priority=10)
+        low_assign = json.loads(ws.receive_text())
+        send(ws, type="chunk", job_id=low_assign["job_id"], seq=0, delta="Hel")
+        send(ws, type="chunk", job_id=low_assign["job_id"], seq=1, delta="lo")
+        normal = env.collect(priority=0)
+        preempt = json.loads(ws.receive_text())
+        assert preempt == {"type": "preempt", "job_id": low_assign["job_id"]}
+        send(ws, type="preempted", job_id=low_assign["job_id"], seq=1)
+        normal_assign = json.loads(ws.receive_text())
+        assert normal_assign["job_id"] != low_assign["job_id"] and "resume" not in normal_assign
+        assert env.checkpoints() == [(1, "Hello")]
+        send(ws, type="chunk", job_id=normal_assign["job_id"], seq=0, delta="fast")
+        send(ws, type="done", job_id=normal_assign["job_id"], finish_reason="stop", usage={"prompt_tokens": 1, "completion_tokens": 1})
+        assert [p.text for p in normal.result(timeout=10)[:-1]] == ["fast"]
+        resumed = json.loads(ws.receive_text())
+        assert resumed["job_id"] == low_assign["job_id"]
+        assert resumed["resume"]["text"] == "Hello" and resumed["resume"]["next_seq"] == 2
+        send(ws, type="chunk", job_id=resumed["job_id"], seq=2, delta=" world")
+        send(ws, type="done", job_id=resumed["job_id"], finish_reason="stop", usage={"prompt_tokens": 3, "completion_tokens": 1})
+        pieces = low.result(timeout=10)
+    assert "".join(p.text for p in pieces[:-1]) == "Hello world"
+    assert pieces[-1].prompt_tokens == 1 and pieces[-1].completion_tokens == 3
+    assert env.attempts() == {0}
+

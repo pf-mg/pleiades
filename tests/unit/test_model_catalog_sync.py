@@ -122,6 +122,7 @@ def test_state_change_applies_to_the_next_list_and_pushes_to_the_router():
     names = [e["model_name"] for e in pushed[-1]]
     assert names == ["auto", "a"]
     assert pushed[-1][1]["litellm_params"]["model"] == "pleiades/a"
+    assert all(e["litellm_params"]["num_retries"] == 0 for e in pushed[-1])
     run(service.set_state("a", ModelState.UNAVAILABLE, actor="admin", reason="maintenance"))
     assert [e["model_name"] for e in pushed[-1]] == ["auto"]
 

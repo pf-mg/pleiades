@@ -9,10 +9,15 @@ Rules that keep a request correct:
 
 * An event is used only when it comes from the worker that holds the job. A worker that lost the job
   (requeued after a disconnect or an expired lease) cannot write to it any more.
-* ``error`` goes through ``queue.fail``, which applies the retry schedule. A job that goes back to the queue
-  before any output reached the client is simply waited for again. After output was sent the client cannot
-  take the text again from the start, so the job is cancelled and the request fails. Resuming from a
-  checkpoint belongs to the preemption task.
+* ``error`` goes through ``queue.fail``, which applies the retry schedule.
+* Every accepted ``chunk`` is also kept as a checkpoint (in memory at once, in ``job_checkpoints`` about once a
+  second and always before the job leaves a worker). A job that goes back to the queue after output was sent,
+  because of an error, a lost worker, an expired lease or a preemption, is assigned again with ``resume``: the text
+  already generated and the sequence number to continue from. The client keeps its connection and receives only
+  the new text. Chunks with a ``seq`` already accepted are discarded (Requirements 14.2 and 14.3).
+* Preemption (Requirement 14.1): ``preempt_once`` finds the jobs of people inside the quota that wait with every
+  worker slot of their model busy, and asks the worker of an over-quota job to stop with ``preempt``. The worker
+  answers ``preempted``, the job goes back to the queue with its priority and is resumed when a slot is free.
 * When the request ends for any reason before the job finished (client closed the connection, timeout), the
   job is cancelled and the worker receives ``cancel``.
 
@@ -30,7 +35,8 @@ from dataclasses import dataclass, field
 from typing import Any, AsyncIterator, Mapping, Optional, Protocol
 
 from server.scheduler import retry
-from server.scheduler.queue import Job, JobStatus
+from server.scheduler.preemption import plan_preemptions
+from server.scheduler.queue import Checkpoint, Job, JobStatus, PreemptionSnapshot
 from server.workers import protocol as proto
 from server.workers.hub import WorkerHub
 from server.workers.protocol import JobEvent
@@ -40,6 +46,8 @@ logger = logging.getLogger(__name__)
 DEFAULT_JOB_TIMEOUT_SECONDS = 600.0
 DEFAULT_POLL_SECONDS = 2.0
 DEFAULT_DISPATCH_SECONDS = 0.5
+DEFAULT_CHECKPOINT_SECONDS = 1.0
+DEFAULT_PREEMPT_TIMEOUT_SECONDS = 30.0
 
 HTTP_STATUS_BY_CODE: Mapping[str, int] = {
     "invalid_request": 400,
@@ -78,6 +86,16 @@ class JobQueue(Protocol):
 
     async def status(self, job_id: str) -> Optional[JobStatus]: ...
 
+    async def preemption_snapshot(self, capacities: Mapping[str, int]) -> PreemptionSnapshot: ...
+
+    async def preempt(self, job_id: str, worker_id: str) -> bool: ...
+
+    async def save_checkpoint(self, job_id: str, seq: int, text_: str, reasoning: str) -> None: ...
+
+    async def load_checkpoint(self, job_id: str) -> Optional[Checkpoint]: ...
+
+    async def purge_checkpoints(self, job_id: str) -> None: ...
+
 
 class JobFailed(Exception):
     """The job ended without an answer. ``status_code`` is what the client receives."""
@@ -109,10 +127,17 @@ class _Live:
     job_id: str
     events: "asyncio.Queue[JobEvent]" = field(default_factory=asyncio.Queue)
     worker_id: Optional[str] = None
-    next_seq: int = 0
-    delivered: bool = False
     started: bool = False
     last_renewed: float = field(default_factory=time.monotonic)
+    accepted_seq: int = -1
+    chunks: int = 0
+    prior_chunks: int = 0
+    text: list[str] = field(default_factory=list)
+    reasoning: list[str] = field(default_factory=list)
+    pending: list[tuple[int, str, str]] = field(default_factory=list)
+    last_flush: float = field(default_factory=time.monotonic)
+    checkpointed: bool = False
+    flush_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
 
 def job_timeout_seconds(env: Optional[Mapping[str, str]] = None) -> float:
@@ -138,12 +163,17 @@ class JobBroker:
         job_timeout: float = DEFAULT_JOB_TIMEOUT_SECONDS,
         poll_interval: float = DEFAULT_POLL_SECONDS,
         dispatch_interval: float = DEFAULT_DISPATCH_SECONDS,
+        checkpoint_interval: float = DEFAULT_CHECKPOINT_SECONDS,
+        preempt_timeout: float = DEFAULT_PREEMPT_TIMEOUT_SECONDS,
     ) -> None:
         self._queue = queue
         self._hub = hub
         self._job_timeout = job_timeout
         self._poll_interval = poll_interval
         self._dispatch_interval = dispatch_interval
+        self._checkpoint_interval = checkpoint_interval
+        self._preempt_timeout = preempt_timeout
+        self._preempting: dict[str, float] = {}
         self._live: dict[str, _Live] = {}
         self._wake = asyncio.Event()
         hub.add_job_listener(self._on_event)
@@ -196,18 +226,16 @@ class JobBroker:
                 if isinstance(result, Finished):
                     finished = True
                     return
-                live.delivered = True
         finally:
             del self._live[job_id]
+            self._preempting.pop(job_id, None)
             if not finished:
                 await asyncio.shield(self._cancel(job_id))
+            if live.checkpointed:
+                await asyncio.shield(self._purge(job_id))
 
     def _consume(self, live: _Live, event: JobEvent) -> Optional[Delta | Finished]:
         if event.type == proto.CHUNK:
-            seq = event.data["seq"]
-            if seq < live.next_seq:
-                return None
-            live.next_seq = seq + 1
             return Delta(event.data["delta"], event.data["reasoning_delta"])
         if event.type == proto.DONE:
             usage = event.data["usage"]
@@ -226,14 +254,32 @@ class JobBroker:
         if status.state in ("failed", "max_retries_exceeded", "cancelled", "done"):
             raise failure_for(status.error_code or "job_lost", status.state)
         if status.state == "queued" and live.worker_id is not None:
-            self._released(live, status.error_code or retry.WORKER_LOST)
+            # Back in the queue (worker lost, lease expired): the next assignment resumes from the checkpoint.
+            live.worker_id = None
+            await self._flush(live)
 
-    def _released(self, live: _Live, code: str) -> None:
-        """The job is back in the queue. Wait for another worker, unless the client already has output."""
-        if live.delivered:
-            raise JobFailed(code, "The worker was lost after the answer started.", 502)
-        live.worker_id = None
-        live.next_seq = 0
+    async def _purge(self, job_id: str) -> None:
+        try:
+            await self._queue.purge_checkpoints(job_id)
+        except Exception:  # noqa: BLE001 - the request is already ending
+            logger.exception("job %s checkpoints could not be removed", job_id)
+
+    async def _flush(self, live: _Live) -> None:
+        """Store the output accepted since the last checkpoint. A failure keeps it in memory for the next try."""
+        async with live.flush_lock:
+            if not live.pending:
+                return
+            batch, live.pending = live.pending, []
+            try:
+                await self._queue.save_checkpoint(
+                    live.job_id, batch[-1][0], "".join(b[1] for b in batch), "".join(b[2] for b in batch)
+                )
+            except Exception:  # noqa: BLE001 - the text is still in memory, which is what a resume uses
+                live.pending = batch + live.pending
+                logger.exception("job %s checkpoint could not be saved", live.job_id)
+                return
+            live.checkpointed = True
+            live.last_flush = time.monotonic()
 
     async def _cancel(self, job_id: str) -> None:
         try:
@@ -250,30 +296,56 @@ class JobBroker:
         if live is None or live.worker_id != event.worker_id:
             return
         if event.type == proto.CHUNK:
-            await self._renew(live)
-            live.events.put_nowait(event)
+            await self._on_chunk(live, event)
         elif event.type == proto.DONE:
-            usage = event.data["usage"]
-            if await self._queue.complete(event.job_id, event.worker_id, event.data["finish_reason"], usage):
-                live.events.put_nowait(event)
+            adjusted = self._total_usage(live, event)
+            if await self._queue.complete(event.job_id, event.worker_id, event.data["finish_reason"], adjusted["usage"]):
+                live.events.put_nowait(JobEvent(proto.DONE, event.worker_id, event.job_id, adjusted))
         elif event.type == proto.ERROR:
             await self._on_error(live, event)
-        else:
-            logger.debug("job %s: %s is not handled yet", event.job_id, event.type)
+        elif event.type == proto.PREEMPTED:
+            await self._on_preempted(live, event)
+
+    async def _on_chunk(self, live: _Live, event: JobEvent) -> None:
+        seq = event.data["seq"]
+        if seq <= live.accepted_seq:
+            return
+        live.accepted_seq = seq
+        live.chunks += 1
+        live.text.append(event.data["delta"])
+        live.reasoning.append(event.data["reasoning_delta"])
+        live.pending.append((seq, event.data["delta"], event.data["reasoning_delta"]))
+        live.events.put_nowait(event)
+        await self._renew(live)
+        if time.monotonic() - live.last_flush >= self._checkpoint_interval:
+            await self._flush(live)
+
+    @staticmethod
+    def _total_usage(live: _Live, event: JobEvent) -> dict[str, Any]:
+        """Usage of a resumed job. The resumed run read the earlier output as prompt, so it is moved back to the output."""
+        usage = dict(event.data["usage"])
+        if live.prior_chunks:
+            usage["completion_tokens"] += live.prior_chunks
+            usage["prompt_tokens"] = max(0, usage["prompt_tokens"] - live.prior_chunks)
+        return {**event.data, "usage": usage}
 
     async def _on_error(self, live: _Live, event: JobEvent) -> None:
         code = event.data["code"]
+        await self._flush(live)
         state = await self._queue.fail(live.job_id, event.worker_id, code, event.data["retryable"])
         if state is None:
             return
         if state == retry.STATE_QUEUED:
-            if live.delivered:
-                live.events.put_nowait(JobEvent(proto.ERROR, event.worker_id, live.job_id, {"code": code, "state": "failed"}))
-            else:
-                live.worker_id = None
-                live.next_seq = 0
+            live.worker_id = None
             return
         live.events.put_nowait(JobEvent(proto.ERROR, event.worker_id, live.job_id, {"code": code, "state": state}))
+
+    async def _on_preempted(self, live: _Live, event: JobEvent) -> None:
+        self._preempting.pop(live.job_id, None)
+        await self._flush(live)
+        if await self._queue.preempt(live.job_id, event.worker_id):
+            live.worker_id = None
+            self._wake.set()
 
     async def _renew(self, live: _Live) -> None:
         now = time.monotonic()
@@ -298,9 +370,10 @@ class JobBroker:
         if live is None:
             await self._queue.cancel(job.id)
             return
-        live.worker_id, live.next_seq, live.last_renewed = worker_id, 0, time.monotonic()
+        live.worker_id, live.last_renewed = worker_id, time.monotonic()
         live.started = True
         await self._queue.mark_running(job.id, worker_id)
+        resume = await self._resume_of(live)
         payload = job.payload or {}
         message = {
             "type": proto.ASSIGN,
@@ -312,16 +385,62 @@ class JobBroker:
             "attempt": job.attempt,
             "lease_seconds": self._queue.lease_seconds,
         }
+        if resume is not None:
+            message["resume"] = resume
         if await self._hub.send(worker_id, message):
             return
         live.worker_id = None
         await self._queue.fail(job.id, worker_id, retry.WORKER_LOST)
+
+    async def _resume_of(self, live: _Live) -> Optional[dict[str, Any]]:
+        """What a worker needs to continue the job: the output so far and the ``seq`` of its next chunk.
+
+        The memory of the request is complete (``_on_chunk`` fills it in order). The stored checkpoint is read back
+        after a flush and used when it agrees, so what the worker continues from is what is on record.
+        """
+        if live.accepted_seq < 0:
+            return None
+        live.prior_chunks = live.chunks
+        text_, reasoning = "".join(live.text), "".join(live.reasoning)
+        await self._flush(live)
+        try:
+            stored = await self._queue.load_checkpoint(live.job_id)
+        except Exception:  # noqa: BLE001
+            stored = None
+        if stored is not None and stored.seq == live.accepted_seq:
+            text_, reasoning = stored.text, stored.reasoning
+        return {"text": text_, "reasoning": reasoning, "next_seq": live.accepted_seq + 1, "chunks": live.chunks}
+
+    # -- preemption --
+
+    async def preempt_once(self) -> int:
+        """Ask the workers of over-quota jobs to stop, for inside-quota jobs that wait. Returns how many were asked."""
+        now = time.monotonic()
+        self._preempting = {j: t for j, t in self._preempting.items() if now - t < self._preempt_timeout and j in self._live}
+        capacities = {worker_id: self._hub.capacity(worker_id) for worker_id in self._hub.connected()}
+        if not capacities:
+            return 0
+        snapshot = await self._queue.preemption_snapshot(capacities)
+        if not snapshot.waiting:
+            return 0
+        victims = plan_preemptions(snapshot.waiting, snapshot.loads, snapshot.running, self._preempting)
+        asked = 0
+        for victim in victims:
+            if victim.job_id not in self._live:
+                continue
+            self._preempting[victim.job_id] = now
+            if await self._hub.send(victim.worker_id, {"type": proto.PREEMPT, "job_id": victim.job_id}):
+                asked += 1
+            else:
+                self._preempting.pop(victim.job_id, None)
+        return asked
 
     async def run(self) -> None:
         """Dispatch until cancelled. A new job wakes the loop at once, otherwise it runs every interval."""
         while True:
             try:
                 await self.dispatch_once()
+                await self.preempt_once()
             except asyncio.CancelledError:
                 raise
             except Exception:  # noqa: BLE001

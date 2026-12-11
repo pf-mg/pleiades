@@ -30,8 +30,14 @@ class OllamaRuntime:
         data = res.json()
         return GenResult(text=data.get("message", {}).get("content", data.get("response", "")), raw=data)
 
-    async def astream_chat(self, model: str, messages: list[dict], params: dict, timeout: float = 600):
-        """Yield ``StreamEvent`` from ``/api/chat``. Cancelling the task closes the connection."""
+    async def astream_chat(self, model: str, messages: list[dict], params: dict, timeout: float = 600, prefix: str = ""):
+        """Yield ``StreamEvent`` from ``/api/chat``. Cancelling the task closes the connection.
+
+        ``prefix`` is the answer an interrupted job already produced. Ollama continues a conversation that ends with an
+        assistant message, so the prefix is sent as that last message.
+        """
+        if prefix:
+            messages = [*messages, {"role": "assistant", "content": prefix}]
         options = {k: params[k] for k in ("temperature", "top_p", "seed", "stop", "presence_penalty", "frequency_penalty") if params.get(k) is not None}
         if params.get("max_tokens") is not None:
             options["num_predict"] = params["max_tokens"]

@@ -42,6 +42,7 @@ logger = logging.getLogger(__name__)
 AUTO_MODEL = "auto"
 OWN_GPU_PREFIX = "minha-gpu/"
 ROUTER_PROVIDER_PREFIX = "pleiades/"
+KEEPALIVE_SECONDS = 15
 PRIVATE = "private"
 SHARED = "shared"
 # Marks the router entries created here, so a sync replaces only its own entries.
@@ -187,7 +188,11 @@ class CatalogSnapshot:
         return [
             {
                 "model_name": name,
-                "litellm_params": {"model": ROUTER_PROVIDER_PREFIX + target},
+                "litellm_params": {
+                    "model": ROUTER_PROVIDER_PREFIX + target,
+                    "num_retries": 0,
+                    "keepalive_seconds": KEEPALIVE_SECONDS,
+                },
                 "model_info": {"id": f"pleiades:{name}", ROUTER_MARK: True},
             }
             for name, target in zip(names, targets)
@@ -346,7 +351,7 @@ def _same_entry(a: Any, b: Mapping[str, Any]) -> bool:
     return (
         isinstance(a, Mapping)
         and a.get("model_name") == b["model_name"]
-        and (a.get("litellm_params") or {}).get("model") == b["litellm_params"]["model"]
+        and all((a.get("litellm_params") or {}).get(k) == v for k, v in b["litellm_params"].items())
     )
 
 

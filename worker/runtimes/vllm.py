@@ -137,9 +137,17 @@ class VllmRuntime:
             logger.warning("vllm returned reasoning_content without final content (max_tokens too low?)")
         return GenResult(text=text, raw=data)
 
-    async def astream_chat(self, model: str, messages: list[Message], params: dict, timeout: float = 600):
-        """Yield ``StreamEvent`` from the OpenAI-compatible stream. Cancelling the task closes the connection."""
+    async def astream_chat(self, model: str, messages: list[Message], params: dict, timeout: float = 600, prefix: str = ""):
+        """Yield ``StreamEvent`` from the OpenAI-compatible stream. Cancelling the task closes the connection.
+
+        ``prefix`` is the answer an interrupted job already produced. It is sent as the last assistant message with
+        ``continue_final_message``, so the model continues that message instead of starting a new one.
+        """
         body: dict = {"model": model, "messages": messages, "stream": True, "stream_options": {"include_usage": True}}
+        if prefix:
+            body["messages"] = [*messages, {"role": "assistant", "content": prefix}]
+            body["continue_final_message"] = True
+            body["add_generation_prompt"] = False
         body.update({k: params[k] for k in SAMPLING_PARAMS if params.get(k) is not None})
         usage = None
         finish = None
