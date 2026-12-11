@@ -1,6 +1,6 @@
 # License analysis for the LiteLLM fork
 
-Date of analysis: 2026-12-11. Version analyzed: LiteLLM v1.113.1 (commit prefix `b257ce8`), the base of Pleiades 1.0.0 (see ADR 13 in [decisions.md](decisions.md)).
+Date of analysis: 2026-12-11. Version analyzed: LiteLLM v1.113.2 (commit prefix `b257ce8`), the base of Pleiades 1.0.0 (see ADR 13 in [decisions.md](decisions.md)).
 
 **This analysis is not legal advice. It must be reviewed by legal counsel before Pleiades is published to users.**
 
@@ -15,7 +15,7 @@ Date of analysis: 2026-12-11. Version analyzed: LiteLLM v1.113.1 (commit prefix 
 
 ## Findings
 
-1. **Root license.** The `LICENSE` file at the root of v1.113.1 says that the content under `litellm/enterprise/` uses the license in `litellm/enterprise/LICENSE`, and that all other content is MIT. The MIT text requires the copyright notice and the license text to stay in all copies or substantial portions. It does not grant use of the "LiteLLM" or "Berri AI" names or logos.
+1. **Root license.** The `LICENSE` file at the root of v1.113.2 says that the content under `litellm/enterprise/` uses the license in `litellm/enterprise/LICENSE`, and that all other content is MIT. The MIT text requires the copyright notice and the license text to stay in all copies or substantial portions. It does not grant use of the "LiteLLM" or "Berri AI" names or logos.
 2. **Enterprise directory.** The license in `litellm/enterprise/` is commercial and allows production use only with a subscription. It is not part of the fork. The directory is removed in the same commit as the import, and a test (`tests/unit/test_license_boundaries.py`) fails if any file appears under `gateway/litellm/enterprise/`. The proxy imports from the `litellm-enterprise` package are inside `try` blocks, so the gateway runs without it.
 3. **License-gated features.** Some features documented as Enterprise are enabled by a license check in MIT files, as discussed in [BerriAI/litellm#34241](https://github.com/BerriAI/litellm/issues/34241). Having the MIT code does not by itself give the right to use the feature without a license. Pleiades does not remove or bypass these checks. Features Pleiades needs (worker cluster, per-person quotas, audit) are built in `server/`, outside upstream files. Any edit near a `premium_user` line is recorded in `gateway/UPSTREAM.md`.
 4. **Files under other licenses.** A scan of `.py` files in `litellm/` (without `enterprise/`) for `SPDX-License-Identifier` headers found one file:
@@ -41,6 +41,6 @@ Date of analysis: 2026-12-11. Version analyzed: LiteLLM v1.113.1 (commit prefix 
 
 ## Sources
 
-- [LICENSE of the LiteLLM repository](https://github.com/BerriAI/litellm/blob/main/LICENSE), and the copy in the v1.113.1 source archive.
+- [LICENSE of the LiteLLM repository](https://github.com/BerriAI/litellm/blob/main/LICENSE), and the copy in the v1.113.2 source archive.
 - [BerriAI/litellm#34241](https://github.com/BerriAI/litellm/issues/34241), on features gated by a license key.
-- SPDX headers and license files found in the v1.113.1 source archive on 2026-12-11.
+- SPDX headers and license files found in the v1.113.2 source archive on 2026-12-11.
