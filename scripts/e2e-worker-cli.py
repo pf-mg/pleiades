@@ -9,7 +9,7 @@ revoked after ``unregister``.
 
 Requirements: the local stack is up (``deploy/docker-compose.yml``), the gateway was started with
 ``PLEIADES_ROCKET_WEB_SERVICE_KEY`` and ``PLEIADES_ROCKET_WEB_ADDRESSES``, and the service key is in the
-environment variable ``PLEIADES_E2E_SERVICE_KEY``. Run it with the project virtual environment:
+environment variable ``PLEIADES_E2E_SERVICE_KEY`` or in the file made by ``scripts/e2e-stack.py up``. Run it with the project virtual environment:
 
     uv run --no-project python scripts/e2e-worker-cli.py
 """
@@ -32,6 +32,7 @@ from sqlalchemy import create_engine, text
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from e2e_common import service_key as e2e_service_key  # noqa: E402
 from server.database import sqlalchemy_url  # noqa: E402
 from server.workers.registry import PostgresWorkerStore, WorkerRegistry  # noqa: E402
 
@@ -126,7 +127,7 @@ def start_worker(home: str, ollama_url: str) -> subprocess.Popen:
 
 async def main() -> None:
     env = read_env()
-    service_key = os.environ["PLEIADES_E2E_SERVICE_KEY"]
+    service_key = e2e_service_key()
     port = env.get("PLEIADES_POSTGRES_PORT", "4002")
     database_url = f"postgresql://pleiades:{quote(env['PLEIADES_POSTGRES_PASSWORD'])}@localhost:{port}/pleiades"
     worker_url = f"http://localhost:{env.get('PLEIADES_WORKER_PORT', '4001')}"
@@ -235,6 +236,7 @@ async def main() -> None:
         with engine.begin() as conn:
             conn.execute(text('DELETE FROM "pleiades"."workers" WHERE name = :n'), {"n": WORKER_NAME})
             conn.execute(text('DELETE FROM "pleiades"."jobs" WHERE email = :e'), {"e": EMAIL})
+            conn.execute(text('DELETE FROM "pleiades"."usage" WHERE email = :e'), {"e": EMAIL})
             conn.execute(text('DELETE FROM "pleiades"."models" WHERE model = :m'), {"m": MODEL})
         engine.dispose()
 

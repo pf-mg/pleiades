@@ -1,0 +1,29 @@
+"""Shared helpers of the end-to-end scripts: where the generated service key is kept."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+E2E_ENV_FILE = ROOT / "deploy" / ".env.e2e"
+KEY_VARIABLE = "PLEIADES_E2E_SERVICE_KEY"
+
+
+def read_env_file(path: Path) -> dict[str, str]:
+    if not path.exists():
+        return {}
+    values = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if "=" in line and not line.lstrip().startswith("#"):
+            key, _, value = line.partition("=")
+            values[key.strip()] = value.strip()
+    return values
+
+
+def service_key() -> str:
+    """The key from the environment, or the one ``e2e-stack.py up`` generated."""
+    key = os.environ.get(KEY_VARIABLE) or read_env_file(E2E_ENV_FILE).get(KEY_VARIABLE)
+    if not key:
+        raise SystemExit("no service key: run scripts/e2e-stack.py up first")
+    return key

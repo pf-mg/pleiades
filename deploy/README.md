@@ -67,3 +67,23 @@ browsers show a warning until the CA in the `pleiades-proxy-data` volume is trus
 
 The proxy has a fixed address (`PLEIADES_PROXY_ADDRESS`) in `PLEIADES_SUBNET`. The gateway
 trusts `X-Forwarded-For` only from that address. Both variables are required. Pick a private subnet that does not overlap another Docker\nnetwork on the host (see `docker network ls`) and keep the two values consistent.
+
+## End-to-end checks
+
+The scripts `scripts/e2e-*.py` drive the local stack the way Rocket Web and a worker do. The checks that call the
+client API need the gateway to accept a service key from this machine. `scripts/e2e-stack.py` sets that up with
+`deploy/docker-compose.e2e.yml` added to `deploy/docker-compose.yml`. It generates a new key on every run, finds
+the address the gateway sees for requests from the host (the gateway of the `pleiades` network), keeps both in
+`deploy/.env.e2e` (ignored by Git) and rebuilds and recreates only the gateway container. The scripts read the key
+from `PLEIADES_E2E_SERVICE_KEY` or from that file.
+
+```sh
+uv run --no-project python scripts/e2e-stack.py up       # gateway with the generated key
+uv run --no-project python scripts/e2e-fake-worker.py    # provider, streaming, usage and weights
+uv run --no-project python scripts/e2e-worker-cli.py     # worker CLI with a fake runtime
+uv run --no-project python scripts/e2e-stack.py down     # gateway back to deploy/.env only
+```
+
+`e2e-worker-allocation.py` and `e2e-worker-benchmark.py` also need a local Ollama with the models listed in each
+script. Run `down` when you finish, so the gateway stops accepting the generated key. Use the override only on a
+development machine, never on a server that holds data.

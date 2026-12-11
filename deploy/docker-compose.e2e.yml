@@ -1,0 +1,13 @@
+# Override for the end-to-end checks (scripts/e2e-*.py). Never use it on a server that holds data.
+#
+# It gives the gateway a service key and the address the test client connects from, so the checks can call the
+# client API the way Rocket Web does. The values come from the environment and are generated at run time by
+# scripts/e2e-stack.py. Nothing in this file is a secret.
+#
+#   uv run --no-project python scripts/e2e-stack.py up
+#   uv run --no-project python scripts/e2e-stack.py down
+services:
+  gateway:
+    environment:
+      PLEIADES_ROCKET_WEB_SERVICE_KEY: ${PLEIADES_E2E_SERVICE_KEY:?run scripts/e2e-stack.py up}
+      PLEIADES_ROCKET_WEB_ADDRESSES: ${PLEIADES_E2E_CLIENT_ADDRESSES:?run scripts/e2e-stack.py up}

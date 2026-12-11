@@ -7,7 +7,7 @@ It also closes a streaming request halfway and checks that the worker receives `
 
 Requirements: the local stack is up (``deploy/docker-compose.yml``) and the gateway was started with
 ``PLEIADES_ROCKET_WEB_SERVICE_KEY`` and ``PLEIADES_ROCKET_WEB_ADDRESSES`` set. The service key is read from
-the environment variable ``PLEIADES_E2E_SERVICE_KEY``. Run it with the project virtual environment:
+the environment variable ``PLEIADES_E2E_SERVICE_KEY`` or from the file made by ``scripts/e2e-stack.py up``. Run it with the project virtual environment:
 
     uv run --no-project python scripts/e2e-fake-worker.py
 """
@@ -29,6 +29,7 @@ from sqlalchemy import create_engine, text
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from e2e_common import service_key as e2e_service_key  # noqa: E402
 from server.database import sqlalchemy_url  # noqa: E402
 from server.workers.registry import PostgresWorkerStore, WorkerRegistry  # noqa: E402
 
@@ -117,9 +118,14 @@ async def wait_for_model(client: httpx.AsyncClient, headers: dict[str, str]) -> 
     check(False, "the model appears in /v1/models")
 
 
+def report_crash(task: asyncio.Task) -> None:
+    if not task.cancelled() and task.exception() is not None:
+        print(f"fake worker stopped: {task.exception()!r}")
+
+
 async def main() -> None:
     env = read_env()
-    service_key = os.environ["PLEIADES_E2E_SERVICE_KEY"]
+    service_key = e2e_service_key()
     port = env.get("PLEIADES_POSTGRES_PORT", "4002")
     database_url = f"postgresql://pleiades:{quote(env['PLEIADES_POSTGRES_PASSWORD'])}@localhost:{port}/pleiades"
     registry = WorkerRegistry(PostgresWorkerStore(database_url))
@@ -131,6 +137,7 @@ async def main() -> None:
     engine = create_engine(sqlalchemy_url(database_url))
     worker = FakeWorker(f"ws://localhost:{env.get('PLEIADES_WORKER_PORT', '4001')}/pleiades/worker/ws", registration.token)
     task = asyncio.create_task(worker.run())
+    task.add_done_callback(report_crash)
     headers = {"Authorization": f"Bearer {service_key}", "x-openwebui-user-email": EMAIL}
     try:
         async with httpx.AsyncClient(base_url=f"http://localhost:{env.get('PLEIADES_PORT', '4000')}", timeout=60) as client:
@@ -140,6 +147,7 @@ async def main() -> None:
                     if conn.execute(
                         text('UPDATE "pleiades"."models" SET state = \'available\' WHERE model = :m'), {"m": MODEL}
                     ).rowcount:
+                        conn.execute(text('UPDATE "pleiades"."model_profiles" SET multiplier = 2.5 WHERE model = :m'), {"m": MODEL})
                         break
                 await asyncio.sleep(1)
             await wait_for_model(client, headers)
@@ -152,6 +160,10 @@ async def main() -> None:
             check(message.get("reasoning_content") == "".join(REASONING), "non streaming reasoning_content is passed")
             usage = reply.json()["usage"]
             check((usage["prompt_tokens"], usage["completion_tokens"]) == (11, len(ANSWER)), "non streaming usage is the real one")
+            with engine.connect() as conn:
+                multiplier = float(conn.execute(text('SELECT multiplier FROM "pleiades"."model_profiles" WHERE model = :m'), {"m": MODEL}).scalar_one())
+            expected_weighted = (11 + len(ANSWER)) * multiplier
+            check(usage.get("pleiades", {}).get("weighted_tokens") == expected_weighted, f"non streaming usage.pleiades.weighted_tokens is {expected_weighted} ({usage})")
             check(worker.assigned[-1]["params"].get("temperature") == 0.1, "request parameters reach the worker")
             check(worker.assigned[-1]["messages"][0]["content"] == "hello", "messages reach the worker")
 
@@ -180,6 +192,17 @@ async def main() -> None:
                 f"stream usage is the real one ({usage_seen})",
             )
 
+            check(
+                (usage_seen or {}).get("pleiades", {}).get("weighted_tokens") == expected_weighted,
+                f"stream usage.pleiades.weighted_tokens is {expected_weighted} ({usage_seen})",
+            )
+            with engine.connect() as conn:
+                rows = conn.execute(text('SELECT weight, weighted_tokens, input_tokens, output_tokens, local FROM "pleiades"."usage" WHERE email = :e ORDER BY id'), {"e": EMAIL}).all()
+            check(
+                len(rows) == 2 and all((float(r.weight), float(r.weighted_tokens), r.input_tokens, r.output_tokens, r.local) == (multiplier, expected_weighted, 11, len(ANSWER), False) for r in rows),
+                f"two usage rows with the real tokens and the weight ({rows})",
+            )
+
             worker.slow = True
             before = len(worker.assigned)
             async with client.stream("POST", "/v1/chat/completions", headers=headers, json={**body, "stream": True}) as stream:
@@ -200,6 +223,7 @@ async def main() -> None:
         with engine.begin() as conn:
             conn.execute(text('DELETE FROM "pleiades"."workers" WHERE name = \'e2e-fake-worker\''))
             conn.execute(text('DELETE FROM "pleiades"."jobs" WHERE email = :e'), {"e": EMAIL})
+            conn.execute(text('DELETE FROM "pleiades"."usage" WHERE email = :e'), {"e": EMAIL})
         engine.dispose()
 
 
