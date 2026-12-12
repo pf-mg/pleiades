@@ -72,7 +72,7 @@ browsers show a warning until the CA in the `pleiades-proxy-data` volume is trus
 ## Network and forwarded addresses
 
 The proxy has a fixed address (`PLEIADES_PROXY_ADDRESS`) in `PLEIADES_SUBNET`. The gateway
-trusts `X-Forwarded-For` only from that address. Both variables are required. Pick a private subnet that does not overlap another Docker\nnetwork on the host (see `docker network ls`) and keep the two values consistent.
+trusts `X-Forwarded-For` only from that address. Both variables are required. Pick a private subnet that does not overlap another Docker network on the host (see `docker network ls`) and keep the two values consistent.
 
 ## End-to-end checks
 
