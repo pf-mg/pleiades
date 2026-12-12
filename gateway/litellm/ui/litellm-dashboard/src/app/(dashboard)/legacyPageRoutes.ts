@@ -44,6 +44,17 @@ const LEGACY_PAGE_ROUTES: ReadonlyMap<string, string> = new Map(
     users: "users",
     teams: "teams",
     organizations: "organizations",
+    about: "about",
+    documentation: "documentation",
+    "pleiades-cluster": "pleiades-cluster",
+    "pleiades-models": "pleiades-models",
+    "pleiades-benchmarks": "pleiades-benchmarks",
+    "pleiades-allocations": "pleiades-allocations",
+    "pleiades-quotas": "pleiades-quotas",
+    "pleiades-auto": "pleiades-auto",
+    "pleiades-access": "pleiades-access",
+    "pleiades-workers": "pleiades-workers",
+    "pleiades-audit": "pleiades-audit",
   }),
 );
 

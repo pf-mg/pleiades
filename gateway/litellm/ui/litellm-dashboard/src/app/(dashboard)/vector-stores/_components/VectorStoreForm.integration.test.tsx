@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { vectorStoreCreateCall } from "@/components/networking";
+import { VectorStoreProviders } from "@/components/vector_store_providers";
 import { toast } from "@/lib/toast";
 
 import VectorStoreForm from "./VectorStoreForm";
@@ -279,7 +280,7 @@ describe("VectorStoreForm submit payload", () => {
     const user = setupUser();
     renderForm();
 
-    await chooseProvider(user, "PostgreSQL pgvector (LiteLLM Connector)");
+    await chooseProvider(user, VectorStoreProviders.PgVector);
     await user.type(screen.getByPlaceholderText("http://your-deployed-server:8000"), "http://pg:8000");
     await user.type(screen.getByPlaceholderText("your-deployed-api-key"), "pg-key");
     await chooseProvider(user, "Azure OpenAI");

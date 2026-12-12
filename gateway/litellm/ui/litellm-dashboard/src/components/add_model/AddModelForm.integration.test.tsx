@@ -332,7 +332,7 @@ describe("AddModelForm", () => {
     renderWithProviders(<AddModelForm {...props} />);
 
     await pickProvider(user, /LiteLLM Gateway/);
-    await pickModel(user, "All LiteLLM Gateway Models (Wildcard)");
+    await pickModel(user, "All Pleiades Gateway Models (Wildcard)");
     act(() => {
       fireEvent.change(screen.getByLabelText("API Base"), { target: { value: "https://gateway.example.test/v1" } });
       fireEvent.change(screen.getByLabelText("API Key"), { target: { value: "upstream-test-key" } });
@@ -1001,7 +1001,7 @@ describe("AddModelForm", () => {
     it("runs the connection test for an Azure deployment name", async () => {
       const { user, clickTestConnect } = await renderForm(Providers.Azure);
       await pickProvider(user, /Azure/);
-      fireEvent.change(screen.getByLabelText(/LiteLLM Model Name/), { target: { value: "my-deployment" } });
+      fireEvent.change(screen.getByLabelText(/Pleiades Model Name/), { target: { value: "my-deployment" } });
 
       await clickTestConnect();
       await expectBlockedWith("Required");

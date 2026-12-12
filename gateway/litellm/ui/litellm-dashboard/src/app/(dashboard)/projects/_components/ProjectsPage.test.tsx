@@ -113,7 +113,7 @@ describe("ProjectsPage", () => {
 
       expect(screen.getByRole("heading", { level: 1, name: "Projects" })).toBeVisible();
       expect(screen.getByText("Manage projects within your teams")).toBeVisible();
-      expect(screen.getByText(/This is a LiteLLM Enterprise feature/)).toBeInTheDocument();
+      expect(screen.getByText(/This is an Enterprise feature/)).toBeInTheDocument();
       expect(screen.getByRole("link", { name: "here" })).toHaveAttribute("href", "/ui/documentation");
       expect(screen.queryByRole("button", { name: /create project/i })).not.toBeInTheDocument();
       expect(screen.queryByText("Alpha Project")).not.toBeInTheDocument();

@@ -38,7 +38,6 @@ import {
   Bell,
   Blocks,
   Bot,
-  AppWindow,
   Building2,
   Boxes,
   ChevronRight,
@@ -51,7 +50,6 @@ import {
   House,
   KeyRound,
   LayoutGrid,
-  Layers,
   Network,
   Palette,
   Info,
@@ -89,7 +87,6 @@ import {
   formatUserRole,
   internalUserRoles,
   isAdminRole,
-  isProxyAdminRole,
   isUserTeamAdminForAnyTeam,
   rolesAllowedToViewWriteScopedPages,
   rolesWithWriteAccess,
@@ -99,6 +96,8 @@ import BetaBadge from "./BetaBadge";
 import SidebarAccountMenu from "./SidebarAccountMenu/SidebarAccountMenu";
 import SidebarUsageCard from "./SidebarUsageCard";
 import { routeSegmentForPathname, uiHref } from "@/utils/uiHref";
+
+import { customerPortalGroups, pleiadesGroup } from "./PleiadesNav";
 
 const ICON = { strokeWidth: 1.75 } as const;
 
@@ -220,48 +219,6 @@ export const visibleMenuGroups = (groups: readonly MenuGroup[], context: MenuVis
 // Menu groups organized by category - defined outside component for export.
 // Shape (key/page/label/roles/children) is consumed by page_utils.ts; only the
 // icons changed to lucide as part of the sidebar redesign.
-const customerPortalGroups: MenuGroup[] = [
-  {
-    groupLabel: "CUSTOMER MANAGEMENT",
-    items: [
-      {
-        key: "customers",
-        page: "customers",
-        label: "shell.nav.items.customers",
-        icon: <Building2 {...ICON} />,
-        roles: all_admin_roles.filter(isProxyAdminRole),
-      },
-      {
-        key: "apps",
-        page: "apps",
-        label: "apps.title",
-        icon: <AppWindow {...ICON} />,
-        roles: all_admin_roles.filter(isProxyAdminRole),
-      },
-      {
-        key: "app-groups",
-        page: "app-groups",
-        label: "apps.groups.title",
-        icon: <Layers {...ICON} />,
-        roles: all_admin_roles.filter(isProxyAdminRole),
-      },
-      {
-        key: "customer-access",
-        page: "customers/access",
-        label: "apps.internalAccess.title",
-        icon: <ShieldCheck {...ICON} />,
-        roles: all_admin_roles.filter(isProxyAdminRole),
-      },
-      {
-        key: "customer-settings",
-        page: "customers/settings",
-        label: "customerPortal.budgetGroups.title",
-        icon: <SettingsIcon {...ICON} />,
-        roles: all_admin_roles.filter(isProxyAdminRole),
-      },
-    ],
-  },
-];
 
 const menuGroups: MenuGroup[] = [
   {
@@ -360,6 +317,7 @@ const menuGroups: MenuGroup[] = [
       },
     ],
   },
+  pleiadesGroup,
   {
     groupLabel: "OBSERVABILITY",
     items: [

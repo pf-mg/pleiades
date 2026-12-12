@@ -131,6 +131,30 @@ In the panel:
 
 After each upstream update, run `python scripts/localize-panel-links.py` and `python scripts/scan-panel-egress.py` on a build. The scan also runs in `tests/unit/test_panel_egress.py` and as a step of `deploy/Dockerfile.gateway`.
 
+## Pleiades screens (task 16.3)
+
+The panel has a "PLEIADES" menu group with nine screens: cluster, model catalog, measurements, allocations, quotas, Auto choices, IP allowlist, worker registration codes and audit log. They read and write the `/pleiades/admin/*` routes of `server/` on the admin port, with the session token of the panel. No upstream route or premium check is involved.
+
+New files, under `litellm/ui/litellm-dashboard/`:
+
+| File | Purpose |
+| --- | --- |
+| `src/app/(dashboard)/pleiades-*/page.tsx` | One route per screen (`/ui/pleiades-cluster`, `/ui/pleiades-models` and so on). |
+| `src/components/pleiades/*.tsx` | The screens and their shared parts (`PleiadesShared.tsx`), with integration tests for the IP allowlist confirmation and the refused allocation. |
+| `src/components/PleiadesNav.tsx` | The Pleiades menu group, and the customer portal group moved out of `LeftNav.tsx`. |
+| `src/lib/http/pleiadesFetch.ts` | JSON requests to the Pleiades routes with the session token, keeping the error code and details of the flat error body. |
+| `src/lib/pleiades/api.ts`, `types.ts`, `logic.ts`, `logic.test.ts` | Query hooks, response types and the logic the screens use (VRAM sums, benchmark comparison, audit filters). |
+| `src/i18n/locales/pleiades.test.ts` | Every `pleiades.*` text exists in English and in Portuguese, and every key the screens use exists. |
+
+Changes to upstream files:
+
+| File | Change | Reason |
+| --- | --- | --- |
+| `src/components/LeftNav.tsx` | Adds the Pleiades group; `customerPortalGroups` now comes from `PleiadesNav.tsx`. | New screens, and the file was over the 800-line ESLint limit. |
+| `src/components/page_metadata.ts`, `src/app/(dashboard)/legacyPageRoutes.ts` | Entries for the new pages (and for About and Documentation, which were missing). | The sync tests require one per sidebar page. |
+| `src/i18n/locales/en.json`, `pt-BR.json` | `pleiades.*` texts. | Requirement 4.6. |
+| Tests that expected the upstream product name or documentation URL (`advanced_settings`, `PremiumLoggingSettings`, `DeploymentWarningContent`, `DeploymentHealth`, `SidebarAccountMenu`, `OrganizationsPanel`, `ProjectsPage`, `AddModelForm`, `AddModelPanel`, `CredentialModal`, `LogDetailContent`, `VectorStoreForm`, `logoTreatments`) | Expected texts follow the identity of task 16.1 and the local documentation links of task 16.2. The case for the deleted upstream monogram is removed. | Keep the suite green. |
+
 ## Notes
 
 - The dashboard lives at `litellm/ui/litellm-dashboard/` (not `ui/` at the root).

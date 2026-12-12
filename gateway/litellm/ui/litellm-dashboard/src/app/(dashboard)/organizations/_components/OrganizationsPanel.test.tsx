@@ -106,7 +106,7 @@ describe("OrganizationsPanel", () => {
     renderPanel({ premiumUser: false, searchParams });
 
     expect(screen.getByRole("heading", { level: 1, name: "Organizations" })).toBeVisible();
-    expect(screen.getByText(/LiteLLM Enterprise feature/i)).toBeInTheDocument();
+    expect(screen.getByText(/Enterprise feature/i)).toBeInTheDocument();
     expect(screen.queryByText("+ Create New Organization")).not.toBeInTheDocument();
   });
 
