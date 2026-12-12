@@ -44,17 +44,9 @@ Rocket Web calls port 4000 with the service key and the user's e-mail header, an
 the user's personal key. The variables of both sides are in `docs/rocket-web-setup.md`, and the routes
 and error codes in `docs/rocket-api-contract.md`.
 
-## Stop, back up, restore
+## Stop, back up, restore, update and roll back
 
-```sh
-docker compose -f deploy/docker-compose.yml down            # keeps the volumes
-docker compose -f deploy/docker-compose.yml exec postgres \
-  pg_dump -U pleiades -Fc pleiades > pleiades.dump          # backup
-docker compose -f deploy/docker-compose.yml exec -T postgres \
-  pg_restore -U pleiades -d pleiades --clean --if-exists < pleiades.dump   # restore
-```
-
-`down -v` deletes the volumes (database and proxy CA). Do not use it on a server that holds data.
+See [docs/operations.md](../docs/operations.md). `down -v` deletes the volumes (database and proxy CA). Do not use it on a server that holds data.
 
 ## Database
 
@@ -65,7 +57,7 @@ by the gateway container on every start (`python -m server.boot`), Prisma first.
 ## TLS
 
 `PLEIADES_ADMIN_TLS` sets the panel listener: `internal` (default, the proxy's local CA, so
-browsers show a warning until the CA in the `pleiades-proxy-data` volume is trusted), `acme`
+browsers show a warning until the CA in the `pleiades-caddy-data` volume is trusted), `acme`
 (needs `PLEIADES_ADMIN_HOST` and a name that public ACME servers can validate) or `off`.
 `PLEIADES_TLS=true` serves ports 4000 and 4001 with TLS as well.
 

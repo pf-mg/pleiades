@@ -1,0 +1,13 @@
+# Client API (Rocket Web and Rocket Desktop). flush_interval -1 streams tokens as they arrive.
+http://:4000 {
+	reverse_proxy gateway:8000 {
+		flush_interval -1
+	}
+}
+
+# Workers (WebSocket opened by the worker).
+http://:4001 {
+	reverse_proxy gateway:8001 {
+		flush_interval -1
+	}
+}

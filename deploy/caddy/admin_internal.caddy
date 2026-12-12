@@ -1,0 +1,5 @@
+# Panel and administration, certificate from the local CA of the proxy.
+:4443 {
+	import tls_local
+	reverse_proxy gateway:8002
+}

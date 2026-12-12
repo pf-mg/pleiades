@@ -16,8 +16,8 @@ x-logging: &logging
 
 services:
   postgres:
-    # Docker Official Image, pinned. Prisma (gateway) and Alembic (Pleiades) share this server.
-    image: postgres:17.12@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
+    # Docker Hardened Image, pinned by digest. Prisma (gateway) and Alembic (Pleiades) share this server.
+    image: dhi.io/postgres:17@sha256:a1e62d6ebcc68f3c302cdd0d2c4fcbb21daf83c89cad359fa44f780a088e941d
     container_name: pleiades-postgres
     restart: unless-stopped
     environment:
@@ -25,7 +25,7 @@ services:
       POSTGRES_DB: pleiades
       POSTGRES_PASSWORD: ${PLEIADES_POSTGRES_PASSWORD:?set PLEIADES_POSTGRES_PASSWORD in deploy/.env}
     volumes:
-      - postgres-data:/var/lib/postgresql/data
+      - postgres-data:/var/lib/postgresql
     ports:
       - "127.0.0.1:${PLEIADES_POSTGRES_PORT:-4002}:5432"
     healthcheck:
@@ -109,20 +109,24 @@ services:
       - pleiades
 
   proxy:
-    # Docker Official Image, pinned. TLS termination and the only public entry point.
-    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    # Docker Hardened Image, pinned by digest, without a shell. TLS termination and the only public entry point.
+    # The listener modes are chosen by file name from PLEIADES_TLS and PLEIADES_ADMIN_TLS (see caddy/Caddyfile).
+    image: dhi.io/caddy:2@sha256:8ac4d0caaf1f95a9d9a2e9ed115aef84cd0bfd4a289b0ebb80bc5f954b7867e5
     container_name: pleiades-proxy
     restart: unless-stopped
     depends_on:
       gateway:
         condition: service_healthy
-    entrypoint: ["/bin/sh", "/usr/local/bin/pleiades-proxy-entrypoint.sh"]
+    command: ["run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]
     environment:
       PLEIADES_ADMIN_TLS: ${PLEIADES_ADMIN_TLS:-internal}
       PLEIADES_ADMIN_HOST: ${PLEIADES_ADMIN_HOST:-}
       PLEIADES_TLS: ${PLEIADES_TLS:-false}
+    read_only: true
+    tmpfs:
+      - /tmp
     volumes:
-      - ./caddy/entrypoint.sh:/usr/local/bin/pleiades-proxy-entrypoint.sh:ro
+      - ./caddy:/etc/caddy:ro
       - proxy-data:/data
       - proxy-config:/config
     ports:
@@ -134,7 +138,9 @@ services:
     security_opt:
       - no-new-privileges:true
     healthcheck:
-      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:2019/config/ || exit 1"]
+      # The image has no shell or HTTP client. A crash ends the container and restart handles it, so this only checks
+      # that the files still load.
+      test: ["CMD", "/usr/local/bin/caddy", "validate", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]
       interval: 15s
       timeout: 5s
       retries: 5
@@ -152,10 +158,13 @@ networks:
       config:
         - subnet: ${PLEIADES_SUBNET:?set PLEIADES_SUBNET in deploy/.env}
 
+# The hardened images run as other users (postgres 70, caddy 65532) and keep the data in other paths than the
+# official images did, so their volumes are new. The earlier pleiades-postgres-data and pleiades-proxy-* volumes are
+# left in place for a rollback (docs/operations.md).
 volumes:
   postgres-data:
-    name: pleiades-postgres-data
+    name: pleiades-postgres-17
   proxy-data:
-    name: pleiades-proxy-data
+    name: pleiades-caddy-data
   proxy-config:
-    name: pleiades-proxy-config
+    name: pleiades-caddy-config

@@ -1,0 +1,4 @@
+# Panel and administration, certificate from ACME for PLEIADES_ADMIN_HOST.
+{$PLEIADES_ADMIN_HOST}:4443 {
+	reverse_proxy gateway:8002
+}

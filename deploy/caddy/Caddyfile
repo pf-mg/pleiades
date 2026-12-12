@@ -1,0 +1,25 @@
+# Pleiades proxy. The listener modes are picked by name from two environment variables, so the image needs no shell:
+#   PLEIADES_TLS        false (default) | true    client and worker listeners, files public_<mode>.caddy
+#   PLEIADES_ADMIN_TLS  internal (default) | acme | off    panel listener, files admin_<mode>.caddy
+#   PLEIADES_ADMIN_HOST host name, required only when PLEIADES_ADMIN_TLS=acme
+# A value without a matching file stops the proxy at start. Ports 80 and 443 are never bound, so the automatic
+# HTTP redirect is disabled.
+{
+	auto_https disable_redirects
+	# The local CA stays in the data volume. Installing it in the trust store of the container is useless.
+	skip_install_trust
+	servers {
+		timeouts {
+			read_header 30s
+		}
+	}
+}
+
+(tls_local) {
+	tls internal {
+		on_demand
+	}
+}
+
+import public_{$PLEIADES_TLS:false}.caddy
+import admin_{$PLEIADES_ADMIN_TLS:internal}.caddy

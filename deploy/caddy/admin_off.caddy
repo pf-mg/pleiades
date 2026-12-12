@@ -1,0 +1,4 @@
+# Panel and administration without TLS (only behind another TLS terminator).
+http://:4443 {
+	reverse_proxy gateway:8002
+}
