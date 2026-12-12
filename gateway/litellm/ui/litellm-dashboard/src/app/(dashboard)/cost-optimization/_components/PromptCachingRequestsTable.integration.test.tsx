@@ -233,7 +233,7 @@ describe("PromptCachingRequestsTable", () => {
     fireEvent.click(screen.getByRole("button", { name: "Go to next page" }));
     await screen.findByRole("link", { name: "all-2" });
 
-    fireEvent.click(screen.getByRole("tab", { name: "LiteLLM injected" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Pleiades injected" }));
     await screen.findByRole("link", { name: "injected-1" });
     expect(screen.queryByRole("link", { name: "all-2" })).not.toBeInTheDocument();
     expect(lastQuery().get("filter")).toBe("injected");
@@ -374,7 +374,7 @@ describe("PromptCachingRequestsTable", () => {
       expect(lastQuery().get("filter")).toBe("all");
       const lastUpdate = () => onUrlUpdate.mock.calls.at(-1)?.[0];
 
-      fireEvent.click(screen.getByRole("tab", { name: "LiteLLM injected" }));
+      fireEvent.click(screen.getByRole("tab", { name: "Pleiades injected" }));
       await waitFor(() => expect(lastUpdate()?.searchParams.get("requests_filter")).toBe("injected"));
       expect(lastUpdate()?.options.history).toBe("replace");
       await waitFor(() => expect(lastQuery().get("filter")).toBe("injected"));

@@ -113,7 +113,7 @@ describe("GuardrailUsageBreakdown", () => {
     expect(within(dialog).getByText(/7 units with no known price are left out of the cost/)).toBeInTheDocument();
     const issueLink = within(dialog).getByRole("link", { name: "Request pricing on GitHub" });
     expect(issueLink).toHaveAttribute("target", "_blank");
-    const issueUrl = new URL(issueLink.getAttribute("href") ?? "");
+    const issueUrl = new URL(issueLink.getAttribute("href") ?? "", "http://localhost");
     expect(issueUrl.searchParams.get("title")).toBe("[Feature]: add Bedrock guardrail pricing to the cost map");
     expect(issueUrl.searchParams.get("the-feature")).toContain("someFutureCounter");
   });

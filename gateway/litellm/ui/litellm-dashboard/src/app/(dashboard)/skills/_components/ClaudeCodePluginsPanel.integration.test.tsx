@@ -459,7 +459,7 @@ it("allows a member submission, explains approval and refreshes their pending li
   fireEvent.change(screen.getByRole("textbox", { name: "Source URL" }), {
     target: { value: "https://github.com/example/new-skill" },
   });
-  fireEvent.click(screen.getByRole("radio", { name: "Store a copy in LiteLLM" }));
+  fireEvent.click(screen.getByRole("radio", { name: "Store a copy in Pleiades" }));
   fireEvent.change(screen.getByLabelText("Registry name (optional)"), { target: { value: "review-alias" } });
   fireEvent.click(screen.getByText("Advanced metadata (optional)"));
   for (const [label, value] of [

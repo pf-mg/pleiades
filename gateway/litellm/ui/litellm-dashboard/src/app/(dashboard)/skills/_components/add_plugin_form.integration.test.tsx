@@ -21,7 +21,7 @@ const openImport = (url = "https://github.com/example/skills") => {
   fireEvent.click(screen.getByRole("radio", { name: "Add from URL" }));
   change("Source URL", url);
   if (!url.startsWith("https://skills.sh/")) {
-    fireEvent.click(screen.getByRole("radio", { name: "Store a copy in LiteLLM" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Store a copy in Pleiades" }));
   }
 };
 
@@ -36,9 +36,9 @@ describe("AddPluginForm", () => {
     expect(screen.getByLabelText("Source URL")).toBeInTheDocument();
     expect(screen.getByLabelText("Path (optional)")).toBeEnabled();
     expect(screen.getByRole("radio", { name: "Use the external source" })).toBeChecked();
-    expect(screen.getByRole("radio", { name: "Store a copy in LiteLLM" })).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("radio", { name: "Store a copy in Pleiades" })).toHaveAttribute("aria-disabled", "true");
     change("Source URL", "  HTTPS://www.GitHub.com/example/skills  ");
-    fireEvent.click(screen.getByRole("radio", { name: "Store a copy in LiteLLM" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Store a copy in Pleiades" }));
     expect(screen.getByLabelText("Registry name (optional)")).toHaveValue("");
     expect(screen.getByRole("radio", { name: "Add from URL" })).toBeChecked();
     change("Skill selector (optional)", "previous-draft");
@@ -48,7 +48,7 @@ describe("AddPluginForm", () => {
     expect(screen.getByRole("radio", { name: "Use the external source" })).toHaveAttribute("aria-disabled", "true");
     fireEvent.click(screen.getByRole("radio", { name: "Upload ZIP" }));
     fireEvent.click(screen.getByRole("radio", { name: "Add from URL" }));
-    expect(screen.getByRole("radio", { name: "Store a copy in LiteLLM" })).toBeChecked();
+    expect(screen.getByRole("radio", { name: "Store a copy in Pleiades" })).toBeChecked();
     change("Source URL", "GitHub.com/example/skills");
     expect(screen.getByLabelText("Skill selector (optional)")).toBeEnabled();
     expect(screen.getByLabelText("Skill selector (optional)")).toHaveValue("previous-draft");
@@ -96,7 +96,7 @@ describe("AddPluginForm", () => {
     const archive = "https://artifacts.example.test/skill.zip";
     change("Source URL", repository);
     expect(screen.getByRole("radio", { name: "Use the external source" })).toBeChecked();
-    expect(screen.getByRole("radio", { name: "Store a copy in LiteLLM" })).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("radio", { name: "Store a copy in Pleiades" })).toHaveAttribute("aria-disabled", "true");
     expect(screen.queryByLabelText("Skill selector (optional)")).not.toBeInTheDocument();
     change("Path (optional)", "plugins/review");
     change("Source URL", archive);

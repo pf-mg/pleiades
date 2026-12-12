@@ -1,3 +1,4 @@
+import "./defaultLocale";
 import { vi } from "vitest";
 
 vi.mock("@/lib/toast", () => ({

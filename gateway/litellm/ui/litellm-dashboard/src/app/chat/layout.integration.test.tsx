@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithProviders, screen, testQueryClient, within } from "@/../tests/test-utils";
 import { setServerRootPath } from "@/lib/serverRootPath";
 import { getProxyBaseUrl } from "@/components/networking";
+import { pleiadesLogoSrc } from "@/lib/pleiadesBrand";
 import ChatLayout from "./layout";
 
 const { router, route } = vi.hoisted(() => ({
@@ -36,6 +37,7 @@ const plugin = { name: "observability", display_name: "Observability", url: "htt
 const originalLocation = Object.getOwnPropertyDescriptor(window, "location")!;
 const assign = vi.fn();
 const LIGHT_LOGO = "https://cdn.test/light.svg";
+const BUNDLED_LOGO = pleiadesLogoSrc({ dark: false, symbol: false });
 const DARK_LOGO = "https://cdn.test/dark.svg";
 let themeResponse: unknown = { values: {} };
 
@@ -88,9 +90,9 @@ describe("Chat layout product navigation", () => {
     ["public light and local dark", [LIGHT_LOGO, null], [false, true], [LIGHT_LOGO, "/get_image?theme=dark"]],
     ["local light and public dark", [null, DARK_LOGO], [true, false], ["/get_image", DARK_LOGO]],
     ["public light only", [LIGHT_LOGO, null], [false, false], [LIGHT_LOGO, LIGHT_LOGO]],
-    ["public dark only", [null, DARK_LOGO], [false, false], ["/get_image", DARK_LOGO]],
+    ["public dark only", [null, DARK_LOGO], [false, false], [BUNDLED_LOGO, DARK_LOGO]],
     ["local light only", [null, null], [true, false], ["/get_image", "/get_image"]],
-    ["local dark only", [null, null], [false, true], ["/get_image", "/get_image?theme=dark"]],
+    ["local dark only", [null, null], [false, true], [BUNDLED_LOGO, "/get_image?theme=dark"]],
   ] as const)(
     "should render %s organization logos from the theme response",
     async (
@@ -109,9 +111,9 @@ describe("Chat layout product navigation", () => {
 
       await user.click(screen.getByRole("button", { name: "Toggle Sidebar" }));
       const logo = await screen.findByRole("link", { name: "Chat home" });
-      const light = within(logo).getByAltText("LiteLLM");
+      const light = within(logo).getByAltText("Pleiades");
       const dark = within(logo).getByAltText("");
-      const source = (path: string) => (path.startsWith("/") ? `${getProxyBaseUrl()}${path}` : path);
+      const source = (path: string) => (path.startsWith("/get_image") ? `${getProxyBaseUrl()}${path}` : path);
       expect(light).toHaveAttribute("src", source(lightSource));
       expect(dark).toHaveAttribute("src", source(darkSource));
       expect(light).toHaveClass("dark:hidden");
@@ -129,7 +131,7 @@ describe("Chat layout product navigation", () => {
 
     await user.click(screen.getByRole("button", { name: "Toggle Sidebar" }));
     expect(await screen.findByRole("dialog", { name: "Sidebar" })).toBeInTheDocument();
-    expect(screen.getByAltText("LiteLLM")).toHaveAttribute("src", `${getProxyBaseUrl()}/get_image`);
+    expect(screen.getByAltText("Pleiades")).toHaveAttribute("src", BUNDLED_LOGO);
   });
 
   it.each([

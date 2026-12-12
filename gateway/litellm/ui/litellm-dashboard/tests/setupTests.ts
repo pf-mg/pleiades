@@ -3,6 +3,11 @@ import { cleanup } from "@testing-library/react";
 import { afterEach, vi } from "vitest";
 
 import "@/i18n/i18n";
+import "./defaultLocale";
+
+vi.mock("next/font/local", () => ({
+  default: () => ({ className: "pleiades-font", variable: "pleiades-font-variable", style: {} }),
+}));
 
 const ensureTestLocalStorage = () => {
   if (typeof window === "undefined" || typeof window.Storage === "undefined") {

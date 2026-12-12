@@ -19,7 +19,7 @@ describe("MCPConnect routing", () => {
 
     expect(within(activePanel()).getByText(/"server_url": "https:\/\/backend\.example\.com\/mcp"/)).toBeInTheDocument();
 
-    await user.click(screen.getByRole("tab", { name: "LiteLLM Proxy" }));
+    await user.click(screen.getByRole("tab", { name: "Pleiades Gateway" }));
 
     expect(within(activePanel()).getByText("https://backend.example.com/mcp")).toBeInTheDocument();
     expect(
@@ -32,14 +32,14 @@ describe("MCPConnect (tab mount contract)", () => {
   it("keeps the x-mcp-servers header toggle on after switching tabs away and back", async () => {
     renderWithProviders(<MCPConnect />);
 
-    await userEvent.click(screen.getByRole("tab", { name: "LiteLLM Proxy" }));
+    await userEvent.click(screen.getByRole("tab", { name: "Pleiades Gateway" }));
     expect(within(activePanel()).queryByText(/"x-mcp-servers":/)).not.toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("switch"));
     expect(within(activePanel()).getByText(/"x-mcp-servers": "Zapier_MCP,dev-group"/)).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("tab", { name: "Cursor" }));
-    await userEvent.click(screen.getByRole("tab", { name: "LiteLLM Proxy" }));
+    await userEvent.click(screen.getByRole("tab", { name: "Pleiades Gateway" }));
 
     expect(screen.getByRole("switch")).toBeChecked();
     expect(within(activePanel()).getByText(/"x-mcp-servers": "Zapier_MCP,dev-group"/)).toBeInTheDocument();
@@ -48,7 +48,7 @@ describe("MCPConnect (tab mount contract)", () => {
 
 describe("MCPConnect client tab URL state", () => {
   it.each([
-    ["litellm", "LiteLLM Proxy"],
+    ["litellm", "Pleiades Gateway"],
     ["cursor", "Cursor"],
     ["http", "Streamable HTTP"],
   ])("opens the %s client tab named in the URL", (value, name) => {
@@ -61,11 +61,11 @@ describe("MCPConnect client tab URL state", () => {
     const onUrlUpdate = vi.fn<OnUrlUpdateFunction>();
     renderWithProviders(<MCPConnect />, { searchParams: "?tab=connect", onUrlUpdate });
 
-    await userEvent.click(screen.getByRole("tab", { name: "LiteLLM Proxy" }));
+    await userEvent.click(screen.getByRole("tab", { name: "Pleiades Gateway" }));
 
     expect(onUrlUpdate.mock.calls.at(-1)?.[0].searchParams.get("connect_client")).toBe("litellm");
     expect(onUrlUpdate.mock.calls.at(-1)?.[0].searchParams.get("tab")).toBe("connect");
-    expect(screen.getByRole("tab", { name: "LiteLLM Proxy" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Pleiades Gateway" })).toHaveAttribute("aria-selected", "true");
 
     await userEvent.click(screen.getByRole("tab", { name: "OpenAI API" }));
 

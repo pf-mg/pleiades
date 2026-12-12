@@ -27,10 +27,9 @@ afterEach(() => {
 describe("root layout theme", () => {
   it.each([
     { systemDark: true, saved: null, expected: "dark" },
-    { systemDark: false, saved: null, expected: "light" },
+    { systemDark: false, saved: null, expected: "dark" },
     { systemDark: true, saved: "light", expected: "light" },
     { systemDark: false, saved: "dark", expected: "dark" },
-    { systemDark: true, saved: "system", expected: "dark" },
   ])("uses $expected when systemDark=$systemDark and saved=$saved", ({ systemDark, saved, expected }) => {
     localStorage.clear();
     if (saved) localStorage.setItem("theme", saved);

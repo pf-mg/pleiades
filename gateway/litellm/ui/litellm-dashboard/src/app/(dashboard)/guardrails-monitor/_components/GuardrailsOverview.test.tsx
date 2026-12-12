@@ -235,7 +235,7 @@ describe("GuardrailsOverview", () => {
     ]);
     expect(within(dialog).getByText(/250 units with no known price are left out of the cost/)).toBeInTheDocument();
     const issueLink = within(dialog).getByRole("link", { name: "Request pricing on GitHub" });
-    const issueUrl = new URL(issueLink.getAttribute("href") ?? "");
+    const issueUrl = new URL(issueLink.getAttribute("href") ?? "", "http://localhost");
     expect(issueUrl.searchParams.get("template")).toBe("feature_request.yml");
     expect(issueUrl.searchParams.get("the-feature")).toContain("sensitiveInformationPolicyUnits");
   });

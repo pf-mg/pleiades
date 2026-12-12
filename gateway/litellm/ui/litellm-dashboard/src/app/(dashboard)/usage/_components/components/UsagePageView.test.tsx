@@ -1508,18 +1508,18 @@ describe("UsagePage", () => {
       // Default should be the "groups" view, which feeds Model Activity from model_groups
       expect(screen.getByText("activity-source:model_groups")).toBeInTheDocument();
       expect(screen.getAllByText("Public Model Name").length).toBeGreaterThan(0);
-      expect(screen.getAllByText("Litellm Model Name").length).toBeGreaterThan(0);
+      expect(screen.getAllByText("Pleiades Model Name").length).toBeGreaterThan(0);
     });
 
-    it("should switch to Litellm Model Name view on toggle click", async () => {
+    it("should switch to Pleiades Model Name view on toggle click", async () => {
       renderWithProviders(<UsagePage {...defaultProps} />);
 
       await waitFor(() => {
         expect(mockUserDailyActivityAggregatedCall).toHaveBeenCalled();
       });
 
-      // Click the "Litellm Model Name" toggle
-      const litellmToggle = screen.getAllByText("Litellm Model Name")[0];
+      // Click the "Pleiades Model Name" toggle
+      const litellmToggle = screen.getAllByText("Pleiades Model Name")[0];
       act(() => {
         fireEvent.click(litellmToggle);
       });
@@ -1538,7 +1538,7 @@ describe("UsagePage", () => {
       });
 
       // Switch to individual first
-      const litellmToggle = screen.getAllByText("Litellm Model Name")[0];
+      const litellmToggle = screen.getAllByText("Pleiades Model Name")[0];
       act(() => {
         fireEvent.click(litellmToggle);
       });
@@ -1578,7 +1578,7 @@ describe("UsagePage", () => {
       });
 
       act(() => {
-        fireEvent.click(screen.getAllByText("Litellm Model Name")[0]);
+        fireEvent.click(screen.getAllByText("Pleiades Model Name")[0]);
       });
 
       await waitFor(() => {

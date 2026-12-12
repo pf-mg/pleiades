@@ -12,6 +12,9 @@ const staticImageData: Plugin = {
   },
 };
 
+// Pleiades: the tests assume UTC dates, whatever the machine time zone.
+process.env.TZ = "UTC";
+
 const sharedViteConfig = {
   plugins: [staticImageData],
   resolve: { alias: { "@": resolve(__dirname, "src") } },
