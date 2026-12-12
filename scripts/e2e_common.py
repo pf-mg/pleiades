@@ -8,6 +8,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 E2E_ENV_FILE = ROOT / "deploy" / ".env.e2e"
 KEY_VARIABLE = "PLEIADES_E2E_SERVICE_KEY"
+WEB_URL_VARIABLE = "PLEIADES_E2E_ROCKET_WEB_URL"
+WEB_ADDRESS_VARIABLE = "PLEIADES_E2E_ROCKET_WEB_ADDRESS"
+WEB_NAME = "rocket-web-e2e"
 
 
 def read_env_file(path: Path) -> dict[str, str]:

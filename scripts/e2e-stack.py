@@ -13,13 +13,22 @@ It only touches the compose project ``pleiades``.
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import os
 import secrets
 import subprocess
 import sys
 
-from e2e_common import E2E_ENV_FILE, KEY_VARIABLE, ROOT, read_env_file
+from e2e_common import (
+    E2E_ENV_FILE,
+    KEY_VARIABLE,
+    ROOT,
+    WEB_ADDRESS_VARIABLE,
+    WEB_NAME,
+    WEB_URL_VARIABLE,
+    read_env_file,
+)
 
 BASE = ROOT / "deploy" / "docker-compose.yml"
 OVERRIDE = ROOT / "deploy" / "docker-compose.e2e.yml"
@@ -43,12 +52,29 @@ def network_gateway() -> str:
     return configs[0]["Gateway"]
 
 
+def web_address() -> str:
+    """Fixed address on the compose network for the throwaway Rocket Web of ``scripts/e2e-rocket-clients.py``."""
+    out = subprocess.run(
+        ["docker", "network", "inspect", "pleiades"], check=True, capture_output=True, text=True
+    ).stdout
+    subnet = ipaddress.ip_network(json.loads(out)[0]["IPAM"]["Config"][0]["Subnet"])
+    return str(subnet.broadcast_address - 4)
+
+
 def up() -> None:
     key = secrets.token_urlsafe(32)
-    addresses = network_gateway()
-    E2E_ENV_FILE.write_text(f"{KEY_VARIABLE}={key}\n{ADDRESSES_VARIABLE}={addresses}\n", encoding="utf-8")
-    compose("up", "-d", "--build", "--no-deps", "--force-recreate", "gateway", override=True, env={KEY_VARIABLE: key, ADDRESSES_VARIABLE: addresses})
-    print(f"gateway recreated with the e2e override (client address {addresses}); key kept in {E2E_ENV_FILE.name}")
+    web = web_address()
+    addresses = f"{network_gateway()},{web}"
+    web_url = f"http://{WEB_NAME}:8080"
+    E2E_ENV_FILE.write_text(
+        f"{KEY_VARIABLE}={key}\n{ADDRESSES_VARIABLE}={addresses}\n{WEB_URL_VARIABLE}={web_url}\n{WEB_ADDRESS_VARIABLE}={web}\n",
+        encoding="utf-8",
+    )
+    compose(
+        "up", "-d", "--build", "--no-deps", "--force-recreate", "gateway", override=True,
+        env={KEY_VARIABLE: key, ADDRESSES_VARIABLE: addresses, WEB_URL_VARIABLE: web_url},
+    )
+    print(f"gateway recreated with the e2e override (client addresses {addresses}); key kept in {E2E_ENV_FILE.name}")
 
 
 def down() -> None:

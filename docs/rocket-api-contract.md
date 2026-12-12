@@ -142,7 +142,7 @@ Rocket Desktop maps `401 invalid_token` to `unauthorized` and every other error 
 2. **Desktop status mapping.** `getPleiadesStatus` reports `unreachable` for `403 account_pending`, `403 forbidden_origin`, `429` and `503`. The message is still available in `DenApiError`. A finer mapping is a Rocket Desktop change (see the follow-ups).
 3. **Desktop default model and multiplier.** Rocket Desktop does not yet put `auto` first by default, show `pleiades.multiplier` or offer `minha-gpu/<model>` explicitly (see the follow-ups).
 4. **`/v1/models` may hold only `auto`.** With no healthy worker, the list is `[auto]` and a chat request answers `404 model_not_available`.
-5. **Rocket Web compose.** The Rocket Web compose file does not pass `ENABLE_FORWARD_USER_INFO_HEADERS` and `DEFAULT_MODELS` to the container yet (see [rocket-web-setup.md](rocket-web-setup.md)).
+5. **Rocket Web compose.** The Rocket Web compose file passes `ENABLE_FORWARD_USER_INFO_HEADERS` and `DEFAULT_MODELS`, but not `BYPASS_MODEL_ACCESS_CONTROL`. Without that variable a regular user sees an empty model selector (see [rocket-web-setup.md](rocket-web-setup.md)). `scripts/e2e-rocket-clients.py` checks both clients against the gateway.
 
 ## Changes from the legacy server
 

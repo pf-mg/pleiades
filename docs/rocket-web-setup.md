@@ -14,12 +14,13 @@ Set these in the `.env` of Rocket Web:
 | `OPENAI_API_KEY` | The service key, the same value as `PLEIADES_ROCKET_WEB_SERVICE_KEY` in `deploy/.env` of Pleiades | Rocket Web sends it as `Authorization: Bearer <key>` on every model call. |
 | `ENABLE_FORWARD_USER_INFO_HEADERS` | `true` | Rocket Web then sends `X-OpenWebUI-User-Email`, `-Name`, `-Id` and `-Role`. Pleiades reads only the e-mail. Without the header, a request with the service key is refused with `403 forbidden_origin`. |
 | `DEFAULT_MODELS` | `auto` | New chats start on the Auto model, which picks a real model for each request. `auto` is always the first item of `GET /v1/models`. |
+| `BYPASS_MODEL_ACCESS_CONTROL` | `true` | Without it, Open WebUI hides from a regular user every model that an admin has not saved with access for that user, so the selector of a user is empty even though the gateway returned the list (verified by `scripts/e2e-rocket-clients.py`). Pleiades already decides which models a person may use, so Rocket Web should list what the gateway returns. The alternative is to save each model with public access in the Rocket Web admin settings, which has to be repeated for every new model. |
 
 Generate the service key once, for example with `python -c "import secrets; print(secrets.token_urlsafe(32))"`, and keep it only in the two `.env` files. Rotating it means changing both files and recreating both containers.
 
 ### Points to check in the Rocket Web deployment
 
-- `docker-compose.yaml` of Rocket Web (commit `92ac982`) passes only `OPENAI_API_BASE_URL` and `OPENAI_API_KEY` to the container. `ENABLE_FORWARD_USER_INFO_HEADERS` and `DEFAULT_MODELS` have no effect until the `environment:` block of the Rocket Web service also lists them, for example `ENABLE_FORWARD_USER_INFO_HEADERS: ${ENABLE_FORWARD_USER_INFO_HEADERS:-false}` and `DEFAULT_MODELS: ${DEFAULT_MODELS:-}`. This change belongs to the `rocket-web` repository and is recorded in [rocket-desktop-followups.md](rocket-desktop-followups.md).
+- The `docker-compose.yaml` of Rocket Web first passed only `OPENAI_API_BASE_URL` and `OPENAI_API_KEY` to the container (commit `92ac982`). It now also passes `ENABLE_FORWARD_USER_INFO_HEADERS` and `DEFAULT_MODELS`. It does not yet pass `BYPASS_MODEL_ACCESS_CONTROL`, so that variable has no effect there until the `environment:` block lists it, for example `BYPASS_MODEL_ACCESS_CONTROL: ${BYPASS_MODEL_ACCESS_CONTROL:-false}`. This change belongs to the `rocket-web` repository.
 - `OPENAI_API_BASE_URL`, `OPENAI_API_KEY` and `DEFAULT_MODELS` are persistent settings in Open WebUI (`ENABLE_PERSISTENT_CONFIG`, default `true`). After the first start, the values saved in the Rocket Web database win over the environment. To change them later, use the admin settings of Rocket Web (Connections for the OpenAI URL and key, the default model in the interface settings) or start once with `ENABLE_PERSISTENT_CONFIG=false`.
 - `ENABLE_FORWARD_USER_INFO_HEADERS` is read only from the environment, so it always needs the compose entry.
 - Disable other model connections that should not be offered (for example `ENABLE_OLLAMA_API=false`), so the model selector lists only what Pleiades offers to the user.
@@ -47,3 +48,5 @@ curl -s http://<pleiades-host>:4000/v1/models \
 ```
 
 The answer is `200` with `auto` first. A `403` with `forbidden_origin` means the address is not in `PLEIADES_ROCKET_WEB_ADDRESSES` or the e-mail header is missing. Then send one chat message in Rocket Web and check that the usage appears for that e-mail in the Quotas screen of the panel, or in `GET /v1/pleiades/quota` with the same headers.
+
+The end-to-end check with both clients is `scripts/e2e-rocket-clients.py`. It starts a throwaway Rocket Web (own container, database and port) against the local gateway and the development Keycloak, then removes it. See the header of the script.
