@@ -1,0 +1,467 @@
+{
+  "shell": {
+    "nav": {
+      "groups": {
+        "aiGateway": "GATEWAY DE IA",
+        "observability": "OBSERVABILIDADE",
+        "accessControl": "CONTROLE DE ACESSO",
+        "developerTools": "FERRAMENTAS DE DESENVOLVIMENTO",
+        "settings": "CONFIGURAÇÕES",
+        "customerPortal": "GESTÃO DE CLIENTES"
+      },
+      "sections": {
+        "aiGateway": "Gateway de IA",
+        "observability": "Observabilidade",
+        "accessControl": "Controle de acesso",
+        "developerTools": "Ferramentas de desenvolvimento",
+        "settings": "Configurações",
+        "customerPortal": "Gestão de clientes"
+      },
+      "items": {
+        "home": "Início",
+        "virtualKeys": "Chaves virtuais",
+        "modelsAndEndpoints": "Gerenciamento de modelos",
+        "agentic": "Agentes",
+        "agents": "Agentes",
+        "workflowRuns": "Execuções de fluxos",
+        "memory": "Memória",
+        "mcpServers": "Servidores MCP",
+        "skills": "Central de skills",
+        "guardrails": "Guardrails",
+        "policies": "Políticas",
+        "tools": "Ferramentas",
+        "searchTools": "Ferramentas de busca",
+        "vectorStores": "Bancos vetoriais",
+        "toolPolicies": "Políticas de ferramentas",
+        "usage": "Uso",
+        "alerts": "Alertas",
+        "costOptimization": "Otimização de custos",
+        "logs": "Logs",
+        "guardrailsMonitor": "Monitor de guardrails",
+        "teams": "Equipes",
+        "projects": "Projetos",
+        "internalUsers": "Usuários internos",
+        "organizations": "Organizações",
+        "accessGroups": "Grupos de acesso",
+        "budgets": "Orçamentos",
+        "aiHub": "Hub de IA",
+        "responseCache": "Cache de respostas",
+        "experimental": "Experimental",
+        "prompts": "Prompts",
+        "tagManagement": "Gerenciamento de tags",
+        "settings": "Configurações",
+        "routerSettings": "Configurações do roteador",
+        "loggingAndAlerts": "Logs e alertas",
+        "adminSettings": "Configurações de administração",
+        "costTracking": "Acompanhamento de custos",
+        "uiTheme": "Tema da interface",
+        "about": "Sobre",
+        "documentation": "Documentação",
+        "customers": "$t(customerPortal.entities.organizations)"
+      },
+      "homeLink": "Início do Pleiades"
+    },
+    "pageDescriptions": {
+      "home": "Uso em resumo e atalhos para as tarefas mais comuns",
+      "apiKeys": "Gerencie as chaves virtuais de acesso e autenticação da API",
+      "llmPlayground": "Área interativa para testar requisições a modelos",
+      "models": "Configure e gerencie modelos e endpoints",
+      "agents": "Crie e gerencie agentes de IA",
+      "agentic": "Gerencie agentes, execuções de fluxos e memória",
+      "workflows": "Acompanhe e inspecione o histórico das execuções de fluxos",
+      "mcpServers": "Configure servidores do Model Context Protocol",
+      "guardrails": "Configure a moderação de conteúdo e as salvaguardas",
+      "policies": "Defina as políticas de acesso e de uso",
+      "searchTools": "Configure as ferramentas de busca e recuperação (RAG)",
+      "toolPolicies": "Configure as políticas e permissões de uso de ferramentas",
+      "vectorStores": "Gerencie bancos vetoriais para embeddings",
+      "newUsage": "Veja análises e métricas de uso",
+      "alerts": "Revise e resolva alertas de descontinuação de modelos em chaves e equipes",
+      "costOptimization": "Acompanhe e configure recursos de economia: compressão de prompts, cache e roteamento automático",
+      "logs": "Acesse os logs de requisições e respostas",
+      "guardrailsMonitor": "Monitore o desempenho dos guardrails e veja os logs",
+      "users": "Gerencie contas e permissões de usuários internos",
+      "teams": "Crie e gerencie equipes para o controle de acesso",
+      "organizations": "Gerencie organizações e seus membros",
+      "projects": "Gerencie projetos dentro das equipes",
+      "accessGroups": "Gerencie grupos de acesso para permissões por papel",
+      "budgets": "Defina e acompanhe orçamentos de gastos",
+      "modelHubTable": "Explore os modelos de IA e provedores disponíveis",
+      "caching": "Configure o cache de respostas e o Redis de coordenação",
+      "transformRequest": "Configure regras de transformação de requisições",
+      "costTracking": "Acompanhe e analise os custos da API",
+      "uiTheme": "Personalize a aparência do painel",
+      "about": "Versão, créditos e licenças",
+      "tagManagement": "Organize recursos com tags",
+      "prompts": "Gerencie e versione modelos de prompt",
+      "skills": "Registre e compartilhe skills reutilizáveis de agentes",
+      "routerSettings": "Configure o roteamento e o balanceamento de carga",
+      "loggingAndAlerts": "Configure logs e alertas",
+      "adminPanel": "Acesse o painel de administração e as configurações",
+      "documentation": "Onde está a documentação do Pleiades e como ajudar com as traduções"
+    },
+    "sidebarAccountMenu": {
+      "toggles": {
+        "newBadge": {
+          "label": "Ocultar indicadores de novidades",
+          "ariaLabel": "Alternar a ocultação dos indicadores de novidades"
+        },
+        "prompts": {
+          "label": "Ocultar todas as sugestões",
+          "ariaLabel": "Alternar a ocultação de todas as sugestões"
+        },
+        "blogPosts": {
+          "label": "Ocultar publicações do blog",
+          "ariaLabel": "Alternar a ocultação das publicações do blog"
+        },
+        "bouncingIcon": {
+          "label": "Ocultar ícone animado",
+          "ariaLabel": "Alternar a ocultação do ícone animado"
+        }
+      },
+      "triggerLabel": "Menu da conta — {{role}} — conectado como {{identity}}",
+      "unknownRole": "Papel desconhecido",
+      "unknownIdentity": "desconhecido",
+      "thanks": "Obrigado por usar o Pleiades!",
+      "tier": "Plano",
+      "premium": "Premium",
+      "upgradeHint": "Atualize para o Premium para ter recursos avançados",
+      "standard": "Padrão",
+      "role": "Papel",
+      "email": "E-mail",
+      "copyEmail": "Copiar e-mail",
+      "userId": "ID do usuário",
+      "copyUserId": "Copiar ID do usuário",
+      "hideAria": "Ocultar <name/>",
+      "toggleHideAria": "Alternar a ocultação de {{name}}",
+      "language": {
+        "label": "Idioma",
+        "fallbackNote": "Textos sem tradução aparecem em inglês. <githubLink>Como ajudar a traduzir</githubLink>"
+      },
+      "changePassword": "Alterar senha",
+      "logout": "Sair"
+    },
+    "navbar": {
+      "expandSidebar": "Expandir a barra lateral",
+      "collapseSidebar": "Recolher a barra lateral",
+      "logoAlt": "Marca do Pleiades",
+      "thanks": "Obrigado por usar o Pleiades!",
+      "productDocs": "Documentação do produto"
+    },
+    "viewSwitcher": {
+      "chat": "Chat",
+      "aiGateway": "Gateway de IA",
+      "chatDescription": "Interface de chat para usar modelos, MCPs e agentes",
+      "chatDisabled": "Administradores podem ativar em Configurações",
+      "lensDescription": "Traces e achados dos agentes",
+      "trigger": "Trocar de área de trabalho, atual: {{workspace}}"
+    },
+    "navDisplayName": {
+      "account": "Conta"
+    },
+    "docsLink": {
+      "label": "Documentação"
+    },
+    "userMenu": {
+      "premium": "Premium",
+      "standard": "Padrão",
+      "upgradeHint": "Atualize para o Premium para ter recursos avançados",
+      "userId": "ID do usuário",
+      "copyUserId": "Copiar ID do usuário",
+      "role": "Papel",
+      "hideNewBadges": "Ocultar indicadores de novidades",
+      "toggleHideNewBadges": "Alternar a ocultação dos indicadores de novidades",
+      "hidePrompts": "Ocultar todas as sugestões",
+      "toggleHidePrompts": "Alternar a ocultação de todas as sugestões",
+      "hideBlogPosts": "Ocultar publicações do blog",
+      "toggleHideBlogPosts": "Alternar a ocultação das publicações do blog",
+      "hideBouncingIcon": "Ocultar ícone animado",
+      "toggleHideBouncingIcon": "Alternar a ocultação do ícone animado",
+      "hideAgent": "Ocultar {{agent}}",
+      "toggleHideAgent": "Alternar a ocultação de {{agent}}",
+      "triggerAria": "Menu da conta — {{role}} — conectado como {{identity}}",
+      "unknownRole": "Papel desconhecido",
+      "unknownIdentity": "desconhecido",
+      "changePassword": "Alterar senha",
+      "logout": "Sair"
+    },
+    "notifications": {
+      "bell": {
+        "triggerAlerts": "Notificações, há alertas que precisam de atenção",
+        "seeAll": "Ver todos",
+        "comparison": "{{value}} contra {{baseline}} habitual",
+        "noOpenAlerts": "Nenhum alerta aberto.",
+        "announcementsHeading": "Avisos",
+        "trigger": "Notificações",
+        "triggerUnread": "Notificações, {{unread}} não lidas",
+        "title": "Notificações"
+      },
+      "announcement": {
+        "markAsRead": "Marcar como lido"
+      }
+    },
+    "commandPalette": {
+      "title": "Paleta de comandos",
+      "description": "Busque uma página, uma ação ou uma chave virtual",
+      "types": {
+        "key": "Chave",
+        "page": "Página",
+        "action": "Ação"
+      },
+      "empty": {
+        "keyError": "Não foi possível buscar as chaves",
+        "noRecentKeys": "Nenhuma chave recente",
+        "noResults": "Nenhum resultado para “{{query}}”"
+      },
+      "groups": {
+        "pages": "Páginas",
+        "actions": "Ações",
+        "keys": "Chaves",
+        "recentKeys": "Chaves recentes"
+      },
+      "searchKeys": {
+        "title": "Buscar chaves virtuais",
+        "subtitle": "Encontre uma chave pelo alias ou pelo ID"
+      },
+      "unnamedKey": "Chave sem nome",
+      "filterKeys": {
+        "title": "Filtrar a tabela de chaves por “{{query}}”",
+        "subtitle": "Abre as chaves virtuais com esta busca aplicada"
+      },
+      "label": "Buscar",
+      "virtualKeys": "Chaves virtuais",
+      "placeholder": {
+        "keys": "Busque chaves por alias ou ID…",
+        "global": "Busque páginas e ações…"
+      },
+      "searching": "Buscando…"
+    },
+    "commandPaletteTrigger": {
+      "keys": "Buscar chaves…",
+      "global": "Buscar ou ir para…",
+      "search": "Buscar"
+    },
+    "deploymentHealth": {
+      "activeWarnings_one": "{{count}} aviso ativo",
+      "activeWarnings_many": "{{count}} avisos ativos",
+      "activeWarnings_other": "{{count}} avisos ativos",
+      "icon": {
+        "withCount": "Saúde da implantação, {{warnings}}",
+        "label": "Saúde da implantação"
+      },
+      "link": {
+        "label": "Saúde da implantação"
+      },
+      "banner": {
+        "label": "Alerta da implantação",
+        "review": "Revisar"
+      }
+    },
+    "loadingScreen": {
+      "loading": "Carregando..."
+    },
+    "logo": {
+      "alt": "Logotipo {{name}}"
+    },
+    "adminOnlyNotice": {
+      "description": "{{pageTitle}} está disponível só para administradores."
+    },
+    "pageHeader": {
+      "controls": "Controles da página"
+    }
+  },
+  "login": {
+    "schema": {
+      "usernameRequired": "Informe o usuário",
+      "passwordRequired": "Informe a senha"
+    },
+    "adminDisabled": {
+      "title": "Painel de administração desativado",
+      "description": "O painel de administração foi desativado pelo administrador. Para reativá-lo, atualize a seguinte variável de ambiente:"
+    },
+    "form": {
+      "title": "Entrar",
+      "subtitle": "Acesse o painel de administração do Pleiades.",
+      "worker": {
+        "label": "Worker",
+        "placeholder": "Escolha um worker para conectar"
+      },
+      "username": {
+        "label": "Usuário",
+        "placeholder": "Informe o usuário"
+      },
+      "password": {
+        "label": "Senha",
+        "placeholder": "Informe a senha"
+      },
+      "loading": "carregando",
+      "submitting": "Entrando...",
+      "submit": "Entrar",
+      "sso": "Entrar com SSO",
+      "ssoUnavailable": "Configure o SSO para entrar com SSO.",
+      "defaultCredentials": {
+        "title": "Credenciais padrão",
+        "body": "Por padrão, o usuário é <username/> e a senha é a chave mestra do Pleiades<masterkey/>.",
+        "help": "Precisa configurar as credenciais da interface ou o SSO? <docs>Consulte a documentação</docs>."
+      }
+    }
+  },
+  "about": {
+    "title": "Sobre o Pleiades",
+    "version": "Versão {{version}}",
+    "credits": "Créditos e licenças",
+    "loading": "Carregando…",
+    "openNotice": "Abrir o aviso de licença"
+  },
+  "home": {
+    "page": {
+      "title": "Início",
+      "createKey": "Criar nova chave virtual",
+      "usageAria": "Uso, últimos {{days}} dias",
+      "usageFailed": "Não foi possível carregar o uso",
+      "retry": "Tentar de novo",
+      "leaderboard": {
+        "title": "Ranking",
+        "subtitle": "Participação nos tokens nos últimos {{days}} dias, com a variação entre a primeira e a segunda metade do período"
+      }
+    }
+  },
+  "changePassword": {
+    "schema": {
+      "currentRequired": "A senha atual é obrigatória",
+      "newRequired": "A nova senha é obrigatória",
+      "confirmRequired": "Confirme a nova senha",
+      "mismatch": "As novas senhas não coincidem"
+    },
+    "form": {
+      "toasts": {
+        "updatedSignIn": "Senha atualizada. Entre de novo com a nova senha.",
+        "updated": "Senha atualizada"
+      },
+      "title": "Alterar senha",
+      "description": "Informe a senha atual e escolha uma nova. A nova senha deve cumprir a política de senhas deste servidor.",
+      "currentPassword": "Senha atual",
+      "newPassword": "Nova senha",
+      "confirmNewPassword": "Confirmar nova senha",
+      "loading": "carregando",
+      "submit": "Alterar senha"
+    }
+  },
+  "onboarding": {
+    "page": {
+      "loading": "Carregando..."
+    },
+    "form": {
+      "errors": {
+        "sessionFailed": "Não foi possível iniciar a sessão. Tente de novo.",
+        "submitFailed": "Não foi possível enviar. Tente de novo."
+      }
+    },
+    "errorView": {
+      "title": "Não foi possível carregar o convite",
+      "description": "O link do convite pode ser inválido ou ter expirado.",
+      "back": "Voltar para o login"
+    },
+    "loadingView": {
+      "label": "Carregando o convite"
+    }
+  },
+  "toast": {
+    "titles": {
+      "budgetExceeded": "Orçamento excedido",
+      "serviceUnavailable": "Serviço indisponível",
+      "authenticationError": "Erro de autenticação",
+      "accessDenied": "Acesso negado",
+      "notFound": "Não encontrado",
+      "validationError": "Erro de validação",
+      "requestError": "Erro na requisição",
+      "alreadyExists": "Já existe",
+      "rateLimitExceeded": "Limite de requisições excedido",
+      "serverError": "Erro do servidor",
+      "error": "Erro"
+    }
+  },
+  "uiTheme": {
+    "settings": {
+      "toasts": {
+        "updated": "Tema atualizado com sucesso!",
+        "updateFailed": "Não foi possível atualizar o tema",
+        "reset": "Tema restaurado ao padrão!",
+        "resetFailed": "Não foi possível restaurar o tema"
+      },
+      "title": "Tema da interface",
+      "description": "Personalize o painel de administração do Pleiades com um logotipo e um favicon próprios.",
+      "logoUrl": {
+        "label": "URL do logotipo",
+        "hint": "Informe a URL do seu logotipo ou deixe em branco para usar o padrão"
+      },
+      "logoUrlDark": {
+        "label": "URL do logotipo (modo escuro)",
+        "hint": "Informe a URL de um logotipo para fundos escuros ou deixe em branco para reutilizar o logotipo acima"
+      },
+      "faviconUrl": {
+        "label": "URL do favicon",
+        "hint": "Informe a URL do seu favicon (.ico, .png ou .svg) ou deixe em branco para usar o padrão"
+      },
+      "saveButton": "Salvar alterações",
+      "resetButton": "Restaurar o padrão"
+    }
+  },
+  "themeToggle": {
+    "switchToLight": "Mudar para o modo claro",
+    "switchToDark": "Mudar para o modo escuro"
+  },
+  "ui": {
+    "breadcrumb": {
+      "label": "trilha de navegação"
+    },
+    "combobox": {
+      "clear": "Limpar"
+    },
+    "command": {
+      "title": "Paleta de comandos",
+      "description": "Busque um comando para executar..."
+    },
+    "dialog": {
+      "contentClose": "Fechar",
+      "footerClose": "Fechar"
+    },
+    "messageScroller": {
+      "scrollToEnd": "Ir para o fim",
+      "scrollToStart": "Ir para o início"
+    },
+    "resizableSheetContent": {
+      "resize": "Redimensionar o painel",
+      "collapse": "Recolher o painel",
+      "expand": "Expandir o painel"
+    },
+    "sheet": {
+      "close": "Fechar"
+    },
+    "sidebar": {
+      "title": "Barra lateral",
+      "description": "Exibe a barra lateral no celular.",
+      "toggle": "Alternar a barra lateral"
+    },
+    "spinner": {
+      "loading": "Carregando"
+    }
+  },
+  "documentation": {
+    "title": "Documentação",
+    "intro": "O Pleiades não se conecta a serviços externos por conta própria, por isso este painel não tem links para documentação online. A documentação está nas pastas da instalação.",
+    "files": {
+      "heading": "Documentos",
+      "architecture": "Arquitetura e componentes do cluster",
+      "clientApi": "Contrato da API de clientes usado pelo Rocket Web e pelo Rocket Desktop",
+      "outbound": "Conexões de saída: o que o gateway pode abrir e como conferir",
+      "update": "Como atualizar o gateway e o painel a partir do projeto de origem",
+      "credentials": "Como trocar as credenciais",
+      "upstream": "Registro da versão do projeto de origem e de cada mudança feita nele"
+    },
+    "translations": {
+      "heading": "Traduções",
+      "body": "O painel está disponível em português do Brasil, o idioma padrão, e em inglês. Os textos ainda sem tradução aparecem em inglês. As traduções ficam nos arquivos pt-BR.json e en.json, na pasta src/i18n/locales do painel. Para ajudar, traduza os textos que faltam em pt-BR.json e reconstrua a imagem."
+    }
+  }
+}

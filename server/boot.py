@@ -32,6 +32,11 @@ def run_pleiades_migrations() -> None:
 
 def main() -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    from server.egress import apply_offline_defaults  # noqa: PLC0415
+
+    overridden = apply_offline_defaults(os.environ)
+    if overridden:
+        logger.warning("outbound connections allowed by the administrator: %s", ", ".join(overridden))
     if not os.environ.get("DATABASE_URL"):
         logger.error("DATABASE_URL is not set")
         return 1

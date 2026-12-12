@@ -245,7 +245,7 @@ describe("deployment health panel", () => {
     ).toEqual(["No Redis configured"]);
     expect(within(warnings).getByRole("link", { name: "Read the docs" })).toHaveAttribute(
       "href",
-      "https://docs.litellm.ai/docs/proxy/redis_requirements",
+      "/ui/documentation",
     );
     expect(within(warnings).getByRole("link", { name: "Read the docs" })).toHaveAttribute("target", "_blank");
     expect(within(warnings).getByRole("link", { name: "Read the docs" })).toHaveAttribute(

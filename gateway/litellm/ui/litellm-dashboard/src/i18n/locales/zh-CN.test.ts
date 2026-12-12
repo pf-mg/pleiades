@@ -2,7 +2,7 @@ import i18next from "i18next";
 import { describe, expect, it } from "vitest";
 
 import { registerFormats } from "../formats";
-import { LOCALES, resolveLanguage, supportedLanguages, type Messages } from "../languages";
+import { type Messages } from "../languages";
 import en from "./en.json";
 import zh from "./zh-CN.json";
 
@@ -40,12 +40,8 @@ describe("zh-CN locale", () => {
     expect(zh.usage.export.modal.includeMetadataNote).toContain("无法保证识别所有机密信息");
   });
 
-  it("loads through the language registry, keeps dynamic values and falls back to English for missing keys", async () => {
-    expect(supportedLanguages(LOCALES)).toContain("zh-CN");
-    expect(resolveLanguage("zh-CN", LOCALES)).toBe("zh-CN");
-    const load = LOCALES.get("zh-CN");
-    if (!load) throw new Error("zh-CN is not registered in LOCALES");
-    const messages = await load();
+  it("keeps dynamic values and falls back to English for missing keys", async () => {
+    const messages = zh;
     const instance = i18next.createInstance();
     const options = {
       lng: "zh-CN",

@@ -184,7 +184,7 @@ it("shows the original introduction and linked sample evidence when Lens is not 
   expect(await screen.findByRole("heading", { name: "The gateway that helps your agents improve" })).toBeVisible();
   expect(screen.getByRole("link", { name: "Set up Lens" })).toHaveAttribute(
     "href",
-    "https://docs.litellm.ai/docs/proxy/lens",
+    "/ui/documentation",
   );
   expect(screen.getByRole("list", { name: "Sample trace timeline" })).toBeVisible();
   const finding = screen.getByRole("button", { name: "Claims numbers it never measured" });

@@ -370,16 +370,16 @@ describe("PublicAiHub", () => {
 
     expect(await screen.findByRole("menuitem", { name: "Docs" })).toHaveAttribute(
       "href",
-      "https://docs.litellm.ai/docs/",
+      "/ui/documentation",
     );
-    expect(screen.getByRole("menuitem", { name: "Blog" })).toHaveAttribute("href", "https://docs.litellm.ai/blog");
+    expect(screen.getByRole("menuitem", { name: "Blog" })).toHaveAttribute("href", "/ui/documentation");
     expect(screen.getByRole("menuitem", { name: "LiteLLM on GitHub" })).toHaveAttribute(
       "href",
-      "https://github.com/BerriAI/litellm",
+      "/ui/documentation",
     );
     expect(screen.getByRole("menuitem", { name: "Join Slack" })).toHaveAttribute(
       "href",
-      "https://www.litellm.ai/support",
+      "/ui/documentation",
     );
   });
 

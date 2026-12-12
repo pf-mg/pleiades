@@ -578,7 +578,7 @@ const EntityUsage: React.FC<EntityUsageProps> = ({
         title={t("usage.entityUsage.spendPerEntity", { entity: entityTitle })}
         action={
           <a
-            href="https://docs.litellm.ai/docs/proxy/cost_tracking"
+            href="/ui/documentation"
             className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
           >
             {t("usage.entityUsage.trackCostPer", { entity: entityLabel })}

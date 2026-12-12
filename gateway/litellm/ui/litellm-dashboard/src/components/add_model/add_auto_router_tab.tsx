@@ -771,7 +771,7 @@ const AddAutoRouterTab: React.FC<AddAutoRouterTabProps> = ({
                   <TooltipTrigger
                     render={
                       <a
-                        href="https://github.com/BerriAI/litellm/issues"
+                        href="/ui/documentation"
                         className="text-sm text-primary underline-offset-4 hover:underline"
                       >
                         {t("addModel.addAutoRouterTab.needHelp")}

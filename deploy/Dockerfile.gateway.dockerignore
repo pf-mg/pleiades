@@ -3,6 +3,7 @@
 !server/
 !deploy/gateway-config.yaml
 !scripts/scan-panel-brand.py
+!scripts/scan-panel-egress.py
 
 **/__pycache__
 **/*.pyc

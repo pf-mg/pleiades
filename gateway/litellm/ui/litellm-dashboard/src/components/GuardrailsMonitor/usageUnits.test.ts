@@ -140,16 +140,16 @@ describe("unitsMathRows", () => {
 
 describe("pricingIssueUrl", () => {
   it("prefills the feature request with the provider and the unpriced counters", () => {
-    const url = new URL(pricingIssueUrl({ text_records: 5, someFutureCounter: 7 }, "azure/prompt_shield"));
+    const url = new URL(pricingIssueUrl({ text_records: 5, someFutureCounter: 7 }, "azure/prompt_shield"), "http://panel.test");
 
-    expect(url.origin + url.pathname).toBe("https://github.com/BerriAI/litellm/issues/new");
+    expect(url.pathname).toBe("/ui/documentation");
     expect(url.searchParams.get("template")).toBe("feature_request.yml");
     expect(url.searchParams.get("title")).toBe("[Feature]: add azure/prompt_shield guardrail pricing to the cost map");
     expect(url.searchParams.get("the-feature")).toContain("text_records, someFutureCounter");
   });
 
   it("stays generic when no provider is known", () => {
-    const url = new URL(pricingIssueUrl({ text_records: 5 }));
+    const url = new URL(pricingIssueUrl({ text_records: 5 }), "http://panel.test");
 
     expect(url.searchParams.get("title")).toBe("[Feature]: add guardrail pricing to the cost map");
   });

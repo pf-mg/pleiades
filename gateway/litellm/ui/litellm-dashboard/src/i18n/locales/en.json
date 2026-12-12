@@ -8780,7 +8780,8 @@
         "uiTheme": "UI Theme",
         "about": "About",
         "telemetry": "Telemetry",
-        "customers": "$t(customerPortal.entities.organizations)"
+        "customers": "$t(customerPortal.entities.organizations)",
+        "documentation": "Documentation"
       },
       "homeLink": "Pleiades home"
     },
@@ -8823,7 +8824,8 @@
       "routerSettings": "Configure routing and load balancing settings",
       "telemetry": "Choose which anonymous usage telemetry this proxy collects and see the last report",
       "loggingAndAlerts": "Set up logging and alert configurations",
-      "adminPanel": "Access admin panel and settings"
+      "adminPanel": "Access admin panel and settings",
+      "documentation": "Where the Pleiades documentation is, and how to help with translations"
     },
     "sidebarAccountMenu": {
       "toggles": {
@@ -21821,6 +21823,23 @@
       "infrastructure": "One place, your infrastructure",
       "findProblems": "Find what needs fixing",
       "nextRun": "Insights for the next run"
+    }
+  },
+  "documentation": {
+    "title": "Documentation",
+    "intro": "Pleiades does not contact outside services on its own, so this panel does not link to online documentation. The documentation is in the folders of the installation.",
+    "files": {
+      "heading": "Documents",
+      "architecture": "Architecture and components of the cluster",
+      "clientApi": "Client API contract used by Rocket Web and Rocket Desktop",
+      "outbound": "Outbound connections: what the gateway may open and how to check it",
+      "update": "How to update the gateway and the panel from the upstream project",
+      "credentials": "How to rotate the credentials",
+      "upstream": "Record of the upstream project version and of every change made to it"
+    },
+    "translations": {
+      "heading": "Translations",
+      "body": "The panel is available in Portuguese (Brazil), the default, and in English. Texts that are not translated yet appear in English. The translations are the files pt-BR.json and en.json in the folder src/i18n/locales of the dashboard. To help, translate the missing texts in pt-BR.json and rebuild the image."
     }
   }
 }

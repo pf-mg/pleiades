@@ -705,7 +705,7 @@ const Settings: React.FC<SettingsPageProps> = ({ accessToken, userRole, userID, 
                             />
                           ) : (
                             <Button className="flex items-center justify-center">
-                              <a href="https://forms.gle/W3U4PZpJGFHWtHyA9" target="_blank">
+                              <a href="/ui/documentation" target="_blank">
                                 {t("loggingAndAlerts.alertTypes.enterpriseFeature")}
                               </a>
                             </Button>
@@ -770,7 +770,7 @@ const Settings: React.FC<SettingsPageProps> = ({ accessToken, userRole, userID, 
             <DialogTitle>{t("loggingAndAlerts.loggingCallbacks.addDialog.title")}</DialogTitle>
           </DialogHeader>
           <a
-            href="https://docs.litellm.ai/docs/proxy/logging"
+            href="/ui/documentation"
             className="mb-8 mt-4"
             target="_blank"
             style={{ color: "blue" }}

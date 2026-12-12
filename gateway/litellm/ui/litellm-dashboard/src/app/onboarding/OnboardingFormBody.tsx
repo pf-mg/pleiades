@@ -57,7 +57,7 @@ export function OnboardingFormBody({ variant, userEmail, isPending, claimError, 
                   <span>{t("onboarding.formBody.sso.description")}</span>
                   <a
                     className={cn(buttonVariants({ size: "sm" }))}
-                    href="https://forms.gle/W3U4PZpJGFHWtHyA9"
+                    href="/ui/documentation"
                     target="_blank"
                     rel="noopener noreferrer"
                   >

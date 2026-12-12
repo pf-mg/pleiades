@@ -1,4 +1,5 @@
 import userEvent from "@testing-library/user-event";
+import { PLEIADES_VERSION } from "@/lib/pleiadesBrand";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithProviders, screen, waitFor } from "../../../tests/test-utils";
 import SidebarAccountMenu from "./SidebarAccountMenu";
@@ -146,25 +147,14 @@ describe("SidebarAccountMenu", () => {
     expect(screen.getByText("Premium")).toBeInTheDocument();
   });
 
-  it("should render a clickable version badge linking to the release notes", async () => {
+  it("shows the Pleiades version, not the gateway's upstream one, linking to the About screen", async () => {
     const user = userEvent.setup();
     renderWithProviders(<SidebarAccountMenu onLogout={mockOnLogout} />);
-
     await openMenu(user);
-
-    const versionLink = screen.getByRole("link", { name: /v1\.99\.0/ });
-    expect(versionLink).toHaveAttribute("href", "https://docs.litellm.ai/release_notes");
-    expect(versionLink).toHaveAttribute("target", "_blank");
-  });
-
-  it("should not render the version badge when the version is unavailable", async () => {
-    const user = userEvent.setup();
-    mockHealthDataImpl = () => undefined;
-    renderWithProviders(<SidebarAccountMenu onLogout={mockOnLogout} />);
-
-    await openMenu(user);
-
-    expect(screen.queryByRole("link", { name: /^v/ })).not.toBeInTheDocument();
+    const versionLink = screen.getByRole("link", { name: `v${PLEIADES_VERSION}` });
+    expect(versionLink).toHaveAttribute("href", expect.stringMatching(/\/about$/));
+    expect(versionLink).not.toHaveAttribute("target");
+    expect(screen.queryByRole("link", { name: /v1\.99\.0/ })).not.toBeInTheDocument();
   });
 
   it("should show the bouncing icon by default", async () => {

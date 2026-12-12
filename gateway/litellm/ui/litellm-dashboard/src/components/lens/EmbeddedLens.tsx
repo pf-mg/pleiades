@@ -138,7 +138,7 @@ function LensConnection({ accessToken, headerName }: LensCredentials) {
           </Button>
           <a
             className={buttonVariants({ variant: "link" })}
-            href="https://docs.litellm.ai/docs/proxy/lens"
+            href="/ui/documentation"
             target="_blank"
             rel="noreferrer"
           >

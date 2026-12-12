@@ -115,7 +115,7 @@ const EmailSettings: React.FC<EmailSettingsProps> = ({ accessToken, premiumUser,
           <CardTitle className="text-base">{t("loggingAndAlerts.emailSettings.title")}</CardTitle>
           <p className="text-sm">
             <a
-              href="https://docs.litellm.ai/docs/proxy/email"
+              href="/ui/documentation"
               target="_blank"
               rel="noreferrer"
               className="text-primary underline underline-offset-4"
@@ -138,7 +138,7 @@ const EmailSettings: React.FC<EmailSettingsProps> = ({ accessToken, premiumUser,
                     <div key={key} className="space-y-1">
                       {isLocked ? (
                         <a
-                          href="https://forms.gle/W3U4PZpJGFHWtHyA9"
+                          href="/ui/documentation"
                           target="_blank"
                           rel="noreferrer"
                           className="text-sm text-primary underline underline-offset-4"

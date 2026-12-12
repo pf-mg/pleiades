@@ -466,7 +466,7 @@ const CustomCodeModal: React.FC<CustomCodeModalProps> = ({ visible, onClose, onS
                 <SelectSeparator />
                 <button
                   type="button"
-                  onClick={() => window.open("https://models.litellm.ai/guardrails", "_blank")}
+                  onClick={() => window.open("/ui/documentation", "_blank")}
                   className="flex w-full items-center gap-1 rounded-sm px-2 py-1.5 text-xs text-primary hover:bg-accent"
                 >
                   <Users className="size-3.5" />
@@ -726,7 +726,7 @@ const CustomCodeModal: React.FC<CustomCodeModalProps> = ({ visible, onClose, onS
                   </div>
                 </div>
               </div>
-              <Button size="sm" onClick={() => window.open("https://github.com/BerriAI/litellm-guardrails", "_blank")}>
+              <Button size="sm" onClick={() => window.open("/ui/documentation", "_blank")}>
                 <ExternalLink />
                 {t("guardrails.customCode.contribute.button")}
               </Button>

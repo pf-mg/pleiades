@@ -41,7 +41,7 @@ describe("TransformRequestPanel", () => {
 
     expect(screen.getByRole("link", { name: /here/i })).toHaveAttribute(
       "href",
-      "https://github.com/BerriAI/litellm/issues",
+      "/ui/documentation",
     );
   });
 

@@ -90,7 +90,7 @@ export const isAllowanceExhausted = (allowance?: Allowance) =>
   Boolean(allowance?.available && allowance.limit != null && allowance.remaining === 0) &&
   !allowance?.used_by_this_router;
 
-export const AUTO_ROUTER_CONTACT_URL = "https://calendly.com/tin-berri/litellm-auto-router-pricing-discussion";
+export const AUTO_ROUTER_CONTACT_URL = "/ui/documentation";
 
 export const AutoRouterContactLink = ({ features, message }: { features?: string[]; message?: string }) => {
   const { t } = useTranslation();

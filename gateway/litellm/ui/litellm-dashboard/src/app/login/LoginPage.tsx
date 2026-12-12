@@ -30,7 +30,6 @@ import { Trans, useTranslation } from "react-i18next";
 import { z } from "zod";
 import { useWorker } from "@/hooks/useWorker";
 import i18n from "@/i18n/i18n";
-import { uiHref } from "@/utils/uiHref";
 import { productNames } from "@/i18n/untranslated/productNames";
 import { pleiadesLogoSrc } from "@/lib/pleiadesBrand";
 
@@ -269,7 +268,7 @@ function LoginPageContent() {
                         i18nKey="login.form.defaultCredentials.help"
                         components={{
                           docs: (
-                            <a href="https://docs.litellm.ai/docs/proxy/ui" target="_blank" rel="noopener noreferrer" />
+                            <a href="/ui/documentation" target="_blank" rel="noopener noreferrer" />
                           ),
                         }}
                       />

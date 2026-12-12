@@ -345,6 +345,7 @@ No Alembic, no SSE, no mandatory local gateway, no corporate IAM and no sophisti
 - [docs/credential-rotation.md](docs/credential-rotation.md)
 - [docs/manual-test-windows.md](docs/manual-test-windows.md)
 - [docs/rocket-api-contract.md](docs/rocket-api-contract.md)
+- [docs/outbound-connections.md](docs/outbound-connections.md)
 - [docs/brand](docs/brand/README.md)
 - [docs/neutrality.md](docs/neutrality.md)
 - [SECURITY.md](SECURITY.md)

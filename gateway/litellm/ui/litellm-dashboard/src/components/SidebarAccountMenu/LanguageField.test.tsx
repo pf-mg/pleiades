@@ -2,11 +2,13 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
+import { DEFAULT_LANGUAGE } from "@/i18n/defaultLanguage";
 import { englishName, Locales, nativeName } from "@/i18n/languages";
 
 import LanguageField from "./LanguageField";
 
 const locales: Locales = new Map([
+  [DEFAULT_LANGUAGE, async () => ({})],
   ["ja", async () => ({})],
   ["es", async () => ({})],
 ]);
@@ -19,7 +21,7 @@ const renderField = (fieldLocales: Locales) => {
 };
 
 describe("LanguageField", () => {
-  it("stays hidden while English is the only language", () => {
+  it("stays hidden while the default language is the only one", () => {
     const { container } = renderField(new Map());
 
     expect(container).toBeEmptyDOMElement();
@@ -34,7 +36,8 @@ describe("LanguageField", () => {
     const japanese = await screen.findByRole("option", { name: new RegExp(nativeName("ja")) });
     expect(japanese).toHaveTextContent(englishName("ja"));
     expect(screen.getByRole("option", { name: new RegExp(nativeName("es")) })).toHaveTextContent(englishName("es"));
-    expect(screen.getByRole("option", { name: nativeName("en") })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: (name) => name.startsWith(nativeName(DEFAULT_LANGUAGE)) })).toHaveTextContent(englishName(DEFAULT_LANGUAGE));
+    expect(screen.getByRole("option", { name: "English" })).toBeInTheDocument();
   });
 
   it("links the fallback note to where translations live", () => {
@@ -42,7 +45,7 @@ describe("LanguageField", () => {
 
     expect(screen.getByRole("link", { name: "Help translate" })).toHaveAttribute(
       "href",
-      expect.stringContaining("litellm/ui/litellm-dashboard/src/i18n/locales"),
+      expect.stringMatching(/\/documentation#translations$/),
     );
   });
 

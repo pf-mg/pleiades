@@ -34,7 +34,7 @@ export const buildAgentInstructions = (baseUrl: string, apiKey: string): string 
     `To run Claude Code through this gateway, set ANTHROPIC_BASE_URL=${normalizedBaseUrl} and ANTHROPIC_AUTH_TOKEN=${apiKey}.`,
     `To run Codex through this gateway, set OPENAI_BASE_URL=${normalizedBaseUrl}/v1 and OPENAI_API_KEY=${apiKey}.`,
     "",
-    "Docs for everything else Pleiades supports: https://docs.litellm.ai/docs/",
+    "Docs for everything else Pleiades supports: /ui/documentation",
   ].join("\n");
 };
 

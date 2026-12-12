@@ -215,7 +215,7 @@ ${formattedBody}
               issues: (
                 <a
                   className="underline underline-offset-4"
-                  href="https://github.com/BerriAI/litellm/issues"
+                  href="/ui/documentation"
                   target="_blank"
                   rel="noopener noreferrer"
                 />

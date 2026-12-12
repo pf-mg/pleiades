@@ -7,7 +7,7 @@ import useAuthorized from "@/app/(dashboard)/hooks/useAuthorized";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { $api } from "@/lib/http/api";
 
-const enterpriseUrl = "https://www.litellm.ai/enterprise";
+const enterpriseUrl = "/ui/documentation";
 
 export default function CustomersLayout({ children }: { children: ReactNode }) {
   const { t } = useTranslation();

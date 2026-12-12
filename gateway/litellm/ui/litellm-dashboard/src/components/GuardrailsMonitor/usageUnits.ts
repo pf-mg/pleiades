@@ -87,5 +87,5 @@ export const pricingIssueUrl = (unpriced: UsageUnits, provider?: string): string
     title: `[Feature]: add ${subject} pricing to the cost map`,
     "the-feature": `Pleiades has no price for these ${subject} usage units, so the Guardrails Monitor leaves them out of the cost: ${Object.keys(unpriced).join(", ")}`,
   });
-  return `https://github.com/BerriAI/litellm/issues/new?${params.toString()}`;
+  return `/ui/documentation?${params.toString()}`;
 };

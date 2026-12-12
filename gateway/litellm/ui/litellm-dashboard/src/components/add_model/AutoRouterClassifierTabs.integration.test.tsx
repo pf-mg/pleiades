@@ -233,7 +233,7 @@ describe("Gated routing contact action", () => {
     fireEvent.click(screen.getByRole("button", { name: "View limits" }));
     const link = within(screen.getByRole("dialog")).getByRole("link", { name: "Talk to our team" });
     await waitFor(() => expect(link).toBeVisible());
-    expect(link).toHaveAttribute("href", "https://calendly.com/tin-berri/litellm-auto-router-pricing-discussion");
+    expect(link).toHaveAttribute("href", "/ui/documentation");
     expect(link).toHaveAttribute("target", "_blank");
     expect(link).toHaveAttribute("rel", "noopener noreferrer");
   });
@@ -251,7 +251,7 @@ describe("Gated routing contact action", () => {
       expect(disabled).toHaveAttribute("aria-disabled", "true");
       const link = screen.getByRole("menuitem", { name: `Talk to our team about ${option}` });
       await waitFor(() => expect(link).toBeVisible());
-      expect(link).toHaveAttribute("href", "https://calendly.com/tin-berri/litellm-auto-router-pricing-discussion");
+      expect(link).toHaveAttribute("href", "/ui/documentation");
       expect(link).toHaveAttribute("target", "_blank");
       fireEvent.click(link);
       expect(screen.getByRole("status", { name: "Classifier type" })).toHaveTextContent(classifier_type);

@@ -1,15 +1,15 @@
 import { getLocalStorageItem, setLocalStorageItem } from "@/utils/localStorageUtils";
 
-import { DEFAULT_LANGUAGE } from "./defaultLanguage";
+import { DEFAULT_LANGUAGE, FALLBACK_LANGUAGE } from "./defaultLanguage";
 
 export type Messages = { readonly [key: string]: string | Messages };
 export type Locales = ReadonlyMap<string, () => Promise<Messages>>;
 export type LanguageStore = { readonly read: () => string | null; readonly write: (language: string) => void };
 
-export const LANGUAGE_STORAGE_KEY = "litellm_language";
+export const LANGUAGE_STORAGE_KEY = "pleiades_language";
 
 export const LOCALES: Locales = new Map([
-  ["zh-CN", () => import("./locales/zh-CN.json").then((module) => module.default)],
+  ["pt-BR", () => import("./locales/pt-BR.json").then((module) => module.default)],
 ]);
 
 export const browserLanguageStore: LanguageStore = {
@@ -17,10 +17,18 @@ export const browserLanguageStore: LanguageStore = {
   write: (language) => setLocalStorageItem(LANGUAGE_STORAGE_KEY, language),
 };
 
-export const resolveLanguage = (stored: string | null, locales: Locales): string =>
-  stored !== null && locales.has(stored) ? stored : DEFAULT_LANGUAGE;
+const isAvailable = (language: string, locales: Locales): boolean =>
+  language === FALLBACK_LANGUAGE || locales.has(language);
 
-export const supportedLanguages = (locales: Locales): readonly string[] => [DEFAULT_LANGUAGE, ...locales.keys()];
+export const resolveLanguage = (stored: string | null, locales: Locales): string => {
+  if (stored !== null && isAvailable(stored, locales)) return stored;
+  return isAvailable(DEFAULT_LANGUAGE, locales) ? DEFAULT_LANGUAGE : FALLBACK_LANGUAGE;
+};
+
+export const supportedLanguages = (locales: Locales): readonly string[] =>
+  [...new Set([DEFAULT_LANGUAGE, FALLBACK_LANGUAGE, ...locales.keys()])].filter((language) =>
+    isAvailable(language, locales),
+  );
 
 const displayName = (language: string, displayLanguage: string): string =>
   new Intl.DisplayNames([displayLanguage], { type: "language" }).of(language) ?? language;
@@ -30,4 +38,4 @@ export const nativeName = (language: string): string => {
   return name.charAt(0).toLocaleUpperCase(language) + name.slice(1);
 };
 
-export const englishName = (language: string): string => displayName(language, DEFAULT_LANGUAGE);
+export const englishName = (language: string): string => displayName(language, FALLBACK_LANGUAGE);

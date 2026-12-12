@@ -32,6 +32,7 @@ import {
 } from "@/components/shared/sidebarStyles";
 import {
   Activity,
+  BookOpen,
   Aperture,
   BarChart3,
   Bell,
@@ -92,7 +93,6 @@ import {
   isUserTeamAdminForAnyTeam,
   rolesAllowedToViewWriteScopedPages,
   rolesWithWriteAccess,
-  proxyAdminTierRoles,
 } from "../utils/roles";
 import { useGrantedApps } from "@/app/(dashboard)/apps/_components/useGrantedApps";
 import BetaBadge from "./BetaBadge";
@@ -542,17 +542,17 @@ const menuGroups: MenuGroup[] = [
             roles: all_admin_roles,
           },
           {
-            key: "telemetry",
-            page: "telemetry",
-            label: "shell.nav.items.telemetry",
-            icon: <Activity {...ICON} />,
-            roles: proxyAdminTierRoles,
-          },
-          {
             key: "about",
             page: "about",
             label: "shell.nav.items.about",
             icon: <Info {...ICON} />,
+            roles: all_admin_roles,
+          },
+          {
+            key: "documentation",
+            page: "documentation",
+            label: "shell.nav.items.documentation",
+            icon: <BookOpen {...ICON} />,
             roles: all_admin_roles,
           },
         ],

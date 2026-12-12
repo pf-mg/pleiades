@@ -2398,7 +2398,7 @@ const TeamInfoView: React.FC<TeamInfoProps> = ({
                     label={labelWithDocsHint(
                       t("teams.teamInfo.editForm.guardrails"),
                       t("teams.teamInfo.editForm.guardrailsHint"),
-                      "https://docs.litellm.ai/docs/proxy/guardrails/quick_start",
+                      "/ui/documentation",
                     )}
                   >
                     {({ id, value, onChange }) => (
@@ -2463,7 +2463,7 @@ const TeamInfoView: React.FC<TeamInfoProps> = ({
                       label={labelWithDocsHint(
                         t("teams.teamInfo.editForm.policies"),
                         t("teams.teamInfo.editForm.policiesHint"),
-                        "https://docs.litellm.ai/docs/proxy/guardrails/guardrail_policies",
+                        "/ui/documentation",
                       )}
                     >
                       {({ id, value, onChange }) => (

@@ -87,6 +87,10 @@ COPY --from=ui-builder /ui/out/. litellm/proxy/_experimental/out/
 # Only the About screen and the license notices may name it.
 COPY scripts/scan-panel-brand.py /tmp/scan-panel-brand.py
 RUN /usr/bin/python3 /tmp/scan-panel-brand.py litellm/proxy/_experimental/out
+# The build also fails if the panel refers to a telemetry, analytics or upstream service host
+# (docs/outbound-connections.md).
+COPY scripts/scan-panel-egress.py /tmp/scan-panel-egress.py
+RUN /usr/bin/python3 /tmp/scan-panel-egress.py litellm/proxy/_experimental/out
 
 # The project wheel (pure Python plus the maturin-built Rust extension) and the
 # workspace package litellm-proxy-extras. --locked keeps Cargo.lock authoritative.

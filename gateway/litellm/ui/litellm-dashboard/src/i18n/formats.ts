@@ -1,6 +1,6 @@
 import type { Formatter } from "i18next";
 
-import { DEFAULT_LANGUAGE } from "./defaultLanguage";
+import { FALLBACK_LANGUAGE } from "./defaultLanguage";
 
 type DateInput = Date | number | string;
 type InterpolationOptions = { readonly interpolationkey?: string };
@@ -19,7 +19,7 @@ const cacheKey = (language: string, options: InterpolationOptions): string | nul
 export const cachedFormat = <Value, Options extends object>(build: Build<Value, Options>) => {
   const renders = new Map<string, (value: Value) => string>();
   return (value: Value, lng: string | undefined, options: Options & InterpolationOptions): string => {
-    const language = (lng ?? DEFAULT_LANGUAGE).replaceAll("_", "-");
+    const language = (lng ?? FALLBACK_LANGUAGE).replaceAll("_", "-");
     const key = cacheKey(language, options);
     if (key === null) return build(language, options)(value);
     const existing = renders.get(key);

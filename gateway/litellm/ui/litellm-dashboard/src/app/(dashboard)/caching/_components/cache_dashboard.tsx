@@ -241,7 +241,7 @@ const CacheDashboard: React.FC<CachePageProps> = ({ accessToken, token, userRole
                   components={{
                     cacheDocs: (
                       <a
-                        href="https://docs.litellm.ai/docs/proxy/caching"
+                        href="/ui/documentation"
                         target="_blank"
                         rel="noreferrer"
                         className="underline"
@@ -249,7 +249,7 @@ const CacheDashboard: React.FC<CachePageProps> = ({ accessToken, token, userRole
                     ),
                     promptDocs: (
                       <a
-                        href="https://docs.litellm.ai/docs/completion/prompt_caching"
+                        href="/ui/documentation"
                         target="_blank"
                         rel="noreferrer"
                         className="underline"

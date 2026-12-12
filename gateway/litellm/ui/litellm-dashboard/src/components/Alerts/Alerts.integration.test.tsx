@@ -531,7 +531,7 @@ describe("Alerts", () => {
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Upgrade to Enterprise" })).toHaveAttribute(
       "href",
-      "https://www.litellm.ai/enterprise",
+      "/ui/documentation",
     );
     await user.click(screen.getByRole("switch", { name: "Performance monitoring" }));
     expect(await screen.findByText("Off. Saved alerts remain available.")).toBeInTheDocument();

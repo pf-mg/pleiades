@@ -29,14 +29,13 @@ vi.mock("@/app/(dashboard)/hooks/latestRelease/useLatestReleaseInfo", () => ({
 }));
 
 import { useHealthReadinessDetails } from "@/app/(dashboard)/hooks/healthReadiness/useHealthReadinessDetails";
-import { useLatestReleaseInfo } from "@/app/(dashboard)/hooks/latestRelease/useLatestReleaseInfo";
 
 const RELEASE: LatestReleaseInfo = {
   version: "1.103.0",
   new_features: 12,
   bug_fixes: 30,
   other_updates: 8,
-  release_url: "https://docs.litellm.ai/release_notes/v1.103.0/v1-103-0",
+  release_url: "/ui/documentation",
 };
 
 const bell = (unread: number) =>
@@ -200,7 +199,7 @@ describe("NotificationsBell", () => {
     const user = userEvent.setup();
     renderWithProviders(<NotificationsBell accessToken="token" />);
     await user.click(bell(1));
-    expect(screen.queryByRole("article", { name: /is available/ })).toBeNull();
+    expect(screen.queryByRole("article", { name: /is available/ })).not.toBeInTheDocument();
   });
 });
 

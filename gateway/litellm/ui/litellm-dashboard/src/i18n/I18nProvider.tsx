@@ -7,7 +7,7 @@ import { I18nextProvider } from "react-i18next";
 import LoadingScreen from "@/components/common_components/LoadingScreen";
 
 import i18n from "./i18n";
-import { DEFAULT_LANGUAGE } from "./defaultLanguage";
+import { DEFAULT_LANGUAGE, FALLBACK_LANGUAGE } from "./defaultLanguage";
 import { browserLanguageStore, LanguageStore, Locales, LOCALES, resolveLanguage } from "./languages";
 
 type LanguageGateProps = {
@@ -25,21 +25,26 @@ export function LanguageGate({ i18n, locales, store, children }: LanguageGatePro
     () => resolveLanguage(store.read(), locales),
     () => DEFAULT_LANGUAGE,
   );
-  const [settled, setSettled] = useState(DEFAULT_LANGUAGE);
+  const [settled, setSettled] = useState(FALLBACK_LANGUAGE);
 
   useEffect(() => {
+    let current = true;
     const load = locales.get(language);
-    if (!load) return;
-    load()
+    (load ? load() : Promise.resolve(null))
       .then((messages) => {
-        i18n.addResourceBundle(language, "translation", messages);
-        return i18n.changeLanguage(language);
-      })
-      .then(() => {
-        document.documentElement.lang = language;
+        if (!current) return;
+        if (messages) i18n.addResourceBundle(language, "translation", messages);
+        return i18n.changeLanguage(language).then(() => {
+          if (current) document.documentElement.lang = language;
+        });
       })
       .catch((error: unknown) => console.warn(`Couldn't load the "${language}" translations`, error))
-      .finally(() => setSettled(language));
+      .finally(() => {
+        if (current) setSettled(language);
+      });
+    return () => {
+      current = false;
+    };
   }, [i18n, language, locales]);
 
   return language === settled ? children : <LoadingScreen />;

@@ -30,7 +30,7 @@ const AwsSigV4Fields: React.FC = () => {
       <p className="text-sm text-muted-foreground mb-2">
         {t("mcpServers.awsSigV4Fields.intro")}{" "}
         <a
-          href="https://docs.litellm.ai/docs/mcp_aws_sigv4"
+          href="/ui/documentation"
           target="_blank"
           rel="noopener noreferrer"
           className="text-info hover:text-info/80"

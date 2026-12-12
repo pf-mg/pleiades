@@ -1,27 +1,46 @@
 import { describe, expect, it } from "vitest";
 
+import { DEFAULT_LANGUAGE } from "./defaultLanguage";
 import { englishName, Locales, nativeName, resolveLanguage, supportedLanguages } from "./languages";
 
 const locales: Locales = new Map([["ja", async () => ({})]]);
+const withDefault: Locales = new Map([...locales, [DEFAULT_LANGUAGE, async () => ({})]]);
 
 describe("resolveLanguage", () => {
   it("uses the stored language when it has translations", () => {
     expect(resolveLanguage("ja", locales)).toBe("ja");
   });
 
-  it.each([null, "", "en", "fr", "JA", "ja-JP", "__proto__"])("shows English when the stored value is %j", (stored) => {
-    expect(resolveLanguage(stored, locales)).toBe("en");
+  it("uses Brazilian Portuguese by default", () => {
+    expect(DEFAULT_LANGUAGE).toBe("pt-BR");
   });
 
-  it("shows English when no language besides English has translations", () => {
+  it.each([null, "", "fr", "JA", "ja-JP", "__proto__"])(
+    "shows the default language when the stored value is %j and the default has translations",
+    (stored) => {
+      expect(resolveLanguage(stored, withDefault)).toBe(DEFAULT_LANGUAGE);
+    },
+  );
+
+  it("shows English when the default language has no translations to load", () => {
+    expect(resolveLanguage(null, locales)).toBe("en");
     expect(resolveLanguage("ja", new Map())).toBe("en");
+  });
+
+  it("uses English when the administrator chose it", () => {
+    expect(resolveLanguage("en", withDefault)).toBe("en");
   });
 });
 
 describe("supportedLanguages", () => {
-  it("puts English first, then every language with translations", () => {
+  it("offers the default language first, then English, then the others once", () => {
+    expect(supportedLanguages(withDefault)).toEqual([DEFAULT_LANGUAGE, "en", "ja"]);
     expect(supportedLanguages(locales)).toEqual(["en", "ja"]);
     expect(supportedLanguages(new Map())).toEqual(["en"]);
+    expect(supportedLanguages(new Map([["en", async () => ({})], [DEFAULT_LANGUAGE, async () => ({})]]))).toEqual([
+      DEFAULT_LANGUAGE,
+      "en",
+    ]);
   });
 });
 

@@ -127,31 +127,18 @@ describe("dashboard header controls", () => {
     expect(await screen.findByRole("dialog", { name: "Command palette" })).toBeVisible();
   });
 
-  it("offers docs, community and latest posts under the bell", async () => {
+  it("offers only the local documentation under the bell, with no upstream posts or community links", async () => {
     const { user } = renderHeader();
     await user.click(screen.getByRole("button", { name: /Notifications/ }));
     const tools = await screen.findByRole("dialog", { name: "Notifications" });
-    expect(await within(tools).findByRole("link", { name: /Gateway update/ })).toHaveAttribute(
-      "href",
-      "https://example.com/update",
-    );
     expect(within(tools).getByRole("link", { name: "Docs", exact: true })).toHaveAttribute(
       "href",
-      "https://docs.litellm.ai/docs/",
+      "/ui/documentation",
     );
-    expect(within(tools).getByRole("link", { name: "Discord", exact: true })).toBeVisible();
-  });
-
-  it("respects the saved blog and community visibility settings", async () => {
-    localStorage.setItem("disableBlogPosts", "true");
-    localStorage.setItem("disableShowPrompts", "true");
-    const { user } = renderHeader();
-    expect(screen.queryByRole("link", { name: "Join Slack" })).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: /Notifications/ }));
-    const tools = await screen.findByRole("dialog", { name: "Notifications" });
-    expect(within(tools).getByRole("link", { name: "Docs", exact: true })).toBeVisible();
-    expect(within(tools).queryByRole("link", { name: "Blog", exact: true })).not.toBeInTheDocument();
+    expect(within(tools).queryByRole("link", { name: /Gateway update/ })).not.toBeInTheDocument();
     expect(within(tools).queryByRole("link", { name: "Discord", exact: true })).not.toBeInTheDocument();
+    expect(within(tools).queryByRole("link", { name: "Blog", exact: true })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Join Slack" })).not.toBeInTheDocument();
   });
 
   it("allows filtering and selecting a worker", async () => {
@@ -221,7 +208,7 @@ describe("header performance notifications", () => {
     role = userRole;
     const { user, client } = renderHeader("example-session");
     await user.click(screen.getByRole("button", { name: /Notifications/ }));
-    expect(await screen.findByRole("link", { name: /Gateway update/ })).toBeVisible();
+    expect(await screen.findByRole("link", { name: "Docs", exact: true })).toBeVisible();
     expect(alertRequests).toHaveLength(0);
     expect(screen.queryByRole("link", { name: /Spend on Research/ })).not.toBeInTheDocument();
     client.clear();

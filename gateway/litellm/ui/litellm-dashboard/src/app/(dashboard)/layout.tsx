@@ -33,7 +33,6 @@ import { cn } from "@/lib/cva.config";
 import { Page } from "@/components/shared/Page";
 import { CommandPaletteProvider } from "@/components/CommandPalette/CommandPaletteProvider";
 import { recordUiEvent } from "@/lib/telemetry/uiEvents";
-import TelemetryEnvBanner from "@/app/(dashboard)/telemetry/_components/TelemetryEnvBanner";
 import { GatewayLensNavigationProvider } from "@/components/lens/GatewayLensNavigation";
 
 const pluginApiClient = createApiClient({ getBaseUrl: () => getProxyBaseUrl() ?? "" });
@@ -139,6 +138,7 @@ const FRAMED_SEGMENTS: ReadonlyMap<string, keyof typeof PAGE_FRAME_CLASS_NAMES> 
   ["cost-optimization", "default"],
   ["cost-tracking", "default"],
   ["customers", "default"],
+  ["documentation", "default"],
   ["guardrails", "default"],
   ["guardrails-monitor", "default"],
   ["home", "default"],
@@ -157,7 +157,6 @@ const FRAMED_SEGMENTS: ReadonlyMap<string, keyof typeof PAGE_FRAME_CLASS_NAMES> 
   ["skills", "default"],
   ["tag-management", "fill"],
   ["teams", "fill"],
-  ["telemetry", "default"],
   ["tool-policies", "default"],
   ["ui-theme", "default"],
   ["usage", "default"],
@@ -251,7 +250,6 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
                   : "min-h-0 min-w-0 flex-1 overflow-y-auto"
               }
             >
-              <TelemetryEnvBanner />
               {pageFrame === undefined ? (
                 children
               ) : (

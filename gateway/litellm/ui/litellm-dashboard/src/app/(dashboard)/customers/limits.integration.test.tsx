@@ -40,11 +40,11 @@ describe("Customer Management limits", () => {
     });
     if (limitsApply) {
       expect(await screen.findByText(/Free tier: up to 5 customers/)).toHaveTextContent(
-        "Free tier: up to 5 customers, 5 teams per customer, 5 members per team. LiteLLM Enterprise removes these limits.",
+        "Free tier: up to 5 customers, 5 teams per customer, 5 members per team. Pleiades Enterprise removes these limits.",
       );
       expect(screen.getByRole("link", { name: "Enterprise" })).toHaveAttribute(
         "href",
-        "https://www.litellm.ai/enterprise",
+        "/ui/documentation",
       );
     } else {
       expect(screen.queryByText(/Free tier:/)).not.toBeInTheDocument();
@@ -56,7 +56,7 @@ describe("Customer Management limits", () => {
       );
       expect(screen.getByRole("link", { name: "Upgrade to Enterprise" })).toHaveAttribute(
         "href",
-        "https://www.litellm.ai/enterprise",
+        "/ui/documentation",
       );
     } else {
       expect(screen.queryByRole("alert")).not.toBeInTheDocument();

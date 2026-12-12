@@ -5,7 +5,7 @@ import { Trans, useTranslation } from "react-i18next";
 import BetaBadge from "@/components/BetaBadge";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Select, SelectContent, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { DEFAULT_LANGUAGE } from "@/i18n/defaultLanguage";
+import { FALLBACK_LANGUAGE } from "@/i18n/defaultLanguage";
 import {
   browserLanguageStore,
   englishName,
@@ -15,8 +15,9 @@ import {
   nativeName,
   supportedLanguages,
 } from "@/i18n/languages";
+import { uiHref } from "@/utils/uiHref";
 
-const TRANSLATIONS_URL = "https://github.com/BerriAI/litellm/tree/main/litellm/ui/litellm-dashboard/src/i18n/locales";
+const TRANSLATIONS_HREF = uiHref("documentation#translations");
 const CONTROL_ID = "account-menu-language";
 
 type LanguageFieldProps = {
@@ -64,7 +65,7 @@ export default function LanguageField({
               <SelectPrimitive.ItemIndicator className="flex">
                 <CheckIcon className="size-4" />
               </SelectPrimitive.ItemIndicator>
-              {language !== DEFAULT_LANGUAGE && (
+              {language !== FALLBACK_LANGUAGE && (
                 <span className="ml-auto pl-6 whitespace-nowrap text-muted-foreground">{englishName(language)}</span>
               )}
             </SelectPrimitive.Item>
@@ -76,7 +77,7 @@ export default function LanguageField({
           i18nKey="shell.sidebarAccountMenu.language.fallbackNote"
           components={{
             githubLink: (
-              <a href={TRANSLATIONS_URL} target="_blank" rel="noopener noreferrer" className="whitespace-nowrap" />
+              <a href={TRANSLATIONS_HREF} className="whitespace-nowrap" />
             ),
           }}
         />

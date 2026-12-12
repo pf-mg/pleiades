@@ -186,7 +186,7 @@ export function GatewayLensNavigation({ collapsed }: { collapsed: boolean }) {
           <SidebarMenuButton
             tooltip={t("lensWorkspace.docs")}
             className={buttonClassName}
-            render={<a href="https://docs.litellm.ai/docs/proxy/lens" target="_blank" rel="noreferrer" />}
+            render={<a href="/ui/documentation" target="_blank" rel="noreferrer" />}
           >
             <BookOpen aria-hidden />
             <span className={collapsed ? "sr-only" : undefined}>{t("lensWorkspace.docs")}</span>
@@ -198,7 +198,7 @@ export function GatewayLensNavigation({ collapsed }: { collapsed: boolean }) {
             className={buttonClassName}
             render={
               <a
-                href="https://calendly.com/d/dtr8-nnr-3yy/litellm-product-team-feedback"
+                href="/ui/documentation"
                 target="_blank"
                 rel="noreferrer"
               />

@@ -218,7 +218,7 @@ export function CatalogNavbar({
               {!hideBlog && (
                 <DropdownMenuItem
                   className={menuItem}
-                  render={<a href="https://docs.litellm.ai/blog" target="_blank" rel="noopener noreferrer" />}
+                  render={<a href="/ui/documentation" target="_blank" rel="noopener noreferrer" />}
                 >
                   {t("shell.blogDropdown.trigger")}
                 </DropdownMenuItem>
@@ -227,13 +227,13 @@ export function CatalogNavbar({
                 <>
                   <DropdownMenuItem
                     className={menuItem}
-                    render={<a href="https://github.com/BerriAI/litellm" target="_blank" rel="noopener noreferrer" />}
+                    render={<a href="/ui/documentation" target="_blank" rel="noopener noreferrer" />}
                   >
                     {t("shell.communityButtons.githubLabel")}
                   </DropdownMenuItem>
                   <DropdownMenuItem
                     className={menuItem}
-                    render={<a href="https://www.litellm.ai/support" target="_blank" rel="noopener noreferrer" />}
+                    render={<a href="/ui/documentation" target="_blank" rel="noopener noreferrer" />}
                   >
                     {t("shell.communityButtons.slackLabel")}
                   </DropdownMenuItem>

@@ -320,7 +320,7 @@ const CreateSearchTool: React.FC<CreateSearchToolProps> = ({
                     render={
                       <a
                         className="text-sm text-info hover:underline"
-                        href="https://github.com/BerriAI/litellm/issues"
+                        href="/ui/documentation"
                         target="_blank"
                         rel="noopener noreferrer"
                       >

@@ -207,7 +207,7 @@ describe("SystemOneUI integration", () => {
 
     expect(screen.getByRole("link", { name: "How to call /v1/decisions and /v1/systemone" })).toHaveAttribute(
       "href",
-      "https://docs.litellm.ai/docs/decisions",
+      "/ui/documentation",
     );
     expect(screen.queryByRole("note")).not.toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();

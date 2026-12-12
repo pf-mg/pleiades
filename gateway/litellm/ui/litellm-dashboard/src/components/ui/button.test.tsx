@@ -30,10 +30,10 @@ describe("Button", () => {
   });
 
   it("renders the element passed via the render prop with button semantics", () => {
-    render(<Button nativeButton={false} render={<a href="https://docs.litellm.ai">Docs</a>} />);
+    render(<Button nativeButton={false} render={<a href="/ui/documentation">Docs</a>} />);
     const button = screen.getByRole("button", { name: "Docs" });
     expect(button.tagName).toBe("A");
-    expect(button).toHaveAttribute("href", "https://docs.litellm.ai");
+    expect(button).toHaveAttribute("href", "/ui/documentation");
     expect(button).toHaveClass("bg-primary");
   });
 

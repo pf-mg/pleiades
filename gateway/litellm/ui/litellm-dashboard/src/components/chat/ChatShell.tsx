@@ -203,7 +203,7 @@ function ChatShellLayout({ children }: { children: React.ReactNode }) {
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
                   render={
-                    <a href="https://github.com/BerriAI/litellm/discussions/32085" target="_blank" rel="noreferrer" />
+                    <a href="/ui/documentation" target="_blank" rel="noreferrer" />
                   }
                 >
                   <Info className="size-4" />

@@ -88,6 +88,49 @@ Changes to upstream files:
 
 The Pleiades title and description of the OpenAPI documentation are set outside the upstream files, in `server/branding.py`. The bundle committed at `litellm/proxy/_experimental/out/` is the upstream build and is still branded as the upstream; the image build replaces it (`deploy/Dockerfile.gateway`), so it is never served.
 
+## Panel languages (task 16.2)
+
+The dashboard already ships an i18next provider (`src/i18n/`). Pleiades makes Brazilian Portuguese (`pt-BR`) the default and English the second language. The choice is stored in `localStorage` (`pleiades_language`) only when the administrator picks a language in the account menu. Texts without a Portuguese translation fall back to English. The upstream Chinese locale (`zh-CN.json`) stays in the tree for its tests but is not offered.
+
+New files, under `litellm/ui/litellm-dashboard/`:
+
+| File | Purpose |
+| --- | --- |
+| `src/i18n/locales/pt-BR.json` | Portuguese texts: navigation, account menu, sign-in, home, About, Documentation, common dialogs and toasts. |
+| `src/i18n/locales/pt-BR.test.ts` | Keys and placeholders follow `en.json`, the default and the fallback, and the screens an administrator sees first are translated. |
+| `src/app/(dashboard)/documentation/page.tsx` | Local Documentation screen (`/ui/documentation`): where the documents of the installation are, and how to help with translations. |
+
+Changes to upstream files:
+
+| File | Change | Reason |
+| --- | --- | --- |
+| `src/i18n/defaultLanguage.ts` | `DEFAULT_LANGUAGE` is `pt-BR`; new `FALLBACK_LANGUAGE` (`en`). | Requirement 4.6. |
+| `src/i18n/languages.ts` | Registry offers `pt-BR` and `en`; storage key `pleiades_language`; English always available as the fallback. | Requirements 4.6 and 4.7. |
+| `src/i18n/I18nProvider.tsx`, `src/i18n/formats.ts` | English is the language loaded before the stored or default one resolves, and the formatter fallback. | `en.json` is the bundled resource. |
+| `src/app/layout.tsx` | `<html lang="pt-BR">`. | Matches the default language before the provider runs. |
+| `src/components/SidebarAccountMenu/LanguageField.tsx` | The "Help translate" link opens the local Documentation screen; the English name is shown next to every language except English. | No link to the upstream repository. |
+| `src/i18n/locales/en.json` | `documentation.*`, `shell.nav.items.documentation`, `shell.pageDescriptions.documentation`. | Documentation screen. |
+| `src/components/LeftNav.tsx`, `src/components/page_metadata.ts`, `src/app/(dashboard)/layout.tsx` | Documentation menu item and page; Telemetry item, page and banner removed. | See "Outbound connections" below. |
+| Tests: `src/i18n/languages.test.ts`, `I18nProvider.test.tsx`, `locales/zh-CN.test.ts`, `src/components/SidebarAccountMenu/LanguageField.test.tsx` | Follow the new default and registry. | Keep the suite green. |
+
+## Outbound connections (task 16.2)
+
+Pleiades opens no connection to the internet unless the administrator configures it. The findings and the switches are in `docs/outbound-connections.md`. In short, the proxy fetches the price map and other catalogs from the upstream repository, reads the upstream blog and release feed, checks passwords against a breach API, downloads tokenizers and can send telemetry. `server/egress.py` (called by `server/boot.py`) sets the upstream offline and telemetry switches before the gateway is imported, keeping any value the administrator sets. No upstream Python file is changed for this.
+
+In the panel:
+
+| File | Change | Reason |
+| --- | --- | --- |
+| `src/app/(dashboard)/telemetry/`, `src/app/(dashboard)/hooks/telemetry/` | Deleted (Telemetry page, its hook and the environment banner). | Telemetry is vetoed and has nothing to configure. |
+| `src/app/(dashboard)/home/_components/HomePage.tsx`, `UpdatesFeed.tsx` | The "What's new" card and the update feed are removed; `UpdatesFeed.tsx` is deleted. | They showed and linked the upstream blog. |
+| `src/components/Navbar/DashboardResources.tsx` | Only a link to the local Documentation screen; the upstream posts, release notes, blog and community links are removed. | Upstream services. |
+| `src/components/Navbar/BlogDropdown/`, `src/components/Navbar/CommunityEngagementButtons/` | Deleted. | Upstream blog and community. |
+| Every file under `src/` with a link to the upstream documentation, website, model catalog, repositories, community chat, scheduling or forms (about 100 files, including `en.json` and `zh-CN.json`), and `litellm/proxy/public_endpoints/provider_create_fields.json` | The URL is rewritten to `/ui/documentation` by `scripts/localize-panel-links.py`. Tests that asserted the old URLs follow. | No external documentation links. |
+| `src/lib/decisionModels.ts`, `src/components/GuardrailsMonitor/usageUnits.ts` | Fragment and query suffixes of the rewritten links adjusted. | They were appended to the upstream URLs. |
+| `src/components/DashboardHeader.integration.test.tsx`, `src/app/(dashboard)/home/_components/HomePage.integration.test.tsx` | Assert that no upstream post, blog or community link is shown or requested. | Regression tests. |
+
+After each upstream update, run `python scripts/localize-panel-links.py` and `python scripts/scan-panel-egress.py` on a build. The scan also runs in `tests/unit/test_panel_egress.py` and as a step of `deploy/Dockerfile.gateway`.
+
 ## Notes
 
 - The dashboard lives at `litellm/ui/litellm-dashboard/` (not `ui/` at the root).

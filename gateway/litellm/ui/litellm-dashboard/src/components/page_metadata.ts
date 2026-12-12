@@ -42,10 +42,10 @@ export const pageDescriptions: Record<string, ParseKeys> = {
   prompts: "shell.pageDescriptions.prompts",
   skills: "shell.pageDescriptions.skills",
   "router-settings": "shell.pageDescriptions.routerSettings",
-  telemetry: "shell.pageDescriptions.telemetry",
   "logging-and-alerts": "shell.pageDescriptions.loggingAndAlerts",
   "admin-panel": "shell.pageDescriptions.adminPanel",
   about: "shell.pageDescriptions.about",
+  documentation: "shell.pageDescriptions.documentation",
 };
 
 export interface PageMetadata {
