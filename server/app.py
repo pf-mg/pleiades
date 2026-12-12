@@ -19,6 +19,9 @@ import os
 import signal
 from typing import Any, Callable, Iterator, Optional, Sequence
 
+from server.admin.reader import PanelReader, PostgresPanelReader
+from server.admin.routes import build_router as build_panel_router
+from server.admin.routes import gateway_upstreams
 from server.audit import AuditSink, PostgresAuditLog, log_sink
 from server.auth.custom_auth import IpNetwork, parse_addresses
 from server.auth.ip_allowlist import AdminIpList, IpRestrictionMiddleware, build_router
@@ -194,6 +197,8 @@ def install_pleiades(
     allocations: Optional[AllocationService] = None,
     overrides: Optional[OverrideStore] = None,
     metrics: Optional[MetricsSource] = None,
+    panel_reader: Optional[PanelReader] = None,
+    catalog: Optional[CatalogService] = None,
     audit: AuditSink = log_sink,
 ) -> Any:
     """Attach the Pleiades middlewares to the gateway app. Call before the app starts."""
@@ -240,6 +245,18 @@ def install_pleiades(
         app.include_router(build_quota_admin_router(quota, overrides, audit=audit))
     if metrics is not None:
         app.include_router(build_metrics_router(metrics))
+    if panel_reader is not None:
+        app.include_router(
+            build_panel_router(
+                reader=panel_reader,
+                catalog=catalog,
+                allocations=allocations,
+                quota=quota,
+                audit_log=audit if hasattr(audit, "query") else None,
+                hub=hub,
+                upstreams=gateway_upstreams,
+            )
+        )
     return app
 
 
@@ -250,9 +267,38 @@ def load_gateway_app() -> Any:
     return app
 
 
+class SharedLifespanState:
+    """Pure ASGI wrapper that gives every listener the state published by the one lifespan.
+
+    Only the first listener runs the app lifespan, and the gateway publishes its database in the
+    lifespan state. Uvicorn copies that state per listener into each request scope, so the other
+    listeners would see an empty state. This wrapper keeps the dict the lifespan fills and merges it
+    into the scope of requests that arrive on the listeners without a lifespan.
+    """
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+        self._published: Optional[dict[str, Any]] = None
+
+    async def __call__(self, scope: dict, receive: Callable, send: Callable) -> None:
+        if scope["type"] == "lifespan":
+            state = scope.get("state")
+            if isinstance(state, dict):
+                self._published = state
+        elif self._published and isinstance(scope.get("state"), dict):
+            for key, value in self._published.items():
+                scope["state"].setdefault(key, value)
+        await self.app(scope, receive, send)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.app, name)
+
+
 def build_servers(app: Any, config: GatewayConfig) -> dict[str, Any]:
     """One uvicorn server per listener. Forwarded headers are trusted only from the proxy address."""
     import uvicorn  # noqa: PLC0415
+
+    app = SharedLifespanState(app)
 
     class _Server(uvicorn.Server):
         @contextlib.contextmanager
@@ -316,6 +362,8 @@ def main() -> None:
     allocations: Optional[AllocationService] = None
     overrides: Optional[OverrideStore] = None
     metrics: Optional[MetricsSource] = None
+    panel_reader: Optional[PanelReader] = None
+    catalog_service: Optional[CatalogService] = None
     audit: AuditSink = log_sink
     background: list[Callable[[], Any]] = []
     workers = WorkerRegistry.from_env()
@@ -388,6 +436,7 @@ def main() -> None:
             )
         )
         metrics = PostgresMetricsSource(database_url)
+        panel_reader = PostgresPanelReader(database_url)
         purger = PayloadPurger(database_url, payload_ttl_hours())
         background.extend((broker.run, queue.run, purger.run))
     app = install_pleiades(
@@ -405,6 +454,8 @@ def main() -> None:
         allocations=allocations,
         overrides=overrides,
         metrics=metrics,
+        panel_reader=panel_reader,
+        catalog=catalog_service,
         audit=audit,
     )
     install_log_redaction()  # again: the gateway may have added handlers while loading

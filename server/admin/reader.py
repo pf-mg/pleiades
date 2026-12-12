@@ -1,0 +1,278 @@
+"""Read side of the panel: workers, jobs, measurements, usage and Auto choices from the ``pleiades`` schema.
+
+Every method returns plain JSON-ready dictionaries (numbers as ``float``, times as ISO 8601 strings). Nothing here
+returns the payload of a job, a prompt or a secret: a job row carries its metadata only, and a worker row carries
+no token hash.
+
+The module does not import the gateway, so it can be tested alone.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import datetime
+from typing import Any, Optional, Protocol, Sequence
+
+JOB_STATES = ("queued", "leased", "running", "preempted", "done", "failed", "max_retries_exceeded", "cancelled")
+ACTIVE_JOB_STATES = ("leased", "running")
+MAX_JOBS = 200
+MAX_BENCHMARK_ROWS = 2000
+
+
+class PanelReader(Protocol):
+    async def workers(self, local_since: datetime) -> list[dict[str, Any]]: ...
+
+    async def jobs(self, state: Optional[str], limit: int) -> list[dict[str, Any]]: ...
+
+    async def benchmarks(self, model: Optional[str], worker_id: Optional[str]) -> list[dict[str, Any]]: ...
+
+    async def quota_emails(self, since: datetime) -> list[str]: ...
+
+    async def local_usage(self, since: datetime) -> list[dict[str, Any]]: ...
+
+    async def auto_choices(self, since: datetime) -> list[dict[str, Any]]: ...
+
+
+def iso(value: Any) -> Optional[str]:
+    return value.isoformat() if isinstance(value, datetime) else None
+
+
+def number(value: Any) -> Optional[float]:
+    return None if value is None else float(value)
+
+
+class PostgresPanelReader:
+    """Read-only queries on the ``pleiades`` schema, run in a worker thread."""
+
+    def __init__(self, database_url: str) -> None:
+        from sqlalchemy import create_engine  # noqa: PLC0415
+
+        from server.database import sqlalchemy_url  # noqa: PLC0415
+
+        self._engine = create_engine(sqlalchemy_url(database_url), pool_pre_ping=True, pool_size=1, max_overflow=2)
+
+    def dispose(self) -> None:
+        self._engine.dispose()
+
+    # -- workers --
+
+    async def workers(self, local_since: datetime) -> list[dict[str, Any]]:
+        return await asyncio.to_thread(self._workers, local_since)
+
+    def _workers(self, local_since: datetime) -> list[dict[str, Any]]:
+        from sqlalchemy import text  # noqa: PLC0415
+
+        with self._engine.connect() as conn:
+            rows = conn.execute(
+                text(
+                    'SELECT id, name, state, last_heartbeat_at, hardware, security, mode, owner_email, sharing, os, '
+                    'created_at FROM "pleiades"."workers" WHERE state <> \'revoked\' ORDER BY lower(name), id'
+                )
+            ).all()
+            models: dict[str, list[dict[str, Any]]] = {}
+            for r in conn.execute(
+                text(
+                    'SELECT worker_id, model, runtime, loaded, max_concurrency FROM "pleiades"."worker_models" '
+                    "ORDER BY model, runtime"
+                )
+            ):
+                models.setdefault(r.worker_id, []).append(
+                    {"model": r.model, "runtime": r.runtime, "loaded": r.loaded, "max_concurrency": r.max_concurrency}
+                )
+            active = {
+                r.worker_id: int(r.n)
+                for r in conn.execute(
+                    text(
+                        'SELECT worker_id, count(*) AS n FROM "pleiades"."jobs" '
+                        "WHERE state IN ('leased', 'running') AND worker_id IS NOT NULL GROUP BY worker_id"
+                    )
+                )
+            }
+            local = {
+                r.worker_id: {
+                    "requests": int(r.requests),
+                    "input_tokens": int(r.input_tokens),
+                    "output_tokens": int(r.output_tokens),
+                }
+                for r in conn.execute(
+                    text(
+                        'SELECT worker_id, count(*) AS requests, COALESCE(sum(input_tokens), 0) AS input_tokens, '
+                        'COALESCE(sum(output_tokens), 0) AS output_tokens FROM "pleiades"."usage" '
+                        "WHERE local AND worker_id IS NOT NULL AND at >= :since GROUP BY worker_id"
+                    ),
+                    {"since": local_since},
+                )
+            }
+        out = []
+        for r in rows:
+            worker_models = models.get(r.id, [])
+            out.append(
+                {
+                    "id": r.id,
+                    "name": r.name,
+                    "state": r.state,
+                    "last_heartbeat_at": iso(r.last_heartbeat_at),
+                    "hardware": r.hardware or {},
+                    "security": r.security or {},
+                    "mode": r.mode,
+                    "owner_email": r.owner_email,
+                    "sharing": r.sharing,
+                    "os": r.os,
+                    "created_at": iso(r.created_at),
+                    "models": worker_models,
+                    "active_jobs": active.get(r.id, 0),
+                    "capacity": sum(m["max_concurrency"] for m in worker_models if m["loaded"]),
+                    "local_usage": local.get(r.id, {"requests": 0, "input_tokens": 0, "output_tokens": 0}),
+                }
+            )
+        return out
+
+    # -- jobs --
+
+    async def jobs(self, state: Optional[str], limit: int) -> list[dict[str, Any]]:
+        return await asyncio.to_thread(self._jobs, state, max(1, min(int(limit), MAX_JOBS)))
+
+    def _jobs(self, state: Optional[str], limit: int) -> list[dict[str, Any]]:
+        from sqlalchemy import text  # noqa: PLC0415
+
+        where = "WHERE state = :state" if state else ""
+        with self._engine.connect() as conn:
+            rows = conn.execute(
+                text(
+                    "SELECT id, email, model, state, priority, attempt, worker_id, stream, created_at, started_at, "
+                    'finished_at, error_code FROM "pleiades"."jobs" '
+                    f"{where} ORDER BY created_at DESC, id LIMIT :limit"
+                ),
+                {"state": state, "limit": limit},
+            ).all()
+        return [
+            {
+                "id": r.id,
+                "email": r.email,
+                "model": r.model,
+                "state": r.state,
+                "priority": r.priority,
+                "attempt": r.attempt,
+                "worker_id": r.worker_id,
+                "stream": r.stream,
+                "created_at": iso(r.created_at),
+                "started_at": iso(r.started_at),
+                "finished_at": iso(r.finished_at),
+                "error_code": r.error_code,
+            }
+            for r in rows
+        ]
+
+    # -- measurements --
+
+    async def benchmarks(self, model: Optional[str], worker_id: Optional[str]) -> list[dict[str, Any]]:
+        return await asyncio.to_thread(self._benchmarks, model, worker_id)
+
+    def _benchmarks(self, model: Optional[str], worker_id: Optional[str]) -> list[dict[str, Any]]:
+        """The latest measurement of each model, runtime and concurrency level, on each worker."""
+        from sqlalchemy import text  # noqa: PLC0415
+
+        clauses, params = [], {"limit": MAX_BENCHMARK_ROWS}
+        if model:
+            clauses.append("b.model = :model")
+            params["model"] = model
+        if worker_id:
+            clauses.append("b.worker_id = :worker")
+            params["worker"] = worker_id
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        with self._engine.connect() as conn:
+            rows = conn.execute(
+                text(
+                    "SELECT DISTINCT ON (b.worker_id, b.model, b.runtime, b.concurrency) b.worker_id, "
+                    "COALESCE(w.name, b.worker_id) AS worker_name, b.model, b.runtime, b.concurrency, "
+                    "b.tokens_per_second, b.ttft_p50_ms, b.ttft_p95_ms, b.peak_vram_gb, b.fits, b.at "
+                    'FROM "pleiades"."model_benchmarks" b LEFT JOIN "pleiades"."workers" w ON w.id = b.worker_id '
+                    f"{where} ORDER BY b.worker_id, b.model, b.runtime, b.concurrency, b.at DESC LIMIT :limit"
+                ),
+                params,
+            ).all()
+        return [
+            {
+                "worker_id": r.worker_id,
+                "worker_name": r.worker_name,
+                "model": r.model,
+                "runtime": r.runtime,
+                "concurrency": r.concurrency,
+                "tokens_per_second": number(r.tokens_per_second),
+                "ttft_p50_ms": number(r.ttft_p50_ms),
+                "ttft_p95_ms": number(r.ttft_p95_ms),
+                "peak_vram_gb": number(r.peak_vram_gb),
+                "fits": r.fits,
+                "at": iso(r.at),
+            }
+            for r in rows
+        ]
+
+    # -- quotas --
+
+    async def quota_emails(self, since: datetime) -> list[str]:
+        return await asyncio.to_thread(self._quota_emails, since)
+
+    def _quota_emails(self, since: datetime) -> list[str]:
+        from sqlalchemy import text  # noqa: PLC0415
+
+        with self._engine.connect() as conn:
+            rows = conn.execute(
+                text(
+                    'SELECT lower(email) AS email FROM "pleiades"."usage" WHERE at >= :since '
+                    'UNION SELECT lower(email) FROM "pleiades"."quota_overrides" ORDER BY 1'
+                ),
+                {"since": since},
+            ).all()
+        return [r.email for r in rows]
+
+    async def local_usage(self, since: datetime) -> list[dict[str, Any]]:
+        return await asyncio.to_thread(self._local_usage, since)
+
+    def _local_usage(self, since: datetime) -> list[dict[str, Any]]:
+        from sqlalchemy import text  # noqa: PLC0415
+
+        with self._engine.connect() as conn:
+            rows = conn.execute(
+                text(
+                    "SELECT u.worker_id, COALESCE(w.name, u.worker_id) AS worker_name, lower(u.email) AS email, "
+                    "count(*) AS requests, COALESCE(sum(u.input_tokens), 0) AS input_tokens, "
+                    'COALESCE(sum(u.output_tokens), 0) AS output_tokens FROM "pleiades"."usage" u '
+                    'LEFT JOIN "pleiades"."workers" w ON w.id = u.worker_id '
+                    "WHERE u.local AND u.worker_id IS NOT NULL AND u.at >= :since "
+                    "GROUP BY u.worker_id, w.name, lower(u.email) ORDER BY worker_name, email"
+                ),
+                {"since": since},
+            ).all()
+        return [
+            {
+                "worker_id": r.worker_id,
+                "worker_name": r.worker_name,
+                "email": r.email,
+                "requests": int(r.requests),
+                "input_tokens": int(r.input_tokens),
+                "output_tokens": int(r.output_tokens),
+            }
+            for r in rows
+        ]
+
+    # -- Auto --
+
+    async def auto_choices(self, since: datetime) -> list[dict[str, Any]]:
+        return await asyncio.to_thread(self._auto_choices, since)
+
+    def _auto_choices(self, since: datetime) -> list[dict[str, Any]]:
+        from sqlalchemy import text  # noqa: PLC0415
+
+        with self._engine.connect() as conn:
+            rows = conn.execute(
+                text(
+                    "SELECT tier, model, downgraded, count(*) AS n FROM \"pleiades\".\"auto_decisions\" "
+                    "WHERE at >= :since GROUP BY tier, model, downgraded ORDER BY tier, model"
+                ),
+                {"since": since},
+            ).all()
+        return [{"tier": int(r.tier), "model": r.model, "downgraded": r.downgraded, "count": int(r.n)} for r in rows]
+
+
+__all__: Sequence[str] = ["PanelReader", "PostgresPanelReader", "JOB_STATES"]

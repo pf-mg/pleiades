@@ -232,6 +232,58 @@ def test_three_real_listeners_serve_only_their_class():
     assert r["admin"] == [404, 200, 404, 200]
 
 
+def test_lifespan_state_reaches_the_three_listeners_and_the_lifespan_runs_once():
+    from contextlib import asynccontextmanager
+
+    from fastapi import FastAPI, Request
+
+    started = []
+
+    @asynccontextmanager
+    async def lifespan(_app):
+        started.append(1)
+        yield {"database": "db-handle"}
+
+    app = FastAPI(lifespan=lifespan)
+
+    @app.get("/v1/models")
+    def client(request: Request):
+        return {"database": request.state.database}
+
+    @app.get("/pleiades/worker/ping")
+    def worker(request: Request):
+        return {"database": request.state.database}
+
+    @app.get("/ui")
+    def admin(request: Request):
+        return {"database": request.state.database}
+
+    c, w, a = _free_ports(3)
+    config = GatewayConfig(bind_host="127.0.0.1", client_port=c, worker_port=w, admin_port=a)
+    install_pleiades(app, config)
+    servers = build_servers(app, config)
+
+    async def run():
+        tasks = [asyncio.create_task(s.serve()) for s in servers.values()]
+        try:
+            for _ in range(100):
+                if all(s.started for s in servers.values()):
+                    break
+                await asyncio.sleep(0.1)
+            async with httpx.AsyncClient() as http:
+                return [
+                    (await http.get(f"http://127.0.0.1:{port}{path}")).json()
+                    for port, path in ((c, "/v1/models"), (w, "/pleiades/worker/ping"), (a, "/ui"))
+                ]
+        finally:
+            for s in servers.values():
+                s.should_exit = True
+            await asyncio.gather(*tasks)
+
+    assert asyncio.run(run()) == [{"database": "db-handle"}] * 3
+    assert started == [1]
+
+
 def test_forwarded_headers_are_trusted_only_from_the_proxy_address():
     config = GatewayConfig(trusted_proxy="198.51.100.2")
     servers = build_servers(_echo, config)
