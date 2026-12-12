@@ -26,7 +26,7 @@ def test_scripts_are_ascii_and_the_shell_script_uses_lf():
 
 
 @pytest.mark.skipif(_powershell() is None, reason="PowerShell not available")
-def test_powershell_script_parses_and_has_both_parameter_sets():
+def test_powershell_script_parses_and_has_a_single_mode():
     script = (
         f"$e=$null; [void][Management.Automation.Language.Parser]::ParseFile('{PS1}',[ref]$null,[ref]$e);"
         "if ($e) { $e | % Message; exit 1 };"
@@ -34,13 +34,12 @@ def test_powershell_script_parses_and_has_both_parameter_sets():
     )
     result = subprocess.run([_powershell(), "-NoProfile", "-Command", script], capture_output=True, text=True, timeout=60)
     assert result.returncode == 0, result.stdout + result.stderr
-    assert set(result.stdout.split()) == {"Gateway", "Legacy"}
+    assert set(result.stdout.split()) == {"__AllParameterSets"}
 
 
 def test_powershell_gateway_mode_contract():
     text = PS1.read_text()
-    gateway = text.split("# ---- Gateway worker", 1)[1]
-    assert 'DefaultParameterSetName = "Gateway"' in text
+    gateway = text
     assert '$TaskName = "pleiades-worker"' in text
     assert "pleiades-worker.exe" in gateway
     assert "$env:COMPUTERNAME" in text  # default worker name: the machine name
@@ -54,12 +53,10 @@ def test_powershell_gateway_mode_contract():
     assert "NetFirewallRule" not in gateway.replace("#", "")
 
 
-def test_powershell_keeps_the_legacy_mode():
+def test_powershell_has_no_previous_worker_mode():
     text = PS1.read_text()
-    legacy = text.split('if ($PSCmdlet.ParameterSetName -eq "Legacy") {', 1)[1].split("# ---- Gateway worker", 1)[0]
-    assert "cli.headless" in legacy
-    assert "PLEIADES_LOCAL_API_PORT" in legacy
-    assert '$taskName = "pleiades-worker"' in legacy
+    for removed in ("-Legacy", "cli.headless", "PLEIADES_LOCAL_API_PORT", "-AdvertiseAddress", "-ServerUrl"):
+        assert removed not in text
 
 
 @pytest.mark.skipif(shutil.which("bash") is None, reason="bash not available")

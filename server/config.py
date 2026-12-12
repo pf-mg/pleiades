@@ -1,7 +1,5 @@
 """Gateway configuration, read from the environment.
 
-The v0 prototype settings live in ``server/legacy/config.py`` and are removed
-together with the prototype.
 """
 
 from __future__ import annotations

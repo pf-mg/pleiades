@@ -1,14 +1,17 @@
 #!/usr/bin/env python
 """Scan tracked files for leaked credentials and real internal IPs.
 
-Scans every file listed by `git ls-files`, except docs/brand/**. Prints only `path:line: <pattern label>`, never the matched value.
-Real values (real node token, real IPs) always fail the scan. The `demo-*`\nplaceholders only produce a warning in the allowlisted development files below\nand fail everywhere else. Exits with status 1 on any failure, 0 otherwise.
+Scans every file listed by `git ls-files`, except docs/brand/**. Prints only
+`path:line: <pattern label>`, never the matched value.
 
-The real node token is not stored in this file. Only its SHA-256 hash is, and
+Real values (the real worker token, real IPs) and the old `demo-*` placeholder
+credentials always fail the scan: there is no allowlist. Exits with status 1 on
+any failure, 0 otherwise.
+
+The real worker token is not stored in this file. Only its SHA-256 hash is, and
 every UUID-shaped candidate found in the scanned files is compared by hash.
 """
 
-import fnmatch
 import hashlib
 import re
 import subprocess
@@ -16,28 +19,6 @@ import sys
 from pathlib import Path
 
 EXCLUDED_PREFIXES = ("docs/brand/",)
-
-# Development files where the intentional `demo-*` defaults are allowed.
-# Matches only warn; they never fail the scan. Changing these values would
-# break tests and local dev defaults.
-DEMO_ALLOWLIST = (
-    "server/legacy/config.py",
-    "worker/cli/config.py",
-    "server/privacy/sanitizer.py",
-    "pleiades-observatory/app.py",
-    "tests/conftest.py",
-    "tests/server/test_auth.py",
-    "tests/server/test_env_fallback.py",
-    "tests/server/test_legacy_routes.py",
-    "scripts/test-*.sh",
-)
-DEMO_LABELS = ("demo-admin-key", "demo-node-token", "demo-worker-token")
-
-
-def is_demo_allowed(path: str, label: str) -> bool:
-    rel = path.replace("\\", "/")
-    return label in DEMO_LABELS and any(fnmatch.fnmatch(rel, g) for g in DEMO_ALLOWLIST)
-
 
 # Plain-text patterns: (label, compiled regex).
 LITERAL_PATTERNS = [
@@ -103,7 +84,6 @@ def main() -> int:
     self_rel = Path(__file__).resolve().relative_to(root).as_posix()
 
     total = 0
-    warnings = 0
     for rel in files:
         if is_excluded(rel) or rel.replace("\\", "/") == self_rel:
             continue
@@ -118,17 +98,13 @@ def main() -> int:
             continue  # binary file
         text = data.decode("utf-8", errors="replace")
         for lineno, label in scan_text(text):
-            if is_demo_allowed(rel, label):
-                print(f"{rel}:{lineno}: warning: {label} (allowlisted dev default)")
-                warnings += 1
-                continue
             print(f"{rel}:{lineno}: {label}")
             total += 1
 
     if total:
         print(f"Found {total} occurrence(s).", file=sys.stderr)
         return 1
-    print(f"No occurrences found ({warnings} allowlisted demo warning(s)).")
+    print("No occurrences found.")
     return 0
 
 

@@ -88,29 +88,13 @@ The output never shows the term or the line content. Each finding is printed as:
 
 `<label>` is `term` or `path-term` for the list, or `private-ip`, `gov-domain`, `email` for the generic checks. A match on a file path has no line number. A final `summary:` line goes to stderr with the file, finding, skipped-binary and missing-file counts.
 
-## Legacy environment fallback
-
-Some settings were renamed to neutral names. The old (legacy) variable names are not versioned anywhere. The server maps each new name to its legacy name through a local file, `~/.neutrality/legacy-env.json`, kept outside Git:
-
-```json
-{ "NEW_VARIABLE_NAME": "OLD_VARIABLE_NAME" }
-```
-
-Behavior of `read_setting` in `server/legacy/config.py`:
-
-- The new variable always wins when it is set.
-- If only the legacy variable is set, its value is used and a deprecation warning is logged. The warning names only the new variable.
-- If the mapping file is missing, unreadable or not a flat JSON object of strings, there is no fallback.
-
-Migrate deployments to the new names, then the fallback and the file are no longer needed.
-
 ## Handling findings
 
 1. Read the output and open each `<path>:<line>`.
 2. Replace the text with a neutral wording or a documented placeholder, keeping the meaning of the rule. Use generic example names, reserved example domains and documentation addresses.
 3. Run the scanner again until it exits with 0. Do not commit with pending findings.
 4. For whole files that only carry institutional content, propose removal with `--inventory`; entries marked `delete-file` need explicit approval.
-5. If a real credential was found, revoke and rotate it (see [credential-rotation.md](credential-rotation.md)), whatever is done with the history.
+5. If a real credential was found, revoke and rotate it (replace the key or token at its source: panel keys, the worker registration, the `.env` file), whatever is done with the history.
 
 Do not paste a real term into an issue, a commit message, a log or a test. Tests use synthetic terms only. The brand tests read real terms from `NEUTRALITY_TERMS_FILE` and are skipped, with a reason, when it is not set.
 

@@ -1,5 +1,0 @@
-streamlit
-pandas
-httpx
-pypdf
-python-docx

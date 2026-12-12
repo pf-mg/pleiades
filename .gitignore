@@ -1,7 +1,6 @@
 # Secrets and environment
 .env
 .venv/
-node-config.json
 
 # Dependencies and build artifacts
 node_modules/

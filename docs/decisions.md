@@ -74,6 +74,8 @@ Short architecture decision records. Each has Context, Decision and Consequences
 
 **Consequences.** The prototype is not a base for new features. Its tests and scripts are removed or rewritten with the code they cover.
 
+**Update.** The prototype code was removed in task 18 of the `pleiades-gateway` spec. See [removed-v0.md](removed-v0.md).
+
 ## ADR 10: The public repository is neutral
 
 **Context.** The repository is public. It must not expose real hosts, addresses, keys or the identity of any organization.
@@ -98,7 +100,7 @@ Short architecture decision records. Each has Context, Decision and Consequences
 
 - **Term.** "Worker" replaces "node" in code, routes, variables, scripts, logs and documents. The folders keep the `pleiades-` prefix: `pleiades-server`, `pleiades-worker` (formerly `pleiades-node`) and `pleiades-observatory`. Folders were moved with `git mv` to keep history.
 - **Legacy aliases.** Old names stay accepted and emit a deprecation warning that names the new form and never prints a value. This covers environment variables (the new name wins when both are set), the routes `/register`, `/heartbeat`, `/jobs/{job_id}/result`, `/node/server-model-policy`, `/node/console-key` and `GET /admin/nodes` (same authentication and behavior, plus a `Deprecation: true` header), `node_id` and `node_name` in request bodies (the `worker_*` field wins), the local `node-config.json` file, and the old script names (thin wrappers). Responses carry both the new and the old field, for example `worker_id` and `node_id`, and `active_safe_workers_count` and `active_safe_nodes_count`. A new worker falls back to the legacy routes when an older server answers 404.
-- **Transition period.** The aliases stay until a later decision removes them. This ADR sets no date. Removal is listed in the roadmap.
+- **Transition period.** The aliases stayed until the prototype was removed in task 18, which also deleted the `node` aliases, `node-config.json` and the wrapper scripts. "Worker" is the only term in use.
 - **Database.** The physical names (`nodes`, `node_models`, `node_id`, `ollama_safe_to_use`) are kept. The ORM uses new logical names (`Worker`, `WorkerModel`, `worker_id`) mapped onto them. The change adds `node_models.runtime` (default `'ollama'`), `nodes.vllm_safe_to_use` and `nodes.vllm_security_json`, and makes the model key `(node_id, model_name, runtime)`. The migration is idempotent and runs in one transaction with rollback. A database with no tables gets the final schema. A stored application type of `node_console` is read as equivalent to `worker_console`, and new rows use `worker_console`.
 - **Rollback.** Because no table or column was renamed or dropped, the previous server version still opens the migrated database. It ignores the added columns. One caveat: a model advertised by two runtimes under the same name has two rows after the change, and the previous version assumes one row per name. Roll back only after removing the duplicate rows or while only one runtime is in use.
 - **Runtimes.** The worker talks to local runtimes through one `LocalRuntime` interface and a `RuntimeRegistry`. Each adapter (Ollama, vLLM) reports models and generates text. Every advertised model carries one runtime tag. When the same name exists in both runtimes, the tag is chosen by `PLEIADES_WORKER_RUNTIME_PREFERENCE` (default `ollama,vllm`). The executor and the server dispatcher do not know which runtime serves a job. The dispatcher only selects workers whose runtime for that model is marked safe.

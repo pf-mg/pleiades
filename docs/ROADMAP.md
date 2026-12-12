@@ -6,7 +6,7 @@ Status legend: done, in progress, planned.
 
 | Phase | Scope | Status | Spec |
 |---|---|---|---|
-| 0 | v0 prototype | done (superseded) | none |
+| 0 | v0 prototype | removed (task 18, see [removed-v0.md](removed-v0.md)) | none |
 | 1 | Own Open WebUI / Rocket web | done, real identity provider pending | tracked in a local spec; code in the `rocket-web` repository |
 | 2 | LiteLLM proxy with own Postgres, budgets, evaluation report | superseded by Phase 3 | `pleiades-gateway` (local spec) |
 | 3 | Pleiades 1.0.0, a fork of LiteLLM | in progress | `pleiades-gateway` (local spec) |
@@ -16,31 +16,7 @@ Specs live in a local, unversioned folder. This repository only references them 
 
 ## Phase 0: v0 prototype
 
-Status: done. Superseded by the plan below (see ADR 1 and ADR 9).
-
-What exists today:
-
-- A single FastAPI server (jobs, orchestration, node registry) with a SQLite database created at boot.
-- A headless worker ("node") that registers, sends heartbeats and runs jobs on a local Ollama runtime. Jobs are pushed to the worker over HTTP.
-- Three separate credentials: admin key, worker token, per-application keys (HMAC-SHA256, shown once, revocable).
-- Two model whitelists (local on the worker, central on the server) and a model availability rule.
-- Sensitive-data redaction by default, with independent store, log and display switches.
-- Per-application rate limit, sanitized logs and errors, administrative CLI.
-- A Streamlit dashboard, shell test scripts and a pytest suite.
-- Redis is present in the compose file but no code uses it.
-
-Known gaps in the prototype that are not fixed in place, because Phase 3 replaces the design:
-
-- Asynchronous mode returns `queued` and never dispatches the job.
-- Streaming is simulated from a finished response, and `usage` is zeroed.
-- Node selection uses the latest heartbeat, not load. Hardware detection returns "unknown".
-- Per-application `max_concurrent_jobs` and `max_payload_size_mb` are stored but not enforced. `max_output_chars` is never read.
-- Key expiry column exists and is never checked.
-- A late job result is discarded without an audit record.
-- An empty central policy lets a worker run every model.
-- Payload TTL and retention variables are documented but not read.
-- CORS is open for demonstration.
-
+Status: removed. The prototype was superseded by Phase 3 (see ADR 1 and ADR 9) and deleted from the repository in task 18 of the `pleiades-gateway` spec. [removed-v0.md](removed-v0.md) lists what went away and what replaces each part.
 ## Phase 1: own Open WebUI / Rocket web
 
 Status: done, except the real identity provider. Spec: tracked in a local spec (Rocket web). Code: the separate `rocket-web` repository.
@@ -60,7 +36,7 @@ Pending:
 Status: superseded by Phase 3. Spec: `pleiades-gateway` (local spec). The fork replaces the evaluation of a stock LiteLLM proxy (ADR 13); the items below are kept as input for the fork.
 
 - LiteLLM proxy at a pinned version, with its own Postgres and no Redis, single instance.
-- Port 4000, the LiteLLM default, read from the environment. The Pleiades v0 prototype keeps port 8000 while LiteLLM runs, so the two do not collide.
+- Port 4000, the LiteLLM default, read from the environment. The v0 prototype used port 8000 while LiteLLM ran, so the two did not collide.
 - Rocket web integration first: the personal API key generated in Rocket web is used against LiteLLM, and LiteLLM applies the per-user quotas it supports out of the box.
 - Identify the user by e-mail and apply budgets and limits to the person, not to the key. Test three options: a custom auth hook that validates the personal key against Rocket web, one virtual key per user, and forwarded user headers.
 - Windows of 5 hours, weekly and monthly, if the pinned version supports them. Synthetic per-token cost on local models so money budgets apply.
@@ -77,7 +53,7 @@ Status: superseded by Phase 3. Spec: `pleiades-gateway` (local spec). The fork r
 
 Status: in progress. Spec: `pleiades-gateway` (local spec). The backlog below is delivered by that spec.
 
-Pleiades replaces the LiteLLM service on the same port (4000, from the environment) once the extra features below are built. The Pleiades v0 prototype on port 8000 is retired at that point.
+Pleiades replaces the LiteLLM service on the same port (4000, from the environment) once the extra features below are built. The Pleiades v0 prototype on port 8000 was retired at that point and its code was removed.
 
 License gate: before any LiteLLM code is reused, review the license of the imported LiteLLM version (v1.113.1, analysis in [license.md](license.md)), as was done for Open WebUI in Rocket web. The root license is MIT, but the `enterprise/` directory has a separate commercial license, and some features documented as Enterprise are gated by a license key inside MIT files (see [BerriAI/litellm#34241](https://github.com/BerriAI/litellm/issues/34241)). Do not copy `enterprise/` code and do not bypass license checks.
 
@@ -93,10 +69,10 @@ Backlog:
 - **Access control.** Login with the personal key generated in Rocket web, validated against Rocket web. Administrators come from a configurable list. The static admin key and the demo values go away. Allowed e-mail domains are configured in Rocket web, with an optional second check in Pleiades (ADR 5).
 - **React dashboard with i18n.** React, TypeScript and Vite, replacing the Streamlit dashboard. English and Brazilian Portuguese. The capacity view, the model governance view (states Available, Pending approval, Unavailable, Blocked, Local only, with the reason a model is unavailable and alerts), usage and quotas, and indicators for unsafe workers and active privacy or debug modes.
 - **Audit log.** Append-only table of administrative actions (who, when, action, target, origin, result), including late results that were discarded, plus structured logs without secrets.
-- **Postgres and migrations.** Replace SQLite with Postgres, versioned migrations (Alembic), no published port.
-- **Redis removal.** Drop Redis from compose and configuration. The job queue lives in Postgres (`SELECT ... FOR UPDATE SKIP LOCKED`, lease and timeout).
+- **Postgres and migrations (done).** Replace SQLite with Postgres, versioned migrations (Alembic), no published port.
+- **Redis removal (done).** Drop Redis from compose and configuration. The job queue lives in Postgres (`SELECT ... FOR UPDATE SKIP LOCKED`, lease and timeout).
 - **Folder renames.** Partly done in the worker-runtimes change: `pleiades-node` became `pleiades-worker` (ADR 12). The `pleiades-` prefix stays. The final folder names for the server and the dashboard are decided in this phase.
-- **Remove legacy aliases.** Drop the old "node" environment variables, routes (including `GET /admin/nodes`), JSON fields, `node-config.json` support and wrapper scripts after the transition period. The date is not set and needs a decision.
+- **Remove legacy aliases (done in task 18).** Drop the old "node" environment variables, routes (including `GET /admin/nodes`), JSON fields, `node-config.json` support and wrapper scripts after the transition period.
 - **uv.** Python environments managed with uv.
 - **Environment refactor.** Cleaner variable names, ports and upstream URLs in the environment, placeholders only in `.env.example`.
 - **Real streaming and a stable client contract.** Streaming from worker to client. Error bodies in the shape the desktop client reads. A version endpoint. A 4xx error when `model` is missing. See [rocket-api-contract.md](rocket-api-contract.md).

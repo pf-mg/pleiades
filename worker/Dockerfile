@@ -5,5 +5,5 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY cli ./cli
 COPY runtimes ./runtimes
 ENV PYTHONPATH=/app
-CMD ["python", "-m", "cli.headless"]
+CMD ["python", "-m", "cli", "run"]
 

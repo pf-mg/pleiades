@@ -146,7 +146,7 @@ Rocket Desktop maps `401 invalid_token` to `unauthorized` and every other error 
 
 ## Changes from the legacy server
 
-The legacy FastAPI server (`server/legacy/`) is replaced by the gateway and removed in task 18. For a client written against it:
+The legacy FastAPI server (the v0 prototype) was replaced by the gateway and removed. See [removed-v0.md](removed-v0.md). For a client written against it:
 
 - Errors now use the formats above instead of `{"detail": {"error": ...}}`, so `401` reaches Rocket Desktop as `unauthorized`.
 - `GET /v1/app-version` exists, so discrimination no longer falls back to `/health`.

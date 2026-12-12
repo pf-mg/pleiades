@@ -22,116 +22,28 @@
     twice (use "pleiades-worker.exe unregister" first to change the registration).
   - -Remove stops and deletes the task and its executable. The registration stays.
 
-  Legacy mode (-Legacy, or any of -ServerUrl, -AdvertiseAddress, -Port,
-  -OllamaTimeoutSeconds): installs the previous Worker that receives jobs by HTTP
-  push. It is kept until the previous Worker is retired. Windows Firewall must allow
-  inbound TCP on -Port from the server only.
 
 .EXAMPLE
   .\worker\install\pleiades-worker-start.ps1 -Server http://<server-address>:4001 `
     -Code pld_rc_<code> -Models gemma3:12b,qwen2.5-coder:7b
 
-.EXAMPLE
-  .\worker\install\pleiades-worker-start.ps1 -Legacy -ServerUrl http://<server-address>:8000 `
-    -AdvertiseAddress <this-machine-address> -Models gemma3:12b
 #>
-[CmdletBinding(DefaultParameterSetName = "Gateway")]
+[CmdletBinding()]
 param(
-    [Parameter(ParameterSetName = "Gateway")] [string] $Server,
-    [Parameter(ParameterSetName = "Gateway")] [string] $Code,
-    [Parameter(ParameterSetName = "Gateway")] [string] $TaskName = "pleiades-worker",
-    [Parameter(ParameterSetName = "Gateway")] [string] $BinDir,
-    [Parameter(ParameterSetName = "Gateway")] [string] $StateDir,
-    [Parameter(ParameterSetName = "Gateway")] [switch] $Remove,
+    [string] $Server,
+    [string] $Code,
+    [string] $TaskName = "pleiades-worker",
+    [string] $BinDir,
+    [string] $StateDir,
+    [switch] $Remove,
 
-    [Parameter(ParameterSetName = "Legacy")] [switch] $Legacy,
-    [Parameter(ParameterSetName = "Legacy", Mandatory)] [string] $ServerUrl,
-    [Parameter(ParameterSetName = "Legacy", Mandatory)] [string] $AdvertiseAddress,
-    [Parameter(ParameterSetName = "Legacy")] [int] $Port = 7842,
-    [Parameter(ParameterSetName = "Legacy")] [int] $OllamaTimeoutSeconds = 300,
-
-    [Parameter(ParameterSetName = "Gateway")]
-    [Parameter(ParameterSetName = "Legacy", Mandatory)] [string[]] $Models,
+    [string[]] $Models,
     [string] $Name = $env:COMPUTERNAME,
     [switch] $Foreground
 )
 $ErrorActionPreference = "Stop"
 $root = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path  # repository root (this script lives in worker\install\)
 
-if ($PSCmdlet.ParameterSetName -eq "Legacy") {
-    # Previous Worker (HTTP push on -Port). Unchanged behavior.
-    $taskName = "pleiades-worker"
-
-    # 0. Stop a running Worker so its executable can be replaced.
-    Stop-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
-    Get-Process pleiades-worker -ErrorAction SilentlyContinue | Stop-Process -Force
-    Start-Sleep -Seconds 1
-
-    # 1. Single-process executable: base interpreter + DLLs inside the venv.
-    $venv = Join-Path $root ".venv"
-    $home_ = ((Get-Content (Join-Path $venv "pyvenv.cfg") | Select-String '^home') -split '=', 2)[1].Trim()
-    $binDir = Join-Path $venv "worker"
-    $exe = Join-Path $binDir "pleiades-worker.exe"
-    New-Item -ItemType Directory -Force $binDir | Out-Null
-    Copy-Item (Join-Path $home_ "python.exe") $exe -Force
-    Get-ChildItem $home_ -File -Filter *.dll | Copy-Item -Destination $binDir -Force
-
-    # 2. Worker settings (token from the repository .env, never printed).
-    $line = Select-String -Path (Join-Path $root ".env") -Pattern '^PLEIADES_(WORKER|NODE)_TOKEN=' | Select-Object -First 1
-    if (-not $line) { throw "PLEIADES_WORKER_TOKEN not found in .env" }
-    $token = ($line.Line -split '=', 2)[1].Trim()
-    Remove-Variable line
-    $runDir = Join-Path $env:LOCALAPPDATA "Pleiades\worker"
-    New-Item -ItemType Directory -Force $runDir | Out-Null
-    $envFile = Join-Path $runDir ".env"
-    @(
-        "PLEIADES_API_URL=$ServerUrl"
-        "PLEIADES_WORKER_TOKEN=$token"
-        "OLLAMA_URL=http://127.0.0.1:11434"
-        "PLEIADES_WORKER_RUNTIME=ollama"
-        "WORKER_NAME=$Name"
-        "PLEIADES_SHARE_ALL_MODELS=false"
-        "PLEIADES_ALLOWED_MODELS=$($Models -join ',')"
-        "PLEIADES_LOCAL_API_BIND=$AdvertiseAddress"
-        "PLEIADES_LOCAL_API_PORT=$Port"
-        "PLEIADES_LOCAL_API_URL=http://${AdvertiseAddress}:$Port"
-        "PLEIADES_OLLAMA_TIMEOUT_SECONDS=$OllamaTimeoutSeconds"
-    ) | Set-Content -Encoding ascii $envFile
-    Remove-Variable token
-    icacls $envFile /inheritance:r /grant:r "${env:USERNAME}:(R,W)" | Out-Null
-
-    # 3. Entry point: logs to worker.log, imports the Worker from the repository.
-    $workerSrc = Join-Path $root "worker"
-    @"
-import os, sys
-os.chdir(os.path.dirname(os.path.abspath(__file__)))
-log = open("worker.log", "a", buffering=1, encoding="utf-8")
-sys.stdout = sys.stderr = log
-sys.path.insert(0, r"$workerSrc")
-from cli.headless import main
-main([])
-"@ | Set-Content -Encoding utf8 (Join-Path $runDir "run.py")
-
-    if ($Foreground) {
-        Push-Location $runDir
-        try { & $exe -c "import sys; sys.path.insert(0, r'$workerSrc'); from cli.headless import main; main([])" }
-        finally { Pop-Location }
-        return
-    }
-
-    # 4. Scheduled task: runs pleiades-worker.exe directly at logon.
-    $action = New-ScheduledTaskAction -Execute $exe -Argument "`"$(Join-Path $runDir 'run.py')`"" -WorkingDirectory $runDir
-    $trigger = New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"
-    $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
-        -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1)
-    Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Settings $settings `
-        -Description "Pleiades Worker '$Name' for $ServerUrl" -Force | Out-Null
-    Start-ScheduledTask -TaskName $taskName
-    Write-Host "Worker '$Name' started as task '$taskName'. Log: $(Join-Path $runDir 'worker.log')"
-    return
-}
-
-# ---- Gateway worker ----------------------------------------------------------------------
 $venv = Join-Path $root ".venv"
 if (-not $BinDir) { $BinDir = Join-Path $venv "worker" }
 $exe = Join-Path $BinDir "pleiades-worker.exe"
