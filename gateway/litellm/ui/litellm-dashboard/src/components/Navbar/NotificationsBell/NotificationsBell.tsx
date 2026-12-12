@@ -1,10 +1,7 @@
 "use client";
 
 import { useHealthReadinessDetails } from "@/app/(dashboard)/hooks/healthReadiness/useHealthReadinessDetails";
-import {
-  type LatestReleaseInfo,
-  useLatestReleaseInfo,
-} from "@/app/(dashboard)/hooks/latestRelease/useLatestReleaseInfo";
+import { type LatestReleaseInfo } from "@/app/(dashboard)/hooks/latestRelease/useLatestReleaseInfo";
 import {
   markAnnouncementRead,
   useAnnouncementRead,
@@ -16,6 +13,7 @@ import { DashboardResources } from "@/components/Navbar/DashboardResources";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/cva.config";
+import { PLEIADES_VERSION } from "@/lib/pleiadesBrand";
 import { isNewerVersion } from "@/utils/versionUtils";
 import { AlertTriangle, ArrowUpRight, Bell } from "lucide-react";
 import { useCurrentUser } from "@/app/(dashboard)/hooks/currentUser/useCurrentUser";
@@ -260,7 +258,6 @@ export const NotificationsBell: React.FC<{ accessToken: string | null; deploymen
   deploymentHealthLink,
 }) => {
   const { data: healthData } = useHealthReadinessDetails(accessToken);
-  const { data: latestRelease } = useLatestReleaseInfo(accessToken);
   const { data: currentUser, isError: userError } = useCurrentUser(accessToken);
   const authenticated = Boolean(accessToken && currentUser?.user_id && !userError);
   const allowed = authenticated && isProxyAdminTierRole(currentUser?.user_role ?? "");
@@ -269,8 +266,9 @@ export const NotificationsBell: React.FC<{ accessToken: string | null; deploymen
   const deprecations = useDeprecationAlerts(accessToken);
   return (
     <NotificationsBellView
-      currentVersion={healthData?.litellm_version}
-      latestRelease={latestRelease}
+      currentVersion={healthData ? PLEIADES_VERSION : undefined}
+      // Pleiades has its own version: the upstream release feed is not shown as an upgrade notice.
+      latestRelease={undefined}
       deprecationAlerts={deprecations.isError ? undefined : deprecations.data}
       performanceAlerts={allowed && !performance.isError ? performance.data?.pages[0]?.data : undefined}
       performanceError={allowed && performance.isError}

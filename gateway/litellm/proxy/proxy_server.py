@@ -21052,7 +21052,8 @@ async def get_image(
     if safe_logo is not None:
         safe_logo_path, media_type = safe_logo
         return FileResponse(safe_logo_path, media_type=media_type)
-    return FileResponse(bundled_light_logo, media_type="image/png")
+    # Pleiades ships no raster logo here: the panel serves its own logos from /ui/assets/pleiades.
+    raise HTTPException(status_code=404, detail="No custom logo configured")
 
 
 @app.get("/get_favicon", include_in_schema=False)

@@ -24,6 +24,7 @@ from server.auth.custom_auth import IpNetwork, parse_addresses
 from server.auth.ip_allowlist import AdminIpList, IpRestrictionMiddleware, build_router
 from server.auth.sso import PasswordLoginBlockMiddleware, SsoConfig, SsoService, litellm_session_issuer
 from server.auth.sso import build_router as build_sso_router
+from server.branding import apply_branding
 from server.config import ADMIN, CLIENT, WORKER, GatewayConfig
 from server.contract import ContractRoutesMiddleware
 from server.errors import CHAT_PATHS, install_error_handlers
@@ -196,6 +197,7 @@ def install_pleiades(
     audit: AuditSink = log_sink,
 ) -> Any:
     """Attach the Pleiades middlewares to the gateway app. Call before the app starts."""
+    apply_branding(app)
     # Added first, so it runs inside the port routing: /v1/app-version is 404 off the client port.
     app.add_middleware(ContractRoutesMiddleware)
     app.add_middleware(ContentLoggingBannerMiddleware)

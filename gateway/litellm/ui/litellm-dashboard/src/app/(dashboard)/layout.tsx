@@ -126,6 +126,7 @@ const PAGE_FRAME_CLASS_NAMES = {
 
 const FRAMED_SEGMENTS: ReadonlyMap<string, keyof typeof PAGE_FRAME_CLASS_NAMES> = new Map([
   ["", "default"],
+  ["about", "default"],
   ["access-groups", "default"],
   ["admin-panel", "default"],
   ["agents", "default"],

@@ -9,7 +9,7 @@ const options = {
   name: "review",
   agent: "codex" as const,
   global: false,
-  authHeaderName: "X-LiteLLM-Key",
+  authHeaderName: "X-Pleiades-Key",
 };
 
 describe("skill install commands", () => {
@@ -57,7 +57,7 @@ describe("skill install commands", () => {
     expect(result.status, result.stderr).toBe(0);
     const expected = {
       status: outcome === "success" ? 0 : 22,
-      header: "X-LiteLLM-Key: Bearer private-fixture-key\n",
+      header: "X-Pleiades-Key: Bearer private-fixture-key\n",
       downloadInternalSkills: null,
       secretLeaked: false,
       temporaryRemoved: true,

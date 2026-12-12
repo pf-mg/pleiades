@@ -200,7 +200,7 @@ describe("Sidebar (leftnav)", () => {
   it("should link the logo to the UI home route rather than the proxy origin", () => {
     renderWithProviders(<Sidebar {...defaultProps} />);
 
-    expect(screen.getByRole("link", { name: /litellm home/i })).toHaveAttribute("href", "/ui");
+    expect(screen.getByRole("link", { name: /pleiades home/i })).toHaveAttribute("href", "/ui");
   });
 
   it("should make customer organizations reachable from the Customer Management sidebar", () => {
@@ -235,12 +235,11 @@ describe("Sidebar (leftnav)", () => {
   it("pairs the logo with a dark-mode variant that swaps on the dark class", () => {
     renderWithProviders(<Sidebar {...defaultProps} />);
 
-    const [light, dark] = Array.from(screen.getByRole("link", { name: /litellm home/i }).querySelectorAll("img"));
+    const [light, dark] = Array.from(screen.getByRole("link", { name: /pleiades home/i }).querySelectorAll("img"));
     const classesOf = (el: Element) => new Set(el.className.split(/\s+/));
 
-    const lightSrc = light.getAttribute("src") ?? "";
-    expect(light).toHaveAttribute("src", expect.stringMatching(/\/get_image$/));
-    expect(dark).toHaveAttribute("src", `${lightSrc}?theme=dark`);
+    expect(light).toHaveAttribute("src", expect.stringMatching(/\/assets\/pleiades\/logo-light\.svg$/));
+    expect(dark).toHaveAttribute("src", expect.stringMatching(/\/assets\/pleiades\/logo-dark\.svg$/));
     expect(classesOf(light).has("dark:hidden")).toBe(true);
     expect(classesOf(light).has("hidden")).toBe(false);
     expect(classesOf(dark).has("hidden")).toBe(true);
@@ -248,23 +247,23 @@ describe("Sidebar (leftnav)", () => {
   });
 
   const collapsedLogos = () => {
-    const home = within(screen.getByRole("link", { name: /litellm home/i }));
+    const home = within(screen.getByRole("link", { name: /pleiades home/i }));
     return {
-      light: home.getByRole("img", { name: "LiteLLM" }),
+      light: home.getByRole("img", { name: "Pleiades" }),
       dark: home.getByRole("presentation", { hidden: true }),
     };
   };
 
-  it("requests the bundled monogram for both themes when collapsed", () => {
+  it("uses the Pleiades symbol for both themes when collapsed", () => {
     renderWithProviders(<Sidebar collapsed />);
 
     const { light, dark } = collapsedLogos();
 
-    expect(light).toHaveAttribute("src", expect.stringMatching(/\/get_image\?variant=monogram$/));
-    expect(dark).toHaveAttribute("src", expect.stringMatching(/\/get_image\?theme=dark&variant=monogram$/));
+    expect(light).toHaveAttribute("src", expect.stringMatching(/\/assets\/pleiades\/symbol-light\.svg$/));
+    expect(dark).toHaveAttribute("src", expect.stringMatching(/\/assets\/pleiades\/symbol-dark\.svg$/));
   });
 
-  it("keeps a configured custom logo when collapsed instead of the LiteLLM monogram", () => {
+  it("keeps a configured custom logo when collapsed instead of the Pleiades symbol", () => {
     mockUseThemeImpl = () => ({
       ...unbrandedTheme(),
       logoUrl: "https://cdn.example.com/logo.png",
@@ -286,7 +285,7 @@ describe("Sidebar (leftnav)", () => {
     });
     renderWithProviders(<Sidebar {...defaultProps} />);
 
-    const [light, dark] = Array.from(screen.getByRole("link", { name: /litellm home/i }).querySelectorAll("img"));
+    const [light, dark] = Array.from(screen.getByRole("link", { name: /pleiades home/i }).querySelectorAll("img"));
 
     expect(light).toHaveAttribute("src", "https://cdn.example.com/logo.png");
     expect(dark).toHaveAttribute("src", "https://cdn.example.com/logo-dark.png");
@@ -296,7 +295,7 @@ describe("Sidebar (leftnav)", () => {
     mockUseThemeImpl = () => ({ ...unbrandedTheme(), logoUrl: "https://cdn.example.com/logo.png" });
     renderWithProviders(<Sidebar {...defaultProps} />);
 
-    const [light, dark] = Array.from(screen.getByRole("link", { name: /litellm home/i }).querySelectorAll("img"));
+    const [light, dark] = Array.from(screen.getByRole("link", { name: /pleiades home/i }).querySelectorAll("img"));
 
     expect(light).toHaveAttribute("src", "https://cdn.example.com/logo.png");
     expect(dark).toHaveAttribute("src", "https://cdn.example.com/logo.png");
@@ -310,7 +309,7 @@ describe("Sidebar (leftnav)", () => {
     });
     renderWithProviders(<Sidebar {...defaultProps} />);
 
-    const [, dark] = Array.from(screen.getByRole("link", { name: /litellm home/i }).querySelectorAll("img"));
+    const [, dark] = Array.from(screen.getByRole("link", { name: /pleiades home/i }).querySelectorAll("img"));
     expect(dark).toHaveAttribute("src", "https://cdn.example.com/gone.png");
 
     fireEvent.error(dark);
@@ -725,9 +724,8 @@ describe("Sidebar (leftnav)", () => {
   it("closes the mobile drawer after following any link in it, including the page already open", async () => {
     vi.stubGlobal("innerWidth", 390);
     navState.pathname = "/ui/api-keys";
-    health.version = "1.2.3";
     renderWithProviders(<PhoneShell />);
-    for (const page of ["Virtual Keys", "Playground", "v1.2.3"]) {
+    for (const page of ["Virtual Keys", "Playground"]) {
       fireEvent.click(await screen.findByRole("button", { name: "Toggle Sidebar" }));
       fireEvent.click(within(await screen.findByRole("dialog", { name: "Sidebar" })).getByRole("link", { name: page }));
       await waitFor(() => expect(screen.queryByRole("dialog", { name: "Sidebar" })).not.toBeInTheDocument());

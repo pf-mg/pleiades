@@ -39,6 +39,55 @@ The image `pleiades-gateway:1.0.0` is built by `deploy/Dockerfile.gateway` (buil
 | `litellm/proxy/discovery_endpoints/ui_discovery_endpoints.py` | `/.well-known/litellm-ui-config` reports SSO as configured and redirects the login page to SSO automatically when `PLEIADES_SSO_ISSUER` is set. | The dashboard then sends the browser to `/sso/key/generate`, which the Pleiades server redirects to `/pleiades/sso/login`. The upstream SSO of the panel (Enterprise) is not used. |
 | Not copied | `docker-entrypoint.sh` (needs `sh`), nginx, PgBouncer, the custom OpenSSL build for Prisma and `litellm-admin-agent`. | Not needed. The runtime image has no shell, and Debian's OpenSSL 3 serves the Prisma engine. |
 
+## Panel identity (task 16.1)
+
+The panel is the upstream Next.js dashboard (`litellm/ui/litellm-dashboard/`). The identity is concentrated in new files and in one block at the end of `globals.css`; the other edits are small. The upstream name and logo stay only in the About screen and in `public/licenses/NOTICE.txt` (credit and MIT text). `scripts/scan-panel-brand.py` fails when they appear anywhere else in the served files; it runs in `tests/unit/test_panel_brand.py` and as a step of `deploy/Dockerfile.gateway`, which fails the image build.
+
+After each upstream update:
+
+1. Run `python scripts/rebrand-panel.py` (rewrites the product name in `src/i18n/locales/*.json`; idempotent).
+2. Run `python scripts/scan-panel-brand.py` on a build (`npm run build` in the dashboard directory) and fix what it reports, usually a new logo file or a hard-coded text.
+3. Re-check the files listed below.
+
+New files (no upstream counterpart), all under `litellm/ui/litellm-dashboard/` unless noted:
+
+| File | Purpose |
+| --- | --- |
+| `public/assets/pleiades/*.svg` | Copies of `docs/brand/assets` (logos, symbols, favicons). `tests/unit/test_panel_brand.py` checks they are identical. |
+| `src/app/fonts/*.woff2`, `src/app/fonts/LICENSES.md` | Copies of `docs/brand/assets/fonts` (OFL-1.1), loaded with `next/font/local`. |
+| `src/app/fonts.ts` | The three Pleiades font families. |
+| `src/lib/pleiadesBrand.ts` | Panel version and the logo paths. |
+| `src/app/(dashboard)/about/page.tsx` | The "About" screen. It reads the credit from `public/licenses/NOTICE.txt`. |
+| `public/licenses/NOTICE.txt` | Credit to the upstream project and its MIT license text. |
+
+Changes to upstream files:
+
+| File | Change | Reason |
+| --- | --- | --- |
+| `src/app/layout.tsx` | Title, description and favicon (SVG, dark and light) of Pleiades; `next/font/google` replaced by the local fonts; starts in dark mode. | Requirements 4.2 and 4.4. |
+| `src/app/globals.css` | One block appended at the end: brand colors for `:root` and `.dark`, font variables, `h1`/`h2` in Fraunces. | Requirement 4.1. Overrides the upstream values by order. |
+| `src/app/favicon.ico` | Deleted. | It was the upstream favicon. |
+| `src/components/publicModelHub/fonts.ts` | `next/font/google` replaced by `next/font/local` with the brand fonts. | Requirement 4.4. |
+| `src/components/publicModelHub/CatalogNavbar.tsx`, `images/litellm-primary-blue.svg` | Pleiades logos instead of the upstream one; the image is deleted. | Requirement 4.1. |
+| `src/components/shared/SidebarBrand.tsx` | Logos from `public/assets/pleiades` instead of `/get_image`; Pleiades version; the badge no longer links to the upstream release notes. | Requirement 4.1. |
+| `src/components/navbar.tsx` | Same logos and version; the badge links to the About screen; documentation, blog and community links removed. | Requirement 4.1. The blog and the community buttons call the upstream services. |
+| `src/components/DashboardHeader.tsx` | The Slack, Discord and GitHub community links are removed. | They point to the upstream project. |
+| `src/app/login/LoginPage.tsx` | Pleiades logos. | Requirement 4.1. |
+| `src/i18n/untranslated/productNames.ts` | Product names are Pleiades. | Requirement 4.1. |
+| `src/i18n/locales/en.json`, `zh-CN.json` | Product name rewritten by `scripts/rebrand-panel.py`; `about.*`, `shell.nav.items.about` and `shell.pageDescriptions.about` added to `en.json`. | Requirement 4.1. |
+| `src/components/LeftNav.tsx`, `src/app/(dashboard)/layout.tsx`, `src/components/page_metadata.ts` | Menu item, page layout and description of the About screen. | Requirement 4.5. |
+| `src/lib/logoTreatments.ts`, `src/components/provider_info_helpers.tsx`, `src/app/(dashboard)/guardrails/_components/guardrail_info_helpers.tsx`, `src/app/(dashboard)/usage/_components/components/overview/agentCatalog.ts` | The upstream monogram imports point to the Pleiades symbol. | Requirement 4.1. |
+| `public/assets/logos/litellm*.{png,jpg,svg}` | Deleted. | Upstream logos. |
+| `src/app/(dashboard)/guardrails/_components/guardrail_garden_data.ts`, `guardrail_info_helpers.tsx`, `src/app/(dashboard)/guardrails-monitor/_components/GuardrailsOverview.tsx`, `src/components/AIHub/modelUsageExample.ts`, `claude_code_plugins/skillInstall.ts`, `GuardrailsMonitor/usageUnits.ts`, `liteadmin/agent.ts`, `shared/CreatedKeyDisplay.tsx`, `vector_store_providers.tsx`, `src/i18n/untranslated/modelText.ts` | Hard-coded product name in texts and labels replaced. | Requirement 4.1. |
+| `litellm/types/proxy/guardrails/guardrail_hooks/litellm_content_filter.py` | `ui_friendly_name` is "Pleiades Content Filter" (the dashboard matches the same text). | The label is shown in the panel. |
+| `litellm/proxy/logo.png`, `logo_dark.png`, `logo_monogram.png`, `logo_monogram_dark.png` | Deleted. | Upstream logos served by `/get_image`. |
+| `litellm/proxy/proxy_server.py` | `/get_image` answers 404 when no custom logo is configured (it returned the deleted `logo.png`). | The panel serves its own logos from `/ui/assets/pleiades`. |
+| `litellm/proxy/public_endpoints/provider_create_fields.json` | Product name rewritten by `scripts/rebrand-panel.py` ("Pleiades Gateway" provider label). | The panel shows these texts. |
+| `src/components/Navbar/NotificationsBell/NotificationsBell.tsx` | The upgrade notice from the upstream release feed is not shown; the current version is the Pleiades one. | The upstream release number is not a Pleiades release. |
+| Tests next to the files above (`navbar`, `LeftNav`, `NotificationsBell`, `CreatedKeyDisplay`, `provider_info_helpers`, `ModelHubTable`, guardrail and `SearchSelect` tests, and others) | Expected texts and logo paths follow the new identity. | Keep the existing test suite green. |
+
+The Pleiades title and description of the OpenAPI documentation are set outside the upstream files, in `server/branding.py`. The bundle committed at `litellm/proxy/_experimental/out/` is the upstream build and is still branded as the upstream; the image build replaces it (`deploy/Dockerfile.gateway`), so it is never served.
+
 ## Notes
 
 - The dashboard lives at `litellm/ui/litellm-dashboard/` (not `ui/` at the root).

@@ -32,6 +32,7 @@ import { useWorker } from "@/hooks/useWorker";
 import i18n from "@/i18n/i18n";
 import { uiHref } from "@/utils/uiHref";
 import { productNames } from "@/i18n/untranslated/productNames";
+import { pleiadesLogoSrc } from "@/lib/pleiadesBrand";
 
 const loginSchema = z.object({
   username: z.string().min(1, { error: () => i18n.t("login.schema.usernameRequired") }),
@@ -44,12 +45,12 @@ function LoginLogo() {
   return (
     <div className="flex justify-center">
       <img
-        src={uiHref("assets/logos/litellm_logo.png")}
+        src={pleiadesLogoSrc({ dark: false, symbol: false })}
         alt={productNames.liteLLM}
         className="h-10 w-auto dark:hidden"
       />
       <img
-        src={uiHref("assets/logos/litellm_logo_dark.png")}
+        src={pleiadesLogoSrc({ dark: true, symbol: false })}
         alt={productNames.liteLLM}
         className="hidden h-10 w-auto dark:block"
       />

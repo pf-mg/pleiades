@@ -32,7 +32,7 @@ describe("CommunityEngagementButtons", () => {
   it("should render GitHub link with correct href", () => {
     renderWithProviders(<CommunityEngagementButtons />);
 
-    const githubLink = screen.getByRole("link", { name: /litellm on github/i });
+    const githubLink = screen.getByRole("link", { name: /pleiades on github/i });
     expect(githubLink).toBeInTheDocument();
     expect(githubLink).toHaveAttribute("href", "https://github.com/BerriAI/litellm");
     expect(githubLink).toHaveAttribute("target", "_blank");
@@ -45,6 +45,6 @@ describe("CommunityEngagementButtons", () => {
     renderWithProviders(<CommunityEngagementButtons />);
 
     expect(screen.queryByRole("link", { name: /join slack/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: /litellm on github/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /pleiades on github/i })).not.toBeInTheDocument();
   });
 });

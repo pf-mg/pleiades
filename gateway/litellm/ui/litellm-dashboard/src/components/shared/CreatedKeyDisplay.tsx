@@ -16,11 +16,11 @@ interface CreatedKeyDisplayProps {
 export const buildAgentInstructions = (baseUrl: string, apiKey: string): string => {
   const normalizedBaseUrl = baseUrl.replace(/\/+$/, "");
   const endpointIntroduction =
-    "LiteLLM is a gateway that exposes OpenAI and Anthropic compatible APIs. " +
+    "Pleiades is a gateway that exposes OpenAI and Anthropic compatible APIs. " +
     `Send the Virtual Key as a Bearer token (Authorization: Bearer ${apiKey}) to:`;
 
   return [
-    "Use this LiteLLM AI gateway for model inference.",
+    "Use this Pleiades AI gateway for model inference.",
     "",
     `Gateway URL: ${normalizedBaseUrl}`,
     `Virtual Key: ${apiKey}`,
@@ -34,7 +34,7 @@ export const buildAgentInstructions = (baseUrl: string, apiKey: string): string 
     `To run Claude Code through this gateway, set ANTHROPIC_BASE_URL=${normalizedBaseUrl} and ANTHROPIC_AUTH_TOKEN=${apiKey}.`,
     `To run Codex through this gateway, set OPENAI_BASE_URL=${normalizedBaseUrl}/v1 and OPENAI_API_KEY=${apiKey}.`,
     "",
-    "Docs for everything else LiteLLM supports: https://docs.litellm.ai/docs/",
+    "Docs for everything else Pleiades supports: https://docs.litellm.ai/docs/",
   ].join("\n");
 };
 

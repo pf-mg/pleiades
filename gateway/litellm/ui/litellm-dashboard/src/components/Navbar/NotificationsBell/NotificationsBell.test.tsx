@@ -59,8 +59,8 @@ describe("NotificationsBellView", () => {
     await user.click(bell(2));
 
     const titles = screen.getAllByRole("article").map((item) => item.getAttribute("aria-label"));
-    expect(titles).toEqual(["LiteLLM v1.103.0 is available", "LiteLLM Auto Router"]);
-    const upgrade = announcement("LiteLLM v1.103.0 is available");
+    expect(titles).toEqual(["Pleiades v1.103.0 is available", "Pleiades Auto Router"]);
+    const upgrade = announcement("Pleiades v1.103.0 is available");
     expect(upgrade).toHaveTextContent("12 new features, 30 fixes, and 8 other updates");
     expect(upgrade).toHaveTextContent("Your current version is v1.102.0");
     const notes = screen.getByRole("link", { name: /^view release notes$/i });
@@ -80,7 +80,7 @@ describe("NotificationsBellView", () => {
       />,
     );
     await user.click(bell(2));
-    expect(announcement("LiteLLM v1.103.0 is available")).toHaveTextContent("1 new feature, 1 fix, and 1 other update");
+    expect(announcement("Pleiades v1.103.0 is available")).toHaveTextContent("1 new feature, 1 fix, and 1 other update");
   });
 
   it("leaves the counts out when the release notes yielded none", async () => {
@@ -92,7 +92,7 @@ describe("NotificationsBellView", () => {
       />,
     );
     await user.click(bell(2));
-    const upgrade = announcement("LiteLLM v1.103.0 is available");
+    const upgrade = announcement("Pleiades v1.103.0 is available");
     expect(upgrade).toHaveTextContent("Your current version is v1.102.0");
     expect(upgrade).not.toHaveTextContent("0 new features");
     expect(upgrade).not.toHaveTextContent("other update");
@@ -108,7 +108,7 @@ describe("NotificationsBellView", () => {
     renderWithProviders(<NotificationsBellView currentVersion={currentVersion} latestRelease={latestRelease} />);
     await user.click(bell(1));
     expect(screen.getAllByRole("article").map((item) => item.getAttribute("aria-label"))).toEqual([
-      "LiteLLM Auto Router",
+      "Pleiades Auto Router",
     ]);
   });
 
@@ -120,7 +120,7 @@ describe("NotificationsBellView", () => {
 
     expect(bell(1).querySelector("[data-slot=badge]")).not.toBeNull();
     expect(screen.getAllByRole("button", { name: /^mark as read$/i })).toHaveLength(1);
-    expect(announcement("LiteLLM Auto Router")).toContainElement(
+    expect(announcement("Pleiades Auto Router")).toContainElement(
       screen.getByRole("button", { name: /^mark as read$/i }),
     );
     await user.click(screen.getByRole("button", { name: /^mark as read$/i }));
@@ -152,7 +152,7 @@ describe("NotificationsBellView", () => {
 
     rerender(<NotificationsBellView currentVersion="1.102.0" latestRelease={{ ...RELEASE, version: "1.104.0" }} />);
     expect(bell(2)).toBeInTheDocument();
-    expect(announcement("LiteLLM v1.104.0 is available")).toContainElement(
+    expect(announcement("Pleiades v1.104.0 is available")).toContainElement(
       screen.getAllByRole("button", { name: /^mark as read$/i })[0],
     );
   });
@@ -168,7 +168,7 @@ describe("NotificationsBellView", () => {
     const user = userEvent.setup();
     renderWithProviders(<NotificationsBellView currentVersion="1.103.0" latestRelease={RELEASE} />);
     await user.click(bell(0));
-    expect(announcement("LiteLLM Auto Router")).toBeInTheDocument();
+    expect(announcement("Pleiades Auto Router")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^mark as read$/i })).not.toBeInTheDocument();
   });
 
@@ -193,15 +193,14 @@ describe("NotificationsBell", () => {
     localStorage.clear();
   });
 
-  it("builds the new version notice from the proxy version and the latest release", async () => {
+  it("shows no upgrade notice, because the upstream release feed is not a Pleiades release", async () => {
     vi.mocked(useHealthReadinessDetails).mockReturnValue({
       data: { status: "healthy", litellm_version: "1.102.0" },
     } as ReturnType<typeof useHealthReadinessDetails>);
-    vi.mocked(useLatestReleaseInfo).mockReturnValue({ data: RELEASE } as ReturnType<typeof useLatestReleaseInfo>);
     const user = userEvent.setup();
     renderWithProviders(<NotificationsBell accessToken="token" />);
-    await user.click(bell(2));
-    expect(announcement("LiteLLM v1.103.0 is available")).toHaveTextContent("Your current version is v1.102.0");
+    await user.click(bell(1));
+    expect(screen.queryByRole("article", { name: /is available/ })).toBeNull();
   });
 });
 

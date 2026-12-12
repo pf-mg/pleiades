@@ -75,7 +75,7 @@ export const gardenTagLabel = (tag: string, t: TFunction): string => {
   return key ? t(key) : tag;
 };
 
-const litellmContentFilterLogo = guardrailLogoMap["LiteLLM Content Filter"];
+const litellmContentFilterLogo = guardrailLogoMap["Pleiades Content Filter"];
 
 export const LITELLM_CONTENT_FILTER_CARDS: GuardrailCardInfo[] = [
   {
@@ -699,7 +699,7 @@ export const PARTNER_GUARDRAIL_CARDS: GuardrailCardInfo[] = [
     id: "wingback",
     name: "Wingback",
     description:
-      "Wingback runtime security for LiteLLM — PII detection, prompt injection, toxic content, and policy enforcement via the Wingback connectors service.",
+      "Wingback runtime security for Pleiades — PII detection, prompt injection, toxic content, and policy enforcement via the Wingback connectors service.",
     descriptionKey: "guardrails.gardenCatalog.partner.wingback.description",
     category: "partner",
     logo: guardrailLogoMap["Wingback"],
@@ -721,7 +721,7 @@ export const PARTNER_GUARDRAIL_CARDS: GuardrailCardInfo[] = [
     id: "collieai",
     name: "CollieAi",
     description:
-      "CollieAi checks chat completion text against your CollieAi policy before and after the model call and records each finding in LiteLLM's guardrail log. It observes by default. Block mode refuses the calls the policy blocks and every call it cannot check.",
+      "CollieAi checks chat completion text against your CollieAi policy before and after the model call and records each finding in Pleiades's guardrail log. It observes by default. Block mode refuses the calls the policy blocks and every call it cannot check.",
     category: "partner",
     logo: guardrailLogoMap["CollieAi"],
     tags: ["Security", "Prompt Injection", "PII", "Policy", "Monitoring"],

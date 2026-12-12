@@ -85,7 +85,7 @@ afterEach(() => {
 });
 
 it("downloads the backend CSV in one authenticated request without changing the table", async () => {
-  setGlobalLitellmHeaderName("X-LiteLLM-Key");
+  setGlobalLitellmHeaderName("X-Pleiades-Key");
   renderHub();
   skillRequestMock.mockResolvedValueOnce(Response.json(page([event], 2, event.id)));
   fireEvent.click(screen.getByRole("tab", { name: "Downloads" }));
@@ -102,7 +102,7 @@ it("downloads the backend CSV in one authenticated request without changing the 
     `${getProxyBaseUrl()}/skill-hub/skills/my-skill/downloads/export`,
     expect.objectContaining({
       method: "GET",
-      headers: expect.objectContaining({ "X-LiteLLM-Key": "Bearer dashboard-token" }),
+      headers: expect.objectContaining({ "X-Pleiades-Key": "Bearer dashboard-token" }),
     }),
   );
   expect(downloadBlob).toHaveBeenCalledWith(expect.any(Blob), "my-skill.csv");
@@ -146,7 +146,7 @@ it.each(["server", "stream"])("does not save a CSV after a %s failure and allows
 it.each(["legacy", "portable"])(
   "retries a private %s ZIP download through the configured auth header and local route",
   async (kind) => {
-    setGlobalLitellmHeaderName("X-LiteLLM-Key");
+    setGlobalLitellmHeaderName("X-Pleiades-Key");
     const expectedUrl = kind === "portable" ? `${getProxyBaseUrl()}/skill-hub/skills/my-skill/archive` : url;
     renderHub(kind === "legacy" ? { download_url: url, content_url: null } : {});
     if (kind === "legacy") {
@@ -168,7 +168,7 @@ it.each(["legacy", "portable"])(
       expectedUrl,
       expect.objectContaining({
         method: "GET",
-        headers: expect.objectContaining({ "X-LiteLLM-Key": "Bearer dashboard-token" }),
+        headers: expect.objectContaining({ "X-Pleiades-Key": "Bearer dashboard-token" }),
         redirect: "error",
       }),
     );
@@ -215,7 +215,7 @@ it("renders the stored GitLab ref and subdirectory as the source link", () => {
 });
 
 it("shows attribution and string cursors, retains rows on failure, and hides populated history on role loss", async () => {
-  setGlobalLitellmHeaderName("X-LiteLLM-Key");
+  setGlobalLitellmHeaderName("X-Pleiades-Key");
   const view = renderSkill(skill.source, true);
   skillRequestMock.mockResolvedValueOnce(Response.json(page([event], 7, event.id, 5)));
   fireEvent.click(screen.getByRole("tab", { name: "Downloads" }));
@@ -228,7 +228,7 @@ it("shows attribution and string cursors, retains rows on failure, and hides pop
   expect(skillRequestMock).toHaveBeenLastCalledWith(
     downloadsUrl,
     expect.objectContaining({
-      headers: expect.objectContaining({ "X-LiteLLM-Key": "Bearer dashboard-token" }),
+      headers: expect.objectContaining({ "X-Pleiades-Key": "Bearer dashboard-token" }),
     }),
   );
   skillRequestMock.mockResolvedValueOnce(Response.json({ detail: "Unavailable" }, { status: 500 }));
@@ -295,7 +295,7 @@ it("copies the selected private install without sharing a session key and report
   const user = userEvent.setup();
   const pendingCopy = Promise.withResolvers<void>();
   const writeText = vi.spyOn(navigator.clipboard, "writeText").mockReturnValueOnce(pendingCopy.promise);
-  setGlobalLitellmHeaderName("X-LiteLLM-Key");
+  setGlobalLitellmHeaderName("X-Pleiades-Key");
   skillRequestMock.mockResolvedValue(Response.json({ detail: "Not Found" }, { status: 404 }));
   renderHub();
   expect(skillRequestMock).not.toHaveBeenCalled();
@@ -304,7 +304,7 @@ it("copies the selected private install without sharing a session key and report
   fireEvent.click(screen.getByRole("radio", { name: "All projects" }));
   const command = screen.getByLabelText("Install command");
   expect(command).toHaveTextContent("-a claude-code --copy --yes -g");
-  expect(command).toHaveTextContent("X-LiteLLM-Key");
+  expect(command).toHaveTextContent("X-Pleiades-Key");
   expect(command).not.toHaveTextContent("dashboard-token");
   expect(screen.queryByRole("radio", { name: "Public command" })).not.toBeInTheDocument();
   expect(skillRequestMock).toHaveBeenCalledWith(
@@ -347,5 +347,5 @@ it("offers the indexed public skill name and discards its availability when reop
   fireEvent.click(screen.getByRole("button", { name: "Install / Share" }));
   expect(screen.queryByRole("radio", { name: "Public command" })).not.toBeInTheDocument();
   refreshedIndex.resolve(Response.json({ skills: [] }));
-  expect(screen.getByLabelText("Install command")).toHaveTextContent("LiteLLM API key");
+  expect(screen.getByLabelText("Install command")).toHaveTextContent("Pleiades API key");
 });

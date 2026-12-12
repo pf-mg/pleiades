@@ -83,6 +83,10 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 COPY gateway/ ./
 RUN rm -rf litellm/proxy/_experimental/out
 COPY --from=ui-builder /ui/out/. litellm/proxy/_experimental/out/
+# The build fails if the upstream name or logo is in the panel files (Requirement 4.8).
+# Only the About screen and the license notices may name it.
+COPY scripts/scan-panel-brand.py /tmp/scan-panel-brand.py
+RUN /usr/bin/python3 /tmp/scan-panel-brand.py litellm/proxy/_experimental/out
 
 # The project wheel (pure Python plus the maturin-built Rust extension) and the
 # workspace package litellm-proxy-extras. --locked keeps Cargo.lock authoritative.
@@ -100,7 +104,6 @@ RUN HOME=/opt/prisma XDG_CACHE_HOME=/opt/prisma/.cache PRISMA_BINARY_CACHE_DIR=/
 # Panel files for the non-root layout (LITELLM_NON_ROOT=true).
 RUN mkdir -p /var/lib/litellm/ui /var/lib/litellm/assets \
     && cp -r litellm/proxy/_experimental/out/. /var/lib/litellm/ui/ \
-    && cp litellm/proxy/logo.png /var/lib/litellm/assets/logo.png \
     && touch /var/lib/litellm/ui/.litellm_ui_ready
 
 # Fail the build here, where there is a shell, if the pieces are missing. Run from

@@ -6,7 +6,6 @@ import { usePathname } from "next/navigation";
 import { useTerminology } from "@/contexts/TerminologyContext";
 import { getBreadcrumb } from "@/components/LeftNav";
 import { CommandPaletteTrigger } from "@/components/CommandPalette/CommandPaletteTrigger";
-import { DashboardCommunityLinks } from "@/components/Navbar/DashboardResources";
 import { NotificationsBell } from "@/components/Navbar/NotificationsBell/NotificationsBell";
 import WorkerDropdown from "@/components/Navbar/WorkerDropdown/WorkerDropdown";
 import { useWorker } from "@/hooks/useWorker";
@@ -61,9 +60,6 @@ export function DashboardHeader({
               </div>
             </>
           )}
-          <DashboardCommunityLinks
-            className={showWorkerSelector ? "hidden @min-[840px]:flex" : "hidden @min-[400px]:flex"}
-          />
           <ThemeToggle />
           {deploymentHealth}
           <NotificationsBell accessToken={accessToken} deploymentHealthLink={deploymentHealthLink} />

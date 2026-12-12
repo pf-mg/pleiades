@@ -23,7 +23,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 
 import { catalogTypography } from "./fonts";
-import blueLogo from "./images/litellm-primary-blue.svg";
+import blueLogo from "../../../public/assets/pleiades/logo-light.svg";
+import darkLogo from "../../../public/assets/pleiades/logo-dark.svg";
 
 const SEARCH_SHORTCUTS = "Meta+K Control+K";
 
@@ -78,13 +79,13 @@ export function CatalogNavbar({
             className="h-8 w-[132px] object-contain dark:hidden"
           />
           <Image
-            src={logoUrlDark || logoUrl || blueLogo}
+            src={logoUrlDark || logoUrl || darkLogo}
             alt=""
             aria-hidden
             width={132}
             height={32}
             unoptimized
-            className={`hidden h-8 w-[132px] object-contain dark:block ${!logoUrlDark && !logoUrl ? "brightness-0 invert" : ""}`}
+            className="hidden h-8 w-[132px] object-contain dark:block"
           />
           <span className="font-mono text-[10px] leading-[1.2] font-normal tracking-[1.4px] whitespace-nowrap text-muted-foreground uppercase max-[1180px]:hidden">
             / {title}

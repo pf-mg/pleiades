@@ -2,6 +2,7 @@
 !gateway/
 !server/
 !deploy/gateway-config.yaml
+!scripts/scan-panel-brand.py
 
 **/__pycache__
 **/*.pyc

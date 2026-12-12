@@ -151,25 +151,24 @@ describe("Navbar", () => {
     renderWithProviders(<Navbar {...defaultProps} />);
 
     expect(screen.getByRole("button", { name: /^notifications/i })).toBeInTheDocument();
-    expect(screen.getByText("Docs")).toBeInTheDocument();
+    expect(screen.queryByText("Docs")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /open account menu/i })).toBeInTheDocument();
   });
 
   it("should link the logo to the UI home route rather than the proxy origin", () => {
     renderWithProviders(<Navbar {...defaultProps} />);
 
-    expect(screen.getByRole("link", { name: /litellm brand/i })).toHaveAttribute("href", "/ui");
+    expect(screen.getByRole("link", { name: /pleiades brand/i })).toHaveAttribute("href", "/ui");
   });
 
   it("pairs the logo with a dark-mode variant that swaps on the dark class", () => {
     renderWithProviders(<Navbar {...defaultProps} />);
 
-    const [light, dark] = Array.from(screen.getByRole("link", { name: /litellm brand/i }).querySelectorAll("img"));
+    const [light, dark] = Array.from(screen.getByRole("link", { name: /pleiades brand/i }).querySelectorAll("img"));
     const classesOf = (el: Element) => new Set(el.className.split(/\s+/));
 
-    const lightSrc = light.getAttribute("src") ?? "";
-    expect(light).toHaveAttribute("src", expect.stringMatching(/\/get_image$/));
-    expect(dark).toHaveAttribute("src", `${lightSrc}?theme=dark`);
+    expect(light).toHaveAttribute("src", expect.stringMatching(/\/assets\/pleiades\/logo-light\.svg$/));
+    expect(dark).toHaveAttribute("src", expect.stringMatching(/\/assets\/pleiades\/logo-dark\.svg$/));
     expect(classesOf(light).has("dark:hidden")).toBe(true);
     expect(classesOf(light).has("hidden")).toBe(false);
     expect(classesOf(dark).has("hidden")).toBe(true);
@@ -264,8 +263,8 @@ describe("Navbar", () => {
 
       renderWithProviders(<Navbar {...defaultProps} />);
 
-      const brand = within(screen.getByRole("link", { name: /litellm brand/i }));
-      const light = brand.getByAltText("LiteLLM Brand");
+      const brand = within(screen.getByRole("link", { name: /pleiades brand/i }));
+      const light = brand.getByAltText("Pleiades Brand");
       const dark = brand.getByAltText("");
       expect(light).toHaveAttribute("src", logoUrl);
       expect(dark).toHaveAttribute("src", logoUrlDark ?? logoUrl);

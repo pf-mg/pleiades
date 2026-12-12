@@ -709,3 +709,113 @@
     -webkit-text-fill-color: currentColor;
   }
 }
+
+/* ---------------------------------------------------------------------------------------------
+   Pleiades identity (docs/brand/assets/pleiades-tokens.css). Kept in one block at the end of the
+   file so the upstream rules above stay untouched: these declarations override them by order.
+   Dark mode is the primary mode (the root layout starts in dark).
+   --------------------------------------------------------------------------------------------- */
+:root {
+  --pleiades-gold: #856a1a; /* gold on light, 4.73:1 on the light background */
+  --pleiades-cyan: #0e7480; /* interface accent on light, 5.03:1 */
+  --background: #f7f5f0;
+  --foreground: #1a1b1e;
+  --card: #fbfaf6;
+  --card-foreground: #1a1b1e;
+  --popover: #fbfaf6;
+  --popover-foreground: #1a1b1e;
+  --primary: #856a1a;
+  --primary-foreground: #ffffff;
+  --secondary: #ece8dd;
+  --secondary-foreground: #1a1b1e;
+  --muted: #efece3;
+  --muted-foreground: #5b5e64;
+  --accent: #ece8dd;
+  --accent-foreground: #1a1b1e;
+  --destructive: #b3362d;
+  --destructive-foreground: #ffffff;
+  --success: #2b7a4a;
+  --success-foreground: #ffffff;
+  --warning: #8a5d0f;
+  --warning-foreground: #ffffff;
+  --info: #2a6fa8;
+  --info-foreground: #ffffff;
+  --border: #d9d4c6;
+  --input: #c9c3b3;
+  --ring: #0e7480;
+  --chart-1: #856a1a;
+  --chart-2: #0e7480;
+  --chart-3: #2b7a4a;
+  --chart-4: #2a6fa8;
+  --chart-5: #b3362d;
+  --sidebar: #f2efe7;
+  --sidebar-foreground: #1a1b1e;
+  --sidebar-primary: #856a1a;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #e6e1d4;
+  --sidebar-accent-foreground: #1a1b1e;
+  --sidebar-border: #d9d4c6;
+  --sidebar-ring: #0e7480;
+  --neutral-border: #d9d4c6;
+  --logo-surface: #f7f5f0;
+  --trace-brand: #856a1a;
+}
+
+.dark {
+  --pleiades-gold: #d4af37;
+  --pleiades-cyan: #3fd0e0;
+  --background: #0b0c0e;
+  --foreground: #f5f1e8;
+  --card: #121317;
+  --card-foreground: #f5f1e8;
+  --popover: #16171c;
+  --popover-foreground: #f5f1e8;
+  --primary: #d4af37;
+  --primary-foreground: #0b0c0e;
+  --secondary: #1d1f24;
+  --secondary-foreground: #f5f1e8;
+  --muted: #16171b;
+  --muted-foreground: #8a8d93;
+  --accent: #1f2127;
+  --accent-foreground: #f5f1e8;
+  --destructive: #d1453b;
+  --destructive-foreground: #ffffff;
+  --success: #3fae6a;
+  --success-foreground: #0b0c0e;
+  --warning: #e0a83f;
+  --warning-foreground: #0b0c0e;
+  --info: #3f8fd0;
+  --info-foreground: #0b0c0e;
+  --border: #2b2d33;
+  --input: #45484e;
+  --ring: #3fd0e0;
+  --chart-1: #d4af37;
+  --chart-2: #3fd0e0;
+  --chart-3: #3fae6a;
+  --chart-4: #3f8fd0;
+  --chart-5: #e5584d;
+  --sidebar: #0e0f12;
+  --sidebar-foreground: #f5f1e8;
+  --sidebar-primary: #d4af37;
+  --sidebar-primary-foreground: #0b0c0e;
+  --sidebar-accent: #1f2127;
+  --sidebar-accent-foreground: #f5f1e8;
+  --sidebar-border: #2b2d33;
+  --sidebar-ring: #3fd0e0;
+  --neutral-border: #2b2d33;
+  --logo-surface: #f5f1e8;
+  --trace-brand: #d4af37;
+}
+
+@theme inline {
+  --font-sans: var(--font-pleiades-body), "Hanken Grotesk", "Segoe UI", sans-serif;
+  --font-mono: var(--font-pleiades-mono), "JetBrains Mono", "Consolas", monospace;
+  --font-display: var(--font-pleiades-display), "Fraunces", "Georgia", serif;
+}
+
+@layer base {
+  h1,
+  h2 {
+    font-family: var(--font-display);
+  }
+}

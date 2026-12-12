@@ -45,6 +45,7 @@ export const pageDescriptions: Record<string, ParseKeys> = {
   telemetry: "shell.pageDescriptions.telemetry",
   "logging-and-alerts": "shell.pageDescriptions.loggingAndAlerts",
   "admin-panel": "shell.pageDescriptions.adminPanel",
+  about: "shell.pageDescriptions.about",
 };
 
 export interface PageMetadata {

@@ -9,7 +9,7 @@ export const modelPrompts = {
   agent: ["What can you help me with?", "Tell me about yourself", "What tasks can you perform?"],
   codeInterpreter: [
     "Generate sample sales data CSV and create a chart",
-    "Create a PNG bar chart comparing AI gateway providers including LiteLLM",
+    "Create a PNG bar chart comparing AI gateway providers including Pleiades",
     "Generate a CSV of LLM pricing data and visualize it as a line chart",
   ],
   compareFollowUps: ["Can you summarize the key points?", "What assumptions did you make?", "What are the next steps?"],
