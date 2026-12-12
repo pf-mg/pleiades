@@ -183,7 +183,10 @@ async def main() -> None:
             retry_after = reply.headers.get("retry-after", "")
             check(retry_after.isdigit() and int(retry_after) >= 60, f"Retry-After is at least 60 s ({retry_after!r})")
             if os.environ.get("E2E_QUOTA_MODE") == "wait":
-                check("quota_wait_timeout" in reply.text, f"the wait ended with quota_wait_timeout ({reply.text})")
+                check(
+                    reply.json()["error"]["code"] == "quota_wait_timeout",
+                    f"the wait ended with the code quota_wait_timeout ({reply.text})",
+                )
             else:
                 check(reply.json()["error"]["code"] == "quota_exceeded", f"the reason is quota_exceeded ({reply.text})")
             check(

@@ -83,6 +83,14 @@ _STATUS_TO_CODE: dict[int, str] = {
 PROVIDER_CODE_OWN_WORKER = "own_worker_unavailable"
 # Field of ``provider_specific_fields`` in which the provider error carries its code through the gateway.
 PLEIADES_CODE_FIELD = "pleiades_code"
+# Fixed client text of the codes the provider carries, so the gateway's exception prefix never reaches the client.
+PROVIDER_MESSAGES: dict[str, str] = {
+    "worker_lost": "The worker was lost before the job finished.",
+    "max_retries_exceeded": "The job failed after all retries.",
+    "job_timed_out": "The job did not finish in time.",
+    "quota_wait_timeout": "No worker became free for a request over the quota.",
+    PROVIDER_CODE_OWN_WORKER: "Your own worker is not available.",
+}
 INTERNAL_MESSAGE = "Internal server error."
 MISSING_MODEL_MESSAGE = "The 'model' field is required."
 
@@ -248,8 +256,8 @@ async def proxy_exception_handler(request: Request, exc: Exception) -> Response:
         if isinstance(candidate, str) and candidate in ERROR_TABLE:
             detail["code"] = candidate
             break
-    if status >= 500 and detail.get("code") == PROVIDER_CODE_OWN_WORKER:
-        detail = {"code": PROVIDER_CODE_OWN_WORKER, "message": "Your own worker is not available."}
+    if detail.get("code") in PROVIDER_MESSAGES:
+        detail = {"code": detail["code"], "message": PROVIDER_MESSAGES[detail["code"]]}
     if status >= 500 and "code" not in detail:
         detail = {"code": "internal_error"}
     headers = getattr(exc, "headers", None)

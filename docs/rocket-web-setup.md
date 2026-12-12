@@ -1,0 +1,49 @@
+# Rocket Web setup
+
+Rocket Web (the Open WebUI v0.6.5 fork in the `rocket-web` repository) uses Pleiades as an OpenAI-compatible provider. It calls the client port (4000) with one service key and forwards the e-mail of the signed-in user in a header. Pleiades counts usage and quotas against that e-mail (Requirements 18.1, 18.2 and 18.5).
+
+The routes, error codes and response fields Rocket Web relies on are in [rocket-api-contract.md](rocket-api-contract.md).
+
+## Rocket Web variables
+
+Set these in the `.env` of Rocket Web:
+
+| Variable | Value | Why |
+| --- | --- | --- |
+| `OPENAI_API_BASE_URL` | `http://<pleiades-host>:4000/v1` | Client port of the gateway. The worker port (4001) and the admin port (4443) answer 404 to the client routes. |
+| `OPENAI_API_KEY` | The service key, the same value as `PLEIADES_ROCKET_WEB_SERVICE_KEY` in `deploy/.env` of Pleiades | Rocket Web sends it as `Authorization: Bearer <key>` on every model call. |
+| `ENABLE_FORWARD_USER_INFO_HEADERS` | `true` | Rocket Web then sends `X-OpenWebUI-User-Email`, `-Name`, `-Id` and `-Role`. Pleiades reads only the e-mail. Without the header, a request with the service key is refused with `403 forbidden_origin`. |
+| `DEFAULT_MODELS` | `auto` | New chats start on the Auto model, which picks a real model for each request. `auto` is always the first item of `GET /v1/models`. |
+
+Generate the service key once, for example with `python -c "import secrets; print(secrets.token_urlsafe(32))"`, and keep it only in the two `.env` files. Rotating it means changing both files and recreating both containers.
+
+### Points to check in the Rocket Web deployment
+
+- `docker-compose.yaml` of Rocket Web (commit `92ac982`) passes only `OPENAI_API_BASE_URL` and `OPENAI_API_KEY` to the container. `ENABLE_FORWARD_USER_INFO_HEADERS` and `DEFAULT_MODELS` have no effect until the `environment:` block of the Rocket Web service also lists them, for example `ENABLE_FORWARD_USER_INFO_HEADERS: ${ENABLE_FORWARD_USER_INFO_HEADERS:-false}` and `DEFAULT_MODELS: ${DEFAULT_MODELS:-}`. This change belongs to the `rocket-web` repository and is recorded in [rocket-desktop-followups.md](rocket-desktop-followups.md).
+- `OPENAI_API_BASE_URL`, `OPENAI_API_KEY` and `DEFAULT_MODELS` are persistent settings in Open WebUI (`ENABLE_PERSISTENT_CONFIG`, default `true`). After the first start, the values saved in the Rocket Web database win over the environment. To change them later, use the admin settings of Rocket Web (Connections for the OpenAI URL and key, the default model in the interface settings) or start once with `ENABLE_PERSISTENT_CONFIG=false`.
+- `ENABLE_FORWARD_USER_INFO_HEADERS` is read only from the environment, so it always needs the compose entry.
+- Disable other model connections that should not be offered (for example `ENABLE_OLLAMA_API=false`), so the model selector lists only what Pleiades offers to the user.
+
+## Pleiades variables
+
+Set these in `deploy/.env` of Pleiades (see `deploy/.env.example`):
+
+| Variable | Value |
+| --- | --- |
+| `PLEIADES_ROCKET_WEB_SERVICE_KEY` | The same value as `OPENAI_API_KEY` of Rocket Web. |
+| `PLEIADES_ROCKET_WEB_ADDRESSES` | Comma-separated IPs or CIDR ranges that Rocket Web connects from, as the gateway sees them. The service key is accepted only from these addresses. |
+| `PLEIADES_ROCKET_WEB_URL` | Base URL of Rocket Web. Pleiades calls `GET /api/v1/rocket/key-status` there to validate the personal keys used by Rocket Desktop. |
+
+When Rocket Web and Pleiades run on the same host and Rocket Web calls the published port, the source address the gateway sees is usually the gateway address of a Docker network, not the address of the host. `scripts/e2e-stack.py` finds it with `docker network inspect`. Confirm the value with the check below: a wrong address answers `403 forbidden_origin`.
+
+## Check
+
+From the Rocket Web host, with the service key in `$KEY`:
+
+```sh
+curl -s http://<pleiades-host>:4000/v1/models \
+  -H "Authorization: Bearer $KEY" \
+  -H "X-OpenWebUI-User-Email: <user-email>"
+```
+
+The answer is `200` with `auto` first. A `403` with `forbidden_origin` means the address is not in `PLEIADES_ROCKET_WEB_ADDRESSES` or the e-mail header is missing. Then send one chat message in Rocket Web and check that the usage appears for that e-mail in the Quotas screen of the panel, or in `GET /v1/pleiades/quota` with the same headers.

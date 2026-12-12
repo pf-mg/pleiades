@@ -8,11 +8,14 @@ Registered in ``litellm_settings.callbacks``. Without an active ``AdmissionServi
 from __future__ import annotations
 
 import logging
-from typing import Any, Optional
+from typing import Any, Mapping, Optional
 
 from fastapi import HTTPException
 from litellm.integrations.custom_logger import CustomLogger
 from litellm.proxy._types import ProxyException
+from litellm.proxy.common_utils.openai_error_payload import relayed_provider_specific_fields
+
+from server.errors import PLEIADES_CODE_FIELD
 
 from server.quotas.admission import (
     PRIORITY_KEY,
@@ -28,6 +31,13 @@ logger = logging.getLogger(__name__)
 WAIT_TIMEOUT_CODE = "quota_wait_timeout"
 _CHAT_CALLS = frozenset({"completion", "acompletion", "text_completion", "atext_completion"})
 _EMAIL_FIELDS = ("user_id", "end_user_id", "user_email")
+
+
+def carried_code(exc: Exception) -> Optional[str]:
+    """Pleiades code the provider error carries as data, read the way the gateway relays it to the client."""
+    fields = relayed_provider_specific_fields(exc)
+    code = fields.get(PLEIADES_CODE_FIELD) if isinstance(fields, Mapping) else None
+    return code if isinstance(code, str) else None
 
 
 def _email_of(user_api_key_dict: Any) -> str:
@@ -77,11 +87,12 @@ class AdmissionHook(CustomLogger):
         """The gateway drops the headers of a provider error, so ``Retry-After`` of an ended wait is put back here."""
         metadata = request_data.get("metadata")
         retry_after = metadata.get(RETRY_AFTER_KEY) if isinstance(metadata, dict) else None
-        message = str(getattr(original_exception, "message", original_exception))
-        if retry_after is None or WAIT_TIMEOUT_CODE not in message:
+        if retry_after is None or carried_code(original_exception) != WAIT_TIMEOUT_CODE:
             return None
         return HTTPException(
-            status_code=429, detail=message, headers={"Retry-After": str(retry_after)}
+            status_code=429,
+            detail={"message": "No worker became free for a request over the quota.", PLEIADES_CODE_FIELD: WAIT_TIMEOUT_CODE},
+            headers={"Retry-After": str(retry_after)},
         )
 
 

@@ -11,3 +11,5 @@ services:
     environment:
       PLEIADES_ROCKET_WEB_SERVICE_KEY: ${PLEIADES_E2E_SERVICE_KEY:?run scripts/e2e-stack.py up}
       PLEIADES_ROCKET_WEB_ADDRESSES: ${PLEIADES_E2E_CLIENT_ADDRESSES:?run scripts/e2e-stack.py up}
+      # A short value lets scripts/e2e-provider-errors.py check job_timed_out. The default is the gateway default.
+      PLEIADES_JOB_TIMEOUT_SECONDS: ${PLEIADES_E2E_JOB_TIMEOUT_SECONDS:-600}

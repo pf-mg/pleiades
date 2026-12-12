@@ -38,6 +38,12 @@ Only the listed e-mails (with the role, when set) get in. The gateway routes `/l
 Changing the provider (for example, from the development Keycloak to the institution's
 provider) only changes these variables. Restart the gateway container to apply them.
 
+## Rocket clients
+
+Rocket Web calls port 4000 with the service key and the user's e-mail header, and Rocket Desktop with
+the user's personal key. The variables of both sides are in `docs/rocket-web-setup.md`, and the routes
+and error codes in `docs/rocket-api-contract.md`.
+
 ## Stop, back up, restore
 
 ```sh
@@ -81,9 +87,12 @@ from `PLEIADES_E2E_SERVICE_KEY` or from that file.
 uv run --no-project python scripts/e2e-stack.py up       # gateway with the generated key
 uv run --no-project python scripts/e2e-fake-worker.py    # provider, streaming, usage and weights
 uv run --no-project python scripts/e2e-worker-cli.py     # worker CLI with a fake runtime
+uv run --no-project python scripts/e2e-provider-errors.py  # provider error codes and statuses
 uv run --no-project python scripts/e2e-stack.py down     # gateway back to deploy/.env only
 ```
 
+`e2e-provider-errors.py` checks `job_timed_out` only when the gateway was started with a short
+`PLEIADES_E2E_JOB_TIMEOUT_SECONDS` and the script runs with the same value in `E2E_JOB_TIMEOUT_SECONDS`.
 `e2e-worker-allocation.py` and `e2e-worker-benchmark.py` also need a local Ollama with the models listed in each
 script. Run `down` when you finish, so the gateway stops accepting the generated key. Use the override only on a
 development machine, never on a server that holds data.

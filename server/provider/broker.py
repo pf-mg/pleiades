@@ -161,7 +161,9 @@ def job_timeout_seconds(env: Optional[Mapping[str, str]] = None) -> float:
 
 def failure_for(code: str, state: str) -> JobFailed:
     if state == retry.STATE_EXCEEDED:
-        return JobFailed("max_retries_exceeded", "The job failed after all retries.", 503)
+        return JobFailed("max_retries_exceeded", "The job failed after all retries.", 502)
+    if code == "timeout":
+        return JobFailed("job_timed_out", "The job did not finish in time.", 504)
     return JobFailed(code, f"The worker could not complete the job ({code}).", HTTP_STATUS_BY_CODE.get(code, 502))
 
 
@@ -224,7 +226,7 @@ class JobBroker:
                 now = time.monotonic()
                 remaining = deadline - now
                 if remaining <= 0:
-                    raise JobFailed("timeout", "The job did not finish in time.", 504)
+                    raise JobFailed("job_timed_out", "The job did not finish in time.", 504)
                 wait_left = remaining
                 if wait_deadline is not None and not live.started:
                     wait_left = wait_deadline - now

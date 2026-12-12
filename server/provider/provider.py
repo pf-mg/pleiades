@@ -98,14 +98,6 @@ async def _weighted(ticket: Optional[Ticket], email: str, done: Finished) -> Opt
     return await meter.close(ticket, email, done.worker_id, done.prompt_tokens, done.completion_tokens)
 
 
-class RetryableError(CustomLLMError):
-    """A provider error that tells the client when to retry (``Retry-After``)."""
-
-    def __init__(self, status_code: int, message: str, retry_after: int) -> None:
-        super().__init__(status_code, message)
-        self.headers = {"Retry-After": str(retry_after)}
-
-
 class CodedError(CustomLLMError):
     """A provider error that carries its Pleiades code as data, so the error handler does not parse the message.
 
@@ -117,10 +109,18 @@ class CodedError(CustomLLMError):
         self.body = {"message": message, "provider_specific_fields": {PLEIADES_CODE_FIELD: code}}
 
 
+class RetryableError(CodedError):
+    """A coded provider error that tells the client when to retry (``Retry-After``)."""
+
+    def __init__(self, status_code: int, message: str, code: str, retry_after: int) -> None:
+        super().__init__(status_code, message, code)
+        self.headers = {"Retry-After": str(retry_after)}
+
+
 def _public_error(exc: JobFailed) -> CustomLLMError:
-    message = f"{exc.code}: {exc.message}"
+    message = exc.message
     if exc.retry_after is not None:
-        return RetryableError(exc.status_code, message, exc.retry_after)
+        return RetryableError(exc.status_code, message, exc.code, exc.retry_after)
     return CodedError(exc.status_code, message, exc.code)
 
 
