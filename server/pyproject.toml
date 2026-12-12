@@ -20,3 +20,5 @@ dev = ["pytest", "pytest-asyncio", "hypothesis"]
 # The code is imported as the `server` package from the repository root. It is
 # not installed as a distribution.
 package = false
+# Dependency cooldown: versions published in the last 7 days are not resolved.
+exclude-newer = "7 days"
