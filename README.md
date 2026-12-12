@@ -17,7 +17,7 @@ cp deploy/.env.example deploy/.env      # fill in the secrets, never commit this
 docker compose -f deploy/docker-compose.yml up -d --build
 ```
 
-Ports, panel sign-in (SSO only), backup, restore and TLS are in [deploy/README.md](deploy/README.md). Stop with `docker compose -f deploy/docker-compose.yml down`.
+Ports, panel sign-in (SSO only) and TLS are in [deploy/README.md](deploy/README.md). Start, stop, backup, restore, update and rollback are in [docs/operations.md](docs/operations.md).
 
 ## Worker installation
 
@@ -87,6 +87,8 @@ The v0 prototype (single FastAPI server with SQLite, push dispatch to workers, S
 ## More documentation
 
 - [docs/architecture.md](docs/architecture.md)
+- [docs/operations.md](docs/operations.md)
+- [docs/security-findings.md](docs/security-findings.md)
 - [docs/decisions.md](docs/decisions.md)
 - [docs/ROADMAP.md](docs/ROADMAP.md)
 - [docs/TODOS.md](docs/TODOS.md)

@@ -9,7 +9,7 @@ Status legend: done, in progress, planned.
 | 0 | v0 prototype | removed (task 18, see [removed-v0.md](removed-v0.md)) | none |
 | 1 | Own Open WebUI / Rocket web | done, real identity provider pending | tracked in a local spec; code in the `rocket-web` repository |
 | 2 | LiteLLM proxy with own Postgres, budgets, evaluation report | superseded by Phase 3 | `pleiades-gateway` (local spec) |
-| 3 | Pleiades 1.0.0, a fork of LiteLLM | in progress | `pleiades-gateway` (local spec) |
+| 3 | Pleiades 1.0.0, a fork of LiteLLM | in progress (pilot deployment pending) | `pleiades-gateway` (local spec) |
 | 4 | Hardening and long term | planned | none |
 
 Specs live in a local, unversioned folder. This repository only references them by name.
@@ -51,41 +51,32 @@ Status: superseded by Phase 3. Spec: `pleiades-gateway` (local spec). The fork r
 
 ## Phase 3: Pleiades 1.0.0, a fork of LiteLLM
 
-Status: in progress. Spec: `pleiades-gateway` (local spec). The backlog below is delivered by that spec.
+Status: in progress. Built and checked on the development stack, pilot deployment pending. Spec: `pleiades-gateway` (local spec).
 
-Pleiades replaces the LiteLLM service on the same port (4000, from the environment) once the extra features below are built. The Pleiades v0 prototype on port 8000 was retired at that point and its code was removed.
+Pleiades is a fork of LiteLLM v1.113.2 (ADR 13). The license of the imported version was reviewed before the import ([license.md](license.md)). Code under `enterprise/` is not imported, and license checks in MIT files are not bypassed. Upstream updates follow [gateway-update.md](gateway-update.md).
 
-License gate: before any LiteLLM code is reused, review the license of the imported LiteLLM version (v1.113.1, analysis in [license.md](license.md)), as was done for Open WebUI in Rocket web. The root license is MIT, but the `enterprise/` directory has a separate commercial license, and some features documented as Enterprise are gated by a license key inside MIT files (see [BerriAI/litellm#34241](https://github.com/BerriAI/litellm/issues/34241)). Do not copy `enterprise/` code and do not bypass license checks.
+Delivered:
 
-Pleiades is a fork of LiteLLM (ADR 13). Upstream security fixes are reviewed and ported by hand, with a documented update process.
+- **Fork and layout.** `gateway/` (LiteLLM, imported with `git subtree`, `UPSTREAM.md` records every change), `server/`, `worker/`, `deploy/`, `scripts/`, `tests/`. The v0 prototype and the Streamlit dashboard were removed.
+- **Three listeners.** Client API (4000), workers (4001) and panel (4443, TLS), with routes limited by the port a request arrives on. No use of ports 80 and 443.
+- **Postgres and migrations.** One database, schema `public` for the gateway (Prisma) and `pleiades` for Pleiades (Alembic). No Redis.
+- **Authentication.** Personal keys validated against Rocket Web, Rocket Web service key limited to its addresses, panel sign-in by OIDC only, administrator list, IP allowlist for the admin port, worker tokens separate from every other credential (ADR 6).
+- **Workers.** Outbound WebSocket, registration codes, heartbeat and hardware report, Ollama and vLLM adapters with loopback checks, model allocation and benchmarks, a CLI (`register`, `run`, `pause`, `resume`, `status`, `unregister`) and installers for Linux and Windows.
+- **Job queue.** Per model in Postgres with lease and timeout (`SKIP LOCKED`), retries after 10, 30 and 90 seconds, real streaming from the worker to the client.
+- **Quotas.** Rolling 5-hour, weekly and monthly windows in weighted tokens, by e-mail. A user over quota gets a 429 with `Retry-After` or waits in a low-priority queue. Jobs of users over quota can be preempted and resumed from a checkpoint.
+- **Model catalog.** Profiles with quality level and consumption multiplier, the model `auto`, and `minha-gpu/<model>` for a user's own worker.
+- **Privacy, audit and metrics.** Prompts and responses not stored by default, payload TTL, append-only audit log, `/metrics`.
+- **Panel.** The LiteLLM panel with the Pleiades identity, pt-BR by default with English, no outbound connections by default, and screens for the cluster, catalog, benchmarks, allocations, quotas, Auto, IP allowlist, worker codes and audit.
+- **Rocket clients.** Error codes that Rocket Desktop reads, and the Rocket Web setup in [rocket-web-setup.md](rocket-web-setup.md).
+- **Quality gates (task 19.1).** Tests, neutrality and secret scans, image scans, Semgrep and dependency audits, with the results in [security-findings.md](security-findings.md). The Postgres and Caddy images moved to Docker Hardened Images (ADR 14).
 
-Backlog:
+Remaining:
 
-- **Pull workers with GPU and vLLM.** Workers open outbound connections only, to fetch jobs and send heartbeats. No inbound firewall rule, no local API URL. The server keeps a per-worker, per-model queue with lease and timeout. Delivered in the worker-runtimes change (ADR 12): the vLLM adapter, the runtime registry with automatic detection, and a runtime tag on every advertised model. Still open: the pull transport, the per-worker and per-model queue with lease and timeout, and GPU capacity reporting. Jobs are still pushed to workers over HTTP.
-- **Worker CLI.** `register`, `run`, `pause`, `resume`, `status`, `unregister`. Pause is temporary. Unregister is final. A bootstrap script registers and runs the worker, keeps the local runtime bound to loopback and is idempotent. The local console UI is removed.
-- **Capacity inventory and diagram.** Workers report CPU, RAM, GPU and VRAM. The dashboard shows machines, GPUs, models, load and free capacity. External OpenAI-compatible upstreams appear as upstreams without GPU, with a configurable concurrency limit.
-- **Idle-hardware quota rule.** Per-user quotas (key: e-mail) in a rolling 5-hour window, weekly and monthly. A user inside quota is served first. A user over quota is served only when hardware is idle, otherwise gets a 429 with `Retry-After` and a reason, or waits in a low-priority queue with a timeout.
-- **Job interruption and resume.** Running jobs of a user over quota are interrupted when users inside quota arrive. The server stores partial output as checkpoints and resumes later without losing what was generated. Real streaming (or incremental capture) is required. Resumed output is not byte-identical to an uninterrupted run, and the context cache is lost.
-- **Access control.** Login with the personal key generated in Rocket web, validated against Rocket web. Administrators come from a configurable list. The static admin key and the demo values go away. Allowed e-mail domains are configured in Rocket web, with an optional second check in Pleiades (ADR 5).
-- **React dashboard with i18n.** React, TypeScript and Vite, replacing the Streamlit dashboard. English and Brazilian Portuguese. The capacity view, the model governance view (states Available, Pending approval, Unavailable, Blocked, Local only, with the reason a model is unavailable and alerts), usage and quotas, and indicators for unsafe workers and active privacy or debug modes.
-- **Audit log.** Append-only table of administrative actions (who, when, action, target, origin, result), including late results that were discarded, plus structured logs without secrets.
-- **Postgres and migrations (done).** Replace SQLite with Postgres, versioned migrations (Alembic), no published port.
-- **Redis removal (done).** Drop Redis from compose and configuration. The job queue lives in Postgres (`SELECT ... FOR UPDATE SKIP LOCKED`, lease and timeout).
-- **Folder renames.** Partly done in the worker-runtimes change: `pleiades-node` became `pleiades-worker` (ADR 12). The `pleiades-` prefix stays. The final folder names for the server and the dashboard are decided in this phase.
-- **Remove legacy aliases (done in task 18).** Drop the old "node" environment variables, routes (including `GET /admin/nodes`), JSON fields, `node-config.json` support and wrapper scripts after the transition period.
-- **uv.** Python environments managed with uv.
-- **Environment refactor.** Cleaner variable names, ports and upstream URLs in the environment, placeholders only in `.env.example`.
-- **Real streaming and a stable client contract.** Streaming from worker to client. Error bodies in the shape the desktop client reads. A version endpoint. A 4xx error when `model` is missing. See [rocket-api-contract.md](rocket-api-contract.md).
-- **Observability.** Use the native `/metrics` of LiteLLM if it exists. No separate Prometheus or Grafana at first.
-- **English repository.** All code, comments, logs and messages in English.
-
-Additions not covered by the earlier backlog:
-
-- **Retry with backoff.** Wait 10, 30 and 90 seconds between attempts, a list of errors that are not retried, re-select the worker on each attempt, and a final `max_retries_exceeded` state.
-- **Runtime security validation for vLLM.** Generalize the Ollama checks (loopback bind, owner of the port, no proxy from the environment) to vLLM, which often starts without authentication. Define one behavior for the strict and warn-only modes. Delivered in the worker-runtimes change (ADR 12): a per-runtime check for loopback host, loopback-only listener and no proxy, a `vllm_no_api_key` warning (usable in warn-only mode, blocked in strict mode), a per-runtime report sent in the heartbeat, and a dispatcher that selects only workers whose runtime is safe. Still open: checking the owner of the vLLM port by process name, and an automated check against a real vLLM instance.
-- **Payload TTL and purge.** Enforce payload retention, and delete local history on the worker after the TTL. Run the purge as part of the Postgres migration.
-- **CORS restriction.** Replace the open CORS setting with an allowed-origin list when the React dashboard is added.
-- **Worker policy failure.** If the central policy cannot be fetched, or is empty, the worker runs no jobs.
+- **Pilot deployment.** Compose project `pleiades` on the pilot server, beside Rocket Web, with new secrets. Rocket Web switches to Pleiades through the variables in [rocket-web-setup.md](rocket-web-setup.md).
+- **Real workers.** A personal worker on a Windows 11 machine with Ollama, then the 4×H200 server with vLLM when access is granted. Measure the candidate models and set the quality levels and multipliers with the administrators.
+- **Institutional identity provider.** Replace the development Keycloak for the panel and Rocket Web. Only environment variables change.
+- **On-demand TLS limit.** Add an `ask` endpoint to the internal CA of the proxy so it signs only the configured host names ([security-findings.md](security-findings.md)).
+- **Optional tests.** Property tests for the queue, retries, quota windows, admission, Auto and the panel E2E, listed as optional in the spec.
 
 ## Phase 4: hardening and long term
 

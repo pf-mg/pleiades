@@ -125,3 +125,18 @@ Short architecture decision records. Each has Context, Decision and Consequences
 The license analysis, with sources and the legal review notice, is in [license.md](license.md).
 
 **Consequences.** Pleiades carries the LiteLLM code it forks and must port upstream security fixes by hand, as Rocket web does for Open WebUI. Each upstream update goes through the same steps: pull the new tag, remove `litellm/enterprise/`, reapply the Pleiades identity and update `UPSTREAM.md`. Keeping the package name `litellm` and the Pleiades code outside upstream files keeps these conflicts small. The license of the forked version is reviewed before each import. Files under other licenses (for example Apache-2.0) keep their headers and are credited in `NOTICE`. Supersedes ADR 1.
+
+## ADR 14: Hardened images for every container, and the release quality gates
+
+**Context.** The quality gates of task 19.1 scanned the three images of the stack. The Docker Official Images of Postgres (`postgres:17.12`, Debian with `gosu`) and Caddy (`caddy:2.11.9-alpine`) carried critical, high and medium vulnerabilities that already had fixes, in OpenSSL, glibc, zstd, BusyBox and the Go standard library of `gosu` and Caddy, and no newer tag of either image had them yet. The gateway image carried fixable findings only in the npm that came with the Node binary (`tar`, `glob`, `minimatch`) and in the Python package `filelock`.
+
+**Decision.**
+
+- **Postgres and Caddy come from Docker Hardened Images**, `dhi.io/postgres:17` and `dhi.io/caddy:2`, pinned by digest. ADR 13 already allows them. Both scanned with no critical, high or medium finding that has a fix.
+- **The proxy needs no shell.** The hardened Caddy image has no `/bin/sh`, so the Caddyfile generator script was replaced by a static `deploy/caddy/Caddyfile` that imports `public_<PLEIADES_TLS>.caddy` and `admin_<PLEIADES_ADMIN_TLS>.caddy`. The variables and their values did not change, and an unknown value still stops the proxy at start. The proxy runs as a non-root user with a read-only root file system.
+- **New volumes.** The hardened images run as other users and keep their data in other paths, so the compose file uses new volumes (`pleiades-postgres-17`, `pleiades-caddy-data`, `pleiades-caddy-config`). The old ones are kept for a rollback. Moving data is a dump and a restore ([operations.md](operations.md)).
+- **No npm in the gateway image.** The runtime stage copies only the `node` binary, which the Prisma CLI needs. npm and its bundled packages are not shipped.
+- **Release gates.** A release passes when the Python tests (with the property tests), the panel tests, the neutrality and secret scans, Trivy and Docker Scout on the three images, Semgrep on `server/`, `worker/` and `scripts/`, and `pip-audit` and `npm audit` on the dependencies show no critical, high or medium finding that has a fix. Findings without a fix are listed with a reason in [security-findings.md](security-findings.md) and checked again at each run. Reports are kept outside the repository.
+- **Locale-independent panel tests.** The upstream panel tests assume English formatting and UTC. The test setup fixes both (`tests/defaultLocale.ts`, `process.env.TZ`), so the result does not depend on the machine. Tests that checked the LiteLLM name in the panel now check the Pleiades name.
+
+**Consequences.** Base image updates come from the hardened catalog, which needs a login to `dhi.io` on the build and deployment hosts. A host that ran the official images moves its data once with a dump and a restore. The proxy health check can only check that the configuration loads, because the image has no HTTP client. A crash still ends the container and the restart policy brings it back.
