@@ -1,6 +1,6 @@
 # Rocket client follow-ups
 
-Work the Pleiades gateway expects from the Rocket clients that is out of scope for the `pleiades` repository. Each item is meant to become a requirement of a future spec in the client repository. Nothing here was changed in `rocket` or `rocket-web` (Requirement 18.6, task 17.1 of the `pleiades-gateway` spec).
+Work the Pleiades gateway expects from the Rocket clients that is out of scope for the `pleiades` repository. Each item is meant to become a requirement of a future spec in the client repository. Nothing here was changed in `rocket` (Requirement 18.6, task 17.1 of the `pleiades-gateway` spec). The Rocket Web item (passing the Pleiades variables to the container) is done in `rocket-web`.
 
 The gateway side of every item already exists. Routes and fields are described in [rocket-api-contract.md](rocket-api-contract.md).
 
@@ -40,11 +40,3 @@ The gateway side of every item already exists. Routes and fields are described i
   - `503 own_worker_unavailable`: the user's own GPU is offline.
   - `503 identity_unavailable`: Rocket Web could not validate the key.
 - The chat errors arrive in the OpenAI format (`error.code`) through the OpenCode engine.
-
-## Rocket Web (`rocket-web` repository, read at commit `92ac982`)
-
-### 6. Pass the Pleiades variables to the container
-
-- The `environment:` block of the Rocket Web service in `docker-compose.yaml` lists `OPENAI_API_BASE_URL` and `OPENAI_API_KEY` but not `ENABLE_FORWARD_USER_INFO_HEADERS` and `DEFAULT_MODELS`.
-- Without the first, a request with the service key is refused with `403 forbidden_origin`, because the e-mail header is missing.
-- Add both entries, with `ENABLE_FORWARD_USER_INFO_HEADERS` defaulting to `false`, and document them in `.env.example`. The setup is in [rocket-web-setup.md](rocket-web-setup.md).
