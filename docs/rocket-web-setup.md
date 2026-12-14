@@ -20,7 +20,7 @@ Generate the service key once, for example with `python -c "import secrets; prin
 
 ### Points to check in the Rocket Web deployment
 
-- The `docker-compose.yaml` of Rocket Web first passed only `OPENAI_API_BASE_URL` and `OPENAI_API_KEY` to the container (commit `92ac982`). It now also passes `ENABLE_FORWARD_USER_INFO_HEADERS` and `DEFAULT_MODELS`. It does not yet pass `BYPASS_MODEL_ACCESS_CONTROL`, so that variable has no effect there until the `environment:` block lists it, for example `BYPASS_MODEL_ACCESS_CONTROL: ${BYPASS_MODEL_ACCESS_CONTROL:-false}`. This change belongs to the `rocket-web` repository.
+- The `docker-compose.yaml` of Rocket Web passes `OPENAI_API_BASE_URL`, `OPENAI_API_KEY`, `ENABLE_FORWARD_USER_INFO_HEADERS`, `DEFAULT_MODELS` and `BYPASS_MODEL_ACCESS_CONTROL` (commits `92ac982`, `b8a666f` and `9f53190` of the `rocket-web` repository). Copy that file to the server together with the `.env` values.
 - `OPENAI_API_BASE_URL`, `OPENAI_API_KEY` and `DEFAULT_MODELS` are persistent settings in Open WebUI (`ENABLE_PERSISTENT_CONFIG`, default `true`). After the first start, the values saved in the Rocket Web database win over the environment. To change them later, use the admin settings of Rocket Web (Connections for the OpenAI URL and key, the default model in the interface settings) or start once with `ENABLE_PERSISTENT_CONFIG=false`.
 - `ENABLE_FORWARD_USER_INFO_HEADERS` is read only from the environment, so it always needs the compose entry.
 - Disable other model connections that should not be offered (for example `ENABLE_OLLAMA_API=false`), so the model selector lists only what Pleiades offers to the user.
@@ -36,6 +36,8 @@ Set these in `deploy/.env` of Pleiades (see `deploy/.env.example`):
 | `PLEIADES_ROCKET_WEB_URL` | Base URL of Rocket Web. Pleiades calls `GET /api/v1/rocket/key-status` there to validate the personal keys used by Rocket Desktop. |
 
 When Rocket Web and Pleiades run on the same host and Rocket Web calls the published port, the source address the gateway sees is usually the gateway address of a Docker network, not the address of the host. `scripts/e2e-stack.py` finds it with `docker network inspect`. Confirm the value with the check below: a wrong address answers `403 forbidden_origin`.
+
+On the pilot server Rocket Web (its own compose network) calls the published port of the gateway through the host address. The gateway then sees the address of the host side of the `pleiades` network (its gateway address, the first address of `PLEIADES_SUBNET`), so `PLEIADES_ROCKET_WEB_ADDRESSES` holds that one address. Find it with `docker network inspect pleiades`. Anything running on the server itself reaches the gateway from the same address, so the service key must stay secret on the host.
 
 ## Check
 
