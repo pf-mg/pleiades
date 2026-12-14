@@ -2,7 +2,7 @@
 """Fail when the built panel refers to a telemetry, analytics or upstream service host.
 
 The panel must not make the administrator's browser contact anything but the Pleiades gateway
-(docs/outbound-connections.md). This scanner reads every text file of the static export (``out/``
+(docs/architecture.md). This scanner reads every text file of the static export (``out/``
 after ``npm run build``, served under ``/ui``) and reports each reference to:
 
 - analytics and telemetry services (PostHog, Segment, Google Analytics and Tag Manager, Mixpanel,

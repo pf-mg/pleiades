@@ -88,7 +88,7 @@ COPY --from=ui-builder /ui/out/. litellm/proxy/_experimental/out/
 COPY scripts/scan-panel-brand.py /tmp/scan-panel-brand.py
 RUN /usr/bin/python3 /tmp/scan-panel-brand.py litellm/proxy/_experimental/out
 # The build also fails if the panel refers to a telemetry, analytics or upstream service host
-# (docs/outbound-connections.md).
+# (docs/architecture.md).
 COPY scripts/scan-panel-egress.py /tmp/scan-panel-egress.py
 RUN /usr/bin/python3 /tmp/scan-panel-egress.py litellm/proxy/_experimental/out
 

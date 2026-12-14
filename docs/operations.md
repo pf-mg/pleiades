@@ -1,135 +1,165 @@
 # Operations
 
-How to run Pleiades 1.0.0: start, stop, back up, restore, update and roll back. Variables are in `deploy/.env.example`, the container layout is in [architecture.md](architecture.md) and the compose files are in `deploy/`. All commands run from the repository root. Values in angle brackets are placeholders.
+How to deploy and run Pleiades 1.0.0 and connect Rocket Web and the workers to it. The layout is in [architecture.md](architecture.md). All commands run from the repository root; values in angle brackets are placeholders.
 
-The stack is the compose project `pleiades` with three containers: `pleiades-postgres`, `pleiades-gateway` and `pleiades-proxy`. It has its own network and volumes and shares nothing with other projects on the host.
+## Deploy the gateway
 
-## Start
+The stack is the compose project `pleiades` (`pleiades-postgres`, `pleiades-gateway`, `pleiades-proxy`) with its own network and volumes.
 
 ```sh
-cp deploy/.env.example deploy/.env     # first time only. Fill in the secrets and never commit the file
+cp deploy/.env.example deploy/.env      # first time only; fill in the secrets, never commit it
 docker compose -f deploy/docker-compose.yml up -d --build
 docker compose -f deploy/docker-compose.yml ps
+curl -k https://127.0.0.1:4443/health/liveliness
+curl http://127.0.0.1:4000/health
 ```
 
-The three containers must reach `healthy`. The gateway has a 90 second start period because it applies the Prisma migrations of the gateway, then the Alembic migrations of Pleiades, before it opens the listeners. The first build compiles the Rust extension and the panel and takes several minutes.
+- The first build compiles the Rust extension and the panel and takes several minutes. The gateway applies the Prisma migrations (schema `public`) and then the Alembic migrations (`server/migrations/`, schema `pleiades`) on every start.
+- `PLEIADES_BIND` is the address the three ports are published on (the server address in production). Ports 80 and 443 are never used.
+- `PLEIADES_SUBNET` and `PLEIADES_PROXY_ADDRESS` are required. The gateway trusts `X-Forwarded-For` only from the proxy address. Pick a subnet that does not overlap another Docker network (`docker network ls`).
+- `PLEIADES_ADMIN_TLS` sets the panel listener: `internal` (default, local CA in the `pleiades-caddy-data` volume, so browsers warn until it is trusted), `acme` (needs `PLEIADES_ADMIN_HOST`) or `off`. `PLEIADES_TLS=true` adds TLS to ports 4000 and 4001.
+- Without the Docker Hardened Images login (`docker login dhi.io`) on the server, build on a maintainer machine and copy the image: `docker save pleiades-gateway:1.0.0 | gzip > gw.tgz`, then `gunzip -c gw.tgz | docker load` and `up -d --no-build`.
 
-Checks after a start:
+### Panel sign-in
+
+The panel (`https://<SERVER_HOST>:4443/ui`) has no user name and password. Set `PLEIADES_SSO_ISSUER`, `PLEIADES_SSO_CLIENT_ID`, `PLEIADES_SSO_CLIENT_SECRET`, `PLEIADES_ADMIN_EMAILS` and optionally `PLEIADES_SSO_REQUIRED_ROLE` in `deploy/.env`. At the provider, register a confidential client with S256 PKCE and the redirect URI `https://<SERVER_HOST>:4443/pleiades/sso/callback`. Only the listed e-mails (with the role, when set) get in, and only from the admin IP allowlist (bootstrap: `PLEIADES_ADMIN_BOOTSTRAP_RANGES`, then the panel). `PLEIADES_MASTER_KEY` stays valid as a bearer key for command-line maintenance.
+
+Moving from the temporary Keycloak to the institutional provider changes only these variables. Recreate the gateway container to apply them.
+
+## Connect Rocket Web
+
+Rocket Web calls port 4000 with one service key and forwards the signed-in user's e-mail. Generate the key once (`python -c "import secrets; print(secrets.token_urlsafe(32))"`) and keep it only in the two `.env` files.
+
+| Rocket Web `.env` | Value |
+|---|---|
+| `OPENAI_API_BASE_URL` | `http://<SERVER_HOST>:4000/v1` |
+| `OPENAI_API_KEY` | the service key |
+| `ENABLE_FORWARD_USER_INFO_HEADERS` | `true` (without it the service key gets `403 forbidden_origin`) |
+| `DEFAULT_MODELS` | `auto` |
+| `BYPASS_MODEL_ACCESS_CONTROL` | `true` (Pleiades decides who may use which model; otherwise a regular user sees an empty selector) |
+
+| Pleiades `deploy/.env` | Value |
+|---|---|
+| `PLEIADES_ROCKET_WEB_SERVICE_KEY` | the same service key |
+| `PLEIADES_ROCKET_WEB_ADDRESSES` | IPs or CIDRs Rocket Web connects from, as the gateway sees them |
+| `PLEIADES_ROCKET_WEB_URL` | base URL of Rocket Web, used for `GET /api/v1/rocket/key-status` |
+
+- When both run on the same host, the gateway sees Rocket Web as the host side of the `pleiades` network (the first address of `PLEIADES_SUBNET`, see `docker network inspect pleiades`). Anything on that host reaches the gateway from the same address, so keep the service key secret there.
+- `OPENAI_API_BASE_URL`, `OPENAI_API_KEY` and `DEFAULT_MODELS` are persistent settings in Open WebUI: after the first start the database wins, unless Rocket Web runs with `ENABLE_PERSISTENT_CONFIG=false`.
+- Check from the Rocket Web host: `curl -s http://<SERVER_HOST>:4000/v1/models -H "Authorization: Bearer $KEY" -H "X-OpenWebUI-User-Email: <user-email>"` answers 200 with `auto` first.
+
+## Workers
+
+A worker needs a runtime on loopback (Ollama on 11434 or vLLM on 8001) and a one-time registration code. Create it in the panel (Worker codes screen); such a code has no owner and gives a shared worker. For a person's own GPU, the person asks for a code with their personal key at `POST /v1/pleiades/workers/registration-code` on port 4000.
+
+### Windows (Ollama)
+
+```powershell
+uv sync --project worker          # once, creates the repository .venv
+.\worker\install\pleiades-worker-start.ps1 -Server http://<SERVER_HOST>:4001 `
+  -Code pld_rc_<CODE> -Models <MODEL_NAME>[,<MODEL_NAME>] [-Sharing shared]
+```
+
+- Creates the scheduled task `pleiades-worker`, which runs one `pleiades-worker.exe`. Run it again without `-Code` to change the models; `-Remove` deletes the task (the registration stays).
+- On a single-GPU machine set `OLLAMA_MAX_LOADED_MODELS=1` (user environment variable, then restart Ollama), so Ollama unloads one model before loading the next instead of spilling into RAM.
+- Only models in `-Models` are shared. Never list cloud models (`*:cloud`): they send the prompt outside the network.
+
+### Linux (Ollama or vLLM)
 
 ```sh
-curl -k https://127.0.0.1:4443/health/liveliness                              # panel listener
-curl -H "Authorization: Bearer $PLEIADES_MASTER_KEY" http://127.0.0.1:4000/health   # client listener
+sudo worker/install/install.sh --server http://<SERVER_HOST>:4001 --code pld_rc_<CODE> \
+  --runtime auto --models <MODEL_NAME>
 ```
 
-On a shared host set `PLEIADES_BIND` to the server address, so that clients and workers can connect. Ports 80 and 443 are never used.
+Creates the service user and the systemd unit `pleiades-worker`, with the code in `/opt/pleiades-worker`, the state in `/var/lib/pleiades-worker` and the settings in `/etc/pleiades-worker/worker.env`. `--uninstall` removes the service.
 
-## Stop
+### Multi-GPU server with vLLM
 
-```sh
-docker compose -f deploy/docker-compose.yml stop     # stops the containers, keeps them and the volumes
-docker compose -f deploy/docker-compose.yml down     # removes the containers, keeps the volumes
-```
+1. Install vLLM in its own environment: `sudo uv venv --python 3.12 /opt/vllm/venv && sudo uv pip install --python /opt/vllm/venv/bin/python vllm --torch-backend=auto`.
+2. Install the worker with `--runtime vllm`, then add to `worker.env`: `PLEIADES_VLLM_COMMAND=/opt/vllm/venv/bin/vllm`, `PLEIADES_MODEL_SOURCES=huggingface.co`, `PLEIADES_VLLM_START_TIMEOUT=1800`, `PLEIADES_MAX_CONCURRENCY=32`, and restart the unit.
+3. For each model, write its profile in the panel (Catalog) before allocating it: `vram_gb` `{"vllm": <GB>}`, `vllm_args` such as `{"tensor_parallel_size": 4, "gpu_memory_utilization": 0.9, "max_model_len": 32768}`, `context_window`, capabilities, a provisional level and multiplier 1.
+4. Allocate it to the worker (Allocations screen). A refused allocation shows the required and the free VRAM. The worker starts one `vllm serve` per model on 127.0.0.1 with a random key.
+5. Run the benchmark (Benchmarks screen, or `python -m cli benchmark <MODEL> --levels 1,4,16,32` as the service user), set `PLEIADES_MODEL_CONCURRENCY` to the highest level with an acceptable time to first token, and approve the model (`available`).
 
-`down -v` also deletes the database and the CA of the proxy. Never use it on a host that holds data. Stopping the gateway disconnects the workers. They reconnect on their own when it is back, and the jobs that were running are retried by the queue.
+Managed vLLM processes see every GPU, so two models share the GPUs through `gpu_memory_utilization` (for example 0.45 each). Pinning a model to some GPUs is an open item.
 
-## Back up
+### Worker commands
 
-The database is the only state that matters (the proxy volumes only hold the local CA). A backup is a custom-format dump of the database `pleiades`, which includes the gateway schema (`public`) and the Pleiades schema (`pleiades`).
+Run from `worker/` with the repository Python: `python -m cli status | pause | resume | sharing <private|shared> | allocation [show|accept] | benchmark <model> | unregister`.
+
+## Back up and restore
+
+The database is the only state that matters.
 
 ```sh
 docker compose -f deploy/docker-compose.yml exec -T postgres \
   pg_dump -U pleiades -Fc pleiades > backup/pleiades-$(date +%Y%m%d-%H%M).dump
 ```
 
-- Keep the dumps outside the repository and outside the Docker volumes, with the same access rules as `deploy/.env`.
-- Take one before every update and before every change of the image of the database.
-- Copy `deploy/.env` too. Without `PLEIADES_MASTER_KEY` and the SSO values a restored stack cannot be administered.
-- Prompts and responses are not stored by default (see "Data handling" in the architecture), so a dump holds usage, quotas, the catalog, workers and the audit log.
-- Check a backup by restoring it into a throwaway database, as below.
-
-## Restore
-
-Restoring replaces the data, so stop the gateway first.
+Keep dumps and a copy of `deploy/.env` outside the repository. To restore, stop the gateway and the proxy, recreate the database and load the dump:
 
 ```sh
 docker compose -f deploy/docker-compose.yml stop gateway proxy
-docker compose -f deploy/docker-compose.yml exec -T postgres \
-  psql -U pleiades -d postgres -c 'DROP DATABASE IF EXISTS pleiades WITH (FORCE)' \
-  -c 'CREATE DATABASE pleiades OWNER pleiades'
+docker compose -f deploy/docker-compose.yml exec -T postgres psql -U pleiades -d postgres \
+  -c 'DROP DATABASE IF EXISTS pleiades WITH (FORCE)' -c 'CREATE DATABASE pleiades OWNER pleiades'
 docker compose -f deploy/docker-compose.yml exec -T postgres \
   pg_restore -U pleiades -d pleiades --no-owner < backup/pleiades-<DATE>.dump
 docker compose -f deploy/docker-compose.yml up -d
 ```
 
-To check a dump without touching the live data, restore it into another database (`CREATE DATABASE pleiades_check`), run a few queries on it and drop it.
+`down -v` deletes the database and the proxy CA. Never use it on a host that holds data.
 
-When the dump comes from a different version of Pleiades, start the matching gateway image first. The gateway applies the migrations it knows on start and refuses a database that is ahead of it.
+## Update and roll back
 
-## Update
+1. Back up, and keep the current image: `docker tag pleiades-gateway:1.0.0 pleiades-gateway:previous`.
+2. `git pull origin main`, and add any new variable from `deploy/.env.example` to `deploy/.env`.
+3. `docker compose -f deploy/docker-compose.yml build gateway && docker compose -f deploy/docker-compose.yml up -d`, then check the health calls, the panel and one chat.
 
-Updates are of three kinds: the Pleiades code, the base images and the LiteLLM base (see [gateway-update.md](gateway-update.md)).
+To roll back, set `PLEIADES_VERSION=previous` in `deploy/.env` and `up -d gateway`. Migrations are additive, so the previous image usually opens the newer database; when it does not, restore the dump. Never run the Alembic `downgrade` on a database that holds data. Base images are pinned by digest in `deploy/`; a new Postgres major version needs a dump and a restore.
 
-1. Back up the database and copy `deploy/.env`.
-2. Keep the current image under a second tag, so that a rollback needs no build:
-   ```sh
-   docker tag pleiades-gateway:1.0.0 pleiades-gateway:previous
-   ```
-3. Pull the new code (`git pull origin main`) and read the commits since the last deployment for changes in `deploy/.env.example`. Add new variables to `deploy/.env`.
-4. Build and replace:
-   ```sh
-   docker compose -f deploy/docker-compose.yml build gateway
-   docker compose -f deploy/docker-compose.yml up -d
-   ```
-   Compose recreates only the containers whose image or configuration changed. The migrations run when the new gateway starts.
-5. Check `docker compose ps`, the two health calls above, the panel and one chat request.
+## Update the LiteLLM base
 
-Base images (`dhi.io/postgres`, `dhi.io/caddy` and the Python and Node images of the gateway build) are pinned by digest in `deploy/docker-compose.yml` and `deploy/Dockerfile.gateway`. To update one, change the digest, rebuild and run the quality gates (see "Quality gates" below). A new major version of Postgres needs a dump and a restore into the new image, never an in-place start.
+`gateway/` is a `git subtree --squash` of LiteLLM, and `gateway/UPSTREAM.md` records every import and every change to an upstream file. Check for a new stable tag weekly, and the same day for a security advisory.
 
-### Moving from the official Postgres and Caddy images
+```sh
+python scripts/update-gateway --check                     # exit 10 when a newer stable tag exists
+python scripts/update-gateway vX.Y.Z --dry-run            # rehearse, changes nothing
+python scripts/update-gateway vX.Y.Z --image pleiades-gateway:1.0.0
+```
 
-Until the vulnerability fixes of task 19.1 the stack used the Docker Official Images of Postgres and Caddy. The Docker Hardened Images run as other users and keep their data in other paths, so the compose file now uses new volumes (`pleiades-postgres-17`, `pleiades-caddy-data`, `pleiades-caddy-config`). The old volumes (`pleiades-postgres-data`, `pleiades-proxy-data`, `pleiades-proxy-config`) are not touched. On a host that ran the old stack:
+The script pulls the tag, deletes `litellm/enterprise/` without reading it, re-applies the `pyproject.toml` change, records the import, commits locally and runs the gateway tests, `tests/`, both scanners and an image scan. It never pushes. Then re-apply by hand any other change listed in `UPSTREAM.md`, add new non-MIT files to `NOTICE`, run `scripts/rebrand-panel.py` and `scripts/localize-panel-links.py`, and push. On a merge conflict, resolve it in `gateway/` keeping the recorded changes, or `git merge --abort`.
 
-1. With the old stack still running, take the backup above.
-2. `git pull origin main`, then `docker compose -f deploy/docker-compose.yml down`.
-3. `docker compose -f deploy/docker-compose.yml up -d postgres` and wait for `healthy`. The new volume starts empty.
-4. Restore the dump: `docker compose -f deploy/docker-compose.yml exec -T postgres pg_restore -U pleiades -d pleiades --no-owner < backup/pleiades-<DATE>.dump`.
-5. `docker compose -f deploy/docker-compose.yml up -d --build`. The proxy creates a new local CA, so browsers must trust the new one.
-6. After a few days without problems, remove the old volumes with `docker volume rm`.
+## Development and tests
 
-To go back, check out the previous `deploy/docker-compose.yml` and run `up -d`. It still finds the old volumes with the data they had before step 2.
+```sh
+uv venv --allow-existing
+uv pip install -r server/requirements.txt -r worker/requirements.txt \
+  --group server/pyproject.toml:dev --group worker/pyproject.toml:dev -r scripts/requirements-tools.txt
+uv run pytest                          # unit, property, integration and worker tests
+uv run python scripts/scan-neutrality.py
+uv run python scripts/scan-secrets.py
+```
 
-## Roll back
+The integration tests use a throwaway database on the local `pleiades-postgres` and skip themselves when it is not running. The end-to-end checks drive a local stack like Rocket Web and a worker do:
 
-A rollback goes back to the previous image and, only when the update changed the schema, to the previous data.
+```sh
+docker compose -f deploy/docker-compose.yml up -d      # local stack
+uv run --no-project python scripts/e2e-stack.py up     # gateway with a generated service key
+uv run --no-project python scripts/e2e-fake-worker.py  # also e2e-auto, e2e-quota-admission, e2e-preemption, …
+uv run --no-project python scripts/e2e-stack.py down
+```
 
-1. Stop the gateway: `docker compose -f deploy/docker-compose.yml stop gateway`.
-2. Point the compose file at the old image. Either set `PLEIADES_VERSION=previous` in `deploy/.env`, or check out the previous commit (`git checkout <COMMIT> -- deploy/ server/ gateway/`) and rebuild.
-3. Start it: `docker compose -f deploy/docker-compose.yml up -d gateway`.
-
-The Pleiades migrations are additive in normal use, so the previous gateway usually opens a database that is one version ahead and ignores what it does not know. When a migration removed or changed something the previous code needs, restore the dump taken before the update instead (see "Restore"). The Alembic `downgrade` functions drop tables, so do not run them on a database that holds data.
-
-## Rotate credentials
-
-[credential-rotation.md](credential-rotation.md) describes how to rotate the master key, the database password, the service key of Rocket Web and the worker tokens, and `scripts/rotate-credentials.py` automates the local parts.
+`scripts/e2e-rocket-clients.py` starts a throwaway Rocket Web against the local gateway and the Keycloak. Use the e2e override only on a development machine.
 
 ## Quality gates
 
-Run before a release and after every update of a dependency or a base image. Reports go to a folder outside the repository (`~/.pleiades-reports/<date>` on the maintainer machine).
+Run before a release and after every dependency or base image update. Results go to [security.md](security.md#latest-results).
 
-| Gate | Command | Passes when |
-|---|---|---|
-| Python tests, with the property tests | `.venv/bin/python -m pytest` | no failure |
-| Panel tests | `npx vitest run` in `gateway/litellm/ui/litellm-dashboard` | no failure (see the notes below) |
-| Neutrality | `python scripts/scan-neutrality.py` | no finding |
-| Secrets | `python scripts/scan-secrets.py` | no finding |
-| Image vulnerabilities | Trivy and Docker Scout on `pleiades-gateway:1.0.0` and on the Postgres and Caddy images | no critical, high or medium finding that has a fix |
-| Code | Semgrep (`p/default`, `p/python`, `p/secrets`) on `server/`, `worker/` and `scripts/` | every finding is fixed or listed as reviewed in [security-findings.md](security-findings.md) |
-| Dependencies | `pip-audit` on `server/requirements.txt`, `worker/requirements.txt` and the exported gateway lock, `npm audit` in the panel | no critical, high or medium vulnerability that has a fix |
-
-Findings without a fix are not failures. They are listed in [security-findings.md](security-findings.md) with the reason and the date, and are checked again at every run.
-
-Notes on the panel tests:
-
-- They assume the English locale and UTC. `tests/defaultLocale.ts` and `process.env.TZ` in `vitest.config.ts` set both, so a pt-BR machine gives the same result as the CI.
-- `skillInstall.test.ts` needs a POSIX system (it uses `pty` and `bash`), so its 3 cases fail on Windows.
-- On Windows put Git Bash first in `PATH`, so that the tests that start `bash` do not get the WSL `bash` of `C:\Windows\System32`, and make `python3` resolve to a real Python, not the Microsoft Store alias.
+| Gate | Passes when |
+|---|---|
+| `pytest` (with the property tests) | no failure |
+| Panel tests (`npx vitest run` in `gateway/litellm/ui/litellm-dashboard`) | no failure; `skillInstall.test.ts` needs a POSIX system |
+| `scripts/scan-neutrality.py`, `scripts/scan-secrets.py` | no finding |
+| Trivy and Docker Scout on the three images | no critical, high or medium finding that has a fix |
+| Semgrep (`p/default`, `p/python`, `p/secrets`) on `server/`, `worker/`, `scripts/` | each finding fixed or reviewed |
+| `pip-audit` (server, worker, gateway lock) and `npm audit` (panel) | no critical, high or medium finding that has a fix |

@@ -3,7 +3,7 @@
 The upstream gateway contacts outside services on its own: it downloads the model price map and other
 catalogs from the upstream repository, reads the upstream blog and release feed, checks passwords against
 a breach database, downloads tokenizers, and can send usage telemetry. Pleiades must not open any of these
-connections without an explicit decision of the administrator (docs/outbound-connections.md).
+connections without an explicit decision of the administrator (docs/architecture.md).
 
 ``apply_offline_defaults`` runs before the gateway package is imported. Each variable is only set when it
 is absent, so an administrator who wants one of these features sets the variable in ``deploy/.env`` (for

@@ -11,7 +11,7 @@ This document records the routes of the Pleiades gateway that the Rocket clients
 | Gateway | `server/app.py` (`CLIENT_ROUTES`), `server/contract.py`, `server/errors.py`, `server/auth/custom_auth.py`, `server/governance/model_catalog.py`, `server/quotas/limits.py`, `server/workers/personal.py`, `server/provider/` |
 | Date read | 2026-12-12 |
 
-Neither client repository was modified. Rocket Web setup is in [rocket-web-setup.md](rocket-web-setup.md). Pending client work is in [rocket-desktop-followups.md](rocket-desktop-followups.md).
+Neither client repository was modified. Rocket Web setup is in [rocket-web-setup.md](operations.md#connect-rocket-web). Pending client work is in [rocket-desktop-followups.md](TODO.md#rocket-clients).
 
 ## Clients and credentials
 
@@ -142,11 +142,11 @@ Rocket Desktop maps `401 invalid_token` to `unauthorized` and every other error 
 2. **Desktop status mapping.** `getPleiadesStatus` reports `unreachable` for `403 account_pending`, `403 forbidden_origin`, `429` and `503`. The message is still available in `DenApiError`. A finer mapping is a Rocket Desktop change (see the follow-ups).
 3. **Desktop default model and multiplier.** Rocket Desktop does not yet put `auto` first by default, show `pleiades.multiplier` or offer `minha-gpu/<model>` explicitly (see the follow-ups).
 4. **`/v1/models` may hold only `auto`.** With no healthy worker, the list is `[auto]` and a chat request answers `404 model_not_available`.
-5. **Rocket Web compose.** The Rocket Web compose file passes `ENABLE_FORWARD_USER_INFO_HEADERS`, `DEFAULT_MODELS` and `BYPASS_MODEL_ACCESS_CONTROL`. Without the last one a regular user sees an empty model selector (see [rocket-web-setup.md](rocket-web-setup.md)). `scripts/e2e-rocket-clients.py` checks both clients against the gateway.
+5. **Rocket Web compose.** The Rocket Web compose file passes `ENABLE_FORWARD_USER_INFO_HEADERS`, `DEFAULT_MODELS` and `BYPASS_MODEL_ACCESS_CONTROL`. Without the last one a regular user sees an empty model selector (see [rocket-web-setup.md](operations.md#connect-rocket-web)). `scripts/e2e-rocket-clients.py` checks both clients against the gateway.
 
 ## Changes from the legacy server
 
-The legacy FastAPI server (the v0 prototype) was replaced by the gateway and removed. See [removed-v0.md](removed-v0.md). For a client written against it:
+The legacy FastAPI server (the v0 prototype) was replaced by the gateway and removed. See [removed-v0.md](architecture.md). For a client written against it:
 
 - Errors now use the formats above instead of `{"detail": {"error": ...}}`, so `401` reaches Rocket Desktop as `unauthorized`.
 - `GET /v1/app-version` exists, so discrimination no longer falls back to `/health`.

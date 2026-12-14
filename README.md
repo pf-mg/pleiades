@@ -1,103 +1,135 @@
-# Pleiades
+<div align="center">
 
-Distributed governance of institutional LLM inference. Pleiades exposes an OpenAI-compatible API and runs each request on models served by workers on distributed machines.
+<img src="https://capsule-render.vercel.app/api?type=waving&color=0:0B0C0E,55:2A2410,100:D4AF37&height=200&section=header&text=Pleiades&fontSize=60&fontColor=F5F1E8&animation=fadeIn&fontAlignY=36&desc=Distributed%20LLM%20inference%20on%20your%20own%20GPUs&descAlignY=58&descSize=18" alt="Pleiades" width="100%" />
 
-## What Pleiades 1.0.0 includes
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/brand/assets/logo-dark.svg" />
+  <img src="docs/brand/assets/logo-light.svg" alt="Pleiades logo" height="72" />
+</picture>
 
-- **Gateway** (`gateway/`): a fork of LiteLLM v1.113.2 (MIT, without the `enterprise/` folder). It serves the OpenAI-compatible API, keys, budgets, billing and the admin panel. See [gateway/UPSTREAM.md](gateway/UPSTREAM.md) and [docs/license.md](docs/license.md).
-- **Server extensions** (`server/`): authentication, the Pleiades provider, the job queue in PostgreSQL, quotas, the model catalog and allocation, the Auto model and the audit log. They plug into the gateway through its extension points.
-- **Worker** (`worker/`): runs next to Ollama or vLLM on loopback. It opens one outbound WebSocket to the gateway and listens on no port.
-- **Deployment** (`deploy/`): the Compose project `pleiades` with the gateway, PostgreSQL and a TLS proxy.
-- **Clients**: Rocket Web and Rocket Desktop call the gateway. See [docs/rocket-api-contract.md](docs/rocket-api-contract.md) and [docs/rocket-web-setup.md](docs/rocket-web-setup.md).
+<br /><br />
 
-## Run the stack
+<img src="https://img.shields.io/badge/version-1.0.0-D4AF37?style=for-the-badge" alt="Version 1.0.0" />
+<img src="https://img.shields.io/badge/LiteLLM-v1.113.2%20fork-0B0C0E?style=for-the-badge" alt="LiteLLM v1.113.2 fork" />
+<img src="https://img.shields.io/badge/Python-3.13-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python 3.13" />
+<img src="https://img.shields.io/badge/PostgreSQL-17-4169E1?style=for-the-badge&logo=postgresql&logoColor=white" alt="PostgreSQL 17" />
+<br />
+<img src="https://img.shields.io/badge/Workers-Ollama%20%C2%B7%20vLLM-3FD0E0?style=for-the-badge" alt="Ollama and vLLM workers" />
+<img src="https://img.shields.io/badge/Docker-Hardened%20Images-2496ED?style=for-the-badge&logo=docker&logoColor=white" alt="Docker Hardened Images" />
+<img src="https://img.shields.io/badge/API-OpenAI%20compatible-412991?style=for-the-badge&logo=openai&logoColor=white" alt="OpenAI-compatible API" />
+
+<br /><br />
+
+**[Access](#-access)** ·
+**[How it works](#-how-it-works)** ·
+**[Structure](#-repository-structure)** ·
+**[Quick start](#-quick-start)** ·
+**[Docs](#-documentation)**
+
+</div>
+
+---
+
+Pleiades turns GPUs spread across many machines into one shared, governed inference service. Clients call a single OpenAI-compatible API; Pleiades checks who is calling, applies per-person quotas, picks a model and runs the request on a worker machine next to Ollama or vLLM. Prompts and answers are not stored, and nothing leaves the network on its own.
+
+It is the backend of **Rocket Web** (web chat) and **Rocket Desktop** (desktop app).
+
+## 🚪 Access
+
+| What | Address | Who |
+|---|---|---|
+| 💬 Rocket Web (chat) | `http://<SERVER_HOST>` | Users, through single sign-on |
+| 🛡️ Pleiades panel | `https://<SERVER_HOST>:4443/ui` | Administrators, through single sign-on |
+| 🔌 OpenAI-compatible API | `http://<SERVER_HOST>:4000/v1` | Rocket Desktop and other clients, with a personal key `sk-…` generated in Rocket Web |
+| 🎮 Worker port | `http://<SERVER_HOST>:4001` | Worker machines (outbound WebSocket) |
 
 ```sh
-cp deploy/.env.example deploy/.env      # fill in the secrets, never commit this file
+curl http://<SERVER_HOST>:4000/v1/models -H "Authorization: Bearer sk-<YOUR_KEY>"
+```
+
+The model `auto` is always listed first: it chooses a model that fits each request.
+
+## 🧭 How it works
+
+```mermaid
+flowchart LR
+    RW["💬 Rocket Web"] -- "service key + e-mail" --> GW
+    RD["💻 Rocket Desktop"] -- "personal key" --> GW
+    AD(["🛡️ Administrator"]) -- "panel · SSO" --> GW
+    subgraph PL["Pleiades"]
+        GW["⚙️ Gateway<br/>LiteLLM fork + server/<br/>auth · quotas · Auto · queue"]
+        DB[("🐘 PostgreSQL")]
+        GW <--> DB
+    end
+    W1["🎮 Worker · Ollama"] -- "outbound WebSocket" --> GW
+    W2["🎮 Worker · vLLM"] -- "outbound WebSocket" --> GW
+    GW -. "SSO" .-> IDP["🔐 OIDC provider"]
+```
+
+- **Per-person quotas** over 5 hours, a week and a month, in weighted tokens. A user over quota waits behind the others and can be paused and resumed.
+- **Workers dial out.** A GPU machine needs no open port: it connects to the gateway and receives jobs over a WebSocket.
+- **Your own GPU.** A user can connect their own machine and use it with `minha-gpu/<model>` at no quota cost, or share it with everyone.
+- **Governance.** Models are approved in a central catalog; every administrative action is audited.
+
+The full picture, with Rocket Web, Rocket Desktop, the identity providers and every container, is in [docs/architecture.md](docs/architecture.md).
+
+## 🗂️ Repository structure
+
+```text
+pleiades/
+├── gateway/   🧩 LiteLLM v1.113.2 fork (no enterprise code) · changes in gateway/UPSTREAM.md
+├── server/    ⚙️ Pleiades code loaded by the gateway: auth, quotas, Auto, job queue, workers, audit
+├── worker/    🎮 Worker agent and installers for Windows and Linux
+├── deploy/    🐳 Compose project: gateway, PostgreSQL, Caddy proxy
+├── scripts/   🛠️ Tests, end-to-end checks, scanners, LiteLLM update
+├── tests/     ✅ Unit, property, integration and worker tests
+└── docs/      📚 Documentation and brand guide
+```
+
+## 🚀 Quick start
+
+**Server**
+
+```sh
+cp deploy/.env.example deploy/.env      # fill in the secrets; never commit it
 docker compose -f deploy/docker-compose.yml up -d --build
 ```
 
-Ports, panel sign-in (SSO only) and TLS are in [deploy/README.md](deploy/README.md). Start, stop, backup, restore, update and rollback are in [docs/operations.md](docs/operations.md).
-
-## Worker installation
-
-A worker registers with a one-time registration code (`pld_rc_...`) created in the panel. The worker name defaults to the machine name. The worker needs a local runtime bound to `127.0.0.1` (Ollama on `11434`, vLLM on `8001`).
-
-Windows (Ollama), from the repository root, with the repository `.venv` created by `uv sync --project worker`:
+**Worker (Windows + Ollama)** — with a registration code from the panel:
 
 ```powershell
-.\worker\install\pleiades-worker-start.ps1 -Server http://<SERVER_HOST>:4001 `
-  -Code pld_rc_<CODE> -Models <MODEL_NAME>
+uv sync --project worker
+.\worker\install\pleiades-worker-start.ps1 -Server http://<SERVER_HOST>:4001 -Code pld_rc_<CODE> -Models <MODEL>
 ```
 
-It creates the scheduled task `pleiades-worker`, which runs a single `pleiades-worker.exe`. Use `-Remove` to delete the task and the executable (the registration stays).
-
-For the GPU of one person, register with a personal code (`POST /v1/pleiades/workers/registration-code` on the client port, which names that person as the owner). Add `-Sharing shared` to let every user of the cluster use the GPU while the owner's jobs go first, or leave the default `private` to serve only the owner. A code from the panel has no owner and always gives a shared worker.
-
-Linux (systemd service `pleiades-worker`, as root):
+**Worker (Linux)**
 
 ```sh
-worker/install/install.sh --server http://<SERVER_HOST>:4001 --code pld_rc_<CODE> \
-  --runtime auto --models <MODEL_NAME>
+sudo worker/install/install.sh --server http://<SERVER_HOST>:4001 --code pld_rc_<CODE> --runtime auto --models <MODEL>
 ```
 
-Other commands (`status`, `pause`, `resume`, `sharing`, `allocation`, `benchmark`, `unregister`) are in `python -m cli --help`, run from `worker/`. vLLM does not run natively on Windows. To use it there, run it in WSL2 or Docker and publish it on `127.0.0.1:8001`. A Linux server with several GPUs and vLLM is covered step by step in [docs/gpu-server-vllm-runbook.md](docs/gpu-server-vllm-runbook.md).
-
-## Tests
-
-The tests use [uv](https://docs.astral.sh/uv/getting-started/installation/) and need no GPU, Ollama or vLLM. The integration tests use a throwaway database on the local PostgreSQL of `deploy/` and skip themselves when it is not running.
+**Tests**
 
 ```sh
-scripts/test.sh
+uv run pytest && uv run python scripts/scan-neutrality.py && uv run python scripts/scan-secrets.py
 ```
 
-PowerShell:
+## 📚 Documentation
 
-```powershell
-uv venv --allow-existing
-uv pip install -r server/requirements.txt -r worker/requirements.txt --group server/pyproject.toml:dev --group worker/pyproject.toml:dev -r scripts/requirements-tools.txt
-uv run pytest -W error -v
-uv run python scripts/scan-neutrality.py
-uv run python scripts/scan-secrets.py
-```
+| Document | Contents |
+|---|---|
+| [Architecture](docs/architecture.md) | Pleiades, Rocket Web and Rocket Desktop together: components, ports, request flow, jobs, workers, credentials, data handling |
+| [Operations](docs/operations.md) | Deploy, connect Rocket Web, install workers, back up, update, update LiteLLM, tests and quality gates |
+| [Security](docs/security.md) | Security model, licensing, neutrality and the latest scan results |
+| [Rocket API contract](docs/rocket-api-contract.md) | Routes, fields and error codes the Rocket clients use |
+| [Decisions](docs/decisions.md) | Architecture decision records |
+| [To do](docs/TODO.md) | Open work |
+| [Brand](docs/brand/README.md) | Visual identity |
 
-The server code is imported as the `server` package from the repository root and the worker code as the top-level `cli` and `runtimes` packages from `worker/`. `pytest.ini` puts both on the import path.
+## 📄 License
 
-Dependencies are declared in `server/pyproject.toml` and `worker/pyproject.toml`. `server/requirements.txt` and `worker/requirements.txt` are compiled from them (`uv pip compile pyproject.toml -o requirements.txt --python-version 3.11`).
+The gateway is based on [LiteLLM](https://github.com/BerriAI/litellm) (MIT). Credits and third-party licenses are in [NOTICE](NOTICE); the analysis is in [docs/security.md](docs/security.md#licensing).
 
-End-to-end checks run against the local stack with `scripts/e2e-stack.py up` and `down`. See [deploy/README.md](deploy/README.md).
-
-## Scripts
-
-| Script | Purpose |
-|--------|---------|
-| `scripts/test.sh` | Run the test suite and the neutrality scan with `uv`. |
-| `scripts/e2e-stack.py` | Start and stop the local stack for the end-to-end scripts (`scripts/e2e-*.py`). |
-| `scripts/update-gateway` | Import a new LiteLLM tag, remove the enterprise code, reapply the Pleiades identity and update `gateway/UPSTREAM.md`. See [docs/gateway-update.md](docs/gateway-update.md). |
-| `scripts/scan-neutrality.py` | Scan tracked files for institutional terms and generic patterns. See [docs/neutrality.md](docs/neutrality.md). |
-| `scripts/scan-secrets.py` | Scan tracked files for credential-like values and real addresses. |
-| `scripts/scan-panel-brand.py`, `scripts/scan-panel-egress.py` | Check the panel identity and its outbound links. |
-| `scripts/check-path.py` | Check which `python` the PATH resolves to and whether the user Scripts directory is on PATH. |
-| `scripts/cleanup-global-deps.py` | List, and optionally uninstall, project dependencies from the global Python. Dry run by default. |
-
-The neutrality scanner reads the local terms list from `NEUTRALITY_TERMS_FILE` (or `~/.neutrality/terms.txt`). Without a list it runs only the generic checks.
-
-## Removed prototype
-
-The v0 prototype (single FastAPI server with SQLite, push dispatch to workers, Streamlit Observatory, Redis, shell test scripts and the `node` aliases) is gone. [docs/removed-v0.md](docs/removed-v0.md) lists what was removed and what replaces each item.
-
-## More documentation
-
-- [docs/architecture.md](docs/architecture.md)
-- [docs/operations.md](docs/operations.md)
-- [docs/security-findings.md](docs/security-findings.md)
-- [docs/decisions.md](docs/decisions.md)
-- [docs/ROADMAP.md](docs/ROADMAP.md)
-- [docs/TODOS.md](docs/TODOS.md)
-- [docs/removed-v0.md](docs/removed-v0.md)
-- [docs/rocket-api-contract.md](docs/rocket-api-contract.md)
-- [docs/rocket-web-setup.md](docs/rocket-web-setup.md)
-- [docs/outbound-connections.md](docs/outbound-connections.md)
-- [docs/brand](docs/brand/README.md)
-- [docs/neutrality.md](docs/neutrality.md)
-- [SECURITY.md](SECURITY.md)
+<div align="center">
+<img src="https://capsule-render.vercel.app/api?type=waving&color=0:D4AF37,45:2A2410,100:0B0C0E&height=110&section=footer" alt="" width="100%" />
+</div>

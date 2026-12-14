@@ -8,7 +8,7 @@ server -> worker: ``assign``, ``cancel``, ``preempt``, ``policy``.
 
 ``assign`` of a job that already produced output carries ``resume``: ``{"text", "reasoning", "next_seq", "chunks"}``.
 The worker continues the answer after ``text`` and numbers its ``chunk`` messages from ``next_seq``
-(see ``docs/job-preemption.md``).
+(see ``docs/architecture.md``).
 
 A malformed message raises ``ProtocolError``. An unknown ``type`` is not an error here: the
 caller ignores it, so a newer worker can send messages an older server does not know.

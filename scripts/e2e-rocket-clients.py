@@ -216,7 +216,7 @@ def start_web(settings: dict[str, str], stack_env: dict[str, str], service_key: 
         "OAUTH_ROLES_CLAIM": settings.get("OAUTH_ROLES_CLAIM", "roles"),
         "OAUTH_ALLOWED_ROLES": settings.get("OAUTH_ALLOWED_ROLES", "user,admin"),
         "OAUTH_ADMIN_ROLES": settings.get("OAUTH_ADMIN_ROLES", "admin"),
-        # The variables of docs/rocket-web-setup.md.
+        # The variables of docs/operations.md.
         "OPENAI_API_BASE_URL": "http://pleiades-proxy:4000/v1",
         "OPENAI_API_KEY": service_key,
         "ENABLE_FORWARD_USER_INFO_HEADERS": "true",

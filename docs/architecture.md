@@ -1,192 +1,262 @@
 # Architecture
 
-Architecture of Pleiades 1.0.0. What is still planned is in [ROADMAP.md](ROADMAP.md). Decisions are in [decisions.md](decisions.md). How to run it is in [operations.md](operations.md).
+How Pleiades, Rocket Web and Rocket Desktop work together. How to run each piece is in [operations.md](operations.md), why it was built this way in [decisions.md](decisions.md), and the API the clients use in [rocket-api-contract.md](rocket-api-contract.md).
+
+Host names and addresses in this repository are placeholders (`<SERVER_HOST>`, `<GPU_HOST>`). No inventory of real machines is kept here.
+
+## The whole system
+
+```mermaid
+flowchart TB
+    %% ---------- people ----------
+    user(["👤 User<br/>browser"])
+    duser(["👤 User<br/>desktop"])
+    admin(["🛡️ Administrator<br/>browser"])
+
+    %% ---------- identity ----------
+    subgraph idp["🔐 Identity (OpenID Connect)"]
+        direction LR
+        kc["Temporary Keycloak<br/>rocket-web-keycloak · :17103<br/>realm rocket · clients rocket-web, pleiades-panel"]
+        inst["Institutional OIDC provider<br/>(replaces Keycloak, only env vars change)"]
+    end
+
+    %% ---------- desktop ----------
+    subgraph desk["💻 Rocket Desktop (repo rocket)"]
+        direction TB
+        electron["Electron shell + React UI"]
+        engine["Local server + OpenCode engine<br/>agents, tools, document templates"]
+        electron --> engine
+    end
+
+    %% ---------- Rocket Web host ----------
+    subgraph rwhost["🖥️ Server <SERVER_HOST> · compose project rocket-web"]
+        direction TB
+        rwproxy["rocket-web-proxy<br/>Caddy · :80 / :443"]
+        subgraph rwapp["rocket-web container (one image: rocket-web:1.0.0)"]
+            direction LR
+            rwfront["Frontend<br/>SvelteKit static build"]
+            rwback["Backend<br/>FastAPI · Open WebUI 0.6.5 fork<br/>chat, personal keys, key-status, RAG"]
+            rwfront --- rwback
+        end
+        rwdb[("rocket-web-postgres<br/>PostgreSQL 19 + pgvector<br/>users, chats, documents")]
+        rwproxy --> rwapp
+        rwback --> rwdb
+    end
+
+    %% ---------- Pleiades host ----------
+    subgraph plhost["🖥️ Server <SERVER_HOST> · compose project pleiades"]
+        direction TB
+        plproxy["pleiades-proxy<br/>Caddy · :4000 :4001 :4443 (TLS)"]
+        subgraph gw["pleiades-gateway (LiteLLM v1.113.2 fork + server/)"]
+            direction LR
+            l1["client listener<br/>OpenAI-compatible API"]
+            l2["worker listener<br/>WebSocket hub"]
+            l3["admin listener<br/>panel + admin routes"]
+            core["auth · quotas · Auto · catalog<br/>job queue · audit · /metrics"]
+            l1 --> core
+            l2 --> core
+            l3 --> core
+        end
+        pldb[("pleiades-postgres<br/>PostgreSQL 17 · 127.0.0.1:4002<br/>schemas public + pleiades")]
+        plproxy --> l1
+        plproxy --> l2
+        plproxy --> l3
+        core --> pldb
+    end
+
+    %% ---------- GPU machines ----------
+    subgraph gpus["🎮 GPU machines (workers)"]
+        direction LR
+        w1["pleiades-worker<br/>Windows · Ollama"]
+        w2["pleiades-worker<br/>Linux · vLLM (4× H200, planned)"]
+        o1["Ollama<br/>127.0.0.1:11434"]
+        v1["vLLM<br/>127.0.0.1:8001"]
+        w1 --> o1
+        w2 --> v1
+    end
+
+    %% ---------- flows ----------
+    user -- "HTTPS" --> rwproxy
+    duser --> electron
+    admin -- "https :4443" --> plproxy
+    rwback -- "service key + user e-mail · :4000" --> plproxy
+    engine -- "personal key sk-… · :4000" --> plproxy
+    core -- "validate personal key<br/>GET /api/v1/rocket/key-status" --> rwproxy
+    w1 -- "outbound WebSocket · :4001" --> plproxy
+    w2 -- "outbound WebSocket · :4001" --> plproxy
+    rwback -. "SSO login" .-> kc
+    l3 -. "panel SSO" .-> kc
+    kc -. "later" .-> inst
+
+    classDef people fill:#1f2937,stroke:#9ca3af,color:#f9fafb
+    classDef idpc fill:#3b0764,stroke:#a855f7,color:#f5f3ff
+    classDef rocket fill:#0c4a6e,stroke:#38bdf8,color:#f0f9ff
+    classDef pleiades fill:#422006,stroke:#f59e0b,color:#fffbeb
+    classDef data fill:#052e16,stroke:#22c55e,color:#f0fdf4
+    classDef gpu fill:#450a0a,stroke:#f87171,color:#fef2f2
+    class user,duser,admin people
+    class kc,inst idpc
+    class electron,engine,rwproxy,rwfront,rwback rocket
+    class plproxy,l1,l2,l3,core pleiades
+    class rwdb,pldb data
+    class w1,w2,o1,v1 gpu
+```
+
+Today Rocket Web, the temporary Keycloak and Pleiades run on the same pilot server, each in its own compose project with its own network and volumes. They talk to each other only through published ports.
 
 ## Components
 
-| Component | What it is | Repository |
-|---|---|---|
-| Rocket Desktop | Desktop client. A fork of OpenWork (Electron, Node). Calls Pleiades with the user's personal key. | `rocket` |
-| Rocket Web | Web chat. A fork of Open WebUI v0.6.5 with generic OIDC login. Issues the personal keys and validates them for Pleiades. | `rocket-web` |
-| Pleiades gateway | A fork of LiteLLM v1.113.2 in `gateway/` (ADR 13), with the Pleiades code from `server/` attached through its extension points. One process with three listeners: client API, workers and panel. | `pleiades` |
-| Panel | The LiteLLM admin panel with the Pleiades identity and the cluster screens. pt-BR by default, English available. Sign-in by OIDC only. | `pleiades` (`gateway/litellm/ui/`) |
-| Workers | The agent in `worker/`, on machines with a GPU. Opens a WebSocket to the worker port, receives jobs, runs them on the local runtime and streams the result back. | `pleiades` |
-| Runtimes | Ollama or vLLM on each worker machine, bound to loopback. | upstream |
-| PostgreSQL | One database for the gateway (schema `public`, Prisma) and Pleiades (schema `pleiades`, Alembic): jobs, workers, quotas, usage, catalog, audit. There is no Redis. | upstream |
-| Reverse proxy | Caddy. TLS termination and the only container with published ports. | upstream |
-| Identity provider | Any OIDC provider, used by Rocket Web for users and by the panel for administrators. | external |
-
-Users are identified by e-mail. Quotas, usage and audit records are keyed by e-mail. Models run on the workers, never on the gateway.
-
-## Containers and ports
-
-```mermaid
-flowchart LR
-    desktop["Rocket Desktop"]
-    web["Rocket Web"]
-    admin([Administrator browser])
-    idp[OIDC provider]
-    subgraph host["Host, compose project pleiades"]
-        proxy["pleiades-proxy<br/>Caddy"]
-        subgraph gw["pleiades-gateway"]
-            client["client listener :8000<br/>OpenAI-compatible API"]
-            wport["worker listener :8001<br/>WebSocket"]
-            panel["admin listener :8002<br/>panel and admin routes"]
-            core["LiteLLM core + server/<br/>auth, quotas, Auto, job queue"]
-        end
-        db[("pleiades-postgres<br/>127.0.0.1:4002 only")]
-    end
-    subgraph gpu["GPU machines"]
-        worker["pleiades-worker"]
-        runtime["Ollama or vLLM<br/>loopback only"]
-    end
-    desktop -- "4000, personal key" --> proxy
-    web -- "4000, service key + user e-mail" --> proxy
-    admin -- "4443, TLS" --> proxy
-    worker -- "4001, outbound WebSocket" --> proxy
-    proxy --> client
-    proxy --> wport
-    proxy --> panel
-    client --> core
-    wport --> core
-    panel --> core
-    core <--> db
-    core -- "validate personal key" --> web
-    panel -- "SSO" --> idp
-    worker --> runtime
-```
-
-The port a request arrives on decides which routes it can reach (Requirement 19). A client route on the worker port, or an admin route on the client port, answers 404. The gateway container publishes no port. Ports 80 and 443 are never used, because other services on the pilot host own them.
-
-| Host port | Variable | Listener | Who uses it |
+| Component | What it is | Where it runs | Repository |
 |---|---|---|---|
-| 4000 | `PLEIADES_PORT` | client API | Rocket Web, Rocket Desktop, any OpenAI-compatible client |
-| 4001 | `PLEIADES_WORKER_PORT` | workers | Worker agents |
-| 4443 | `PLEIADES_ADMIN_PORT` | panel and administration, TLS by default | Administrators |
-| 4002 (127.0.0.1) | `PLEIADES_POSTGRES_PORT` | PostgreSQL | Maintenance on the host only |
+| **Rocket Web** | Web chat. A fork of Open WebUI v0.6.5 with the Rocket identity, OIDC login, personal keys, document search (RAG) and voice. Frontend and backend ship in one container. | `rocket-web` container behind `rocket-web-proxy` | `rocket-web` |
+| **Rocket Web database** | PostgreSQL 19 with pgvector: users, chats, files, vectors. | `rocket-web-postgres` | `rocket-web` |
+| **Rocket Desktop** | Desktop app. A fork of OpenWork (Electron, React, local server with the OpenCode engine). Calls Pleiades with the user's personal key. | user's computer | `rocket` |
+| **Pleiades gateway** | A fork of LiteLLM v1.113.2 in `gateway/`, with the Pleiades code from `server/` attached through its extension points. One process, three listeners. | `pleiades-gateway` behind `pleiades-proxy` | `pleiades` |
+| **Pleiades panel** | The LiteLLM admin panel with the Pleiades identity and the cluster screens. pt-BR by default, English available. OIDC sign-in only. | admin listener (:4443) | `pleiades` |
+| **Pleiades database** | PostgreSQL 17: schema `public` (gateway, Prisma) and `pleiades` (jobs, workers, catalog, quotas, usage, audit). No Redis. | `pleiades-postgres`, 127.0.0.1 only | `pleiades` |
+| **Workers** | The agent in `worker/`. Opens a WebSocket to the worker port, receives jobs, runs them on the local runtime and streams tokens back. Listens on no port. | GPU machines | `pleiades` |
+| **Runtimes** | Ollama or vLLM, bound to loopback on each worker machine. Models run only here, never on the gateway. | GPU machines | upstream |
+| **Temporary Keycloak** | OIDC provider for Rocket Web users and panel administrators until the institutional provider is available. | `rocket-web-keycloak` | `rocket-web` (realm file) |
+| **Institutional OIDC provider** | The organization's identity provider. Switching to it changes only environment variables. | external | — |
 
-## Request flow
+Users are identified by e-mail. Quotas, usage and audit records are keyed by e-mail.
+
+## Ports
+
+| Port | Service | Who uses it |
+|---|---|---|
+| 80 / 443 | `rocket-web-proxy` | Users of Rocket Web |
+| 17103 | `rocket-web-keycloak` | Browsers during sign-in, Rocket Web and the Pleiades panel |
+| 4000 | Pleiades client API (`PLEIADES_PORT`) | Rocket Web, Rocket Desktop, any OpenAI-compatible client |
+| 4001 | Pleiades worker port (`PLEIADES_WORKER_PORT`) | Workers |
+| 4443 | Pleiades panel and admin routes, TLS (`PLEIADES_ADMIN_PORT`) | Administrators |
+| 4002 (127.0.0.1) | `pleiades-postgres` | Maintenance on the host only |
+| 17100, 17102 (127.0.0.1) | Rocket Web app and its database | Maintenance on the host only |
+
+The port a request arrives on decides which routes it can reach: a client route on the worker port, or an admin route on the client port, answers 404. The gateway container publishes no port; only the proxy does.
+
+## A chat request
 
 ```mermaid
 sequenceDiagram
-    participant C as Client (Rocket Desktop)
-    participant G as Gateway
-    participant R as Rocket Web
+    autonumber
+    participant C as Rocket Desktop / Rocket Web
+    participant G as Pleiades gateway
+    participant R as Rocket Web backend
     participant Q as Postgres (job queue)
     participant W as Worker
-    C->>G: POST /v1/chat/completions (Bearer personal key)
-    G->>R: GET /api/v1/rocket/key-status
-    R-->>G: id, name, e-mail, role
-    G->>G: quota check (5 h, week, month), model access, Auto choice
-    G->>Q: enqueue job for the model
-    W->>Q: lease job (SKIP LOCKED) through the worker hub
-    G-->>W: job over the WebSocket
-    W->>W: run on Ollama or vLLM
-    W-->>G: tokens (stream)
+    participant M as Ollama / vLLM
+    C->>G: POST /v1/chat/completions
+    alt personal key (Rocket Desktop)
+        G->>R: GET /api/v1/rocket/key-status
+        R-->>G: id, name, e-mail, role
+    else service key + e-mail header (Rocket Web)
+        G->>G: accept only from PLEIADES_ROCKET_WEB_ADDRESSES
+    end
+    G->>G: quota (5 h, week, month) · model access · Auto choice
+    G->>Q: enqueue job (priority by quota)
+    W->>G: ready (free slots)
+    G->>W: assign job over the WebSocket
+    W->>M: generate (loopback)
+    M-->>W: tokens
+    W-->>G: chunks (seq)
     G-->>C: SSE stream
     G->>Q: usage in weighted tokens, by e-mail
 ```
 
-1. The user signs in to Rocket Web through the OIDC provider and generates a personal key there.
-2. Rocket Desktop sends that key as a Bearer token. Rocket Web chat sends its service key and the user's e-mail in headers, and the gateway accepts the service key only from `PLEIADES_ROCKET_WEB_ADDRESSES`.
-3. The gateway validates a personal key against Rocket Web and keeps only a short-lived hash of it (`PLEIADES_KEY_CACHE_SECONDS`).
-4. The quota rules apply to the person. A user inside quota is served first. A user over quota gets a 429 with `Retry-After`, or waits in a low-priority queue, depending on `PLEIADES_OVER_QUOTA_MODE`. Jobs of users over quota can be preempted, with the partial output kept as a checkpoint.
-5. The job queue lives in Postgres, per model, with a lease and a timeout. A failed attempt is retried after 10, 30 and 90 seconds on another worker, then ends as `max_retries_exceeded`.
-6. The model `auto` picks a real model by the quality level the request needs, and `minha-gpu/<model>` sends the request to the user's own worker.
-7. Usage is recorded in weighted tokens (tokens times the consumption multiplier of the model) against the e-mail.
+1. The user signs in to Rocket Web through OIDC and can generate a personal key there.
+2. Rocket Desktop sends that key as a Bearer token. Rocket Web chat sends its service key and the user's e-mail header. The gateway keeps only a short-lived hash of a validated personal key (`PLEIADES_KEY_CACHE_SECONDS`).
+3. Quotas apply to the person, in weighted tokens: `(input + output tokens) × model multiplier`. `auto` always weighs 1, and a user's own GPU (`minha-gpu/<model>`) weighs 0.
+4. A user inside quota is served first. A user over quota gets a 429 with `Retry-After`, or waits in a low-priority queue (`PLEIADES_OVER_QUOTA_MODE`). Jobs of users over quota can be preempted and resumed later.
+5. `auto` picks the smallest model whose quality level and capabilities (vision, tools) fit the request, and keeps the same model for a conversation for 30 minutes (`x-pleiades-session-id`).
+
+## Job lifecycle
+
+The queue lives in `pleiades.jobs`, per model, claimed with `SELECT … FOR UPDATE SKIP LOCKED` and a lease (`PLEIADES_LEASE_SECONDS`, default 60). The worker numbers its chunks (`seq`), and the gateway drops any chunk it has already accepted.
+
+### Retries
+
+The rule lives in `server/scheduler/retry.py`. A job runs once and is retried at most three times, after 10, 30 and 90 seconds, each time on any eligible worker. The failure after the third retry ends the job as `max_retries_exceeded` (HTTP 502). The router of the gateway does not retry `pleiades/*` models (`num_retries: 0`); retrying belongs to the queue.
+
+| Failure | Result |
+|---|---|
+| 1st | queued again after 10 s |
+| 2nd | queued again after 30 s |
+| 3rd | queued again after 90 s |
+| 4th | `max_retries_exceeded` |
+
+- Retried: `runtime_unavailable`, `worker_lost`, `lease_expired` and `timeout`.
+- Never retried (the job fails at once): `invalid_request`, `model_not_found`, `context_length_exceeded` and `content_policy`.
+- Any other code follows the `retryable` flag of the worker's `error` message (default: not retried).
+
+### Preemption and resume
+
+`server/scheduler/preemption.py` picks, for each job of a person inside quota that is waiting, one running job of a person over quota whose slot would let it run (the one that started last). The owner of a worker is never preempted on it. The gateway sends `preempt`, the worker answers `preempted` with the last `seq`, and the partial output is kept in `job_checkpoints`. When a slot frees, the job is assigned again with `resume {text, reasoning, next_seq, chunks}`, and the client keeps its connection, receiving `: ping` SSE comments every 15 s meanwhile. The same resume path serves a worker that fails after sending output.
+
+A resumed answer continues from a prefix, so it can differ from an uninterrupted run: the vLLM runtime uses `continue_final_message`, and Ollama receives the prefix as the last `assistant` message. Checkpoints are deleted when the request ends.
+
+## Workers and models
+
+- A worker registers once with a one-time code (`pld_rc_…`) and keeps a worker token (`pld_wk_…`) in its own file. Its name defaults to the machine name. On Windows it runs as one `pleiades-worker.exe` process under the scheduled task `pleiades-worker`; on Linux as the systemd unit `pleiades-worker`.
+- It opens one outbound WebSocket to port 4001. The server never connects to a worker, so workers need no inbound firewall rule and work behind NAT and HTTP proxies (`HTTPS_PROXY` is used only for the server, never for the runtime).
+- Each runtime must listen on loopback only, with no proxy in between. In strict mode a runtime that fails the checks announces no model.
+- Every heartbeat (15 s) the worker reads its runtime again and re-announces when the model list changed, so models pulled or removed by hand reach the server within one heartbeat.
+- A model is offered to users only when it is in the central catalog as `available` and a healthy worker that shares it serves it. A new model enters the catalog as `pending_approval`.
+- A **shared** worker serves the whole cluster (its owner's jobs first). A **private** worker serves only its owner, through `minha-gpu/<model>`.
+- **Allocation:** an administrator can set which models a worker serves. The server checks them against the worker's free VRAM, and the worker pulls them (Ollama) or starts one `vllm serve` per model with the profile arguments. Only models from `PLEIADES_MODEL_SOURCES` are downloaded.
 
 ## Credentials
 
 | Credential | Held by | Used for |
 |---|---|---|
-| Personal key (`sk-...`) | User | Inference and personal usage. Generated in Rocket Web. |
+| Personal key (`sk-…`) | User | Inference from Rocket Desktop or any OpenAI client. Generated in Rocket Web. |
 | Rocket Web service key | Rocket Web | Chat on behalf of the signed-in user. Accepted only from the Rocket Web addresses. |
-| Worker token | Worker | Opens the worker connection. Never authorizes inference or administration (ADR 6). |
-| Registration code | Administrator, then the worker | One-time code that a new worker exchanges for its token. |
-| Administrator session | People in `PLEIADES_ADMIN_EMAILS` | Panel and administration, after OIDC sign-in. |
+| Registration code (`pld_rc_…`) | Administrator or owner, then the worker | One-time exchange for a worker token. |
+| Worker token (`pld_wk_…`) | Worker | The worker connection only. Never inference or administration. |
+| Administrator session | People in `PLEIADES_ADMIN_EMAILS` | Panel, after OIDC sign-in. |
 | Master key (`PLEIADES_MASTER_KEY`) | Operator | Command-line maintenance only. |
 
 ## Images
 
-Every image is a Docker Official Image or a Docker Hardened Image (`dhi.io`), pinned by digest (ADR 13 and ADR 14).
+Only Docker Official Images and Docker Hardened Images (`dhi.io`), pinned by digest.
 
-| Container | Image | Notes |
-|---|---|---|
-| `pleiades-gateway` | `pleiades-gateway:1.0.0`, built by `deploy/Dockerfile.gateway` | Runtime stage on `dhi.io/python:3.13`, no shell, no package manager, non-root (65532), read-only root file system. The Node binary is copied only to run the Prisma CLI. npm is not in the image. |
-| `pleiades-postgres` | `dhi.io/postgres:17` | Runs as user 70. Data in the volume `pleiades-postgres-17`. |
-| `pleiades-proxy` | `dhi.io/caddy:2` | No shell, non-root (65532), read-only root file system. The Caddyfile in `deploy/caddy/` picks the listener modes by file name. |
-
-## Configuration
-
-Everything that changes per environment comes from environment variables. The real values live only in a local, git-ignored `.env`. `deploy/.env.example` lists the variables of the gateway stack with placeholders. The worker reads its own variables:
-
-| Variable | Meaning |
+| Container | Image |
 |---|---|
-| `PLEIADES_SERVER_URL` | Base URL of the worker port (4001) that a worker registers with and connects to. |
-| `PLEIADES_REGISTRATION_CODE` | One-time code used by `pleiades-worker register`. |
-| `PLEIADES_WORKER_HOME` | Folder with the worker token and local state. |
-| `PLEIADES_WORKER_RUNTIME` | Runtime a worker uses: `auto` (default), `ollama` or `vllm`. |
-| `OLLAMA_URL` | Ollama address, loopback only. |
-| `PLEIADES_VLLM_URL` | vLLM address, loopback only. Default `http://127.0.0.1:8001`. |
-| `PLEIADES_VLLM_API_KEY` | Optional key a worker sends to its local vLLM. |
-| `PLEIADES_MODEL_SOURCES` | Host names a worker may download allocated models from, comma separated. Default `ollama.com,huggingface.co`. `local` also allows a vLLM model given as a path. Empty means no download. |
-| `PLEIADES_VLLM_COMMAND` | Command that starts vLLM for an allocation (`<command> serve <model> ...`). Default `vllm`. |
-| `PLEIADES_VLLM_START_TIMEOUT` | Seconds a worker waits for a `vllm serve` process to answer. Default 900. |
-| `PLEIADES_MAX_CONCURRENCY`, `PLEIADES_MODEL_CONCURRENCY` | Jobs the worker accepts at once, in total and per model. |
+| `pleiades-gateway` | `pleiades-gateway:1.0.0`, built from `deploy/Dockerfile.gateway` on `dhi.io/python:3.13`: no shell, no package manager, non-root, read-only root file system |
+| `pleiades-postgres` | `dhi.io/postgres:17` |
+| `pleiades-proxy` | `dhi.io/caddy:2` |
+| `rocket-web` | `rocket-web:1.0.0` on `dhi.io/python:3.14` |
+| `rocket-web-postgres` | `rocket-web-postgres:1.0.0`, Docker Official `postgres:19` plus pgvector |
+| `rocket-web-proxy` | Docker Official `caddy` |
+| `rocket-web-keycloak` | `dhi.io/keycloak:26` |
 
-**Model allocation (Requirement 25).** The server sends `allocation` (`managed`, and for each model its `vllm_args`) when a worker connects and whenever the allocation changes. The worker answers with `models` (what it announces now) and `allocation_result` (`ready`, `refused` or `failed` per model). A worker with no active allocation is not managed and announces every model its runtime lists. With Ollama, the worker runs `/api/pull` for a model that is not installed and stops announcing the ones that left. It never deletes a model. With vLLM, it starts one `vllm serve` per model on 127.0.0.1 with a random API key and the profile arguments, and stops the process when the model leaves. Only these arguments are accepted: `tensor_parallel_size`, `pipeline_parallel_size`, `gpu_memory_utilization`, `max_model_len`, `max_num_seqs`, `max_num_batched_tokens`, `dtype`, `quantization`, `kv_cache_dtype`, `enforce_eager`, `enable_prefix_caching` and `reasoning_parser`. A model from a source outside `PLEIADES_MODEL_SOURCES` is refused and nothing is downloaded. An allocation of a personal worker that waits for the owner (`pending_owner`) is not sent.
+## Data handling and outbound connections
 
-In the stack itself, ports, bind address, image tags, memory limits and the OIDC provider of the panel (issuer, client id and secret) are also set by environment variables. Use placeholders such as `<SERVER_IP>`, `<MASTER_KEY>` and `<WORKER_TOKEN>` in documents.
+Prompts, responses and file text are not stored by default. The gateway spend logs keep no content (`store_prompts_in_spend_logs: false`), the queue payload and checkpoints are cleared `PLEIADES_PAYLOAD_TTL_HOURS` (default 24) after a job ends, and log output passes through a filter that removes keys and tokens. `PLEIADES_DEBUG_CONTENT_LOGGING=true` turns content storage on for debugging, with a red warning banner on every panel page.
 
-## What each repository holds
+Nothing leaves the host unless the administrator configures it. `server/egress.py` turns off, before the gateway loads, everything the upstream gateway contacts on its own; an explicit value in `deploy/.env` wins and is logged at start.
 
-| Repository | Holds |
+| Upstream feature | Pleiades default |
 |---|---|
-| `pleiades` | The LiteLLM fork (`gateway/`), the Pleiades code (`server/`), the worker (`worker/`), deployment files (`deploy/`), scripts, tests and these documents. |
-| `rocket-web` | Rocket Web, a fork of Open WebUI v0.6.5 with the Rocket identity. |
-| `rocket` | Rocket Desktop, a fork of OpenWork. |
+| Model price map, beta headers, router presets, policy templates (GitHub raw) | Bundled copies (`LITELLM_OFFLINE_MODE=true`, `LITELLM_LOCAL_*`) |
+| Blog feed and latest release check | Off; the panel no longer shows them |
+| Usage telemetry and the panel Telemetry page | Vetoed (`LITELLM_TELEMETRY_DISABLED=true`); page removed |
+| Password breach check, exchange rates, Codex catalog, Hugging Face tokenizers | Off (offline mode, `HF_HUB_OFFLINE=1`) |
+| Enterprise license check | Never configured |
+| Prisma and Next.js telemetry | Off (`CHECKPOINT_DISABLE=1`, `NEXT_TELEMETRY_DISABLED=1`) |
 
-Code under LiteLLM's `enterprise/` directory is not in this repository and is never read or copied (ADR 13).
+The panel has no analytics script, and its upstream documentation links point to the local Documentation screen. `scripts/scan-panel-egress.py` fails the image build when the built panel refers to a telemetry or upstream host. Rocket Web follows the same rule: it runs with `OFFLINE_MODE=true` and downloads no model on its own.
 
-## Model governance
+## Repository layout
 
-Two lists decide which models a user can reach:
-
-- the local list on each worker, which says what the worker is willing to share;
-- the central list, which says what is allowed overall.
-
-Both lists apply equally to every runtime. A model is available only when both allow it and a healthy worker serves it. When it is not available, the panel shows the reason.
-
-## Data handling
-
-Prompts, responses and file text are redacted by default. Store, log and display are independent switches, all off by default. The gateway keeps the same default: `store_prompts_in_spend_logs` is `false` in `deploy/gateway-config.yaml`, so the spend logs hold no prompt or response.
-
-- `PLEIADES_PAYLOAD_TTL_HOURS` (default 24): once an hour the server clears `pleiades.jobs.payload` and deletes the `job_checkpoints` of jobs that finished before the TTL. Jobs still in progress are not touched.
-- `PLEIADES_DEBUG_CONTENT_LOGGING=true` stores prompts and responses in the spend logs for debugging. While it is on (or while the gateway's own `STORE_PROMPTS_IN_SPEND_LOGS` is true), every HTML page of the panel shows a fixed red warning banner.
-- `scripts/e2e-privacy.py` scans every table of the gateway and Pleiades schemas for the text of a test prompt and answer.
-
-## Deployment topology (reference)
-
-A generic layout for a host shared with other services. Names and addresses are placeholders. The container view is in "Containers and ports" above.
-
-- The three public ports are published on `PLEIADES_BIND`, the internal address of the host (`<SERVER_IP>`). Clients and workers reach the host on that address. Postgres is published on 127.0.0.1 only.
-- The compose project `pleiades` has its own network (`PLEIADES_SUBNET`) and volumes. The proxy has a fixed address in it (`PLEIADES_PROXY_ADDRESS`), and the gateway trusts `X-Forwarded-For` only from that address.
-- Workers can be on any network with outbound access to the worker port. The server never connects to a worker.
-- No inventory of real machines is kept in this repository.
-
-### Worker connection
-
-- Each worker registers itself with the server and receives jobs over a WebSocket that it opens to the worker port. The server never connects to a worker, so workers need no inbound firewall rule.
-- The server stores the worker registry in its database.
-- A worker registers once with a one-time registration code (`pleiades-worker register`, with `PLEIADES_SERVER_URL` and `PLEIADES_REGISTRATION_CODE`) and keeps its token in its own file in `PLEIADES_WORKER_HOME`.
-- A worker serves models from a local runtime. Two runtimes are supported, Ollama and vLLM, each behind one adapter interface. With `PLEIADES_WORKER_RUNTIME=auto` the worker probes both, and with `ollama` or `vllm` it uses only that one. Each model it announces carries a runtime tag (`models: [{name, runtime}]`), and the server stores the tag per worker and model. A worker with no reachable runtime keeps running and probes again on every heartbeat.
-- Each runtime is checked for loopback-only access on its own. The server dispatches a job only to a worker whose runtime for that model is safe.
-
-### Removed names
-
-The v0 prototype called workers "nodes". Every "node" alias (variables, routes, JSON fields, `node-config.json` and wrapper scripts) was removed with the prototype. See [removed-v0.md](removed-v0.md).
-
-### Open items
-
-1. Keep a GPU inventory (hosts, GPU models, VRAM) outside this repository.
-2. Confirm the role of each network of the server host with the infrastructure team.
+```text
+pleiades/
+├── gateway/   LiteLLM v1.113.2 fork (git subtree); every change is recorded in gateway/UPSTREAM.md
+├── server/    Pleiades code loaded by the gateway: auth, provider, scheduler, quotas,
+│              workers, governance, privacy, audit, observability, admin, migrations
+├── worker/    worker agent: cli/, runtimes/ (Ollama, vLLM), install/ (Windows, Linux)
+├── deploy/    compose project, gateway Dockerfile, Caddyfile, .env.example
+├── scripts/   tests, e2e checks, scanners, update-gateway
+├── tests/     unit, property, integration and worker tests
+└── docs/      this documentation and the brand guide
+```

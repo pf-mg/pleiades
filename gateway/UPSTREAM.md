@@ -115,7 +115,7 @@ Changes to upstream files:
 
 ## Outbound connections (task 16.2)
 
-Pleiades opens no connection to the internet unless the administrator configures it. The findings and the switches are in `docs/outbound-connections.md`. In short, the proxy fetches the price map and other catalogs from the upstream repository, reads the upstream blog and release feed, checks passwords against a breach API, downloads tokenizers and can send telemetry. `server/egress.py` (called by `server/boot.py`) sets the upstream offline and telemetry switches before the gateway is imported, keeping any value the administrator sets. No upstream Python file is changed for this.
+Pleiades opens no connection to the internet unless the administrator configures it. The findings and the switches are in `docs/architecture.md`. In short, the proxy fetches the price map and other catalogs from the upstream repository, reads the upstream blog and release feed, checks passwords against a breach API, downloads tokenizers and can send telemetry. `server/egress.py` (called by `server/boot.py`) sets the upstream offline and telemetry switches before the gateway is imported, keeping any value the administrator sets. No upstream Python file is changed for this.
 
 In the panel:
 
@@ -157,7 +157,7 @@ Changes to upstream files:
 
 ## Quality gates (task 19.1)
 
-The gates and their results are in `docs/security-findings.md` and `docs/operations.md`.
+The gates and their results are in `docs/security.md` and `docs/operations.md`.
 
 | File | Change | Reason |
 | --- | --- | --- |

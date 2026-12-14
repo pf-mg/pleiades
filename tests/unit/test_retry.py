@@ -37,6 +37,6 @@ def test_unknown_codes_follow_the_worker_flag():
 
 
 def test_every_non_retryable_error_is_documented():
-    doc = (Path(__file__).resolve().parents[2] / "docs" / "job-retries.md").read_text(encoding="utf-8")
+    doc = (Path(__file__).resolve().parents[2] / "docs" / "architecture.md").read_text(encoding="utf-8")
     for code in retry.NON_RETRYABLE_ERRORS | retry.RETRYABLE_ERRORS:
         assert f"`{code}`" in doc
