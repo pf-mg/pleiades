@@ -32,6 +32,8 @@ Windows (Ollama), from the repository root, with the repository `.venv` created 
 
 It creates the scheduled task `pleiades-worker`, which runs a single `pleiades-worker.exe`. Use `-Remove` to delete the task and the executable (the registration stays).
 
+For the GPU of one person, register with a personal code (`POST /v1/pleiades/workers/registration-code` on the client port, which names that person as the owner). Add `-Sharing shared` to let every user of the cluster use the GPU while the owner's jobs go first, or leave the default `private` to serve only the owner. A code from the panel has no owner and always gives a shared worker.
+
 Linux (systemd service `pleiades-worker`, as root):
 
 ```sh
@@ -39,7 +41,7 @@ worker/install/install.sh --server http://<SERVER_HOST>:4001 --code pld_rc_<CODE
   --runtime auto --models <MODEL_NAME>
 ```
 
-Other commands (`status`, `pause`, `resume`, `sharing`, `allocation`, `benchmark`, `unregister`) are in `python -m cli --help`, run from `worker/`. vLLM does not run natively on Windows. To use it there, run it in WSL2 or Docker and publish it on `127.0.0.1:8001`.
+Other commands (`status`, `pause`, `resume`, `sharing`, `allocation`, `benchmark`, `unregister`) are in `python -m cli --help`, run from `worker/`. vLLM does not run natively on Windows. To use it there, run it in WSL2 or Docker and publish it on `127.0.0.1:8001`. A Linux server with several GPUs and vLLM is covered step by step in [docs/gpu-server-vllm-runbook.md](docs/gpu-server-vllm-runbook.md).
 
 ## Tests
 
