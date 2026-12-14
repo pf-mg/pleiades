@@ -73,7 +73,7 @@ Delivered:
 Remaining:
 
 - **Pilot deployment.** Compose project `pleiades` on the pilot server, beside Rocket Web, with new secrets. Rocket Web switches to Pleiades through the variables in [rocket-web-setup.md](rocket-web-setup.md).
-- **Real workers.** A personal worker on a Windows 11 machine with Ollama, then the 4×H200 server with vLLM when access is granted. Measure the candidate models and set the quality levels and multipliers with the administrators.
+- **Real workers.** Done for the Windows 11 machine (task 19.3): a worker with Ollama, owned by an administrator and shared with the whole cluster (the owner's jobs go first), serving two models with initial profiles and a short benchmark. Remaining: the 4×H200 server with vLLM when access is granted, following [gpu-server-vllm-runbook.md](gpu-server-vllm-runbook.md), and the final quality levels and multipliers, to be set with the administrators from the measurements.
 - **Institutional identity provider.** Replace the development Keycloak for the panel and Rocket Web. Only environment variables change.
 - **On-demand TLS limit.** Add an `ask` endpoint to the internal CA of the proxy so it signs only the configured host names ([security-findings.md](security-findings.md)).
 - **Optional tests.** Property tests for the queue, retries, quota windows, admission, Auto and the panel E2E, listed as optional in the spec.
