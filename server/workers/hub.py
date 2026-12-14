@@ -590,7 +590,8 @@ class WorkerHub:
                     return
             elif kind == proto.READY:
                 session.capacity = proto.parse_ready(message)
-                await self._store.set_paused(worker_id, session.capacity == 0)
+                # A busy worker (no free slot) stays online, so its models stay listed in /v1/models.
+                await self._store.set_paused(worker_id, proto.ready_paused(message))
                 await self._changed()
             elif kind in proto.JOB_EVENT_TYPES:
                 await self._dispatch(proto.parse_job_event(message, worker_id))

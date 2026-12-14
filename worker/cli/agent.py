@@ -213,7 +213,7 @@ class Agent:
         self._announced: dict[str, str] = {}  # model -> runtime name
         self._job_model: dict[str, str] = {}  # job id -> model, for the per-model limit
         self._registry: Optional[RuntimeRegistry] = None
-        self._last_capacity: Optional[int] = None
+        self._last_capacity: Optional[tuple[int, bool]] = None  # (free slots, paused) of the last ``ready``
         self._connected_since: Optional[float] = None
         self._last_error = ""
         self._benchmark_task: Optional[asyncio.Task] = None
@@ -360,13 +360,17 @@ class Agent:
             self._status(True)
 
     async def _control(self, ws) -> None:
-        """Send ``ready`` whenever the pause flag or the free capacity changes."""
+        """Send ``ready`` whenever the pause flag or the free capacity changes.
+
+        ``capacity`` is the number of free slots. ``paused`` tells the server apart a paused worker from a busy one
+        (every slot in use), which stays online and keeps its models listed.
+        """
         while True:
             paused = bool(state.load_config().get("paused")) or self._measuring()
             capacity = 0 if paused else max(0, self._capacity() - len(self._jobs))
-            if capacity != self._last_capacity:
-                self._last_capacity = capacity
-                await self._send(ws, {"type": "ready", "capacity": capacity})
+            if (capacity, paused) != self._last_capacity:
+                self._last_capacity = (capacity, paused)
+                await self._send(ws, {"type": "ready", "capacity": capacity, "paused": paused})
                 self._status(True)
             await asyncio.sleep(CONTROL_POLL_SECONDS)
 

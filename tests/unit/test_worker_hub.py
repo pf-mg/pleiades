@@ -139,6 +139,15 @@ def test_allocation_is_sent_on_connect_and_a_new_model_list_replaces_the_stored_
         assert json.loads(ws.receive_text()) == {"type": "allocation", "managed": False, "models": []}
 
 
+def test_ready_paused_flag():
+    assert proto.ready_paused({"capacity": 0}) is True
+    assert proto.ready_paused({"capacity": 2}) is False
+    assert proto.ready_paused({"capacity": 0, "paused": False}) is False
+    assert proto.ready_paused({"capacity": 3, "paused": True}) is True
+    with pytest.raises(ProtocolError):
+        proto.ready_paused({"capacity": 1, "paused": "no"})
+
+
 def test_allocation_result_with_a_bad_status_is_a_protocol_error():
     with pytest.raises(ProtocolError):
         proto.parse_allocation_result({"models": [{"model": "a", "status": "maybe"}]})
@@ -171,6 +180,15 @@ def test_hello_marks_the_worker_online_and_stores_inventory(env):
         assert row.models[("model-a", "ollama")]["loaded"] is False
 
         ws.send_text(json.dumps({"type": "ready", "capacity": 0}))
+        env.client.portal.call(asyncio.sleep, 0.05)
+        assert row.state == "paused"  # an older worker without ``paused``: no free slot means paused
+
+        # Every slot in use is busy, not paused: the worker stays online and its models stay listed.
+        ws.send_text(json.dumps({"type": "ready", "capacity": 0, "paused": False}))
+        env.client.portal.call(asyncio.sleep, 0.05)
+        assert row.state == "online" and env.hub.capacity(reg.worker.id) == 0
+
+        ws.send_text(json.dumps({"type": "ready", "capacity": 0, "paused": True}))
         env.client.portal.call(asyncio.sleep, 0.05)
         assert row.state == "paused"
     env.client.portal.call(asyncio.sleep, 0.05)

@@ -366,8 +366,21 @@ def parse_heartbeat(message: Mapping[str, Any]) -> Heartbeat:
 
 
 def parse_ready(message: Mapping[str, Any]) -> int:
-    """Number of jobs the worker accepts now. ``0`` means paused."""
+    """Number of jobs the worker accepts now (its free slots)."""
     return _integer(message.get("capacity"), "capacity", minimum=0, maximum=MAX_CAPACITY)
+
+
+def ready_paused(message: Mapping[str, Any]) -> bool:
+    """Whether the worker is paused. A worker with every slot in use is busy, not paused.
+
+    The worker says so in ``paused``. An older worker sends only ``capacity``, and then ``0`` means paused.
+    """
+    paused = message.get("paused")
+    if paused is None:
+        return parse_ready(message) == 0
+    if not isinstance(paused, bool):
+        raise ProtocolError("paused must be a boolean")
+    return paused
 
 
 def parse_job_event(message: Mapping[str, Any], worker_id: str) -> JobEvent:
