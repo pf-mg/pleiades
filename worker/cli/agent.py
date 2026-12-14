@@ -357,7 +357,22 @@ class Agent:
                 beat["security"] = security
                 self._security = security
             await self._send(ws, beat)
+            await self._refresh_models(ws)
             self._status(True)
+
+    async def _refresh_models(self, ws) -> None:
+        """Ask the runtime again and re-announce when its model list changed.
+
+        Models pulled or removed by hand (`ollama pull` / `ollama rm`) reach the server within one
+        heartbeat, so the server never routes to a model that is gone.
+        """
+        registry = self._registry
+        if registry is None:
+            return
+        await asyncio.to_thread(registry.refresh)
+        current = {m["name"] for m in announce(self.settings, registry, self._security, self._allocation)}
+        if current != set(self._announced):
+            await self._send_models(ws)
 
     async def _control(self, ws) -> None:
         """Send ``ready`` whenever the pause flag or the free capacity changes.
