@@ -1,4 +1,4 @@
-"""Choice, affinity, decision log and gateway hook of the Auto model (Requirements 26.2 to 26.4 and 26.7)."""
+"""Choice, affinity, decision log and gateway hook of the Auto model."""
 
 from __future__ import annotations
 
@@ -102,10 +102,13 @@ def build(models, loads=None):
     async def setup():
         for name, (tier, caps) in models.items():
             await service.announce(name, "ollama")
-            await service.set_state(name, ModelState.AVAILABLE, actor="admin", reason="t")
             await service.save_profile(
-                ModelProfile(model=name, updated_by="x", tier=tier, capabilities={c: True for c in caps}), actor="admin"
+                ModelProfile(
+                    model=name, updated_by="x", tier=tier, capabilities={c: True for c in caps}, vram_gb={"ollama": 4.0}
+                ),
+                actor="admin",
             )
+            await service.set_state(name, ModelState.AVAILABLE, actor="admin", reason="t")
 
     asyncio.run(setup())
 

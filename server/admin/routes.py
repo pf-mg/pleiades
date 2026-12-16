@@ -1,23 +1,23 @@
-"""Administrator routes behind the Pleiades panel screens (task 16.3).
+"""Administrator routes behind the Pleiades panel screens.
 
 Reads (the panel never writes through them):
 
 * ``GET /pleiades/admin/cluster``: workers with hardware, models, load and local use, plus the upstreams without a GPU
-  (Requirements 11.2 to 11.4, 28.7).
+.
 * ``GET /pleiades/admin/jobs``: the queue and the latest jobs, without any payload.
 * ``GET /pleiades/admin/models``: the policy (state and reason) and the sheet of each model, with the workers that
-  can hold it (Requirements 12.4, 23.4).
-* ``GET /pleiades/admin/benchmarks``: the latest measurement of each model on each worker (Requirement 24.5).
-* ``GET /pleiades/admin/allocations``: what each worker serves, and what waits for its owner (Requirement 25.1).
-* ``GET /pleiades/admin/quotas``: the use of each person in each window, and the local use apart (Requirements 13.6, 28.7).
-* ``GET /pleiades/admin/auto``: how the Auto model chose, by tier and by model (Requirement 26.6).
-* ``GET /pleiades/admin/audit``: the audit log, filtered by person, action and period (Requirement 17.3).
+  can hold it.
+* ``GET /pleiades/admin/benchmarks``: the latest measurement of each model on each worker.
+* ``GET /pleiades/admin/allocations``: what each worker serves, and what waits for its owner.
+* ``GET /pleiades/admin/quotas``: the use of each person in each window, and the local use apart.
+* ``GET /pleiades/admin/auto``: how the Auto model chose, by tier and by model.
+* ``GET /pleiades/admin/audit``: the audit log, filtered by person, action and period.
 
 Writes (each one goes to the audit log through the service that owns it):
 
-* ``PUT /pleiades/admin/models/state``, ``PUT`` and ``DELETE /pleiades/admin/models/profile`` (Requirements 12, 23.1).
-* ``PUT /pleiades/admin/workers/{worker_id}/allocation`` (Requirement 25.1). A refused allocation answers 409 with the
-  required and the available VRAM (Requirement 25.4).
+* ``PUT /pleiades/admin/models/state``, ``PUT`` and ``DELETE /pleiades/admin/models/profile``.
+* ``PUT /pleiades/admin/workers/{worker_id}/allocation``. A refused allocation answers 409 with the
+  required and the available VRAM.
 
 The routes are not in the client or worker route lists, so only the admin listener serves them, and only to a gateway
 administrator. The module does not import the gateway, so it can be tested alone.
@@ -35,6 +35,7 @@ from pydantic import BaseModel, Field
 from server.admin.reader import JOB_STATES, PanelReader, iso
 from server.governance.allocation import (
     AllocationItem,
+    AllocationNotAllowed,
     AllocationRefused,
     AllocationService,
     UnknownWorker,
@@ -48,6 +49,7 @@ from server.governance.catalog import (
     ModelProfile,
     ModelState,
     UnknownModel,
+    VramRequired,
 )
 from server.quotas.limits import QuotaService
 from server.workers.protocol import SUPPORTED_RUNTIMES
@@ -117,7 +119,7 @@ def _since(days: int) -> datetime:
 
 
 def gateway_upstreams() -> list[dict[str, Any]]:
-    """OpenAI-compatible providers configured in the gateway router, which have no GPU of ours (Requirement 11.4).
+    """OpenAI-compatible providers configured in the gateway router, which have no GPU of ours.
 
     Only the name, the provider, the host and the configured concurrency limit are returned, never a key.
     """
@@ -249,6 +251,8 @@ def build_router(
                 entry = await catalog.set_state(body.model, state, actor=actor, reason=body.reason, origin_ip=origin(request))
             except UnknownModel:
                 raise HTTPException(404, detail={"code": "not_found", "message": "Model not found."}) from None
+            except VramRequired as exc:
+                raise HTTPException(400, detail={"code": exc.code, "message": str(exc)}) from None
             except InvalidCatalogInput as exc:
                 raise _bad_request(str(exc)) from None
             return {"model": entry.model, "state": entry.state.value, "reason": entry.reason}
@@ -286,6 +290,23 @@ def build_router(
                 raise HTTPException(404, detail={"code": "not_found", "message": "Profile not found."})
             return {"model": model, "deleted": True}
 
+        @router.get("/model-requests")
+        async def model_requests(actor: str = Depends(admin_dependency)) -> dict[str, Any]:
+            names = {w["id"]: w["name"] for w in await reader.workers(_since(30))}
+            return {
+                "requests": [
+                    {
+                        "model": r.model,
+                        "owner_email": r.owner_email,
+                        "worker_id": r.worker_id,
+                        "worker": names.get(r.worker_id, r.worker_id),
+                        "provisional_vram_gb": r.provisional_vram_gb,
+                        "created_at": iso(r.created_at),
+                    }
+                    for r in await catalog.list_requests()
+                ]
+            }
+
     @router.get("/benchmarks")
     async def benchmarks(
         model: Optional[str] = None, worker_id: Optional[str] = None, actor: str = Depends(admin_dependency)
@@ -314,7 +335,19 @@ def build_router(
                         "allocations": [
                             {"model": a.model, "state": a.state, "requested_by": a.requested_by} for a in rows
                         ],
-                        "announced": [{"model": m["model"], "runtime": m["runtime"]} for m in w["models"]],
+                        "announced": [
+                            {
+                                "model": m["model"],
+                                "runtime": m["runtime"],
+                                "fit_status": m.get("fit_status"),
+                                "fit_reason": m.get("fit_reason"),
+                                "required_vram_gb": m.get("required_vram_gb"),
+                                "usable_vram_gb": m.get("usable_vram_gb"),
+                                "gpu_residency": m.get("gpu_residency"),
+                                "fit_checked_at": m.get("fit_checked_at"),
+                            }
+                            for m in w["models"]
+                        ],
                     }
                 )
             return {"workers": out, "runtimes": list(SUPPORTED_RUNTIMES)}
@@ -329,9 +362,24 @@ def build_router(
                     raise _bad_request("Unknown runtime.")
                 items.append(AllocationItem(item.model.strip(), item.runtime))
             try:
-                rows = await allocations.set_allocation(worker_id, items, actor=actor, origin_ip=origin(request))
+                rows = await allocations.set_allocation(
+                    worker_id, items, actor=actor, actor_kind="admin", origin_ip=origin(request)
+                )
             except UnknownWorker:
                 raise HTTPException(404, detail={"code": "not_found", "message": "Worker not found."}) from None
+            except AllocationNotAllowed as exc:
+                raise HTTPException(
+                    409,
+                    detail={
+                        "code": "conflict",
+                        "message": "The Catalog does not allow these models on this worker.",
+                        "reason": "model_not_allowed",
+                        "refusals": [
+                            {"code": r.code, "model": r.model, "state": r.state, "reason": r.reason}
+                            for r in exc.result.refusals
+                        ],
+                    },
+                ) from None
             except AllocationRefused as exc:
                 check = exc.check
                 raise HTTPException(

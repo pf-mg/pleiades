@@ -5,7 +5,7 @@ delays, so after the first run and three retries the request ends with ``502 max
 error format. With ``E2E_JOB_TIMEOUT_SECONDS`` set to the value the gateway was started with (through
 ``PLEIADES_E2E_JOB_TIMEOUT_SECONDS``), a job the worker never answers ends with ``504 job_timed_out``.
 
-Requirements: the local stack is up and the service key is in ``PLEIADES_E2E_SERVICE_KEY`` or in the file made
+Prerequisites: the local stack is up and the service key is in ``PLEIADES_E2E_SERVICE_KEY`` or in the file made
 by ``scripts/e2e-stack.py up``. Run it with the project virtual environment:
 
     uv run --no-project python scripts/e2e-provider-errors.py

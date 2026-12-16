@@ -72,12 +72,24 @@ class PostgresPanelReader:
             models: dict[str, list[dict[str, Any]]] = {}
             for r in conn.execute(
                 text(
-                    'SELECT worker_id, model, runtime, loaded, max_concurrency FROM "pleiades"."worker_models" '
-                    "ORDER BY model, runtime"
+                    "SELECT worker_id, model, runtime, loaded, max_concurrency, fit_status, fit_reason, "
+                    "required_vram_gb, usable_vram_gb, gpu_residency, fit_checked_at "
+                    'FROM "pleiades"."worker_models" ORDER BY model, runtime'
                 )
             ):
                 models.setdefault(r.worker_id, []).append(
-                    {"model": r.model, "runtime": r.runtime, "loaded": r.loaded, "max_concurrency": r.max_concurrency}
+                    {
+                        "model": r.model,
+                        "runtime": r.runtime,
+                        "loaded": r.loaded,
+                        "max_concurrency": r.max_concurrency,
+                        "fit_status": r.fit_status,
+                        "fit_reason": r.fit_reason,
+                        "required_vram_gb": number(r.required_vram_gb),
+                        "usable_vram_gb": number(r.usable_vram_gb),
+                        "gpu_residency": number(r.gpu_residency),
+                        "fit_checked_at": iso(r.fit_checked_at),
+                    }
                 )
             active = {
                 r.worker_id: int(r.n)

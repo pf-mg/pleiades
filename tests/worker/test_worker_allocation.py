@@ -1,4 +1,4 @@
-"""Model allocation in the worker: allowed sources, vLLM arguments, Ollama pull and vLLM processes (Requirement 25)."""
+"""Model allocation in the worker: allowed sources, vLLM arguments, Ollama pull and vLLM processes."""
 import asyncio
 import json
 import sys
@@ -68,13 +68,15 @@ def test_a_source_that_is_not_allowed_is_refused():
 
 def test_vllm_flags_for_the_profile_arguments():
     flags = vllm_flags({"tensor_parallel_size": 4, "gpu_memory_utilization": 0.9, "enforce_eager": True, "dtype": "bfloat16"})
-    assert flags == ["--dtype", "bfloat16", "--enforce-eager", "--gpu-memory-utilization", "0.9", "--tensor-parallel-size", "4"]
+    assert flags == ["--dtype", "bfloat16", "--enforce-eager", "--gpu-memory-utilization", "0.9", "--tensor-parallel-size", "4", "--cpu-offload-gb", "0", "--swap-space", "0"]
 
 
 @pytest.mark.parametrize(
     "arguments",
     [
         {"host": "0.0.0.0"},
+        {"cpu_offload_gb": 8},
+        {"swap_space": 4},
         {"api_key": "x"},
         {"trust_remote_code": True},
         {"tensor_parallel_size": 0},
@@ -302,17 +304,12 @@ def test_vllm_allocation_starts_and_stops_processes_with_the_profile_arguments(o
             assert ws.of("allocation_result")[0]["models"] == [{"model": "org/big", "status": "ready"}]
             await agent._apply_allocation(ws, {"managed": True, "models": []})
             assert agent._vllm.running() == [] and agent._announced == {}
+            # arguments that are not allowed are refused before any process starts
+            ws.sent.clear()
+            await agent._apply_allocation(ws, {"managed": True, "models": [{"model": "org/m", "vllm_args": {"host": "0.0.0.0"}}]})
+            assert agent._vllm.running() == []
+            assert ws.of("allocation_result")[0]["models"][0]["code"] == "vllm_argument_not_allowed"
         finally:
             await agent._vllm.stop_all()
-
-    asyncio.run(go())
-
-
-def test_vllm_arguments_that_are_not_allowed_are_refused_before_a_process_starts(ollama, vllm_command):
-    async def go():
-        agent, ws = make_agent(ollama.url, vllm_command, runtime="vllm"), FakeSocket()
-        await agent._apply_allocation(ws, {"managed": True, "models": [{"model": "org/m", "vllm_args": {"host": "0.0.0.0"}}]})
-        assert agent._vllm.running() == []
-        assert ws.of("allocation_result")[0]["models"][0]["code"] == "vllm_argument_not_allowed"
 
     asyncio.run(go())

@@ -1,4 +1,4 @@
-"""Content logging switch, panel warning and payload TTL setting (Requirements 16.1, 16.2, 16.3)."""
+"""Content logging switch, panel warning and payload TTL setting."""
 
 from __future__ import annotations
 

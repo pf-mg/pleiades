@@ -1,4 +1,4 @@
-"""``minha-gpu/<model>`` requests (Requirements 28.5 and 28.6): no worker of the owner, no job and no diversion."""
+"""``minha-gpu/<model>`` requests: no worker of the owner, no job and no diversion."""
 
 from __future__ import annotations
 

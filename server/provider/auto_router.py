@@ -1,4 +1,4 @@
-"""Choice, session affinity and decision log of the Auto model (Requirements 26.2, 26.3, 26.4 and 26.7).
+"""Choice, session affinity and decision log of the Auto model.
 
 ``choose`` is a pure function: among the available models that have the capabilities the request needs, it takes
 the lowest tier at or above the classified tier that has free capacity. With no free capacity at that level it

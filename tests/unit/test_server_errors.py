@@ -1,4 +1,4 @@
-"""Unit tests for the global error handler (task 4.3, Requirements 6.4, 6.5, 6.6)."""
+"""Unit tests for the global error handler."""
 
 import httpx
 import pytest

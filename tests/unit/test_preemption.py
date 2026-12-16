@@ -1,4 +1,4 @@
-"""Choosing the job to interrupt (Requirement 14.1)."""
+"""Choosing the job to interrupt."""
 
 from datetime import datetime, timedelta, timezone
 
@@ -51,7 +51,7 @@ def test_one_victim_per_waiting_job_and_slots_already_freed_are_counted():
     assert plan_preemptions(waiting[:1], loads, running, preempting={"a"}) == []
 
 
-# -- personal workers (Requirements 28.5 and 28.6) --
+# -- personal workers --
 
 
 def personal(worker_id="mine", owner="owner", private=False, **kwargs):

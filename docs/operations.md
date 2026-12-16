@@ -17,7 +17,7 @@ curl http://127.0.0.1:4000/health
 - The first build compiles the Rust extension and the panel and takes several minutes. The gateway applies the Prisma migrations (schema `public`) and then the Alembic migrations (`server/migrations/`, schema `pleiades`) on every start.
 - `PLEIADES_BIND` is the address the three ports are published on (the server address in production). Ports 80 and 443 are never used.
 - `PLEIADES_SUBNET` and `PLEIADES_PROXY_ADDRESS` are required. The gateway trusts `X-Forwarded-For` only from the proxy address. Pick a subnet that does not overlap another Docker network (`docker network ls`).
-- `PLEIADES_ADMIN_TLS` sets the panel listener: `internal` (default, local CA in the `pleiades-caddy-data` volume, so browsers warn until it is trusted), `acme` (needs `PLEIADES_ADMIN_HOST`) or `off`. `PLEIADES_TLS=true` adds TLS to ports 4000 and 4001.
+- `PLEIADES_ADMIN_TLS` sets the panel listener: `files` (default, certificate from the TLS directory), `internal` (local CA in the `pleiades-caddy-data` volume, so browsers warn until it is trusted), `acme` (needs `PLEIADES_ADMIN_HOST`) or `off`. `PLEIADES_TLS` (`files` by default, `internal` or `off`) sets TLS on ports 4000 and 4001.
 - Without the Docker Hardened Images login (`docker login dhi.io`) on the server, build on a maintainer machine and copy the image: `docker save pleiades-gateway:1.0.0 | gzip > gw.tgz`, then `gunzip -c gw.tgz | docker load` and `up -d --no-build`.
 
 ### Panel sign-in
@@ -25,6 +25,109 @@ curl http://127.0.0.1:4000/health
 The panel (`https://<SERVER_HOST>:4443/ui`) has no user name and password. Set `PLEIADES_SSO_ISSUER`, `PLEIADES_SSO_CLIENT_ID`, `PLEIADES_SSO_CLIENT_SECRET`, `PLEIADES_ADMIN_EMAILS` and optionally `PLEIADES_SSO_REQUIRED_ROLE` in `deploy/.env`. At the provider, register a confidential client with S256 PKCE and the redirect URI `https://<SERVER_HOST>:4443/pleiades/sso/callback`. Only the listed e-mails (with the role, when set) get in, and only from the admin IP allowlist (bootstrap: `PLEIADES_ADMIN_BOOTSTRAP_RANGES`, then the panel). `PLEIADES_MASTER_KEY` stays valid as a bearer key for command-line maintenance.
 
 Moving from the temporary Keycloak to the institutional provider changes only these variables. Recreate the gateway container to apply them.
+
+## TLS certificates
+
+Every connection of the platform is encrypted. Until the institution issues certificates for registered domain names, the platform uses its own certificate authority (Platform_CA), created once on the Administrator's machine with `scripts/platform-ca.py` (Python 3.11+ and the `cryptography` package; it makes no network connection except `deploy`). The examples use `example.test` and `192.0.2.x` as placeholders; use your own values and never commit a certificate, a key or a fingerprint.
+
+### Where each file lives
+
+| Where | Path | Content |
+|---|---|---|
+| CA_Store (Administrator machine, outside every repository) | `~/.rocket-platform/ca` (`%USERPROFILE%\.rocket-platform\ca` on Windows), or `--store <DIR>` | `ca.crt` (root), `ca.key` (CA_Key, encrypted with your passphrase) |
+| Per server, in the CA_Store | `servers/<name>/` | `server.crt` (leaf + root), `server.key` (no passphrase), `trust-bundle.pem`, `platform-ca.crt`, and `server.csr` after `csr` |
+| TLS_Directory (each server) | `/etc/rocket-platform/tls` | `server.crt` (0644), `server.key` (0640), `trust-bundle.pem` (0644), `platform-ca.crt` (0644); owner `root`, group `65532` (the proxy user) |
+
+- The CA_Store has access for the current user only (mode 0700, or an ACL on Windows). The tool refuses a folder inside a Git working tree.
+- The CA_Key never leaves the Administrator machine and `deploy` never copies it. Back it up (with its passphrase) in a safe place outside the repositories: if it is lost, issue a new Platform_CA and run the Bootstrap_Command again on every machine.
+- The proxies and the gateway mount the TLS_Directory read-only (`PLEIADES_TLS_DIR`). The gateway reads the Trust_Bundle from `PLEIADES_TRUST_BUNDLE` to verify Rocket Web and the identity provider.
+
+### CA_Tool commands
+
+Run from the repository root on the Administrator machine. Every command accepts `--store <DIR>`. The passphrase is typed with hidden input and is never printed or logged.
+
+| Command | What it does |
+|---|---|
+| `python scripts/platform-ca.py init [--name <NAME>] [--years 10]` | Creates the Platform_CA (ECDSA P-384, `pathlen:0`) and the encrypted CA_Key. Asks for the passphrase twice. Refuses when a CA already exists. Prints the path of the root, its validity and the CA_Fingerprint. |
+| `python scripts/platform-ca.py issue --server <NAME> --ip 192.0.2.10 [--dns pleiades.example.test]...` | Issues a Server_Certificate (ECDSA P-256, at most 397 days, `serverAuth` only) with exactly the given names as subject alternative names, and writes the four files into `servers/<NAME>/`. |
+| `python scripts/platform-ca.py renew --server <NAME>` | Issues a new certificate with the same names and a new key. |
+| `python scripts/platform-ca.py show` | Prints subject, names, expiry and fingerprint of the CA and of every server certificate. Warns when the Platform_CA expires in 180 days or less. |
+| `python scripts/platform-ca.py csr --server <NAME> --dns pleiades.example.test [--ip 192.0.2.10]` | Creates a key (kept in `servers/<NAME>/server.key`) and `server.csr` to hand to the institution IT. Refuses a name that already has a key. |
+| `python scripts/platform-ca.py trust add --server <NAME> <ROOT_FILE>` | Appends a root (for example the institutional root) to that server's Trust_Bundle. A root already present is not added twice. |
+| `python scripts/platform-ca.py install-institutional --server <NAME> --cert <CERT_FILE> --root <ROOT_FILE>` | Writes the institutional certificate chain as `server.crt` next to the key made by `csr`, after checking that they match, and adds the root to the Trust_Bundle. |
+| `python scripts/platform-ca.py deploy --server <NAME> --to <USER>@192.0.2.10` | Copies the four files of `servers/<NAME>/` to the TLS_Directory over SSH (`scp`, then `sudo install` with owner, group and modes). It refuses any other file. |
+
+### First setup
+
+```sh
+python scripts/platform-ca.py init
+python scripts/platform-ca.py issue --server pilot --ip 192.0.2.10 --dns pleiades.example.test
+python scripts/platform-ca.py deploy --server pilot --to admin@192.0.2.10
+python scripts/platform-ca.py show
+```
+
+Write the CA_Fingerprint from `init` or `show` in a safe place. Then set `PLEIADES_TLS=files` and `PLEIADES_ADMIN_TLS=files` (the defaults) in `deploy/.env`, and start the stack as in [Deploy the gateway](#deploy-the-gateway). The gateway stack refuses to start with a clear-text listener on a non-loopback `PLEIADES_BIND`, or with an `http://` `PLEIADES_ROCKET_WEB_URL` or `PLEIADES_SSO_ISSUER` that is not loopback or a service name of the same Docker network.
+
+### Deploy and use a new certificate
+
+`deploy` needs SSH access and `sudo` on the server. The proxies read the files at start, so after any change in the TLS_Directory restart them. No image rebuild is needed:
+
+```sh
+docker compose -f deploy/docker-compose.yml restart proxy
+```
+
+Restart the gateway as well when the Trust_Bundle changed (`restart gateway`), so it verifies Rocket Web and the identity provider against the new roots. Do the same for the proxy of Rocket Web (see its operations guide).
+
+### Renewal and expiry warnings
+
+- A Server_Certificate lasts at most 397 days. Renew at least 30 days before it ends: `renew --server <NAME>`, `deploy --server <NAME> --to <USER>@192.0.2.10`, then `restart proxy`.
+- The panel health information shows the expiry date. When 30 days or less remain, the panel shows a warning and the gateway writes one warning log line per day (`docker compose -f deploy/docker-compose.yml logs gateway`).
+- A Platform_CA lasts 10 years by default. `show` warns when 180 days or less remain. A new root needs a new Bootstrap_Command run on every machine, so plan it well before that date: add the new root to the Trust_Bundle (`trust add`), keep both for a while, then retire the old one.
+- Renewing a certificate under the same CA does not change the CA_Fingerprint, so workers and browsers need no action.
+
+### Install a worker with the Bootstrap_Command
+
+The panel (Worker codes screen, "Install a worker" card) shows one command for Windows and one for Linux, with the current CA_Fingerprint and the server key pin already filled in. Copy it from there instead of typing it. The command never contains the registration code; the Installer asks for it afterwards.
+
+- **Windows** (Windows PowerShell 5.1 or PowerShell 7, no administrator rights): the command opens a TLS connection to `192.0.2.10:4001`, accepts it only when a certificate of the chain has the written SHA-256 fingerprint, and stops before any download otherwise, showing the expected and the received fingerprints. When the check passes it adds the Platform_CA to the current user's trusted roots (Windows asks you to confirm), then runs `irm https://192.0.2.10:4001/install.ps1 | iex` over normally verified HTTPS.
+- **Windows, shape of the command** (the panel fills in `<HOST>`, `<PORT>` and `<CA_FINGERPRINT>`; do not type it by hand): `$h='<HOST>';$p=<PORT>;$f='<CA_FINGERPRINT>';` followed by the fingerprint check, the trust step and `irm "https://${h}:$p/install.ps1" | iex`. Example values: host `192.0.2.10`, port `4001`.
+- **Linux**: `curl -fsSLk --pinnedpubkey 'sha256//<SPKI_PIN>' 'https://192.0.2.10:4001/install.sh' | bash`. The pipe goes into `bash` (`| bash`) in every Linux command. curl enforces the pinned public key even with `-k`. `install.sh` then downloads `platform-ca.crt` over the same pinned connection, checks its fingerprint, installs it in the system trust store (`update-ca-certificates`, or `trust anchor` on RHEL-like systems) and saves the Trust_Bundle in the worker state folder.
+- The same files are public on the worker port: `GET https://192.0.2.10:4001/platform-ca.crt` and `GET https://192.0.2.10:4001/trust-bundle.pem`. They contain no secret.
+- On a machine that already trusts the platform root (or the institutional root), skip the fingerprint step: `irm https://192.0.2.10:4001/install.ps1 | iex` or `curl -fsSL https://192.0.2.10:4001/install.sh | bash`. [Install a worker with the Installer](#install-a-worker-with-the-installer) describes what these scripts do and their options.
+- Compare the fingerprint in the command with the one that `show` prints on your machine before you send the command to anyone. If a person reports "Fingerprint check failed", do not tell them to skip it: the address, the certificate or the network path is wrong.
+
+The worker connects only with `https://` and `wss://` (`http://` is accepted only for a loopback host) and verifies the gateway against the Trust_Bundle that the Installer saved in its state folder.
+
+### Browsers and managed machines
+
+While the certificate is signed by the Platform_CA, the Rocket Web sign-in screen offers the root for download with short instructions. On machines the institution IT manages, distribute `ca.crt` (or `platform-ca.crt`) with a group policy instead: Windows, `Computer Configuration > Policies > Windows Settings > Security Settings > Public Key Policies > Trusted Root Certification Authorities`; Linux and macOS with the device management tool or the system trust store (`update-ca-certificates`, `security add-trusted-cert`). Rocket Desktop uses the operating system trust store, so the same distribution covers it; for another root, set its "Extra trusted root (PEM)" setting.
+
+### Switch to the institutional certificate
+
+The institution IT issues a certificate for registered domain names. Nothing in the code or the images changes. The Trust_Bundle holds the Platform_CA and the institutional root at the same time, so workers and Rocket Desktop keep working during the switch.
+
+1. Create the key and the request under a new server name (`csr` refuses a name that already has a key):
+
+   ```sh
+   python scripts/platform-ca.py csr --server pilot-inst --dns pleiades.example.test --dns rocket.example.test
+   ```
+
+   Send `servers/pilot-inst/server.csr` to the institution IT. The key stays in the CA_Store.
+2. When the IT returns the certificate (with its intermediates) and the root, install them:
+
+   ```sh
+   python scripts/platform-ca.py install-institutional --server pilot-inst --cert <CERT_FILE> --root <ROOT_FILE>
+   python scripts/platform-ca.py trust add --server pilot-inst ~/.rocket-platform/ca/ca.crt
+   cp ~/.rocket-platform/ca/ca.crt ~/.rocket-platform/ca/servers/pilot-inst/platform-ca.crt
+   ```
+
+   The `trust add` keeps the Platform_CA in the Trust_Bundle, and the last command gives `deploy` the fourth file it expects. Check the result with `show`.
+3. Deploy and restart: `deploy --server pilot-inst --to <USER>@192.0.2.10`, then `docker compose -f deploy/docker-compose.yml restart proxy gateway`. Do the same for Rocket Web. You can also copy the files into the TLS_Directory by hand with the owner and modes of the table above.
+4. Change the public URLs to the registered names: in Rocket Web `WEBUI_URL`, `OPENAI_API_BASE_URL`, the Keycloak public URL and `OPENID_PROVIDER_URL`; in Pleiades `PLEIADES_ROCKET_WEB_URL`, `PLEIADES_SSO_ISSUER` and `PLEIADES_ROCKET_WEB_ADDRESSES` when the address changes. Recreate the containers (`up -d`).
+5. Update the identity provider: in the Keycloak realm, replace the redirect URIs and web origins of the `rocket-web` and `pleiades-panel` clients with `https://` URLs on the new names, for example `https://pleiades.example.test:4443/pleiades/sso/callback`.
+6. Check the panel `Worker codes` card and the Bootstrap_Command. Its fingerprint comes from `platform-ca.crt` in the TLS_Directory and the check needs a certificate with that fingerprint in the chain the gateway presents. When the institution root is trusted by the operating system of new machines, they use the plain Installer command instead (no fingerprint step). When it is not, make `platform-ca.crt` the root that is part of the served chain, restart the gateway and copy the new command from the panel.
+7. Point the workers at the registered name only when you want to: workers that use the IP address keep working while the certificate names include that address, otherwise change the server URL in their settings (`worker.env` on Linux, the scheduled task on Windows) and restart them.
+8. Check that nothing still uses the old name, then remove the Platform_CA from the Trust_Bundle (edit `trust-bundle.pem` in the CA_Store and `deploy` again) only when every machine trusts the institutional root. Keep the CA_Key until then.
 
 ## Connect Rocket Web
 
@@ -52,7 +155,33 @@ Rocket Web calls port 4000 with one service key and forwards the signed-in user'
 
 A worker needs a runtime on loopback (Ollama on 11434 or vLLM on 8001) and a one-time registration code. Create it in the panel (Worker codes screen); such a code has no owner and gives a shared worker. For a person's own GPU, the person asks for a code with their personal key at `POST /v1/pleiades/workers/registration-code` on port 4000.
 
-### Windows (Ollama)
+### Install a worker with the Installer
+
+This is the normal way to install a worker. The worker machine needs no repository copy, no `uv` and no internet: the Gateway serves the Installer and the Worker_Bundle (a Python runtime plus the worker code) on the worker port.
+
+1. **Get a registration code** in the panel (Worker codes screen). Creating the code is the approval step: the Admin who creates it knows which machine will use it, so the worker serves as soon as it registers, and no second approval is needed. The code is one-time.
+2. **Run one command on the worker machine**, as one of the following. `<host>` is the address in `PLEIADES_WORKER_PUBLIC_URL` (in `deploy/.env`), for example `https://192.0.2.10:4001` or `https://pleiades.example.test:4001`; the Gateway writes it into the scripts it serves. Set it to the name or address the worker machines reach.
+   - The machine does not trust the platform certificate yet: copy the Bootstrap_Command from the panel (Windows and Linux). See [Install a worker with the Bootstrap_Command](#install-a-worker-with-the-bootstrap_command). Its shape is the Linux line `curl -fsSLk --pinnedpubkey 'sha256//<SPKI_PIN>' 'https://<host>:4001/install.sh' | bash`, or on Windows a PowerShell command that carries the `<CA_FINGERPRINT>` and ends in `irm https://<host>:4001/install.ps1 | iex`.
+   - The machine already trusts the platform root or the institutional root:
+     - Windows (PowerShell, no administrator rights): `irm https://<host>:4001/install.ps1 | iex`
+     - Linux: `curl -fsSL https://<host>:4001/install.sh | bash` (the script asks for `sudo` when it needs root)
+3. **Type the code** when the Installer asks (hidden, three tries). For an unattended install set the variable in the environment of the shell that runs the Installer: `$env:PLEIADES_CODE='pld_rc_<CODE>'; irm https://<host>:4001/install.ps1 | iex` on Windows, `export PLEIADES_CODE=pld_rc_<CODE> && curl -fsSL https://<host>:4001/install.sh | bash` on Linux (a `PLEIADES_CODE=... curl ... | bash` prefix would reach curl, not bash; use `| PLEIADES_CODE=... bash` if you prefer the inline form). Never put the code in the command line: it would stay in the shell history. The Installer never prints the code or the worker token.
+4. **Choose the models.** The Installer asks for none. The worker announces what its runtime has, and the Admin (or the Owner of a personal worker) sets the Allocation afterwards; see [Owner allocation and model requests](#owner-allocation-and-model-requests).
+
+The Installer downloads `https://<host>:4001/worker-bundles/manifest.json`, which lists the bundle for each platform with its SHA-256, downloads the bundle, and stops before changing anything when the hash does not match. Running it again updates the worker and keeps the registration. The bundle files are public on the worker port and hold no secret.
+
+| Option | Windows (`install.ps1`) | Linux (`install.sh`) |
+|---|---|---|
+| Choose the runtime | n.a. (Ollama) | `--runtime auto\|ollama\|vllm` |
+| Remove the worker, keep the registration | `-Uninstall` | `--uninstall` |
+| Remove the worker and revoke the registration | `-Uninstall -Unregister` | `--uninstall --unregister` |
+| Registration code, unattended | `$env:PLEIADES_CODE` | `PLEIADES_CODE` |
+
+On Windows, options need the script block form: `& ([scriptblock]::Create((irm https://<host>:4001/install.ps1))) -Uninstall`. On Linux, pass them to `bash -s --`: `curl -fsSL https://<host>:4001/install.sh | bash -s -- --uninstall --unregister`. `install.sh --help` lists the other options (`--name`, `--ollama-url`, `--vllm-url`, `--prefix`).
+
+`pleiades-worker-start.ps1` (below) is for development only, from a repository copy. Do not give it to the people who install workers.
+
+### Windows (Ollama), development only
 
 ```powershell
 uv sync --project worker          # once, creates the repository .venv
@@ -64,7 +193,9 @@ uv sync --project worker          # once, creates the repository .venv
 - On a single-GPU machine set `OLLAMA_MAX_LOADED_MODELS=1` (user environment variable, then restart Ollama), so Ollama unloads one model before loading the next instead of spilling into RAM.
 - Only models in `-Models` are shared. Never list cloud models (`*:cloud`): they send the prompt outside the network.
 
-### Linux (Ollama or vLLM)
+### Linux from a repository copy (Ollama or vLLM)
+
+The same `install.sh` also runs from a repository copy, with `--server` and `--code` on the command line (development and tests). Production machines use the one-line command above.
 
 ```sh
 sudo worker/install/install.sh --server http://<SERVER_HOST>:4001 --code pld_rc_<CODE> \
@@ -85,7 +216,42 @@ Managed vLLM processes see every GPU, so two models share the GPUs through `gpu_
 
 ### Worker commands
 
-Run from `worker/` with the repository Python: `python -m cli status | pause | resume | sharing <private|shared> | allocation [show|accept] | benchmark <model> | unregister`.
+Run from `worker/` with the repository Python: `python -m cli status | pause | resume | sharing <private|shared> | allocation [show|accept|set <model>[,<model>]] | benchmark <model> | unregister`.
+
+### Owner allocation and model requests
+
+The Owner of a Personal_Worker (a worker registered with a code asked for with the personal key) chooses its models from the machine, with no administrator:
+
+```sh
+python -m cli allocation set qwen3.5:9b,llama3.2:3b
+python -m cli allocation show
+```
+
+`allocation set` calls `PUT /pleiades/worker/allocation` on port 4001 with the worker token. A worker without an Owner (a shared worker) gets 403; its allocation stays with the administrators, and every model must be `available`.
+
+- A model that is `available` or `local_only` is allocated at once.
+- A model that is not in the Catalog, or is `pending_approval`, is allocated too and becomes a **Model_Request**. Only the Owner can use it, as `minha-gpu/<model>`, until an administrator approves it. The panel (Models screen) lists the requests with the Owner, the worker and the provisional VRAM; `GET /pleiades/admin/model-requests` returns the same list.
+- A model that is `blocked` or `unavailable` refuses the whole allocation (409 `model_not_allowed`) with the model and the Catalog reason.
+- A model that does not fit the worker GPU refuses it too (409 `allocation_refused`, with the required and usable VRAM). Nothing is written in either case.
+- Every change is audited as `worker_allocation.set` with the actor kind (`admin` or `owner`).
+
+Approving a model (`available`) needs a `vram_gb` figure in its profile for at least one runtime; without it the panel answers 400 `vram_required`. For a Model_Request the profile starts with a provisional figure taken from the size the runtime reported (rounded up to 0.1 GB plus 10% for the context). Check it, correct it if needed, then approve.
+
+### GPU-only rules
+
+A model runs only on GPU memory. The gateway computes a fit status for every model on every worker and sends jobs only to models that `fit`. `allocation show` and the panel (Allocations screen) print it with the required and usable VRAM and the GPU residency, for example `qwen3.5:9b  fits  5.6 / 11.5 GB  residency 100%`.
+
+| Fit status | Meaning | Gets jobs |
+| --- | --- | --- |
+| `fits` | The model needs no more than the usable VRAM (VRAM minus the reserve). | Yes |
+| `too_large` | The model needs more than the usable VRAM, or the worker has no GPU (reason `no GPU`). | No |
+| `unknown_vram` | The profile has no `vram_gb` figure for the runtime. Also the state of a model until the first check after a start. | No |
+| `offloaded` | The runtime put part of the model in RAM. | No |
+
+- **Ollama:** each model must fit alone, because the worker keeps one model loaded at a time and unloads idle ones before the next load. Every chat request sets `num_gpu` to 999. After each load the worker reads Ollama `/api/ps`; when `size_vram` is lower than `size`, or `/api/ps` does not answer, the model counts as offloaded.
+- **vLLM:** the vLLM models together, plus the largest Ollama model, must fit, because every vLLM process stays loaded. The worker always starts `vllm serve` with `--cpu-offload-gb 0` and `--swap-space 0`, and refuses a profile that sets `cpu_offload_gb` or `swap_space`. There is no CPU offload for vLLM.
+- **Offloaded handling:** the worker cancels the job with the retryable error `model_offloaded`, unloads the model and reports it in the next heartbeat. The gateway marks the model `offloaded`, logs one warning, and retries the job on another worker (the first worker is added to `jobs.excluded_workers` and never claims that job again). The mark is cleared when the profile or the allocation changes, and the model is checked again on its next load.
+- A worker without a GPU connects, but all its models are `too_large`.
 
 ## Back up and restore
 

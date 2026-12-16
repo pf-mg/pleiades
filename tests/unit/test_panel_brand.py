@@ -1,6 +1,6 @@
-"""Pleiades identity in the panel (Requirements 4.1 to 4.5 and 4.8).
+"""Pleiades identity in the panel.
 
-The scan of the panel static files is the test of Requirement 4.8: it fails when the upstream name
+The scan of the panel static files is the brand test: it fails when the upstream name
 or logo appears in a served file outside the About screen and the license notices. It runs on:
 
 - the source assets of the dashboard (always);
@@ -13,8 +13,6 @@ from __future__ import annotations
 import importlib.util
 import os
 import re
-import shutil
-import subprocess
 import sys
 from pathlib import Path
 
@@ -149,26 +147,11 @@ def test_built_panel_has_no_upstream_name_or_logo() -> None:
     assert [str(f) for f in scan.scan_directory(directory)] == []
 
 
-def _docker_image_present() -> bool:
-    if shutil.which("docker") is None:
-        return False
-    result = subprocess.run(["docker", "image", "inspect", IMAGE], capture_output=True, check=False, timeout=60)
-    return result.returncode == 0
-
-
-@pytest.mark.skipif(not _docker_image_present(), reason=f"image {IMAGE} not built")
-def test_files_served_by_the_image_have_no_upstream_name_or_logo(tmp_path: Path) -> None:
-    created = subprocess.run(["docker", "create", IMAGE], capture_output=True, text=True, check=True, timeout=120)
-    container = created.stdout.strip()
-    try:
-        subprocess.run(["docker", "cp", f"{container}:/var/lib/litellm/ui/.", str(tmp_path)], check=True, capture_output=True, timeout=300)
-    finally:
-        subprocess.run(["docker", "rm", container], capture_output=True, check=False, timeout=60)
-    assert (tmp_path / "index.html").is_file()
+def test_files_served_by_the_image_have_no_upstream_name_or_logo(image_ui_dir: Path) -> None:
     external = re.compile(r"https?://(fonts\.googleapis\.com|fonts\.gstatic\.com|cdn\.jsdelivr\.net|unpkg\.com|cdnjs\.cloudflare\.com)")
-    html_with_cdn = [p.name for p in tmp_path.glob("*.html") if external.search(p.read_text(encoding="utf-8", errors="replace"))]
+    html_with_cdn = [p.name for p in image_ui_dir.glob("*.html") if external.search(p.read_text(encoding="utf-8", errors="replace"))]
     assert html_with_cdn == []
-    assert [str(f) for f in scan.scan_directory(tmp_path)] == []
+    assert [str(f) for f in scan.scan_directory(image_ui_dir)] == []
 
 
 class TestApiDocumentation:

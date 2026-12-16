@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import AccessScreen from "./AccessScreen";
@@ -65,5 +65,35 @@ describe("AccessScreen", () => {
     await vi.waitFor(() =>
       expect(calls.find((c) => c.method === "POST")?.body).toEqual({ cidr: "203.0.113.0/24", description: "branch" }),
     );
+  });
+
+  it("lists each entry with its description and shows the administrator's own address", async () => {
+    stubFetch(() => ({ body: LIST }));
+    renderWithClient(<AccessScreen />);
+
+    expect(await screen.findByText("10.0.0.0/24")).toBeInTheDocument();
+    expect(screen.getByText("office")).toBeInTheDocument();
+    expect(screen.getByText("198.51.100.7/32")).toBeInTheDocument();
+    expect(screen.getByText("Your address: 10.0.0.5")).toBeInTheDocument();
+  });
+
+  it("tells that the initial ranges apply while no entry is saved", async () => {
+    stubFetch(() => ({ body: { ...LIST, entries: [], using_bootstrap: true, bootstrap_ranges: ["192.0.2.0/24", "10.1.0.0/16"] } }));
+    renderWithClient(<AccessScreen />);
+
+    expect(await screen.findByText(/192\.0\.2\.0\/24, 10\.1\.0\.0\/16/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Remove / })).not.toBeInTheDocument();
+  });
+
+  it("keeps the Add button disabled until both the range and the description are filled", async () => {
+    stubFetch(() => ({ body: LIST }));
+    renderWithClient(<AccessScreen />);
+
+    const add = await screen.findByRole("button", { name: "Add" });
+    expect(add).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Address or range"), { target: { value: "203.0.113.0/24" } });
+    expect(add).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Description"), { target: { value: "branch" } });
+    expect(add).toBeEnabled();
   });
 });

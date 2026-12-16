@@ -1,4 +1,4 @@
-"""Choosing which running job to interrupt (Requirements 14.1, 28.5 and 28.6).
+"""Choosing which running job to interrupt.
 
 A job of a person inside the quota (priority below ``LOW_PRIORITY``) that waits while no worker has a free slot for its
 model may take the slot of a running job of a person over the quota (priority ``LOW_PRIORITY`` or higher). The functions
@@ -9,7 +9,7 @@ workers that hold them.
 because it has the least output to resume from. ``plan_preemptions`` serves the waiting jobs in order, counts the slots
 that are already being freed and never takes two victims for one waiting job.
 
-Personal workers (Requirements 28.5 and 28.6): a ``minha-gpu/<model>`` job (``own``) runs only on a worker owned by
+Personal workers: a ``minha-gpu/<model>`` job (``own``) runs only on a worker owned by
 its requester, and a private worker serves only its owner. The owner of a worker is never chosen as the victim on it,
 whatever the priority of the owner's job.
 """
@@ -97,7 +97,7 @@ def select_victim(
 ) -> Optional[RunningJob]:
     """The job to interrupt for a waiting job of ``model``, or ``None`` when a slot is free or nothing helps.
 
-    The owner of a worker is never the victim on it (Requirement 28.5).
+    The owner of a worker is never the victim on it.
     """
     by_worker = {load.worker_id: load for load in loads if load.serves(model) and load.accepts(requester, own)}
     if not by_worker or any(load.can_run(model) for load in by_worker.values()):

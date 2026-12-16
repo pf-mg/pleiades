@@ -1,4 +1,4 @@
-"""``pleiades`` provider registered in ``litellm_settings.custom_provider_map`` (Requirements 6.1 and 8.1 to 8.6).
+"""``pleiades`` provider registered in ``litellm_settings.custom_provider_map``.
 
 The router only accepts ``pleiades/<model>`` entries (written by ``ModelCatalog.sync``) when this provider
 is registered. A chat request becomes a job in the queue and ``JobBroker`` returns what the worker generates.
@@ -8,7 +8,7 @@ is registered. A chat request becomes a job in the queue and ``JobBroker`` retur
 
 ``server.app`` calls ``configure`` once the queue and the hub exist. Before that, or without a database, a
 chat request fails with 503 instead of hanging. If the client closes the connection, the generator is closed
-and the broker cancels the job on the worker (Requirement 8.5).
+and the broker cancels the job on the worker.
 """
 
 from __future__ import annotations

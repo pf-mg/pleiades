@@ -48,6 +48,16 @@ export interface Upstream {
   max_concurrency: number | null;
 }
 
+export interface CertificateHealth {
+  expires_at: string;
+  days_left: number;
+  warn: boolean;
+}
+
+export interface Health {
+  certificate: CertificateHealth | null;
+}
+
 export interface Cluster {
   workers: Worker[];
   upstreams: Upstream[];
@@ -103,6 +113,19 @@ export interface Catalog {
   capabilities: string[];
 }
 
+export interface ModelRequest {
+  model: string;
+  owner_email: string | null;
+  worker_id: string;
+  worker: string;
+  provisional_vram_gb: number | null;
+  created_at: string | null;
+}
+
+export interface ModelRequests {
+  requests: ModelRequest[];
+}
+
 export interface Benchmark {
   worker_id: string;
   worker_name: string;
@@ -117,6 +140,19 @@ export interface Benchmark {
   at: string | null;
 }
 
+export type FitStatus = "fits" | "too_large" | "unknown_vram" | "offloaded";
+
+export interface AnnouncedModel {
+  model: string;
+  runtime: string;
+  fit_status: FitStatus | null;
+  fit_reason: string | null;
+  required_vram_gb: number | null;
+  usable_vram_gb: number | null;
+  gpu_residency: number | null;
+  fit_checked_at: string | null;
+}
+
 export interface AllocationWorker {
   worker_id: string;
   name: string;
@@ -125,7 +161,7 @@ export interface AllocationWorker {
   vram_total_gb: number;
   vram_free_gb: number;
   allocations: { model: string; state: string; requested_by: string }[];
-  announced: { model: string; runtime: string }[];
+  announced: AnnouncedModel[];
 }
 
 export interface Allocations {

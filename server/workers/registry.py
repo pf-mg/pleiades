@@ -1,4 +1,4 @@
-"""Worker registration and Worker_Token management (Requirements 7.5 and 9.3).
+"""Worker registration and Worker_Token management.
 
 * An administrator creates a one-time *registration code* in the panel
   (``POST /pleiades/admin/workers/registration-codes``). A personal code, for the GPU of one

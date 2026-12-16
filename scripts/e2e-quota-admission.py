@@ -1,4 +1,4 @@
-"""End-to-end check of the quota admission on the local stack, with a fake worker (Requirements 13.3 to 13.5).
+"""End-to-end check of the quota admission on the local stack, with a fake worker.
 
 A person over the 5 h limit is served with low priority while the worker is idle, and gets 429 with
 ``Retry-After`` and ``quota_exceeded`` while the only worker slot is busy. A person inside the limit is served

@@ -12,7 +12,7 @@ worker over WebSocket. The script checks, through the real gateway:
 * a worker without an owner cannot use the owner routes;
 * ``unregister`` by the owner revokes the token.
 
-Requirements: the local stack is up and the service key is in ``PLEIADES_E2E_SERVICE_KEY`` or in the file made
+Prerequisites: the local stack is up and the service key is in ``PLEIADES_E2E_SERVICE_KEY`` or in the file made
 by ``scripts/e2e-stack.py up``. Run it with the project virtual environment:
 
     uv run --no-project python scripts/e2e-personal-worker.py

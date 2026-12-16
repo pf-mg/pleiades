@@ -1,4 +1,4 @@
-"""Panel reads from a real PostgreSQL (a throwaway database), task 16.3."""
+"""Panel reads from a real PostgreSQL (a throwaway database)."""
 
 from __future__ import annotations
 

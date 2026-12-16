@@ -1,4 +1,4 @@
-"""Security checks for local runtimes (Properties 23, 25, 27, 28, 29)."""
+"""Security checks for local runtimes (loopback-only hosts, vLLM key handling, key never observable, process checks)."""
 import json
 import logging
 import sys
@@ -13,11 +13,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from cli import security  # noqa: E402
 from runtimes.vllm import VllmRuntime  # noqa: E402
-from cli.security import validate_ollama_security, validate_runtime_security  # noqa: E402
+from cli.security import validate_runtime_security  # noqa: E402
 from fakes import FakeOllamaServer, FakeVllmServer  # noqa: E402
 
 
-# --- Property 23: non-loopback hosts rejected ---------------------------------
+# --- non-loopback hosts rejected ---------------------------------
 @pytest.mark.parametrize("runtime", ["ollama", "vllm"])
 @pytest.mark.parametrize(
     "host", ["0.0.0.0", "192.0.2.10", "198.51.100.7", "example.com", "localhost.example.org", "[::]"]
@@ -30,7 +30,6 @@ def test_non_loopback_host_rejected(runtime, host):
 
 
 def test_property_non_loopback_ipv4_never_safe():
-    """**Validates: Requirements 8.1, 8.2**"""
     rng = random.Random(23)
     for _ in range(25):
         octets = tuple(rng.randint(0, 255) for _ in range(4))
@@ -58,7 +57,7 @@ def test_loopback_host_but_endpoint_down_is_not_safe():
     assert report["safe_to_use"] is False
 
 
-# --- Property 28 / 27: vLLM without key --------------------------------------
+# --- vLLM without key --------------------------------------
 def test_vllm_without_key_warns_in_warn_only_mode():
     with FakeVllmServer(models=["m"]) as srv:
         report = validate_runtime_security(VllmRuntime(srv.base_url, api_key=""), srv.base_url, strict=False)
@@ -103,9 +102,8 @@ def test_missing_key_against_protected_server_yields_auth_failed():
     assert report["safe_to_use"] is False
 
 
-# --- Property 25: key never observable ---------------------------------------
+# --- key never observable ---------------------------------------
 def test_property_api_key_never_in_report_or_logs(caplog):
-    """**Validates: Requirements 8.6**"""
     rng = random.Random(25)
     alphabet = string.ascii_lowercase + string.digits + "-_"
     for _ in range(8):
@@ -133,7 +131,7 @@ def test_key_not_in_repr_of_report_on_failure_paths():
     assert key not in json.dumps(report)
 
 
-# --- Property 29: process check failure ---------------------------------------
+# --- process check failure ---------------------------------------
 @pytest.mark.parametrize("runtime", ["ollama", "vllm"])
 def test_process_check_failure_warns_without_blocking(monkeypatch, runtime):
     def boom(*a, **k):
@@ -171,28 +169,6 @@ def test_process_check_failure_does_not_rescue_unsafe_runtime(monkeypatch):
     assert report["safe_to_use"] is False
 
 
-# --- legacy wrapper -----------------------------------------------------------
-def test_validate_ollama_security_legacy_shape():
-    with FakeOllamaServer(models=["m"]) as srv:
-        report = validate_ollama_security(srv.base_url)
-    for field in (
-        "ollama_url", "host_allowed", "loopback_only", "process_check_supported", "process_name",
-        "process_valid", "tags_endpoint_valid", "safe_to_use", "warnings",
-    ):
-        assert field in report
-    assert report["ollama_url"] == srv.base_url
-    assert report["tags_endpoint_valid"] is True
-    assert report["safe_to_use"] is True
-    assert "endpoint_valid" not in report and "runtime" not in report
-
-
-def test_validate_ollama_security_legacy_rejects_non_loopback():
-    report = validate_ollama_security("http://192.0.2.10:11434")
-    assert report["host_allowed"] is False
-    assert report["safe_to_use"] is False
-    assert "ollama_host_not_allowed" in report["warnings"]
-
-
 # --- Environment proxy check (gateway worker only) -----------------------------
 @pytest.fixture
 def clean_proxy_env(monkeypatch):
@@ -204,9 +180,9 @@ def clean_proxy_env(monkeypatch):
 def test_proxy_in_environment_blocks_only_when_checked(clean_proxy_env):
     clean_proxy_env.setenv("HTTPS_PROXY", "http://proxy.invalid:3128")
     with FakeOllamaServer(models=["m"]) as srv:
-        legacy = validate_runtime_security("ollama", srv.base_url)
+        unchecked = validate_runtime_security("ollama", srv.base_url)
         checked = validate_runtime_security("ollama", srv.base_url, check_proxy=True)
-    assert legacy["safe_to_use"] is True and "proxy_in_environment" not in legacy["warnings"]
+    assert unchecked["safe_to_use"] is True and "proxy_in_environment" not in unchecked["warnings"]
     assert checked["safe_to_use"] is False and "proxy_in_environment" in checked["warnings"]
 
 

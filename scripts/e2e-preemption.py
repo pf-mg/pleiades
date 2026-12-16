@@ -1,4 +1,4 @@
-"""End-to-end check of job interruption and resume on the local stack, with a fake worker (Requirement 14).
+"""End-to-end check of job interruption and resume on the local stack, with a fake worker.
 
 One worker with one slot serves a streaming request of a person over the quota (low priority). While it runs, a
 request of a person inside the quota arrives. The gateway interrupts the first job (``preempt``), the worker answers

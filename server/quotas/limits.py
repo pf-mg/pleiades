@@ -1,4 +1,4 @@
-"""Quota limits and ``GET /v1/pleiades/quota`` (Requirements 13.2 and 13.7).
+"""Quota limits and ``GET /v1/pleiades/quota``.
 
 * Default limits per window come from the environment (``PLEIADES_QUOTA_5H_TOKENS``, ``PLEIADES_QUOTA_WEEK_TOKENS``
   and ``PLEIADES_QUOTA_MONTH_TOKENS``, in weighted tokens). A window with no value has no limit.

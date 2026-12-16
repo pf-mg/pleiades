@@ -1,4 +1,4 @@
-"""End-to-end check of the audit log and the quota override routes on the local stack (Requirements 13.2 and 17).
+"""End-to-end check of the audit log and the quota override routes on the local stack.
 
 An administrator sets, reads and removes the quota override of a person on the admin port. The script then checks
 that each change is in ``pleiades.audit_log`` (who, action, target, origin, result), that the details hold no secret,

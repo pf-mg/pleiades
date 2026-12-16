@@ -1,4 +1,4 @@
-"""Pleiades metrics in the Prometheus text format (Requirement 20).
+"""Pleiades metrics in the Prometheus text format.
 
 ``GET /metrics`` is an administrator route on the admin listener (port 4443) only. It is an independent
 implementation: the upstream Prometheus integration is a premium feature and is not used. No Prometheus or
@@ -21,17 +21,23 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import threading
 from collections import Counter
 from dataclasses import dataclass, field
+from datetime import date, datetime, timezone
+from pathlib import Path
 from typing import Any, Callable, Mapping, Optional, Protocol, Sequence
 
 from fastapi import APIRouter, Depends
 from fastapi.responses import PlainTextResponse
 
+from server import tls
+
 logger = logging.getLogger(__name__)
 
 ROUTE = "/metrics"
+HEALTH_ROUTE = "/pleiades/admin/health"
 CONTENT_TYPE = "text/plain; version=0.0.4; charset=utf-8"
 WORKER_STATES: tuple[str, ...] = ("online", "offline", "paused", "revoked")
 BUCKETS: tuple[float, ...] = (0.1, 0.5, 1, 2.5, 5, 10, 30, 60, 120, 300, 600)
@@ -187,22 +193,68 @@ def render(snap: Snapshot) -> str:
     return "\n".join(lines) + "\n"
 
 
-def build_router(source: MetricsSource, *, admin_dependency: Optional[Callable[..., Any]] = None) -> APIRouter:
-    """``GET /metrics`` for gateway administrators."""
+def default_certificate_path() -> Path:
+    return Path(os.environ.get("PLEIADES_TLS_DIR", "/etc/rocket-platform/tls")) / "server.crt"
+
+
+class CertificateHealth:
+    """Server_Certificate expiry for the health payload, with one warning log line per calendar day (13.1, 13.2)."""
+
+    def __init__(self, path: Path | None = None, clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc)) -> None:
+        self._path = path if path is not None else default_certificate_path()
+        self._clock = clock
+        self._last_logged: date | None = None
+
+    def report(self) -> dict[str, Any] | None:
+        """``{"expires_at", "days_left", "warn"}``, or ``None`` when there is no readable certificate."""
+        now = self._clock()
+        try:
+            status = tls.certificate_status(self._path, now)
+        except (OSError, ValueError):
+            return None
+        if tls.should_log_expiry_warning(self._last_logged, now, status):
+            self._last_logged = now.date()
+            logger.warning(
+                "Server certificate expires in %d days (%s); renew it with platform-ca.py renew",
+                status.days_left,
+                status.expires_at.isoformat(),
+            )
+        return {"expires_at": status.expires_at.isoformat(), "days_left": status.days_left, "warn": status.warn}
+
+
+def health_payload(certificate: CertificateHealth) -> dict[str, Any]:
+    return {"certificate": certificate.report()}
+
+
+def build_router(
+    source: MetricsSource,
+    *,
+    admin_dependency: Optional[Callable[..., Any]] = None,
+    certificate: CertificateHealth | None = None,
+) -> APIRouter:
+    """``GET /metrics`` and ``GET /pleiades/admin/health`` for gateway administrators."""
     if admin_dependency is None:
         from server.auth.ip_allowlist import _default_admin_dependency  # noqa: PLC0415
 
         admin_dependency = _default_admin_dependency()
+    certificate = certificate if certificate is not None else CertificateHealth()
     router = APIRouter(tags=["pleiades"])
 
     @router.get(ROUTE, include_in_schema=False)
     async def metrics(actor: str = Depends(admin_dependency)) -> PlainTextResponse:
+        certificate.report()
         return PlainTextResponse(render(await source.snapshot()), media_type=CONTENT_TYPE)
+
+    @router.get(HEALTH_ROUTE, include_in_schema=False)
+    async def health(actor: str = Depends(admin_dependency)) -> dict[str, Any]:
+        return health_payload(certificate)
 
     return router
 
 
 __all__: Sequence[str] = [
+    "CertificateHealth",
+    "health_payload",
     "PostgresMetricsSource",
     "Snapshot",
     "build_router",

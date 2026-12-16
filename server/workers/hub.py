@@ -1,4 +1,4 @@
-"""The worker WebSocket: ``/pleiades/worker/ws`` on the worker port (Requirements 7.1, 7.6, 7.7 and 11.1).
+"""The worker WebSocket: ``/pleiades/worker/ws`` on the worker port.
 
 The worker opens the connection (outbound only) with ``Authorization: Bearer <Worker_Token>``.
 The first message must be ``hello``. After it the server marks the worker online, stores its
@@ -384,7 +384,10 @@ class WorkerHub:
         audit: AuditSink = log_sink,
         clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
         hello_timeout: float = HELLO_TIMEOUT_SECONDS,
+        fit: Any = None,
     ) -> None:
+        # ``fit``: a ``FitService``. Without it the hub stores and sends no Fit_Status.
+        self._fit = fit
         self._registry = registry
         self._store = store
         self.heartbeat_interval = float(heartbeat_interval)
@@ -405,7 +408,7 @@ class WorkerHub:
 
     @property
     def stale_after_seconds(self) -> float:
-        """Three heartbeat intervals (Requirement 7.7)."""
+        """Three heartbeat intervals."""
         return MISSED_INTERVALS * self.heartbeat_interval
 
     def connected(self) -> list[str]:
@@ -437,7 +440,7 @@ class WorkerHub:
         return await self.send(worker_id, {"type": proto.BENCHMARK, "model": model})
 
     async def send_allocation(self, worker_id: str) -> bool:
-        """Send the active Alocacao_Modelos of one worker. ``False`` when it is not connected or has no provider."""
+        """Send the active model allocations of one worker. ``False`` when it is not connected or has no provider."""
         session = self._sessions.get(worker_id)
         if session is None or self._allocation_provider is None:
             return False
@@ -449,7 +452,7 @@ class WorkerHub:
         return await self.send(worker_id, {"type": proto.ALLOCATION, **body})
 
     async def broadcast_policy(self) -> None:
-        """Send the current Politica_Modelos to every connected worker."""
+        """Send the current model policy to every connected worker."""
         for session in list(self._sessions.values()):
             await self._send_policy(session)
 
@@ -465,6 +468,36 @@ class WorkerHub:
             await session.send({"type": proto.POLICY, **body})
         except Exception:  # noqa: BLE001
             logger.warning("policy could not be sent to worker %s", session.worker.id)
+
+    async def send_model_fit(self, worker_id: str, *, refresh: bool = True) -> bool:
+        """Recompute the Fit_Status of the worker's models and send ``model_fit``. ``False`` when nothing was sent."""
+        if self._fit is None or worker_id not in self._sessions:
+            return False
+        try:
+            rows = await (self._fit.refresh(worker_id) if refresh else self._fit.list_for(worker_id))
+        except Exception:  # noqa: BLE001 - a fit failure must not drop the worker
+            logger.exception("fit status of worker %s could not be computed", worker_id)
+            return False
+        usable = next((r.usable_gb for r in rows if r.usable_gb is not None), 0.0)
+        models = [{"model": r.model, "required_gb": r.required_gb, "status": r.status} for r in rows]
+        return await self.send(worker_id, proto.model_fit_message(usable, models))
+
+    async def _check_residency(self, worker_id: str, loaded: tuple[proto.LoadedModel, ...]) -> None:
+        """A model with part of its weights in RAM (residency < 1) becomes ``offloaded``."""
+        if self._fit is None:
+            return
+        changed = False
+        for item in loaded:
+            if item.size_bytes <= 0:
+                continue
+            residency = item.size_vram_bytes / item.size_bytes
+            if residency < 1:
+                try:
+                    changed = await self._fit.mark_offloaded(worker_id, item.name, residency) or changed
+                except Exception:  # noqa: BLE001
+                    logger.exception("offloaded model of worker %s could not be stored", worker_id)
+        if changed:
+            await self.send_model_fit(worker_id, refresh=False)
 
     async def _changed(self) -> None:
         if self._on_change is None:
@@ -532,11 +565,12 @@ class WorkerHub:
             registered = True
             # No jobs until the worker says how many it accepts (`ready`).
             await self._store.set_paused(worker.id, True)
-            await self._announce(hello)
+            await self._announce(hello, worker.id)
             await self._audit(AuditEvent(worker.owner_email or "worker", "worker.connect", worker.id, _origin(websocket), "success"))
             self._hellos[worker.id] = hello
             await self._send_policy(session)
             await self.send_allocation(worker.id)
+            await self.send_model_fit(worker.id)
             await self._changed()
             await self._loop(session)
         except WebSocketDisconnect:
@@ -571,11 +605,11 @@ class WorkerHub:
             raise ProtocolError("worker_id does not match the token")
         return hello
 
-    async def _announce(self, hello: Hello) -> None:
+    async def _announce(self, hello: Hello, worker_id: str) -> None:
         if self._on_announce is None:
             return
         try:
-            await self._on_announce(hello)
+            await self._on_announce(replace(hello, worker_id=worker_id))
         except Exception:  # noqa: BLE001 - a catalog failure must not drop the worker
             logger.exception("model announcement failed")
 
@@ -585,9 +619,12 @@ class WorkerHub:
             message = proto.parse_message(await session.websocket.receive_text())
             kind = message["type"]
             if kind == proto.HEARTBEAT:
-                if not await self._store.heartbeat(worker_id, proto.parse_heartbeat(message), self._clock()):
+                beat = proto.parse_heartbeat(message)
+                if not await self._store.heartbeat(worker_id, beat, self._clock()):
                     await session.close(CLOSE_STALE, "worker is not online")
                     return
+                if beat.loaded:
+                    await self._check_residency(worker_id, beat.loaded)
             elif kind == proto.READY:
                 session.capacity = proto.parse_ready(message)
                 # A busy worker (no free slot) stays online, so its models stay listed in /v1/models.
@@ -613,7 +650,8 @@ class WorkerHub:
         if hello is not None:
             hello = replace(hello, models=models)
             self._hellos[worker_id] = hello
-            await self._announce(hello)
+            await self._announce(hello, worker_id)
+        await self.send_model_fit(worker_id)
         await self._changed()
 
     async def _allocation_result(self, worker_id: str, outcomes: tuple[proto.AllocationOutcome, ...]) -> None:
@@ -670,8 +708,14 @@ def catalog_policy_provider(catalog: Any) -> PolicyProvider:
     return provide
 
 
-def catalog_announcer(catalog: Any) -> Callable[[Hello], Awaitable[None]]:
-    """Register every announced model in the catalog. An unknown model becomes ``pending_approval``."""
+def catalog_announcer(
+    catalog: Any, owner_of: Optional[Callable[[str], Awaitable[Optional[str]]]] = None
+) -> Callable[[Hello], Awaitable[None]]:
+    """Register every announced model in the catalog. An unknown model becomes ``pending_approval``.
+
+    ``owner_of(worker_id)`` gives the owner of a Personal_Worker, whose announcements become Model_Requests.
+    The hub sets ``hello.worker_id`` to the authenticated worker before it calls the announcer.
+    """
 
     async def announce(hello: Hello) -> None:
         for model in hello.models:
@@ -684,6 +728,9 @@ def catalog_announcer(catalog: Any) -> Callable[[Hello], Awaitable[None]]:
                 context_window=model.context_window,
                 capabilities=model.capabilities,
                 vram_gb=model.vram_gb,
+                size_bytes=model.size_bytes,
+                worker_id=hello.worker_id,
+                owner_email=await owner_of(hello.worker_id) if owner_of and hello.worker_id else None,
             )
 
     return announce

@@ -1,4 +1,4 @@
-"""End-to-end check of ``/metrics`` on the local stack (Requirement 20).
+"""End-to-end check of ``/metrics`` on the local stack.
 
 The route answers an administrator on the admin port with the Prometheus text, refuses a request without a key,
 and is not served on the client port. A rejected chat request is then counted by its error code.

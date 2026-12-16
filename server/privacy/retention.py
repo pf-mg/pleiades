@@ -1,4 +1,4 @@
-"""Retention of request content (Requirement 16.3).
+"""Retention of request content.
 
 ``pleiades.jobs.payload`` holds the prompt and ``pleiades.job_checkpoints`` holds partial answers.
 ``purge(now)`` clears both for every job that finished more than the TTL ago. A job that has not

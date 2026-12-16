@@ -4,23 +4,21 @@
 models (``WorkerDirectory``) and answers two questions:
 
 * which models does the cluster offer? A model is offered when its state is ``available`` and
-  at least one healthy, secure worker that serves the cluster announces it (Requirements 6.7
-  and 12.3). A worker in ``private`` sharing serves only its owner.
+  at least one healthy, secure worker that serves the cluster announces it. A worker in ``private`` sharing serves only its owner.
 * what does one user see in ``GET /v1/models``? The Auto model first, then the cluster models
-  the user may use, then the user's own ``minha-gpu/<model>`` entries (Requirements 26.1,
-  27.3 and 28.3). Each item carries ``pleiades.multiplier``.
+  the user may use, then the user's own ``minha-gpu/<model>`` entries. Each item carries ``pleiades.multiplier``.
 
 ``sync()`` also pushes the offered models to the gateway router as ``pleiades/<model>``
 entries. Entries of the router that Pleiades did not create (external providers added in the
 panel) are kept. Nothing is cached between requests, so a state change or a worker going
-down applies to the next request (Requirement 12.5).
+down applies to the next request.
 
 Choices where the specification is silent:
 
 * ``minha-gpu/<model>`` is listed for the worker owner when the model state is ``available``
   or ``local_only``. A model that is pending approval, unavailable or blocked is not listed.
 * A model without a profile has multiplier 1. ``minha-gpu`` models have multiplier 0 and the
-  Auto model has multiplier 1 (Requirements 27.1 and 28.4).
+  Auto model has multiplier 1.
 
 The module does not import the gateway, so it can be tested alone.
 """
@@ -115,7 +113,7 @@ class PostgresWorkerDirectory:
 
     The ``workers`` table is created by the worker registration task. Until then the directory
     is empty. A worker is healthy when its state is ``online`` and its last heartbeat is newer
-    than three heartbeat intervals (Requirement 7.7).
+    than three heartbeat intervals.
     """
 
     def __init__(self, database_url: str, heartbeat_seconds: int = 15) -> None:
@@ -309,7 +307,7 @@ class ModelCatalog:
     # -- /v1/models --
 
     async def list_for(self, email: str) -> list[dict[str, Any]]:
-        """The items of ``/v1/models`` for one user, in the order of Requirement 26.1."""
+        """The items of ``/v1/models`` for one user, in the order of the catalog (Auto first, shared models, then the user's own)."""
         snapshot = await self.sync()
         who = (email or "").strip().lower()
         created = 0

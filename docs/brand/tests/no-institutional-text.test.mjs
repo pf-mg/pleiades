@@ -1,5 +1,3 @@
-// Feature: public-neutrality, no institutional terms in the brand assets
-// **Validates: Requirements 5.4, 5.5**
 // The real terms come from the Terms_File (NEUTRALITY_TERMS_FILE ou ~/.neutrality/terms.txt).
 // The detector property tests use synthetic terms generated here.
 import { test } from 'node:test';

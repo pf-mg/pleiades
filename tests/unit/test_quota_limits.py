@@ -1,4 +1,4 @@
-"""Quota limits, overrides and GET /v1/pleiades/quota (Requirements 13.1, 13.2, 13.7)."""
+"""Quota limits, overrides and GET /v1/pleiades/quota."""
 from __future__ import annotations
 
 import asyncio

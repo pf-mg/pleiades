@@ -1,4 +1,4 @@
-"""Connects the provider, the job queue and the worker hub (Requirements 6.1, 7.8, 8.1 to 8.6).
+"""Connects the provider, the job queue and the worker hub.
 
 ``JobBroker.submit`` is what the ``pleiades`` provider calls for one chat request. It puts the job in the
 queue, waits for a worker and yields what the worker generates. The same object is the dispatcher: ``run``
@@ -14,8 +14,8 @@ Rules that keep a request correct:
   second and always before the job leaves a worker). A job that goes back to the queue after output was sent,
   because of an error, a lost worker, an expired lease or a preemption, is assigned again with ``resume``: the text
   already generated and the sequence number to continue from. The client keeps its connection and receives only
-  the new text. Chunks with a ``seq`` already accepted are discarded (Requirements 14.2 and 14.3).
-* Preemption (Requirement 14.1): ``preempt_once`` finds the jobs of people inside the quota that wait with every
+  the new text. Chunks with a ``seq`` already accepted are discarded.
+* Preemption: ``preempt_once`` finds the jobs of people inside the quota that wait with every
   worker slot of their model busy, and asks the worker of an over-quota job to stop with ``preempt``. The worker
   answers ``preempted``, the job goes back to the queue with its priority and is resumed when a slot is free.
 * When the request ends for any reason before the job finished (client closed the connection, timeout), the
@@ -206,10 +206,10 @@ class JobBroker:
         wait_seconds: Optional[float] = None,
         retry_after: Optional[int] = None,
     ) -> AsyncIterator[Delta | Finished]:
-        """``wait_seconds`` limits how long an over-quota job may wait for its first worker (Requirement 13.5)."""
+        """``wait_seconds`` limits how long an over-quota job may wait for its first worker."""
         own = model.startswith(OWN_GPU_PREFIX)
         if own:
-            # Requirement 28.6: no worker of the owner, no answer. The job is never offered to another worker.
+            # No worker of the owner, no answer. The job is never offered to another worker.
             await self._require_own_worker(email, model)
             priority = min(priority, OWNER_PRIORITY)
         job_id = f"job-{uuid.uuid4().hex}"
@@ -336,7 +336,7 @@ class JobBroker:
             await self._on_preempted(live, event)
 
     async def _discarded(self, event: JobEvent, reason: str) -> None:
-        """A worker returned the final result of a job the server no longer waits for (Requirement 17.4).
+        """A worker returned the final result of a job the server no longer waits for.
 
         Only `done` and `error` count: they end a job. Chunks of a cancelled job are dropped without a record.
         The record names the job, the worker and the reason, never the text of the result.

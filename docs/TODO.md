@@ -15,7 +15,7 @@ Updated on 2026-12-14. Pleiades 1.0.0 runs on the pilot server, Rocket Web uses 
 - [ ] **Embeddings and audio transcription through workers** (`/v1/embeddings`, `/v1/audio/transcriptions`), so Rocket Web document search and voice use cluster models.
 - [ ] **Institutional identity provider** for the panel and Rocket Web, then remove the temporary Keycloak.
 - [ ] **On-demand TLS limit:** an `ask` endpoint for the proxy's internal CA.
-- [ ] **Optional tests** of the `pleiades-gateway` spec (queue, retries, quota windows, admission, Auto, panel E2E).
+- [ ] **Optional tests** (queue, retries, quota windows, admission, Auto, panel E2E).
 
 ## Rocket clients
 

@@ -3,12 +3,22 @@
 import type { ParseKeys } from "i18next";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { usePleiadesChange, usePleiadesQuery } from "@/lib/pleiades/api";
+import { PleiadesApiError, usePleiadesChange, usePleiadesQuery } from "@/lib/pleiades/api";
 import { parseOptionalNumber, requiredVram } from "@/lib/pleiades/logic";
-import type { Catalog, CatalogModel, Profile } from "@/lib/pleiades/types";
-import { ErrorNote, FIELD_CLASS, Field, QueryBoundary, Section, StateBadge, useNumberFormat } from "./PleiadesShared";
+import type { Catalog, CatalogModel, ModelRequests, Profile } from "@/lib/pleiades/types";
+import {
+  ErrorNote,
+  FIELD_CLASS,
+  Field,
+  QueryBoundary,
+  Section,
+  StateBadge,
+  useDateFormat,
+  useNumberFormat,
+} from "./PleiadesShared";
 
 const REASON_STATES = new Set(["unavailable", "blocked"]);
 
@@ -237,8 +247,59 @@ function StateEditor({ entry, states }: { entry: CatalogModel; states: string[] 
           onChange={(event) => setReason(event.target.value)}
         />
       )}
-      <ErrorNote error={change.error} />
+      {change.error instanceof PleiadesApiError && change.error.code === "vram_required" ? (
+        <Alert variant="destructive" role="alert">
+          <AlertDescription>{t("pleiades.models.vramRequired", { model: entry.model })}</AlertDescription>
+        </Alert>
+      ) : (
+        <ErrorNote error={change.error} />
+      )}
     </div>
+  );
+}
+
+function RequestsTable() {
+  const { t } = useTranslation();
+  const number = useNumberFormat();
+  const formatDate = useDateFormat();
+  const requests = usePleiadesQuery<ModelRequests>("/pleiades/admin/model-requests");
+  return (
+    <Section id="models-requests" title={t("pleiades.models.requestsTitle")}>
+      <QueryBoundary query={requests}>
+        {(data) =>
+          data.requests.length === 0 ? (
+            <p className="text-sm text-muted-foreground">{t("pleiades.models.requestsEmpty")}</p>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{t("pleiades.common.model")}</TableHead>
+                  <TableHead>{t("pleiades.models.requestOwner")}</TableHead>
+                  <TableHead>{t("pleiades.models.requestWorker")}</TableHead>
+                  <TableHead>{t("pleiades.models.requestVram")}</TableHead>
+                  <TableHead>{t("pleiades.models.requestCreated")}</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {data.requests.map((request) => (
+                  <TableRow key={`${request.model}/${request.worker_id}`}>
+                    <TableCell className="font-medium">{request.model}</TableCell>
+                    <TableCell>{request.owner_email ?? "-"}</TableCell>
+                    <TableCell>{request.worker}</TableCell>
+                    <TableCell>
+                      {request.provisional_vram_gb === null
+                        ? "-"
+                        : t("pleiades.models.requestVramValue", { value: number(request.provisional_vram_gb) })}
+                    </TableCell>
+                    <TableCell>{formatDate(request.created_at)}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )
+        }
+      </QueryBoundary>
+    </Section>
   );
 }
 
@@ -354,8 +415,11 @@ export default function ModelsScreen() {
   const { t } = useTranslation();
   const catalog = usePleiadesQuery<Catalog>("/pleiades/admin/models");
   return (
-    <Section id="models-catalog" title={t("pleiades.models.catalog")}>
-      <QueryBoundary query={catalog}>{(data) => <CatalogTable catalog={data} />}</QueryBoundary>
-    </Section>
+    <>
+      <RequestsTable />
+      <Section id="models-catalog" title={t("pleiades.models.catalog")}>
+        <QueryBoundary query={catalog}>{(data) => <CatalogTable catalog={data} />}</QueryBoundary>
+      </Section>
+    </>
   );
 }

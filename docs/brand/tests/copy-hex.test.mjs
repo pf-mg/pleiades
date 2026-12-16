@@ -1,5 +1,3 @@
-// Feature: pleiades-visual-identity, Property 5: Every copy control references the correct HEX
-// **Validates: Requirements 4.8**
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -67,7 +65,7 @@ test('structure: 23 copy controls (16 colors, 2 gradient, 5 semantic)', () => {
   assert.equal(controls.filter((c) => c.kind === 'semantic').length, 5);
 });
 
-test('Property 5: randomly sampled buttons reference the correct HEX', () => {
+test('randomly sampled buttons reference the correct HEX', () => {
   for (let i = 0; i < ITERATIONS; i++) {
     const c = controls[Math.floor(Math.random() * controls.length)];
     assert.ok(controlOk(c), `HEX mismatch in ${c.kind}: button ${c.copy}, references ${c.refs.join(', ')}`);

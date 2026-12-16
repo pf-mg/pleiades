@@ -1,4 +1,3 @@
-// Feature: pleiades-visual-identity — contrast function tests (WCAG 2.x)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -50,8 +49,7 @@ function parseTable(html, id) {
   return rows;
 }
 
-// **Validates: Requirements 4.5, 4.6, 4.7**
-test('Property 3: contrast is symmetric and bounded between 1 and 21', () => {
+test('contrast is symmetric and bounded between 1 and 21', () => {
   const EPS = 1e-9;
   for (let i = 0; i < 200; i++) {
     const a = randomHex();
@@ -64,8 +62,7 @@ test('Property 3: contrast is symmetric and bounded between 1 and 21', () => {
   assert.ok(Math.abs(contrastRatio('#000000', '#FFFFFF') - 21) < 1e-9);
 });
 
-// **Validates: Requirements 4.5, 4.6, 4.7**
-test('Property 4: body text pairs meet the minimum contrast per mode', () => {
+test('body text pairs meet the minimum contrast per mode', () => {
   const html = readFileSync(HTML_PATH, 'utf8');
   const dark = parseTable(html, 'contrast-dark');
   const light = parseTable(html, 'contrast-light');

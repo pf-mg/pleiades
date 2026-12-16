@@ -50,9 +50,8 @@ const randStr = (len) => {
   return s;
 };
 
-// ---------- Property 8 ----------
 
-test('Property 8: detector tells local URLs from remote ones (≥100 iterations)', () => {
+test('detector tells local URLs from remote ones (≥100 iterations)', () => {
   const localPrefixes = ['', './', '../', 'assets/', 'assets/fonts/', '#', '/'];
   const remotePrefixes = ['http://', 'https://', 'HTTPS://', '//'];
   const templates = [
@@ -74,7 +73,7 @@ test('Property 8: detector tells local URLs from remote ones (≥100 iterations)
   assert.deepEqual(remoteRefs('<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"></svg>'), []);
 });
 
-test('Property 8: HTML, token CSS and SVGs reference local resources only', () => {
+test('HTML, token CSS and SVGs reference local resources only', () => {
   const svgFiles = readdirSync(ASSETS_DIR).filter((f) => f.endsWith('.svg'));
   assert.ok(svgFiles.length >= 6);
   assert.deepEqual(remoteRefs(html), [], 'HTML with remote resource');
@@ -85,7 +84,7 @@ test('Property 8: HTML, token CSS and SVGs reference local resources only', () =
   }
 });
 
-test('Property 8: local file references (href/src/url) exist on disk', () => {
+test('local file references (href/src/url) exist on disk', () => {
   const missing = [];
   for (const ref of extractResourceRefs(html)) {
     if (!ref || ref.startsWith('#') || /^(?:data|mailto|tel|javascript):/i.test(ref)) continue;

@@ -1,13 +1,13 @@
 """Model allocation per worker: VRAM validation and the workers fit for a profile.
 
-* ``check_allocation`` decides whether a list of models fits in one worker. The required VRAM
-  is the sum, over the models, of the profile VRAM for the runtime that serves each model
-  (Requirements 25.1 and 25.4). The sum is compared with the *usable* VRAM of the worker.
-* ``fit_workers`` lists the workers whose *free* VRAM can hold one profile (Requirement 23.4).
+* ``check_allocation`` (in ``fit.py``) decides whether a list of models fits in one worker: each
+  Ollama model alone, and the vLLM models plus the largest Ollama model together, against the
+  *usable* VRAM of the worker.
+* ``fit_workers`` lists the workers whose *free* VRAM can hold one profile.
 * ``AllocationService.set_allocation`` runs the check before it writes (design, section
   "Alocação"). A refused allocation reports the required and the available VRAM. In a personal
   worker (one with an owner) an allocation requested by someone else is stored as
-  ``pending_owner`` until the owner accepts it (Requirement 25.5).
+  ``pending_owner`` until the owner accepts it.
 
 Choices where the specification is silent:
 
@@ -30,11 +30,14 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Iterable, Mapping, Optional, Protocol, Sequence
 
 from server.audit import AuditEvent, AuditSink, log_sink
-from server.governance.catalog import CatalogService, ModelProfile
+from server.governance.catalog import CatalogService, ModelProfile, ModelState
+from server.governance.fit import AllocationCheck, AllocationItem, check_allocation, required_vram_gb
+
+__all__ = ["AllocationCheck", "AllocationItem", "check_allocation", "required_vram_gb"]
 
 logger = logging.getLogger(__name__)
 
@@ -58,6 +61,14 @@ class AllocationRefused(AllocationError):
             f"allocation refused: {check.required_gb:g} GB required, {check.available_gb:g} GB available"
         )
         self.check = check
+
+
+class AllocationNotAllowed(AllocationError):
+    """The policy refuses the allocation. ``result.refusals`` says why."""
+
+    def __init__(self, result: "PolicyResult") -> None:
+        super().__init__("allocation not allowed: " + ", ".join(r.code for r in result.refusals))
+        self.result = result
 
 
 @dataclass(frozen=True)
@@ -85,61 +96,85 @@ class WorkerHardware:
         return sum(max(0.0, g.vram_total_gb - reserve_gb) for g in self.gpus)
 
 
-@dataclass(frozen=True)
-class AllocationItem:
-    model: str
-    runtime: str
+ADMIN = "admin"
+OWNER = "owner"
+
+# Reasons of a refusal in ``PolicyResult``.
+ACTOR_NOT_ALLOWED = "actor_not_allowed"
+NOT_AVAILABLE = "not_available"
+MODEL_BLOCKED = "model_blocked"
 
 
 @dataclass(frozen=True)
-class AllocationCheck:
-    fits: bool
-    required_gb: float
-    available_gb: float
-    # Models without a profile or without a VRAM figure for their runtime.
-    unknown: tuple[str, ...] = field(default_factory=tuple)
+class PolicyRefusal:
+    """Why an allocation is refused. ``model`` is empty when the actor is the problem."""
+
+    code: str
+    model: str = ""
+    state: Optional[str] = None
+    reason: str = ""
 
 
-def required_vram_gb(profile: Optional[ModelProfile], runtime: str) -> Optional[float]:
-    """VRAM the profile needs on ``runtime``, or ``None`` when the profile has no figure."""
-    if profile is None:
-        return None
-    value: Any = profile.vram_gb.get(runtime)
-    if isinstance(value, Mapping):
-        value = value.get(profile.quantization or "")
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
-        return None
-    return float(value)
+@dataclass(frozen=True)
+class PolicyResult:
+    """``allowed`` is false when ``refusals`` is not empty. ``requests`` are the models that
+    become Model_Requests (unknown or ``pending_approval``, only for an Owner)."""
+
+    refusals: tuple[PolicyRefusal, ...] = ()
+    requests: tuple[str, ...] = ()
+
+    @property
+    def allowed(self) -> bool:
+        return not self.refusals
 
 
-def check_allocation(
-    items: Iterable[AllocationItem],
-    profiles: Mapping[str, ModelProfile],
-    hardware: WorkerHardware,
-    *,
-    reserve_gb: float = 0.0,
-) -> AllocationCheck:
-    """Accept when the VRAM of all models, each on its runtime, fits the usable VRAM."""
-    required = 0.0
-    unknown: list[str] = []
-    seen: set[tuple[str, str]] = set()
-    for item in items:
-        key = (item.model, item.runtime)
-        if key in seen:
-            continue
-        seen.add(key)
-        need = required_vram_gb(profiles.get(item.model), item.runtime)
-        if need is None:
-            unknown.append(item.model)
-        else:
-            required += need
-    available = hardware.usable_gb(reserve_gb)
-    return AllocationCheck(
-        fits=not unknown and required <= available,
-        required_gb=required,
-        available_gb=available,
-        unknown=tuple(unknown),
-    )
+def allocation_policy(
+    actor_kind: str,
+    personal: bool,
+    models: Iterable[str],
+    states: Mapping[str, Any],
+    reasons: Optional[Mapping[str, str]] = None,
+) -> PolicyResult:
+    """Pure rule of who may allocate which Catalog states to which kind of worker.
+
+    ``states`` maps a model to its Catalog state (a ``ModelState`` or its string); a model that is
+    missing, or maps to ``None``, is unknown to the Catalog. ``personal`` says the worker has an
+    Owner, and for ``actor_kind == "owner"`` it means the actor is that Owner.
+
+    * Shared worker: only an Admin, and every model must be ``available`` (2.1, 2.2).
+    * Personal worker, Admin: any model; the caller stores it as ``pending_owner`` (2.4).
+    * Personal worker, Owner: ``available`` and ``local_only`` pass; unknown and
+      ``pending_approval`` models are returned as Model_Requests; ``blocked`` and ``unavailable``
+      refuse the whole allocation with the model and its reason (3.2, 4.1, 4.5).
+    * Any other actor, or an Owner on a worker that is not theirs, is refused (3.7).
+    """
+    names = sorted({m for m in models})
+    reasons = reasons or {}
+
+    def state_of(model: str) -> Optional[str]:
+        raw = states.get(model)
+        return None if raw is None else str(getattr(raw, "value", raw))
+
+    if actor_kind == ADMIN:
+        if personal:
+            return PolicyResult()
+        bad = tuple(
+            PolicyRefusal(NOT_AVAILABLE, m, state_of(m), reasons.get(m, ""))
+            for m in names
+            if state_of(m) != ModelState.AVAILABLE.value
+        )
+        return PolicyResult(refusals=bad)
+    if actor_kind == OWNER and personal:
+        blocked = tuple(
+            PolicyRefusal(MODEL_BLOCKED, m, state_of(m), reasons.get(m, ""))
+            for m in names
+            if state_of(m) in (ModelState.BLOCKED.value, ModelState.UNAVAILABLE.value)
+        )
+        if blocked:
+            return PolicyResult(refusals=blocked)
+        requests = tuple(m for m in names if state_of(m) in (None, ModelState.PENDING_APPROVAL.value))
+        return PolicyResult(requests=requests)
+    return PolicyResult(refusals=(PolicyRefusal(ACTOR_NOT_ALLOWED),))
 
 
 def fit_workers(profile: ModelProfile, runtime: str, workers: Iterable[WorkerHardware]) -> list[str]:
@@ -341,6 +376,13 @@ class AllocationService:
                 return worker
         raise UnknownWorker(worker_id)
 
+    async def policy(self, worker: WorkerHardware, models: Iterable[str], actor_kind: str) -> PolicyResult:
+        """``allocation_policy`` with the Catalog states and reasons. Its ``requests`` are the Model_Requests."""
+        entries = {e.model: e for e in await self._catalog.list_models()}
+        states = {m: entries[m].state for m in models if m in entries}
+        reasons = {m: entries[m].reason or "" for m in models if m in entries}
+        return allocation_policy(actor_kind, bool(worker.owner_email), models, states, reasons)
+
     async def check(self, worker_id: str, items: Iterable[AllocationItem]) -> AllocationCheck:
         worker = await self._worker(worker_id)
         return check_allocation(items, await self._profiles(), worker, reserve_gb=self._reserve_gb)
@@ -351,20 +393,34 @@ class AllocationService:
         items: Sequence[AllocationItem],
         *,
         actor: str,
+        actor_kind: str,
         origin_ip: str = "",
     ) -> list[Allocation]:
-        """Validate and store the allocation of a worker. Raises ``AllocationRefused`` when it does not fit."""
+        """Apply the policy, check the fit and store the allocation of a worker.
+
+        ``actor_kind`` is ``"admin"`` or ``"owner"``. Raises ``UnknownWorker``, ``AllocationNotAllowed``
+        (policy) or ``AllocationRefused`` (does not fit). An Admin on a personal worker stores
+        ``pending_owner``; an Owner on their own worker stores ``active``.
+        """
         worker = await self._worker(worker_id)
+        models = sorted({item.model for item in items})
+        policy = await self.policy(worker, models, actor_kind)
+        if not policy.allowed:
+            raise AllocationNotAllowed(policy)
         result = check_allocation(items, await self._profiles(), worker, reserve_gb=self._reserve_gb)
         if not result.fits:
             raise AllocationRefused(result)
-        personal = bool(worker.owner_email) and (worker.owner_email or "").lower() != (actor or "").lower()
-        state = PENDING_OWNER if personal else ACTIVE
-        models = sorted({item.model for item in items})
+        state = PENDING_OWNER if actor_kind == ADMIN and worker.owner_email else ACTIVE
         rows = [Allocation(worker_id, model, actor, state) for model in models]
         await self._store.replace(worker_id, rows)
         await self._audit(
-            AuditEvent(actor, "worker_allocation.set", worker_id, origin_ip, details={"models": len(rows), "state": state})
+            AuditEvent(
+                actor,
+                "worker_allocation.set",
+                worker_id,
+                origin_ip,
+                details={"models": len(rows), "state": state, "actor_kind": actor_kind},
+            )
         )
         await self._notify(worker_id)
         return rows
@@ -377,7 +433,7 @@ class AllocationService:
         return [a for a in await self._store.list_for(worker_id) if a.state == PENDING_OWNER]
 
     async def accept(self, worker_id: str, *, actor: str, origin_ip: str = "") -> list[Allocation]:
-        """The owner accepts the allocation an administrator requested (Requirement 25.5).
+        """The owner accepts the allocation an administrator requested.
 
         Every ``pending_owner`` row becomes ``active`` and the worker receives the new allocation. The fit
         was checked when the administrator set it, so it is not checked again. Returns the accepted rows

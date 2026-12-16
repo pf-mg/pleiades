@@ -1,4 +1,4 @@
-"""Worker WebSocket: handshake, heartbeats, jobs events and liveness (Requirements 7.1, 7.6, 7.7 and 11.1)."""
+"""Worker WebSocket: handshake, heartbeats, jobs events and liveness."""
 
 from __future__ import annotations
 

@@ -1,6 +1,6 @@
 # Pleiades proxy. The listener modes are picked by name from two environment variables, so the image needs no shell:
-#   PLEIADES_TLS        false (default) | true    client and worker listeners, files public_<mode>.caddy
-#   PLEIADES_ADMIN_TLS  internal (default) | acme | off    panel listener, files admin_<mode>.caddy
+#   PLEIADES_TLS        files (default) | internal | off    client and worker listeners, files public_<mode>.caddy
+#   PLEIADES_ADMIN_TLS  files (default) | internal | acme | off    panel listener, files admin_<mode>.caddy
 #   PLEIADES_ADMIN_HOST host name, required only when PLEIADES_ADMIN_TLS=acme
 # A value without a matching file stops the proxy at start. Ports 80 and 443 are never bound, so the automatic
 # HTTP redirect is disabled.
@@ -18,8 +18,15 @@
 (tls_local) {
 	tls internal {
 		on_demand
+		protocols tls1.2 tls1.3
 	}
 }
 
-import public_{$PLEIADES_TLS:false}.caddy
-import admin_{$PLEIADES_ADMIN_TLS:internal}.caddy
+(tls_files) {
+	tls /etc/rocket-platform/tls/server.crt /etc/rocket-platform/tls/server.key {
+		protocols tls1.2 tls1.3
+	}
+}
+
+import public_{$PLEIADES_TLS:files}.caddy
+import admin_{$PLEIADES_ADMIN_TLS:files}.caddy

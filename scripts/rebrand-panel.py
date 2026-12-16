@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Rewrite the product name in the texts the panel shows (Requirement 4.1).
+"""Rewrite the product name in the texts the panel shows.
 
 The panel texts live in ``gateway/litellm/ui/litellm-dashboard/src/i18n/locales/*.json`` and in the
 provider catalog the panel loads (``litellm/proxy/public_endpoints/provider_create_fields.json``). They come

@@ -11,6 +11,7 @@
 #   ui-builder  node            builds the admin panel (Next.js static export)
 #   builder     dhi python -dev installs the locked dependencies, compiles the Rust
 #                               extension (maturin) and generates the Prisma client
+#   worker-bundles dhi python -dev  builds the worker bundles (zip, tar.gz, manifest.json)
 #   runtime     dhi python      no shell, no package manager, non-root (65532)
 
 ARG PYTHON_DEV_IMAGE=dhi.io/python:3.13-dev@sha256:5f8ad6e620a6ced3f0b72b85070959edd7f348ad258b8e76d540f3bbd6e7ea11
@@ -83,7 +84,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 COPY gateway/ ./
 RUN rm -rf litellm/proxy/_experimental/out
 COPY --from=ui-builder /ui/out/. litellm/proxy/_experimental/out/
-# The build fails if the upstream name or logo is in the panel files (Requirement 4.8).
+# The build fails if the upstream name or logo is in the panel files.
 # Only the About screen and the license notices may name it.
 COPY scripts/scan-panel-brand.py /tmp/scan-panel-brand.py
 RUN /usr/bin/python3 /tmp/scan-panel-brand.py litellm/proxy/_experimental/out
@@ -117,6 +118,26 @@ RUN cd /tmp \
     && test -x /opt/prisma/binaries/node_modules/.bin/prisma \
     && ls /opt/prisma/binaries/node_modules/@prisma/engines/query-engine-* >/dev/null \
     && python -c "import litellm_proxy_extras, alembic, psycopg"
+
+# ---------------------------------------------------------------------------
+# Worker bundles: one archive per platform plus manifest.json.
+# Independent of the ui-builder and builder stages, so changes to the worker do not
+# rebuild the panel or the Rust extension. The pinned CPython archives are verified by
+# SHA-256 in the script; the wheels are resolved with uv.
+# ---------------------------------------------------------------------------
+FROM ${PYTHON_DEV_IMAGE} AS worker-bundles
+ARG UV_VERSION
+USER root
+RUN pip install --no-cache-dir --break-system-packages "uv==${UV_VERSION}"
+WORKDIR /src
+COPY worker/pyproject.toml worker/requirements.txt worker/
+COPY worker/cli/ worker/cli/
+COPY worker/runtimes/ worker/runtimes/
+COPY scripts/build-worker-bundle.py scripts/
+RUN --mount=type=cache,target=/root/.cache/uv \
+    --mount=type=cache,target=/tmp/worker-bundles-cache \
+    python3 scripts/build-worker-bundle.py --out /app/worker-bundles --cache /tmp/worker-bundles-cache \
+    && python3 scripts/build-worker-bundle.py --out /app/worker-bundles --verify
 
 # ---------------------------------------------------------------------------
 # Runtime
@@ -153,6 +174,10 @@ COPY --from=builder /opt/prisma /opt/prisma
 COPY --from=builder /app/litellm/schema.prisma /app/litellm/schema.prisma
 COPY --from=builder --chown=65532:0 /var/lib/litellm /var/lib/litellm
 COPY server/ /app/server/
+# Installer scripts served at /install.sh and /install.ps1.
+COPY worker/install/install.sh /app/worker/install/install.sh
+COPY worker/install/templates/install.ps1 /app/worker/install/templates/install.ps1
+COPY --from=worker-bundles /app/worker-bundles /app/worker-bundles
 COPY deploy/gateway-config.yaml /app/config.yaml
 
 # Exec-form RUN: this image has no shell.

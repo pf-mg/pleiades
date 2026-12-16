@@ -1,4 +1,4 @@
-"""A resumed job continues from the output already generated (Requirements 14.2 and 14.3)."""
+"""A resumed job continues from the output already generated."""
 
 import asyncio
 import json
@@ -43,7 +43,7 @@ class RecordingAdapter:
 
 
 def _agent(adapter):
-    agent = Agent("http://s:4001", TOKEN, "box", RuntimeSettings())
+    agent = Agent("https://s:4001", TOKEN, "box", RuntimeSettings())
     agent._announced = {"m": "ollama"}
     agent.policy = {"m": {"model": "m", "state": "available"}}
 

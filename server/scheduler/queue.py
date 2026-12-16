@@ -1,4 +1,4 @@
-"""The job queue in PostgreSQL (Requirements 7.8, 7.9, 7.10, 9.9 and 10.6).
+"""The job queue in PostgreSQL.
 
 ``pleiades.jobs`` is the queue. ``claim_next`` hands one ``queued`` job to a worker with
 ``SELECT ... FOR UPDATE SKIP LOCKED`` and gives it a lease (state ``leased``). Two claims can
@@ -10,6 +10,8 @@ A worker only receives a job when all of these hold:
   slots is the ``ready`` capacity it announced (the ``capacity`` argument);
 * the model is announced by the worker on a secure runtime, or the worker is in ``warn_only`` mode
   (the same rule as ``server.governance.model_catalog``);
+* the model has ``worker_models.fit_status = 'fits'`` on that worker, and a ``pending_approval`` model is
+  served only as ``minha-gpu/<model>`` to the worker's Owner (``claim_eligible``);
 * the worker has fewer active jobs (``leased`` or ``running``) of that model than the sum of the
   ``max_concurrency`` of its secure runtimes for the model;
 * the job is ``queued`` and its ``not_before`` has passed.
@@ -33,7 +35,7 @@ import logging
 import os
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from typing import Any, Callable, Mapping, Optional
+from typing import Any, Callable, Collection, Mapping, Optional
 
 from server.scheduler import retry
 
@@ -48,13 +50,52 @@ NORMAL_PRIORITY = 0
 LOW_PRIORITY = 10
 ANY_MODEL = "auto"
 OWN_GPU_PREFIX = "minha-gpu/"
-# The owner of a shared worker goes before every other job on it (Requirement 28.5).
+# The owner of a shared worker goes before every other job on it.
 OWNER_PRIORITY = -10
 
 
 def real_model(model: str) -> str:
     """``minha-gpu/<model>`` is stored in the queue with its prefix; the worker runs ``<model>``."""
     return model[len(OWN_GPU_PREFIX) :] if model.startswith(OWN_GPU_PREFIX) else model
+
+
+FITS = "fits"
+PENDING_APPROVAL = "pending_approval"
+
+
+def claim_eligible(
+    *,
+    job_model: str,
+    job_email: str,
+    owner_email: Optional[str],
+    sharing: Optional[str],
+    fit_status: Optional[str],
+    catalog_state: Optional[str],
+    worker_id: Optional[str] = None,
+    excluded_workers: Collection[str] = (),
+) -> bool:
+    """Pure mirror of the ``claim_next`` model filter for one ``worker_models`` row.
+
+    * the row must have Fit_Status ``fits``;
+    * a worker in ``excluded_workers`` of the job (it reported ``model_offloaded`` for it) never takes it (7.5);
+    * ``minha-gpu/<model>`` goes only to the worker of its requester (the Owner);
+    * a private worker takes only the jobs of its Owner;
+    * a ``pending_approval`` model is served only for ``minha-gpu/<model>`` requested by the Owner.
+
+    Secure runtime, capacity and concurrency limits are not part of this function.
+    """
+    if fit_status != FITS:
+        return False
+    if worker_id is not None and worker_id in excluded_workers:
+        return False
+    owner = (owner_email or "").strip().lower()
+    requester = (job_email or "").strip().lower()
+    is_owner = bool(owner) and requester == owner
+    if job_model.startswith(OWN_GPU_PREFIX):
+        return is_owner
+    if owner and sharing == "private" and not is_owner:
+        return False
+    return catalog_state != PENDING_APPROVAL
 
 
 def _count_by_real_model(rows: Any, key: str = "model") -> dict[str, int]:
@@ -233,16 +274,25 @@ class PostgresJobQueue:
             security = _as_dict(worker.security)
             warn_only = worker.mode == "warn_only"
             limits: dict[str, int] = {}
+            pending: set[str] = set()
             for row in conn.execute(
-                text('SELECT model, runtime, max_concurrency FROM "pleiades"."worker_models" WHERE worker_id = :id'),
+                text(
+                    "SELECT m.model, m.runtime, m.max_concurrency, c.state AS catalog_state "
+                    'FROM "pleiades"."worker_models" m LEFT JOIN "pleiades"."models" c ON c.model = m.model '
+                    "WHERE m.worker_id = :id AND m.fit_status = 'fits'"
+                ),
                 {"id": worker_id},
             ):
                 if _runtime_secure(security, row.runtime, warn_only):
                     limits[row.model] = limits.get(row.model, 0) + max(1, int(row.max_concurrency or 1))
-            models = sorted(m for m, limit in limits.items() if running.get(m, 0) < limit)
-            if not models:
+                    if row.catalog_state == PENDING_APPROVAL:
+                        pending.add(row.model)
+            own_models = sorted(m for m, limit in limits.items() if running.get(m, 0) < limit)
+            # A pending_approval model is served only as ``minha-gpu/<model>`` to its Owner.
+            models = [m for m in own_models if m not in pending]
+            if not own_models:
                 return None
-            # Requirements 28.5 and 28.6: an own-GPU job (``minha-gpu/<model>``) goes only to the worker of its
+            # An own-GPU job (``minha-gpu/<model>``) goes only to the worker of its
             # requester, a private worker takes only the jobs of its owner, and on the worker of a person the jobs
             # of that person go before all others.
             owner = (worker.owner_email or "").strip().lower()
@@ -250,18 +300,19 @@ class PostgresJobQueue:
             job = conn.execute(
                 text(
                     'SELECT id FROM "pleiades"."jobs" '
-                    "WHERE state = 'queued' AND not_before <= :now AND ("
-                    "(model = ANY(:models) AND (NOT :private OR (:owner <> '' AND lower(email) = :owner))) "
+                    "WHERE state = 'queued' AND not_before <= :now AND NOT (:wid = ANY(excluded_workers)) AND ("
+                    "(model = ANY(CAST(:models AS text[])) AND (NOT :private OR (:owner <> '' AND lower(email) = :owner))) "
                     "OR (:owner <> '' AND model = ANY(CAST(:own_models AS text[])) AND lower(email) = :owner)) "
                     "ORDER BY (:owner <> '' AND lower(email) = :owner) DESC, priority, created_at "
                     "FOR UPDATE SKIP LOCKED LIMIT 1"
                 ),
                 {
                     "models": models,
-                    "own_models": [OWN_GPU_PREFIX + m for m in models] if owner else [],
+                    "own_models": [OWN_GPU_PREFIX + m for m in own_models] if owner else [],
                     "owner": owner,
                     "private": private,
                     "now": now,
+                    "wid": worker_id,
                 },
             ).first()
             if job is None:
@@ -384,7 +435,7 @@ class PostgresJobQueue:
     # -- preemption --
 
     async def preemption_snapshot(self, capacities: Mapping[str, int]) -> "PreemptionSnapshot":
-        """Waiting inside-quota jobs, the load of the workers and their running jobs (Requirement 14.1).
+        """Waiting inside-quota jobs, the load of the workers and their running jobs.
 
         Empty when no inside-quota job waits, which is the usual case and costs one query.
         """
@@ -688,4 +739,4 @@ class PostgresJobQueue:
             await asyncio.sleep(interval)
 
 
-__all__ = ["Checkpoint", "Job", "JobStatus", "PreemptionSnapshot", "PostgresJobQueue", "lease_seconds"]
+__all__ = ["Checkpoint", "Job", "claim_eligible", "JobStatus", "PreemptionSnapshot", "PostgresJobQueue", "lease_seconds"]

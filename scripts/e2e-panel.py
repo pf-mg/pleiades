@@ -1,4 +1,4 @@
-"""End-to-end check of the routes behind the panel screens on the local stack (task 16.3).
+"""End-to-end check of the routes behind the panel screens on the local stack.
 
 On the admin port, the gateway routes that read the database answer without ``DatabaseStateMissingError``, every
 ``/pleiades/admin`` read route answers an administrator, a model state change is audited and can be found with the

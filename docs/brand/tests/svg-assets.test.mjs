@@ -1,5 +1,3 @@
-// Feature: pleiades-visual-identity, Property 1: SVGs without embedded raster
-// **Validates: Requirements 3.6**
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -71,7 +69,7 @@ test('detector: synthetic SVGs with raster are always flagged (≥100 iterations
   }
 });
 
-test('Property 1: the 6 real SVGs contain no embedded raster', () => {
+test('the 6 real SVGs contain no embedded raster', () => {
   for (const name of SVG_FILES) {
     const svg = readFileSync(join(ASSETS_DIR, name), 'utf8');
     assert.match(svg, /<svg\b/i, `${name} is not an SVG`);
@@ -79,7 +77,7 @@ test('Property 1: the 6 real SVGs contain no embedded raster', () => {
   }
 });
 
-test('Property 1: random subsets of the real SVGs (≥100 iterations)', () => {
+test('random subsets of the real SVGs (≥100 iterations)', () => {
   for (let i = 0; i < ITERATIONS; i++) {
     const name = pick(SVG_FILES);
     const svg = readFileSync(join(ASSETS_DIR, name), 'utf8');
@@ -91,7 +89,6 @@ test('Property 1: random subsets of the real SVGs (≥100 iterations)', () => {
 });
 
 // ---------- Req. 3.7: no cyan/blue in the brand SVGs ----------
-// **Validates: Requirements 3.7**
 function expandHex(h) {
   return h.length === 3 ? h.split('').map((c) => c + c).join('') : h;
 }

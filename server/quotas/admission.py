@@ -1,4 +1,4 @@
-"""Admission of a request by quota (Requirements 13.3, 13.4 and 13.5).
+"""Admission of a request by quota.
 
 ``admit`` is a pure function. It receives the state read from the database and the workers and returns one of:
 

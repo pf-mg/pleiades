@@ -20,7 +20,7 @@ from server.governance.allocation import (
     MemoryHardwareDirectory,
     WorkerHardware,
 )
-from server.governance.catalog import CatalogService, MemoryCatalogStore, ModelProfile
+from server.governance.catalog import CatalogService, MemoryCatalogStore, ModelProfile, ModelState
 from server.workers.personal import PersonalCodeMiddleware, build_router
 from server.workers.registry import MemoryWorkerStore, WorkerRegistry
 from server.workers.registry import build_router as build_registry_router
@@ -67,6 +67,8 @@ class Env:
     async def seed(self) -> "Env":
         profile = ModelProfile(model="a", updated_by="t", vram_gb={"ollama": 10})
         await self.allocations._catalog.save_profile(profile, actor="admin")
+        await self.allocations._catalog.announce(profile.model, "ollama")
+        await self.allocations._catalog.set_state(profile.model, ModelState.AVAILABLE, actor="admin")
         return self
 
     async def personal_worker(self, **body):
@@ -176,7 +178,7 @@ def test_the_owner_accepts_what_the_administrator_asked_for():
                 sent.append(wid)
 
             env.allocations.add_listener(listener)
-            await env.allocations.set_allocation(worker_id, [AllocationItem("a", "ollama")], actor="admin")
+            await env.allocations.set_allocation(worker_id, [AllocationItem("a", "ollama")], actor="admin", actor_kind="admin")
             assert (await env.allocations.worker_body(worker_id))["managed"] is False
 
             shown = await env.client.get("/pleiades/worker/allocation", headers=headers)

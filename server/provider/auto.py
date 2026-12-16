@@ -5,7 +5,6 @@ router of the gateway (MIT, ``gateway/litellm/router_strategy/complexity_router`
 the server can classify without importing the gateway. Everything runs locally and calls no model.
 Only the text of the newest user message is read, and nothing of it is stored or logged.
 
-Requirements 26.2 and 26.5.
 """
 
 from __future__ import annotations
@@ -204,7 +203,7 @@ async def classify(
     settings: AutoSettings = AutoSettings(),
     scorer: Callable[[str], tuple[int, float]] = score_text,
 ) -> Classification:
-    """Classify a request. After ``settings.classify_ms`` the default tier is used (Requirement 26.5)."""
+    """Classify a request. After ``settings.classify_ms`` the default tier is used."""
     needs = needs_of(messages, params)
     text = last_user_text(messages)
     try:

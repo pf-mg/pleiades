@@ -1,4 +1,4 @@
-"""End-to-end check that no prompt or response stays in the database (Requirement 16).
+"""End-to-end check that no prompt or response stays in the database.
 
 A fake worker answers with a known text. Two requests (one streaming) carry a unique marker in the prompt.
 Then the script scans every row of every table of the ``public`` (gateway) and ``pleiades`` schemas for the marker

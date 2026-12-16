@@ -1,4 +1,4 @@
-"""Gateway callback that adds ``usage.pleiades.weighted_tokens`` to the final chunk of a stream (Requirement 27.4).
+"""Gateway callback that adds ``usage.pleiades.weighted_tokens`` to the final chunk of a stream.
 
 The gateway rebuilds the usage of a stream from the token counts, so a field the provider adds to its last piece is
 lost. The provider keeps the weighted tokens by call id (``server.quotas.meter``) and this hook writes them on the

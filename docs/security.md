@@ -34,11 +34,11 @@ The repository is meant to be published, so no tracked file, path or commit mess
 - The list of terms lives outside Git, in `NEUTRALITY_TERMS_FILE` or `~/.neutrality/terms.txt` (one literal term per line, `#` for comments; matching ignores case and accents). The format is shown in `scripts/neutrality-terms.example.txt`.
 - `python scripts/scan-neutrality.py` checks every tracked file and path against the list and always runs the generic checks (private IPv4, `.gov` domains, e-mail addresses). Upstream code in `gateway/` gets only the term check, as whole words. The output names file and line, never the term. Exit codes: 0 clean, 1 findings, 2 configuration error.
 - `python scripts/scan-secrets.py` fails on credential-like values and real addresses.
-- Removing a term from the tree does not remove it from Git history. Publishing a clean repository is a separate step that needs explicit confirmation.
+- Removing a term from the tree does not remove it from Git history.
 
 ## Latest results
 
-Run on 2026-12-12 (task 19.1 of the `pleiades-gateway` spec) on Pleiades 1.0.0.
+Run on 2026-12-12 on Pleiades 1.0.0.
 
 | Gate | Result |
 |---|---|

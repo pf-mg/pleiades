@@ -1,5 +1,3 @@
-// Feature: pleiades-visual-identity, Property 6: Every type scale has a defined size and weight
-// **Validates: Requirements 5.2**
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -54,7 +52,7 @@ test('table#type-scale-table exists with ≥ 5 levels', () => {
   assert.ok(levels.length >= MIN_LEVELS, `expected ≥ ${MIN_LEVELS} levels, got ${levels.length}`);
 });
 
-test('Property 6: sampled levels have valid integer size and weight and a known font', () => {
+test('sampled levels have valid integer size and weight and a known font', () => {
   assert.ok(levels && levels.length >= MIN_LEVELS);
   for (let i = 0; i < ITERATIONS; i++) {
     const level = pick(levels);

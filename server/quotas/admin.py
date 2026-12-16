@@ -1,4 +1,4 @@
-"""Administrator routes for the per-person quota limits (Requirements 13.2 and 17.1).
+"""Administrator routes for the per-person quota limits.
 
 * ``GET    /pleiades/admin/quotas/{email}`` shows the override, the default and the effective limit of each window.
 * ``PUT    /pleiades/admin/quotas/{email}`` sets the override. A window left ``null`` keeps the default.

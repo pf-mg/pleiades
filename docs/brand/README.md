@@ -105,7 +105,7 @@ Type scale:
 
 ## Neutral brand
 
-No insignia or institutional marks of third parties. The scanner and the local terms list are described in [../neutrality.md](../security.md#neutrality).
+No insignia or institutional marks of third parties. The scanner and the local terms list are described in [security.md](../security.md#neutrality).
 
 ## How to open the guide
 

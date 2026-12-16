@@ -23,8 +23,7 @@
  *     gray-2 #45484E 2.13 (borders and dividers only, never text)
  *   Light_Mode, on #F7F5F0:
  *     ink 15.81 | gray-on-light 5.97 | gold-on-light 4.73 | cyan-on-light 5.03
- *   Change from design.md: gold-on-light went from #8A6D1C (4.498:1,
- *   below 4.5) to #856A1A (4.73:1).
+ *   gold-on-light is #856A1A (4.73:1); the earlier #8A6D1C was 4.498:1, below 4.5.
  */
 
 :root {

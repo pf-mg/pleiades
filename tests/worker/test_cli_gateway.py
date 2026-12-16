@@ -78,6 +78,36 @@ def test_register_default_name_is_machine_name(monkeypatch):
     assert seen["name"] == "my-machine"
 
 
+def test_register_reads_the_code_from_pleiades_code(monkeypatch):
+    seen = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.update(json.loads(request.content))
+        return httpx.Response(201, json={"worker_id": "w1", "name": seen["name"], "token": TOKEN})
+
+    monkeypatch.setattr(commands, "_http", lambda server_url, timeout=20: httpx.Client(transport=httpx.MockTransport(handler)))
+    monkeypatch.setenv("PLEIADES_CODE", "pld_rc_env")
+    assert commands.main(["register", "--server", "http://s:4001"]) == 0
+    assert seen["code"] == "pld_rc_env"
+
+
+def test_uninstall_removes_service_and_state_without_printing_secrets(monkeypatch, capsys, home):
+    state.save_token(TOKEN)
+    state.save_config({"server_url": "http://s:4001", "worker_id": "w1"})
+    monkeypatch.setattr(commands, "_remove_service", lambda: "service removed")
+    assert commands.main(["uninstall"]) == 0
+    out = capsys.readouterr()
+    assert TOKEN not in out.out + out.err
+    assert not home.exists()
+
+
+def test_uninstall_keep_state_leaves_the_registration(monkeypatch, capsys):
+    state.save_token(TOKEN)
+    monkeypatch.setattr(commands, "_remove_service", lambda: "service removed")
+    assert commands.main(["uninstall", "--keep-state"]) == 0
+    assert state.load_token() == TOKEN
+
+
 class FakeRegistry:
     def __init__(self, models):
         self._models = models
@@ -112,7 +142,7 @@ def test_per_model_concurrency_is_announced_and_parsed(monkeypatch):
 
 def test_assign_respects_per_model_limit():
     settings = RuntimeSettings(max_concurrency=1, model_concurrency={"m": 2, "n": 1})
-    agent = Agent("http://s:4001", TOKEN, "box", settings)
+    agent = Agent("https://s:4001", TOKEN, "box", settings)
     agent._announced = {"m": "ollama", "n": "ollama"}
     agent.policy = {k: {"model": k, "state": "available"} for k in ("m", "n")}
     agent._registry = type("Reg", (), {"resolve": lambda self, model: FakeAdapter([StreamEvent(finish_reason="stop")])})()
@@ -155,7 +185,7 @@ class FakeAdapter:
 
 
 def _agent():
-    agent = Agent("http://s:4001", TOKEN, "box", RuntimeSettings())
+    agent = Agent("https://s:4001", TOKEN, "box", RuntimeSettings())
     agent._announced = {"m": "ollama"}
     return agent
 
@@ -212,6 +242,6 @@ def test_ollama_stream_parses_chat_lines(monkeypatch):
         return [e async for e in OllamaRuntime().astream_chat("m", [{"role": "user", "content": "x"}], {"max_tokens": 7, "temperature": 0.1})]
 
     events = asyncio.run(collect())
-    assert sent["options"] == {"temperature": 0.1, "num_predict": 7} and sent["stream"] is True
+    assert sent["options"] == {"temperature": 0.1, "num_predict": 7, "num_gpu": 999} and sent["stream"] is True
     assert [e.reasoning_delta for e in events][0] == "hm" and events[1].delta == "Hi"
     assert events[-1].finish_reason == "stop" and events[-1].usage == {"prompt_tokens": 4, "completion_tokens": 1}

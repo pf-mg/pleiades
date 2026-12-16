@@ -1,4 +1,4 @@
-"""Rocket contract routes: /health and /v1/app-version (Requirements 6.2, 6.3, 6.8)."""
+"""Rocket contract routes: /health and /v1/app-version."""
 
 import re
 import tomllib

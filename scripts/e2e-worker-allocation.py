@@ -11,7 +11,7 @@ the allocation when the worker connects, the agent applies it and reports the mo
 Nothing is pulled or deleted: only models that are already installed are allocated. The script never touches the
 other workers or the production server.
 
-Requirements: the local stack is up (``deploy/docker-compose.yml``) with the current gateway image, and Ollama
+Prerequisites: the local stack is up (``deploy/docker-compose.yml``) with the current gateway image, and Ollama
 answers on ``127.0.0.1:11434`` with both models (defaults ``qwen2.5-coder:7b`` and ``gemma3:12b``). Run it with the
 project environment:
 

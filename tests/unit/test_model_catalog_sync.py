@@ -1,4 +1,4 @@
-"""Catalog sync and the per-user model list (Requirements 6.7, 12.3, 26.1, 27.3, 28.3)."""
+"""Catalog sync and the per-user model list."""
 
 from __future__ import annotations
 
@@ -48,7 +48,7 @@ def make(offers, states=None, router=None, can_use=None):
 
     async def setup():
         for model, state in (states or {}).items():
-            await service.announce(model, "ollama")
+            await service.announce(model, "ollama", vram_gb=4.0)
             if state is not ModelState.PENDING_APPROVAL:
                 await service.set_state(model, state, actor="admin", reason="test")
 

@@ -64,21 +64,21 @@ Changes to upstream files:
 
 | File | Change | Reason |
 | --- | --- | --- |
-| `src/app/layout.tsx` | Title, description and favicon (SVG, dark and light) of Pleiades; `next/font/google` replaced by the local fonts; starts in dark mode. | Requirements 4.2 and 4.4. |
-| `src/app/globals.css` | One block appended at the end: brand colors for `:root` and `.dark`, font variables, `h1`/`h2` in Fraunces. | Requirement 4.1. Overrides the upstream values by order. |
+| `src/app/layout.tsx` | Title, description and favicon (SVG, dark and light) of Pleiades; `next/font/google` replaced by the local fonts; starts in dark mode. | Pleiades branding and language. |
+| `src/app/globals.css` | One block appended at the end: brand colors for `:root` and `.dark`, font variables, `h1`/`h2` in Fraunces. | Overrides the upstream values by order. |
 | `src/app/favicon.ico` | Deleted. | It was the upstream favicon. |
-| `src/components/publicModelHub/fonts.ts` | `next/font/google` replaced by `next/font/local` with the brand fonts. | Requirement 4.4. |
-| `src/components/publicModelHub/CatalogNavbar.tsx`, `images/litellm-primary-blue.svg` | Pleiades logos instead of the upstream one; the image is deleted. | Requirement 4.1. |
-| `src/components/shared/SidebarBrand.tsx` | Logos from `public/assets/pleiades` instead of `/get_image`; Pleiades version; the badge no longer links to the upstream release notes. | Requirement 4.1. |
-| `src/components/navbar.tsx` | Same logos and version; the badge links to the About screen; documentation, blog and community links removed. | Requirement 4.1. The blog and the community buttons call the upstream services. |
+| `src/components/publicModelHub/fonts.ts` | `next/font/google` replaced by `next/font/local` with the brand fonts. | Pleiades branding and language. |
+| `src/components/publicModelHub/CatalogNavbar.tsx`, `images/litellm-primary-blue.svg` | Pleiades logos instead of the upstream one; the image is deleted. | Pleiades branding and language. |
+| `src/components/shared/SidebarBrand.tsx` | Logos from `public/assets/pleiades` instead of `/get_image`; Pleiades version; the badge no longer links to the upstream release notes. | Pleiades branding and language. |
+| `src/components/navbar.tsx` | Same logos and version; the badge links to the About screen; documentation, blog and community links removed. | The blog and the community buttons call the upstream services. |
 | `src/components/DashboardHeader.tsx` | The Slack, Discord and GitHub community links are removed. | They point to the upstream project. |
-| `src/app/login/LoginPage.tsx` | Pleiades logos. | Requirement 4.1. |
-| `src/i18n/untranslated/productNames.ts` | Product names are Pleiades. | Requirement 4.1. |
-| `src/i18n/locales/en.json`, `zh-CN.json` | Product name rewritten by `scripts/rebrand-panel.py`; `about.*`, `shell.nav.items.about` and `shell.pageDescriptions.about` added to `en.json`. | Requirement 4.1. |
-| `src/components/LeftNav.tsx`, `src/app/(dashboard)/layout.tsx`, `src/components/page_metadata.ts` | Menu item, page layout and description of the About screen. | Requirement 4.5. |
-| `src/lib/logoTreatments.ts`, `src/components/provider_info_helpers.tsx`, `src/app/(dashboard)/guardrails/_components/guardrail_info_helpers.tsx`, `src/app/(dashboard)/usage/_components/components/overview/agentCatalog.ts` | The upstream monogram imports point to the Pleiades symbol. | Requirement 4.1. |
+| `src/app/login/LoginPage.tsx` | Pleiades logos. | Pleiades branding and language. |
+| `src/i18n/untranslated/productNames.ts` | Product names are Pleiades. | Pleiades branding and language. |
+| `src/i18n/locales/en.json`, `zh-CN.json` | Product name rewritten by `scripts/rebrand-panel.py`; `about.*`, `shell.nav.items.about` and `shell.pageDescriptions.about` added to `en.json`. | Pleiades branding and language. |
+| `src/components/LeftNav.tsx`, `src/app/(dashboard)/layout.tsx`, `src/components/page_metadata.ts` | Menu item, page layout and description of the About screen. | Pleiades branding and language. |
+| `src/lib/logoTreatments.ts`, `src/components/provider_info_helpers.tsx`, `src/app/(dashboard)/guardrails/_components/guardrail_info_helpers.tsx`, `src/app/(dashboard)/usage/_components/components/overview/agentCatalog.ts` | The upstream monogram imports point to the Pleiades symbol. | Pleiades branding and language. |
 | `public/assets/logos/litellm*.{png,jpg,svg}` | Deleted. | Upstream logos. |
-| `src/app/(dashboard)/guardrails/_components/guardrail_garden_data.ts`, `guardrail_info_helpers.tsx`, `src/app/(dashboard)/guardrails-monitor/_components/GuardrailsOverview.tsx`, `src/components/AIHub/modelUsageExample.ts`, `claude_code_plugins/skillInstall.ts`, `GuardrailsMonitor/usageUnits.ts`, `liteadmin/agent.ts`, `shared/CreatedKeyDisplay.tsx`, `vector_store_providers.tsx`, `src/i18n/untranslated/modelText.ts` | Hard-coded product name in texts and labels replaced. | Requirement 4.1. |
+| `src/app/(dashboard)/guardrails/_components/guardrail_garden_data.ts`, `guardrail_info_helpers.tsx`, `src/app/(dashboard)/guardrails-monitor/_components/GuardrailsOverview.tsx`, `src/components/AIHub/modelUsageExample.ts`, `claude_code_plugins/skillInstall.ts`, `GuardrailsMonitor/usageUnits.ts`, `liteadmin/agent.ts`, `shared/CreatedKeyDisplay.tsx`, `vector_store_providers.tsx`, `src/i18n/untranslated/modelText.ts` | Hard-coded product name in texts and labels replaced. | Pleiades branding and language. |
 | `litellm/types/proxy/guardrails/guardrail_hooks/litellm_content_filter.py` | `ui_friendly_name` is "Pleiades Content Filter" (the dashboard matches the same text). | The label is shown in the panel. |
 | `litellm/proxy/logo.png`, `logo_dark.png`, `logo_monogram.png`, `logo_monogram_dark.png` | Deleted. | Upstream logos served by `/get_image`. |
 | `litellm/proxy/proxy_server.py` | `/get_image` answers 404 when no custom logo is configured (it returned the deleted `logo.png`). | The panel serves its own logos from `/ui/assets/pleiades`. |
@@ -104,8 +104,8 @@ Changes to upstream files:
 
 | File | Change | Reason |
 | --- | --- | --- |
-| `src/i18n/defaultLanguage.ts` | `DEFAULT_LANGUAGE` is `pt-BR`; new `FALLBACK_LANGUAGE` (`en`). | Requirement 4.6. |
-| `src/i18n/languages.ts` | Registry offers `pt-BR` and `en`; storage key `pleiades_language`; English always available as the fallback. | Requirements 4.6 and 4.7. |
+| `src/i18n/defaultLanguage.ts` | `DEFAULT_LANGUAGE` is `pt-BR`; new `FALLBACK_LANGUAGE` (`en`). | Pleiades branding and language. |
+| `src/i18n/languages.ts` | Registry offers `pt-BR` and `en`; storage key `pleiades_language`; English always available as the fallback. | Pleiades branding and language. |
 | `src/i18n/I18nProvider.tsx`, `src/i18n/formats.ts` | English is the language loaded before the stored or default one resolves, and the formatter fallback. | `en.json` is the bundled resource. |
 | `src/app/layout.tsx` | `<html lang="pt-BR">`. | Matches the default language before the provider runs. |
 | `src/components/SidebarAccountMenu/LanguageField.tsx` | The "Help translate" link opens the local Documentation screen; the English name is shown next to every language except English. | No link to the upstream repository. |
@@ -152,7 +152,7 @@ Changes to upstream files:
 | --- | --- | --- |
 | `src/components/LeftNav.tsx` | Adds the Pleiades group; `customerPortalGroups` now comes from `PleiadesNav.tsx`. | New screens, and the file was over the 800-line ESLint limit. |
 | `src/components/page_metadata.ts`, `src/app/(dashboard)/legacyPageRoutes.ts` | Entries for the new pages (and for About and Documentation, which were missing). | The sync tests require one per sidebar page. |
-| `src/i18n/locales/en.json`, `pt-BR.json` | `pleiades.*` texts. | Requirement 4.6. |
+| `src/i18n/locales/en.json`, `pt-BR.json` | `pleiades.*` texts. | Pleiades branding and language. |
 | Tests that expected the upstream product name or documentation URL (`advanced_settings`, `PremiumLoggingSettings`, `DeploymentWarningContent`, `DeploymentHealth`, `SidebarAccountMenu`, `OrganizationsPanel`, `ProjectsPage`, `AddModelForm`, `AddModelPanel`, `CredentialModal`, `LogDetailContent`, `VectorStoreForm`, `logoTreatments`) | Expected texts follow the identity of task 16.1 and the local documentation links of task 16.2. The case for the deleted upstream monogram is removed. | Keep the suite green. |
 
 ## Quality gates (task 19.1)

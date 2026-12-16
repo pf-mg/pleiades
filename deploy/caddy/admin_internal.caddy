@@ -1,5 +1,6 @@
 # Panel and administration, certificate from the local CA of the proxy.
 :4443 {
 	import tls_local
+	header Strict-Transport-Security "max-age=31536000"
 	reverse_proxy gateway:8002
 }

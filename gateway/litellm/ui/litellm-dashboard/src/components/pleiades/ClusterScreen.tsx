@@ -5,7 +5,8 @@ import { useTranslation } from "react-i18next";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { usePleiadesQuery } from "@/lib/pleiades/api";
 import { loadPercent, vramSummary } from "@/lib/pleiades/logic";
-import type { Cluster, Job, Worker } from "@/lib/pleiades/types";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import type { Cluster, Health, Job, Worker } from "@/lib/pleiades/types";
 import { QueryBoundary, Section, StateBadge, useDateFormat, useNumberFormat } from "./PleiadesShared";
 
 function ClusterDiagram({ cluster }: { cluster: Cluster }) {
@@ -214,12 +215,30 @@ function Summary({ cluster }: { cluster: Cluster }) {
   );
 }
 
+function CertificateWarning() {
+  const { t } = useTranslation();
+  const date = useDateFormat();
+  const health = usePleiadesQuery<Health>("/pleiades/admin/health", { refetchSeconds: 300 });
+  const certificate = health.data?.certificate;
+  if (!certificate?.warn) return null;
+  return (
+    <Alert variant="destructive" role="alert">
+      <AlertDescription>
+        {certificate.days_left < 0
+          ? t("pleiades.health.certificateExpired", { date: date(certificate.expires_at) })
+          : t("pleiades.health.certificateExpiring", { count: certificate.days_left, date: date(certificate.expires_at) })}
+      </AlertDescription>
+    </Alert>
+  );
+}
+
 export default function ClusterScreen() {
   const { t } = useTranslation();
   const cluster = usePleiadesQuery<Cluster>("/pleiades/admin/cluster", { refetchSeconds: 15 });
   const jobs = usePleiadesQuery<{ jobs: Job[] }>("/pleiades/admin/jobs?limit=20", { refetchSeconds: 15 });
   return (
     <>
+      <CertificateWarning />
       <QueryBoundary query={cluster}>
         {(data) => (
           <>

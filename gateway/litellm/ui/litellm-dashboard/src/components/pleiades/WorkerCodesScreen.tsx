@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { usePleiadesChange, type ChangeRequest } from "@/lib/pleiades/api";
 import { toRegistrationTtl } from "@/lib/pleiades/logic";
+import InstallWorkerCard from "./InstallWorkerCard";
 import { ErrorNote, FIELD_CLASS, Field, Section, useDateFormat } from "./PleiadesShared";
 
 interface IssuedCode {
@@ -35,6 +36,7 @@ export default function WorkerCodesScreen() {
 
   return (
     <>
+      <InstallWorkerCard />
       <Section id="codes-new" title={t("pleiades.workers.generate")}>
         <p className="text-sm text-muted-foreground">{t("pleiades.workers.explain")}</p>
         <form

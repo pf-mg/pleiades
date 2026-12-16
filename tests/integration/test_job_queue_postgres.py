@@ -14,6 +14,7 @@ from server.database import sqlalchemy_url, upgrade  # noqa: E402
 from server.scheduler.queue import PostgresJobQueue  # noqa: E402
 
 T0 = datetime(2030, 1, 1, tzinfo=timezone.utc)
+OWN_GPU = "minha-gpu/"
 
 
 class Clock:
@@ -48,8 +49,8 @@ def add_worker(engine, worker_id, models, *, state="online", mode="strict", ok=T
         for model, concurrency in models.items():
             conn.execute(
                 text(
-                    'INSERT INTO "pleiades"."worker_models" (worker_id, model, runtime, max_concurrency) '
-                    "VALUES (:w, :m, :r, :c)"
+                    'INSERT INTO "pleiades"."worker_models" (worker_id, model, runtime, max_concurrency, fit_status) '
+                    "VALUES (:w, :m, :r, :c, 'fits')"
                 ),
                 {"w": worker_id, "m": model, "r": runtime, "c": concurrency},
             )
@@ -225,7 +226,7 @@ def test_concurrent_claims_never_share_a_job(env):
     assert len(claimed) == 30 and len(set(claimed)) == 30
 
 
-# -- personal workers (Requirements 28.5 and 28.6) --
+# -- personal workers --
 
 
 def make_personal(engine, worker_id, owner, models, sharing="shared"):
@@ -310,3 +311,134 @@ def test_the_preemption_snapshot_marks_own_jobs_and_the_owner_of_a_worker(env):
     assert [(w.job_id, w.model, w.own) for w in snapshot.waiting] == [("own", "m1", True)]
     assert snapshot.loads[0].owner == "a" and not snapshot.loads[0].private
     assert [(r.job_id, r.email) for r in snapshot.running] == [("guest", "guest")]
+
+
+# -- Fit_Status and claim_eligible --
+
+
+def test_claim_next_matches_claim_eligible_for_every_combination(env):
+    """The SQL filter of ``claim_next`` and the pure ``claim_eligible`` agree.
+
+    The worker is unmanaged (it has no ``worker_allocations`` row): the models it announces are checked by
+    Fit_Status alone.
+    """
+    import itertools
+
+    from server.scheduler.queue import claim_eligible
+
+    engine, queue, _ = env
+    catalog = {None: "m-none", "available": "m-available", "pending_approval": "m-pending"}
+    with engine.begin() as conn:
+        for state, model in catalog.items():
+            if state is not None:
+                conn.execute(
+                    text('INSERT INTO "pleiades"."models" (model, state, updated_by) VALUES (:m, :s, \'test\')'),
+                    {"m": model, "s": state},
+                )
+
+    owners = [(None, "shared"), ("a", "shared"), ("a", "private")]
+    fits = ["fits", "too_large", "unknown_vram", "offloaded"]
+    checked = claimed = 0
+    for (owner, sharing), fit, catalog_state, own_gpu, email, excluded in itertools.product(
+        owners, fits, catalog, (False, True), ("a", "guest"), (False, True)
+    ):
+        model = catalog[catalog_state]
+        job_model = OWN_GPU + model if own_gpu else model
+        add_worker(engine, "w", {model: 1})
+        with engine.begin() as conn:
+            conn.execute(
+                text('UPDATE "pleiades"."workers" SET owner_email = :o, sharing = :s WHERE id = \'w\''),
+                {"o": owner, "s": sharing},
+            )
+            conn.execute(text('UPDATE "pleiades"."worker_models" SET fit_status = :f WHERE worker_id = \'w\''), {"f": fit})
+        enqueue(queue, "j", model=job_model, **{})
+        with engine.begin() as conn:
+            conn.execute(
+                text('UPDATE "pleiades"."jobs" SET email = :e, excluded_workers = :x WHERE id = \'j\''),
+                {"e": email, "x": ["w"] if excluded else []},
+            )
+            assert conn.execute(text('SELECT count(*) FROM "pleiades"."worker_allocations"')).scalar_one() == 0
+
+        expected = claim_eligible(
+            job_model=job_model,
+            job_email=email,
+            owner_email=owner,
+            sharing=sharing,
+            fit_status=fit,
+            catalog_state=catalog_state,
+            worker_id="w",
+            excluded_workers=["w"] if excluded else [],
+        )
+        got = claim(queue, "w") is not None
+        label = (owner, sharing, fit, catalog_state, job_model, email, excluded)
+        assert got == expected, label
+        checked += 1
+        claimed += got
+        with engine.begin() as conn:
+            conn.execute(text('DELETE FROM "pleiades"."jobs" WHERE id = \'j\''))
+            conn.execute(text('DELETE FROM "pleiades"."workers" WHERE id = \'w\''))
+    assert checked == 288 and 0 < claimed < checked
+
+
+def test_an_unmanaged_worker_serves_only_the_models_that_fit(env):
+    engine, queue, _ = env
+    add_worker(engine, "free", {"fits-model": 1, "big-model": 1})
+    with engine.begin() as conn:
+        conn.execute(text("UPDATE \"pleiades\".\"worker_models\" SET fit_status = 'too_large' WHERE model = 'big-model'"))
+        assert conn.execute(text('SELECT count(*) FROM "pleiades"."worker_allocations"')).scalar_one() == 0
+    enqueue(queue, "big", model="big-model")
+    assert claim(queue, "free") is None
+    enqueue(queue, "ok", model="fits-model")
+    assert claim(queue, "free").id == "ok"
+    assert claim(queue, "free") is None
+    assert job_state(engine, "big").state == "queued"
+
+
+# -- model_offloaded retry --
+
+
+def test_a_model_offloaded_job_is_requeued_and_goes_to_another_worker(env):
+    engine, queue, clock = env
+    add_worker(engine, "w1", {"m1": 1})
+    add_worker(engine, "w2", {"m1": 1})
+    enqueue(queue, "j1")
+    assert claim(queue, "w1").id == "j1"
+    assert asyncio.run(queue.mark_running("j1", "w1")) is True
+
+    assert asyncio.run(queue.fail("j1", "w1", "model_offloaded")) == "queued"
+    with engine.begin() as conn:
+        row = conn.execute(
+            text(
+                'SELECT state, attempt, worker_id, error_code, not_before, excluded_workers FROM "pleiades"."jobs" '
+                "WHERE id = 'j1'"
+            )
+        ).one()
+    assert (row.state, row.attempt, row.worker_id, row.error_code) == ("queued", 1, None, "model_offloaded")
+    assert list(row.excluded_workers) == ["w1"]
+    assert row.not_before == clock.now + timedelta(seconds=10)
+
+    clock.now += timedelta(seconds=10)
+    assert claim(queue, "w1") is None  # the reporting worker never gets the job again
+    job = claim(queue, "w2")
+    assert job.id == "j1" and job.attempt == 1
+
+    # Another worker reports it too: both are excluded and nobody takes the job.
+    assert asyncio.run(queue.fail("j1", "w2", "model_offloaded")) == "queued"
+    with engine.begin() as conn:
+        excluded = conn.execute(text("SELECT excluded_workers FROM \"pleiades\".\"jobs\" WHERE id = 'j1'")).scalar_one()
+    assert sorted(excluded) == ["w1", "w2"]
+    clock.now += timedelta(seconds=60)
+    assert claim(queue, "w1") is None and claim(queue, "w2") is None
+
+
+def test_other_retryable_errors_do_not_exclude_the_worker(env):
+    engine, queue, clock = env
+    add_worker(engine, "w1", {"m1": 1})
+    enqueue(queue, "j1")
+    assert claim(queue, "w1").id == "j1"
+    assert asyncio.run(queue.fail("j1", "w1", "runtime_unavailable")) == "queued"
+    with engine.begin() as conn:
+        excluded = conn.execute(text("SELECT excluded_workers FROM \"pleiades\".\"jobs\" WHERE id = 'j1'")).scalar_one()
+    assert list(excluded) == []
+    clock.now += timedelta(seconds=10)
+    assert claim(queue, "w1").id == "j1"

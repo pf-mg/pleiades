@@ -4,7 +4,7 @@ Every message is one JSON object with a ``type``. This module only validates and
 what a worker sends. It does not touch the network or the database.
 
 worker -> server: ``hello``, ``heartbeat``, ``ready``, ``chunk``, ``done``, ``error``, ``preempted``.
-server -> worker: ``assign``, ``cancel``, ``preempt``, ``policy``.
+server -> worker: ``assign``, ``cancel``, ``preempt``, ``policy``, ``model_fit``.
 
 ``assign`` of a job that already produced output carries ``resume``: ``{"text", "reasoning", "next_seq", "chunks"}``.
 The worker continues the answer after ``text`` and numbers its ``chunk`` messages from ``next_seq``
@@ -46,6 +46,9 @@ ASSIGN = "assign"
 CANCEL = "cancel"
 PREEMPT = "preempt"
 POLICY = "policy"
+MODEL_FIT = "model_fit"  # server -> worker: the VRAM each model needs on this worker and the usable VRAM
+ERROR_MODEL_OFFLOADED = "model_offloaded"  # ``error`` code: the model spilled out of GPU memory (retryable)
+MAX_BYTES = 10**15
 
 
 BENCHMARK_RESULT = "benchmark_result"  # worker -> server, answer to ``benchmark`` (also the body of the HTTP route)
@@ -53,7 +56,7 @@ BENCHMARK = "benchmark"  # server -> worker: measure one model when no job is ru
 MAX_BENCHMARK_LEVELS = 16
 
 
-ALLOCATION = "allocation"  # server -> worker: the models this worker must serve (Requirement 25)
+ALLOCATION = "allocation"  # server -> worker: the models this worker must serve
 MODELS = "models"  # worker -> server: the models the worker announces now (after it applied an allocation)
 ALLOCATION_RESULT = "allocation_result"  # worker -> server: what happened to each allocated model
 MAX_ALLOCATION_MODELS = 64
@@ -116,6 +119,16 @@ class AnnouncedModel:
     context_window: Optional[int] = None
     capabilities: Mapping[str, bool] = field(default_factory=dict)
     vram_gb: Optional[float] = None
+    size_bytes: Optional[int] = None  # runtime-reported size, used for a provisional VRAM figure
+
+
+@dataclass(frozen=True)
+class LoadedModel:
+    """A model resident in the runtime: ``size_vram_bytes < size_bytes`` means part of it sits in RAM."""
+
+    name: str
+    size_bytes: int
+    size_vram_bytes: int
 
 
 @dataclass(frozen=True)
@@ -136,6 +149,7 @@ class Heartbeat:
     loaded_models: Optional[frozenset[str]]
     security: Optional[dict[str, Any]]
     security_warning: Optional[str]
+    loaded: Optional[tuple[LoadedModel, ...]] = None  # None: an older worker that does not report residency
 
 
 @dataclass(frozen=True)
@@ -323,7 +337,40 @@ def _model(raw: Any) -> AnnouncedModel:
         context_window=None if context is None else _integer(context, "context_window", minimum=1, maximum=10**8),
         capabilities={str(k): bool(v) for k, v in list(caps.items())[:20] if isinstance(v, bool)},
         vram_gb=_number(raw.get("vram_gb"), "vram_gb"),
+        size_bytes=_optional_bytes(raw.get("size_bytes"), "size_bytes"),
     )
+
+
+def _optional_bytes(value: Any, what: str) -> Optional[int]:
+    if value is None:
+        return None
+    return _integer(value, what, minimum=0, maximum=MAX_BYTES)
+
+
+def parse_loaded(raw: Any) -> Optional[tuple[LoadedModel, ...]]:
+    """``[{"name", "size_bytes", "size_vram_bytes"}]``. The Ollama keys ``size`` and ``size_vram`` are accepted too."""
+    if raw is None:
+        return None
+    if not isinstance(raw, list) or len(raw) > MAX_MODELS:
+        raise ProtocolError("loaded must be a list of at most %d items" % MAX_MODELS)
+    models: dict[str, LoadedModel] = {}
+    for item in raw:
+        if not isinstance(item, Mapping):
+            raise ProtocolError("each loaded model must be an object")
+        size = item.get("size_bytes", item.get("size"))
+        vram = item.get("size_vram_bytes", item.get("size_vram"))
+        name = _text(item.get("name"), "loaded model name", limit=MAX_NAME, required=True) or ""
+        models[name] = LoadedModel(
+            name,
+            _integer(size, "size_bytes", minimum=0, maximum=MAX_BYTES),
+            _integer(vram, "size_vram_bytes", minimum=0, maximum=MAX_BYTES),
+        )
+    return tuple(models.values())
+
+
+def model_fit_message(usable_gb: float, models: list[Mapping[str, Any]]) -> dict[str, Any]:
+    """Server -> worker ``model_fit``: ``models`` items are ``{"model", "required_gb", "status"}``."""
+    return {"type": MODEL_FIT, "usable_gb": usable_gb, "models": [dict(m) for m in models]}
 
 
 def parse_hello(message: Mapping[str, Any]) -> Hello:
@@ -362,6 +409,7 @@ def parse_heartbeat(message: Mapping[str, Any]) -> Heartbeat:
         loaded_models=None if loaded is None else frozenset(loaded),
         security=clean_security(message["security"]) if message.get("security") is not None else None,
         security_warning=_text(warning, "security_warning", limit=500) if isinstance(warning, str) else None,
+        loaded=parse_loaded(message.get("loaded")),
     )
 
 

@@ -1,4 +1,4 @@
-"""The Registro_Auditoria: append-only table, clean details, quota admin route and discarded results (Requirement 17)."""
+"""The audit log: append-only table, clean details, quota admin route and discarded results."""
 
 from __future__ import annotations
 

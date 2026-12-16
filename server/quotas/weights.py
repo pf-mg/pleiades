@@ -1,7 +1,7 @@
-"""Consumption weights (Requirements 27.1, 27.2 and 28.4).
+"""Consumption weights.
 
 ``weight`` is 0 when the job ran on the worker of the requesting user, 1 for the Auto model and the
-Perfil_Modelo multiplier for any other model. The weighted tokens are what the quota windows add up.
+model profile multiplier for any other model. The weighted tokens are what the quota windows add up.
 """
 
 from __future__ import annotations

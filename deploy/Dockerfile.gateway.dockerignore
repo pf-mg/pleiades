@@ -1,7 +1,14 @@
 **
 !gateway/
 !server/
+!worker/install/install.sh
+!worker/install/templates/install.ps1
+!worker/pyproject.toml
+!worker/requirements.txt
+!worker/cli/
+!worker/runtimes/
 !deploy/gateway-config.yaml
+!scripts/build-worker-bundle.py
 !scripts/scan-panel-brand.py
 !scripts/scan-panel-egress.py
 

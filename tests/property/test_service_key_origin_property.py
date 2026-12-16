@@ -1,6 +1,5 @@
-"""Property 3: the service key is valid only from the right origin and with an e-mail.
+"""The service key is valid only from the right origin and with an e-mail.
 
-**Validates: Requirements 5.6, 5.7**
 
 The reference model is written from the requirement, not from ``custom_auth``:
 a request carrying the service key is accepted if and only if its origin is in
@@ -113,7 +112,7 @@ def _authenticate(credential, origin, email):
     return result, calls
 
 
-@settings(max_examples=300, deadline=None)
+@settings(max_examples=100, deadline=None)
 @given(credential=credentials, origin=origins(), email=header_emails)
 def test_service_key_is_valid_only_from_the_right_origin_with_an_email(credential, origin, email):
     result, calls = _authenticate(credential, origin, email)

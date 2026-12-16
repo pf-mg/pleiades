@@ -1,6 +1,5 @@
 """Corporate proxy: used only for the connection to the Pleiades server, never for the local runtime.
 
-**Validates: Requirements 9.10**
 """
 import json
 import threading
@@ -103,6 +102,8 @@ def test_register_goes_through_the_proxy_for_the_server(env):
     with RecordingProxy() as fake:
         env.setenv("HTTP_PROXY", fake.url)
         env.setenv("NO_PROXY", "")
+        # This test is about proxy routing; the clear-text policy has its own tests.
+        env.setattr(commands, "check_server_url", lambda *_a, **_k: None)
         code = commands.main(["register", "--server", "http://pleiades.invalid:4001", "--code", "pld_rc_abc", "--name", "box"])
     assert code == 0
     assert fake.requests == ["http://pleiades.invalid:4001/pleiades/worker/register"]

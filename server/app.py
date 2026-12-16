@@ -33,6 +33,7 @@ from server.contract import ContractRoutesMiddleware
 from server.errors import CHAT_PATHS, install_error_handlers
 from server.governance.allocation import AllocationService, PostgresAllocationStore, PostgresHardwareDirectory
 from server.governance.catalog import CatalogService, PostgresCatalogStore
+from server.governance.fit import FitService, PostgresFitStore
 from server.governance.model_catalog import (
     ModelCatalog,
     ModelReadyMiddleware,
@@ -74,6 +75,7 @@ from server.workers.hub import (
 from server.workers.hub import build_router as build_hub_router
 from server.workers.benchmarks import BenchmarkStore, PostgresBenchmarkStore, benchmark_recorder
 from server.workers.benchmarks import build_router as build_benchmarks_router
+from server.workers.install import build_router as build_install_router
 from server.workers.personal import PersonalCodeMiddleware
 from server.workers.personal import build_router as build_personal_router
 from server.workers.registry import WorkerRegistry
@@ -97,6 +99,8 @@ CLIENT_ROUTES: frozenset[tuple[str, str]] = frozenset(
 )
 CLIENT_PATHS: frozenset[str] = frozenset(path for _, path in CLIENT_ROUTES)
 WORKER_PREFIX = "/pleiades/worker/"
+WORKER_FILE_PATHS: frozenset[str] = frozenset({"/platform-ca.crt", "/trust-bundle.pem", "/install.sh", "/install.ps1", "/worker-bundles/manifest.json"})
+WORKER_FILE_PREFIX = "/worker-bundles/"
 HEALTH_PATH = "/health"
 
 
@@ -111,6 +115,10 @@ def route_class(path: str, method: str) -> str:
     if path == HEALTH_PATH and method in ("GET", "HEAD"):
         return HEALTH
     if path.startswith(WORKER_PREFIX) and len(path) > len(WORKER_PREFIX):
+        return WORKER
+    if path in WORKER_FILE_PATHS and method in ("GET", "HEAD"):
+        return WORKER
+    if path.startswith(WORKER_FILE_PREFIX) and len(path) > len(WORKER_FILE_PREFIX) and method in ("GET", "HEAD"):
         return WORKER
     if (method, path) in CLIENT_ROUTES:
         return CLIENT
@@ -199,6 +207,7 @@ def install_pleiades(
     metrics: Optional[MetricsSource] = None,
     panel_reader: Optional[PanelReader] = None,
     catalog: Optional[CatalogService] = None,
+    fit: Optional[FitService] = None,
     audit: AuditSink = log_sink,
 ) -> Any:
     """Attach the Pleiades middlewares to the gateway app. Call before the app starts."""
@@ -236,7 +245,13 @@ def install_pleiades(
     if workers is not None:
         app.include_router(build_workers_router(workers, audit=audit))
     if workers is not None:
-        app.include_router(build_personal_router(workers, allocations, audit=audit, on_change=models.sync if models else None))
+        app.include_router(
+            build_personal_router(
+                workers, allocations, audit=audit, on_change=models.sync if models else None, fit=fit
+            )
+        )
+    if workers is not None:
+        app.include_router(build_install_router())
     if hub is not None:
         app.include_router(build_hub_router(hub))
     if workers is not None and benchmarks is not None:
@@ -364,6 +379,7 @@ def main() -> None:
     metrics: Optional[MetricsSource] = None
     panel_reader: Optional[PanelReader] = None
     catalog_service: Optional[CatalogService] = None
+    fit_service: Optional[FitService] = None
     audit: AuditSink = log_sink
     background: list[Callable[[], Any]] = []
     workers = WorkerRegistry.from_env()
@@ -393,14 +409,18 @@ def main() -> None:
             PostgresWorkerStateStore(database_url),
             heartbeat_interval=interval,
             policy_provider=catalog_policy_provider(catalog_service),
-            on_announce=catalog_announcer(catalog_service),
+            on_announce=catalog_announcer(catalog_service, PostgresWorkerOwners(database_url)),
             on_change=models.sync,
             on_benchmark=benchmark_recorder(benchmarks),
             allocation_provider=allocation_body,
             audit=audit,
+            fit=FitService(PostgresFitStore(database_url), catalog_service, PostgresHardwareDirectory(database_url)),
         )
         allocations.add_listener(hub.send_allocation)
         catalog_service.add_listener(lambda _model: hub.broadcast_policy())
+        fit_service = FitService(PostgresFitStore(database_url), catalog_service, PostgresHardwareDirectory(database_url))
+        catalog_service.add_listener(fit_service.on_model_changed)
+        allocations.add_listener(fit_service.on_allocation_changed)
         queue = PostgresJobQueue(database_url, lease_seconds=lease_seconds())
         broker = JobBroker(queue, hub, job_timeout=job_timeout_seconds(), audit=audit)
         set_active_broker(broker)
@@ -456,6 +476,7 @@ def main() -> None:
         metrics=metrics,
         panel_reader=panel_reader,
         catalog=catalog_service,
+        fit=fit_service,
         audit=audit,
     )
     install_log_redaction()  # again: the gateway may have added handlers while loading

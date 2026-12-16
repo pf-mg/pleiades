@@ -1,4 +1,4 @@
-"""Gateway callback that resolves the Auto model before the request is routed (Requirements 26.2 to 26.4).
+"""Gateway callback that resolves the Auto model before the request is routed.
 
 The request for ``auto`` is rewritten to the model the choice picked, so the router sends it to a worker that serves
 that model. The original name stays in the metadata for the usage weight (Auto weighs 1) and the routed model goes

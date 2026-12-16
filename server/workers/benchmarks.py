@@ -1,4 +1,4 @@
-"""Model measurements from the workers (Requirement 24).
+"""Model measurements from the workers.
 
 A measurement reaches the server in two ways, and both end in ``pleiades.model_benchmarks``:
 

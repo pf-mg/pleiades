@@ -1,4 +1,4 @@
-"""Model benchmark (Requirement 24).
+"""Model benchmark.
 
 Runs a fixed, versioned prompt set (``benchmark_prompts.json``, no user data) against one model on the local
 runtime at several concurrency levels. For each level it reports tokens per second (all completion tokens

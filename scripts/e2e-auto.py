@@ -1,4 +1,4 @@
-"""End-to-end check of the Auto model on the local stack, with a fake worker (Requirement 26).
+"""End-to-end check of the Auto model on the local stack, with a fake worker.
 
 One throwaway worker serves three models of different tiers (1, 2 with vision, 4). The script checks that a simple
 question goes to the smallest model, a hard one to the biggest, an image to the model with vision, that a session

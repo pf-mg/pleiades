@@ -1,4 +1,4 @@
-"""The ``/metrics`` route and its Prometheus text (Requirement 20)."""
+"""The ``/metrics`` route and its Prometheus text."""
 
 from __future__ import annotations
 
@@ -70,3 +70,74 @@ def test_error_responses_are_counted_by_code():
 @pytest.mark.parametrize("method", ["GET", "HEAD"])
 def test_metrics_is_an_admin_route(method):
     assert route_class("/metrics", method) == "admin"
+
+
+def _write_cert(path, days):
+    import datetime as dt
+
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.x509.oid import NameOID
+
+    key = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "server")])
+    now = dt.datetime.now(dt.timezone.utc)
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(name)
+        .issuer_name(name)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - dt.timedelta(days=1))
+        .not_valid_after(now + dt.timedelta(days=days, hours=1))
+        .sign(key, hashes.SHA256())
+    )
+    path.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
+
+
+def _health_client(certificate):
+    app = FastAPI()
+    app.include_router(m.build_router(FakeSource(), admin_dependency=lambda: "admin", certificate=certificate))
+    return TestClient(app)
+
+
+def test_health_reports_certificate_expiry_and_warns_within_30_days(tmp_path):
+    path = tmp_path / "server.crt"
+    _write_cert(path, 10)
+    body = _health_client(m.CertificateHealth(path)).get("/pleiades/admin/health").json()
+    assert body["certificate"]["days_left"] == 10
+    assert body["certificate"]["warn"] is True
+    assert body["certificate"]["expires_at"]
+
+
+def test_health_does_not_warn_for_a_distant_expiry(tmp_path):
+    path = tmp_path / "server.crt"
+    _write_cert(path, 200)
+    assert _health_client(m.CertificateHealth(path)).get("/pleiades/admin/health").json()["certificate"]["warn"] is False
+
+
+def test_health_certificate_is_null_without_a_certificate_file(tmp_path):
+    body = _health_client(m.CertificateHealth(tmp_path / "missing.crt")).get("/pleiades/admin/health").json()
+    assert body == {"certificate": None}
+
+
+def test_expiry_warning_is_logged_once_per_day(tmp_path, caplog):
+    import datetime as dt
+
+    path = tmp_path / "server.crt"
+    _write_cert(path, 5)
+    clock = {"now": dt.datetime.now(dt.timezone.utc).replace(hour=1)}
+    health = m.CertificateHealth(path, clock=lambda: clock["now"])
+    with caplog.at_level("WARNING", logger=m.logger.name):
+        health.report()
+        health.report()
+        clock["now"] += dt.timedelta(days=1)
+        health.report()
+    assert len([r for r in caplog.records if "certificate expires" in r.getMessage()]) == 2
+
+
+def test_health_refuses_a_non_administrator(tmp_path):
+    app = FastAPI()
+    app.include_router(m.build_router(FakeSource(), admin_dependency=deny, certificate=m.CertificateHealth(tmp_path / "x")))
+    assert TestClient(app).get("/pleiades/admin/health").status_code == 403

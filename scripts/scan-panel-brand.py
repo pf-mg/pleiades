@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fail when the upstream product name or logo appears in the panel static files (Requirement 4.8).
+"""Fail when the upstream product name or logo appears in the panel static files.
 
 The panel is the static export of the dashboard (``out/`` after ``npm run build``, served under
 ``/ui``). Only the "About" screen and the license notices may name the upstream project. This

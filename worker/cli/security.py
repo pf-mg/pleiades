@@ -145,23 +145,3 @@ def validate_runtime_security(adapter, url: str, timeout: int = 5, strict: bool 
         report["host_allowed"] and report["loopback_only"] and report["endpoint_valid"] and not blocked_by_key and not proxy_blocked
     )
     return report
-
-
-def validate_ollama_security(url: str, timeout: int = 5) -> dict:
-    """Thin wrapper kept for existing callers; returns the legacy Ollama report shape."""
-    generic = validate_runtime_security("ollama", url, timeout=timeout)
-    report = validate_ollama_url(url)
-    report.update(
-        {
-            "host_allowed": generic["host_allowed"],
-            "loopback_only": generic["loopback_only"],
-            "process_name": generic["process_name"],
-            "process_valid": generic["process_valid"],
-            "tags_endpoint_valid": generic["endpoint_valid"],
-            "safe_to_use": generic["safe_to_use"],
-            "warnings": generic["warnings"],
-        }
-    )
-    if "pid" in generic:
-        report["pid"] = generic["pid"]
-    return report

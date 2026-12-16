@@ -1,4 +1,4 @@
-"""Admission by quota and the Retry-After rule (Requirements 13.3, 13.4 and 13.5)."""
+"""Admission by quota and the Retry-After rule."""
 from __future__ import annotations
 
 import asyncio

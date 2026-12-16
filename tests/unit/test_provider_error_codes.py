@@ -1,4 +1,4 @@
-"""Provider errors reach the client with their code and status through the structured field (task 17.1)."""
+"""Provider errors reach the client with their code and status through the structured field."""
 
 from __future__ import annotations
 

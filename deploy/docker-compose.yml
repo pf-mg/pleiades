@@ -68,6 +68,7 @@ services:
       PLEIADES_SSO_REDIRECT_URI: ${PLEIADES_SSO_REDIRECT_URI:-}
       PLEIADES_ADMIN_BOOTSTRAP_RANGES: ${PLEIADES_ADMIN_BOOTSTRAP_RANGES:-}
       PLEIADES_WORKER_ALLOWED_RANGES: ${PLEIADES_WORKER_ALLOWED_RANGES:-}
+      PLEIADES_WORKER_PUBLIC_URL: ${PLEIADES_WORKER_PUBLIC_URL:-}
       PLEIADES_TIMEZONE: ${PLEIADES_TIMEZONE:-America/Sao_Paulo}
       PLEIADES_QUOTA_5H_TOKENS: ${PLEIADES_QUOTA_5H_TOKENS:-}
       PLEIADES_QUOTA_WEEK_TOKENS: ${PLEIADES_QUOTA_WEEK_TOKENS:-}
@@ -76,6 +77,10 @@ services:
       PLEIADES_LOW_PRIORITY_WAIT_SECONDS: ${PLEIADES_LOW_PRIORITY_WAIT_SECONDS:-120}
       PLEIADES_PAYLOAD_TTL_HOURS: ${PLEIADES_PAYLOAD_TTL_HOURS:-24}
       PLEIADES_DEBUG_CONTENT_LOGGING: ${PLEIADES_DEBUG_CONTENT_LOGGING:-false}
+      PLEIADES_BIND: ${PLEIADES_BIND:-127.0.0.1}
+      PLEIADES_TLS: ${PLEIADES_TLS:-files}
+      PLEIADES_ADMIN_TLS: ${PLEIADES_ADMIN_TLS:-files}
+      PLEIADES_TRUST_BUNDLE: ${PLEIADES_TRUST_BUNDLE:-/etc/rocket-platform/tls/trust-bundle.pem}
       PLEIADES_GATEWAY_BIND: 0.0.0.0
       PLEIADES_GATEWAY_CLIENT_PORT: "8000"
       PLEIADES_GATEWAY_WORKER_PORT: "8001"
@@ -88,6 +93,8 @@ services:
     read_only: true
     tmpfs:
       - /tmp
+    volumes:
+      - ${PLEIADES_TLS_DIR:-/etc/rocket-platform/tls}:/etc/rocket-platform/tls:ro
     cap_drop:
       - ALL
     security_opt:
@@ -119,14 +126,15 @@ services:
         condition: service_healthy
     command: ["run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]
     environment:
-      PLEIADES_ADMIN_TLS: ${PLEIADES_ADMIN_TLS:-internal}
+      PLEIADES_ADMIN_TLS: ${PLEIADES_ADMIN_TLS:-files}
       PLEIADES_ADMIN_HOST: ${PLEIADES_ADMIN_HOST:-}
-      PLEIADES_TLS: ${PLEIADES_TLS:-false}
+      PLEIADES_TLS: ${PLEIADES_TLS:-files}
     read_only: true
     tmpfs:
       - /tmp
     volumes:
       - ./caddy:/etc/caddy:ro
+      - ${PLEIADES_TLS_DIR:-/etc/rocket-platform/tls}:/etc/rocket-platform/tls:ro
       - proxy-data:/data
       - proxy-config:/config
     ports:

@@ -1,4 +1,4 @@
-"""Metrics read from a real PostgreSQL (a throwaway database), Requirement 20.2."""
+"""Metrics read from a real PostgreSQL (a throwaway database)"""
 
 from __future__ import annotations
 

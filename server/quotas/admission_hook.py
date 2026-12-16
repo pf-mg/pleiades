@@ -1,4 +1,4 @@
-"""Gateway callback that applies the admission decision before a chat request is routed (Requirements 13.3 to 13.5).
+"""Gateway callback that applies the admission decision before a chat request is routed.
 
 It writes the queue priority (and the wait limit of a ``wait_low`` request) in the request metadata, where the
 ``pleiades`` provider reads them, and answers 429 with ``Retry-After`` when the decision is ``reject``.

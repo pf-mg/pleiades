@@ -7,7 +7,7 @@ port, with and without streaming, compares the answers with what the fake runtim
 streaming request halfway and checks that the runtime connection is dropped, and checks that the token is
 revoked after ``unregister``.
 
-Requirements: the local stack is up (``deploy/docker-compose.yml``), the gateway was started with
+Prerequisites: the local stack is up (``deploy/docker-compose.yml``), the gateway was started with
 ``PLEIADES_ROCKET_WEB_SERVICE_KEY`` and ``PLEIADES_ROCKET_WEB_ADDRESSES``, and the service key is in the
 environment variable ``PLEIADES_E2E_SERVICE_KEY`` or in the file made by ``scripts/e2e-stack.py up``. Run it with the project virtual environment:
 

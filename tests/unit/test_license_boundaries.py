@@ -1,6 +1,5 @@
 """License boundary checks for the LiteLLM fork in gateway/.
 
-Validates: Requirements 2.2, 2.4, 2.6, 2.9
 """
 import re
 import shutil

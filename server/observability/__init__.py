@@ -1,4 +1,4 @@
-"""Pleiades metrics: the independent ``/metrics`` route (Requirement 20)."""
+"""Pleiades metrics: the independent ``/metrics`` route."""
 
 from server.observability.metrics import (
     PostgresMetricsSource,

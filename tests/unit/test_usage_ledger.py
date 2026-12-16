@@ -1,4 +1,4 @@
-"""Weights, usage ledger windows and the meter (Requirements 13.1, 27.1, 27.2, 27.4, 27.5, 28.4)."""
+"""Weights, usage ledger windows and the meter."""
 from __future__ import annotations
 
 import asyncio

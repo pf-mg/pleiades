@@ -53,6 +53,7 @@ ERROR_TABLE: dict[str, tuple[int, str]] = {
     "internal_error": (500, SERVER),
     "conflict": (409, INVALID_REQUEST),
     "confirmation_required": (409, INVALID_REQUEST),
+    "vram_required": (400, INVALID_REQUEST),
     # Generic codes for errors raised by the gateway or by FastAPI itself.
     "invalid_request": (400, INVALID_REQUEST),
     "unauthorized": (401, AUTHENTICATION),
@@ -79,7 +80,7 @@ _STATUS_TO_CODE: dict[int, str] = {
     504: "gateway_timeout",
 }
 
-# The provider error carries this code as data (``openai_code`` of the proxy exception), never read from the text (Requirement 28.6).
+# The provider error carries this code as data (``openai_code`` of the proxy exception), never read from the text.
 PROVIDER_CODE_OWN_WORKER = "own_worker_unavailable"
 # Field of ``provider_specific_fields`` in which the provider error carries its code through the gateway.
 PLEIADES_CODE_FIELD = "pleiades_code"
@@ -247,6 +248,8 @@ async def proxy_exception_handler(request: Request, exc: Exception) -> Response:
         status = int(getattr(exc, "code", None) or getattr(exc, "status_code", 500))
     except (TypeError, ValueError):
         status = 500
+    if not 400 <= status <= 599:
+        status = 500  # an error response never carries a 1xx, 2xx or 3xx status
     message = str(getattr(exc, "message", "") or "")
     openai_code = getattr(exc, "openai_code", None)
     detail: dict[str, Any] = {"message": message}

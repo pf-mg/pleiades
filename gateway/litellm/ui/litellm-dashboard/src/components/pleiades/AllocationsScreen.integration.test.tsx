@@ -29,7 +29,52 @@ const CATALOG = {
 
 afterEach(() => vi.unstubAllGlobals());
 
+const announced = (model: string, fit_status: string, residency: number | null) => ({
+  model,
+  runtime: "ollama",
+  fit_status,
+  fit_reason: null,
+  required_vram_gb: 11.5,
+  usable_vram_gb: 9,
+  gpu_residency: residency,
+  fit_checked_at: null,
+});
+
 describe("AllocationsScreen", () => {
+  it("shows the fit status, the VRAM figures and the GPU residency of each announced model", async () => {
+    stubFetch((call) => {
+      if (call.url.endsWith("/allocations")) {
+        const worker = { ...ALLOCATIONS.workers[0], announced: [announced("big", "too_large", null), announced("spilled", "offloaded", 0.62)] };
+        return { body: { ...ALLOCATIONS, workers: [worker] } };
+      }
+      if (call.url.endsWith("/models")) return { body: CATALOG };
+      return undefined;
+    });
+    renderWithClient(<AllocationsScreen />);
+
+    expect(await screen.findByText("Too large")).toBeInTheDocument();
+    expect(screen.getByText("Offloaded to RAM")).toBeInTheDocument();
+    expect(screen.getAllByText(/needs 11.5 GB, 9 GB usable/)).toHaveLength(2);
+    expect(screen.getByText(/62% on the GPU/)).toBeInTheDocument();
+  });
+
+  it("shows one badge per fit status, with the residency only for models that report it", async () => {
+    stubFetch((call) => {
+      if (call.url.endsWith("/allocations")) {
+        const models = [announced("small", "fits", 1), announced("mystery", "unknown_vram", null)];
+        return { body: { ...ALLOCATIONS, workers: [{ ...ALLOCATIONS.workers[0], announced: models }] } };
+      }
+      if (call.url.endsWith("/models")) return { body: CATALOG };
+      return undefined;
+    });
+    renderWithClient(<AllocationsScreen />);
+
+    expect(await screen.findByText("Fits")).toBeInTheDocument();
+    expect(screen.getByText("VRAM unknown")).toBeInTheDocument();
+    expect(screen.getAllByText(/% on the GPU/)).toHaveLength(1);
+    expect(screen.getByText(/100% on the GPU/)).toBeInTheDocument();
+  });
+
   it("shows the required and the available VRAM when the server refuses the allocation", async () => {
     const calls = stubFetch((call) => {
       if (call.url.endsWith("/allocations")) return { body: ALLOCATIONS };

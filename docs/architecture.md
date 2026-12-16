@@ -16,7 +16,7 @@ flowchart TB
     %% ---------- identity ----------
     subgraph idp["🔐 Identity (OpenID Connect)"]
         direction LR
-        kc["Temporary Keycloak<br/>rocket-web-keycloak · :17103<br/>realm rocket · clients rocket-web, pleiades-panel"]
+        kc["Temporary Keycloak<br/>rocket-web-keycloak · :8443 (HTTPS)<br/>realm rocket · clients rocket-web, pleiades-panel"]
         inst["Institutional OIDC provider<br/>(replaces Keycloak, only env vars change)"]
     end
 
@@ -123,18 +123,41 @@ Users are identified by e-mail. Quotas, usage and audit records are keyed by e-m
 
 ## Ports
 
-| Port | Service | Who uses it |
-|---|---|---|
-| 80 / 443 | `rocket-web-proxy` | Users of Rocket Web |
-| 17103 | `rocket-web-keycloak` | Browsers during sign-in, Rocket Web and the Pleiades panel |
-| 4000 | Pleiades client API (`PLEIADES_PORT`) | Rocket Web, Rocket Desktop, any OpenAI-compatible client |
-| 4001 | Pleiades worker port (`PLEIADES_WORKER_PORT`) | Workers |
-| 4443 | Pleiades panel and admin routes, TLS (`PLEIADES_ADMIN_PORT`) | Administrators |
-| 4002 (127.0.0.1) | `pleiades-postgres` | Maintenance on the host only |
-| 17100, 17102 (127.0.0.1) | Rocket Web app and its database | Maintenance on the host only |
+| Port | Service | Who uses it | Encryption |
+|---|---|---|---|
+| 80 | `rocket-web-proxy` | Browsers | Redirect to 443 only (`308`), serves no content |
+| 443 | `rocket-web-proxy` | Users of Rocket Web | TLS 1.2/1.3, HSTS |
+| 8443 (`KEYCLOAK_HTTPS_PORT`) | `rocket-web-proxy` in front of `rocket-web-keycloak` | Browsers during sign-in, Rocket Web and the Pleiades panel | TLS 1.2/1.3 |
+| 4000 | Pleiades client API (`PLEIADES_PORT`) | Rocket Web, Rocket Desktop, any OpenAI-compatible client | TLS 1.2/1.3 |
+| 4001 | Pleiades worker port (`PLEIADES_WORKER_PORT`) | Workers (`wss://`), installer and CA downloads | TLS 1.2/1.3 |
+| 4443 | Pleiades panel and admin routes (`PLEIADES_ADMIN_PORT`) | Administrators | TLS 1.2/1.3, HSTS |
+| 4002 (127.0.0.1) | `pleiades-postgres` | Maintenance on the host only | Loopback, clear text |
+| 17100, 17102, 17103 (127.0.0.1) | Rocket Web app, its database, Keycloak's own port | Maintenance on the host and the proxy only | Loopback, clear text |
 
 The port a request arrives on decides which routes it can reach: a client route on the worker port, or an admin route on the client port, answers 404. The gateway container publishes no port; only the proxy does.
 
+## Encryption
+
+Every network connection is encrypted. Certificates come from the Platform_CA, a root created once on the Administrator's machine with `scripts/platform-ca.py`; later the institutional certificate replaces them by swapping files in the TLS_Directory (`/etc/rocket-platform/tls`), with no code change. No certificate, key or fingerprint is stored in the repositories. Commands and renewal are in [operations.md](operations.md#tls-certificates).
+
+| Connection | Encryption | How the caller verifies the server |
+|---|---|---|
+| Browser to Rocket Web (443) | HTTPS | Platform_CA installed in the browser (download on the sign-in screen) or institutional root |
+| Browser to Keycloak (8443) | HTTPS | Same certificate |
+| Browser to the panel (4443) | HTTPS | Same certificate |
+| Rocket Web backend to Pleiades (4000) | HTTPS | `ROCKET_WEB_TRUST_BUNDLE` |
+| Pleiades to Rocket Web (`key-status`) and to the OIDC provider | HTTPS | `PLEIADES_TRUST_BUNDLE` |
+| Rocket Web backend to Keycloak | HTTPS | `ROCKET_WEB_TRUST_BUNDLE` |
+| Rocket Desktop to Pleiades (4000) | HTTPS | Operating system trust store, plus an optional extra root |
+| Worker to Pleiades (4001) | `wss://` and HTTPS only | Trust_Bundle saved by the Installer in the worker state folder |
+| Worker machine setup | HTTPS | Bootstrap_Command pins the Platform_CA fingerprint before it trusts the server |
+| Proxy to the gateway and to the Rocket Web app | Clear text | Same host or Docker network |
+| Gateway or Rocket Web to Postgres | Clear text | Same Docker network, or `127.0.0.1` |
+| Worker to Ollama or vLLM | Clear text | Loopback of the worker machine |
+
+Clear text is allowed only on loopback or between services of the same Docker network. A service refuses to start, and names the setting, when a listener has no TLS on a non-loopback bind address, or when a URL uses `http://` to any other host. The worker refuses an `http://` server URL unless its host is loopback. A certificate that fails verification is refused and logged with the host and the reason only. The panel shows the certificate expiry and warns 30 days before it ends.
+
+Example names in the documentation: `pleiades.example.test`, `rocket.example.test`, `keycloak.example.test` and `192.0.2.10`.
 ## A chat request
 
 ```mermaid
@@ -185,7 +208,7 @@ The rule lives in `server/scheduler/retry.py`. A job runs once and is retried at
 | 3rd | queued again after 90 s |
 | 4th | `max_retries_exceeded` |
 
-- Retried: `runtime_unavailable`, `worker_lost`, `lease_expired` and `timeout`.
+- Retried: `runtime_unavailable`, `worker_lost`, `lease_expired`, `timeout` and `model_offloaded`. After `model_offloaded` the worker that reported it is added to `jobs.excluded_workers` and never claims that job again.
 - Never retried (the job fails at once): `invalid_request`, `model_not_found`, `context_length_exceeded` and `content_policy`.
 - Any other code follows the `retryable` flag of the worker's `error` message (default: not retried).
 
@@ -204,6 +227,16 @@ A resumed answer continues from a prefix, so it can differ from an uninterrupted
 - A model is offered to users only when it is in the central catalog as `available` and a healthy worker that shares it serves it. A new model enters the catalog as `pending_approval`.
 - A **shared** worker serves the whole cluster (its owner's jobs first). A **private** worker serves only its owner, through `minha-gpu/<model>`.
 - **Allocation:** an administrator can set which models a worker serves. The server checks them against the worker's free VRAM, and the worker pulls them (Ollama) or starts one `vllm serve` per model with the profile arguments. Only models from `PLEIADES_MODEL_SOURCES` are downloaded.
+- **Owner allocation:** the Owner of a personal worker sets its models with `allocation set` (`PUT /pleiades/worker/allocation`, worker token). A model outside the catalog becomes a row in `model_requests` that only the Owner can use as `minha-gpu/<model>` until an administrator approves it, which needs a `vram_gb` figure.
+
+### Fit and GPU-only
+
+Models run only on the GPU. `server/governance/fit.py` (the fit service) computes a fit status for each `worker_models` row: `fits`, `too_large`, `unknown_vram` or `offloaded`, with the required and usable VRAM. Ollama models are checked one by one; vLLM models are summed, plus the largest Ollama model. A worker with no GPU gets `too_large` for every model. The service runs after `hello`, after a heartbeat that changes the model list, and when a profile or an allocation changes. It also checks allocations before they are stored.
+
+- **`model_fit` message:** after each computation the gateway sends the worker `{usable_gb, models: [{model, required_gb, status}]}`. The worker uses `required_gb` to plan which idle Ollama models to unload before a load.
+- **`heartbeat.loaded`:** the worker reports `[{name, size_bytes, size_vram_bytes}]` from Ollama `/api/ps`. A model with `size_vram_bytes < size_bytes` becomes `offloaded`. A worker that does not send `loaded` is never marked `offloaded`, but the fit check still applies. Unknown fields are ignored on both sides.
+- **Claim eligibility:** `claim_next` counts a `worker_models` row only when `fit_status = 'fits'`. A model in `pending_approval` is claimable only as `minha-gpu/<model>` by the Owner of that worker. A job that failed with `model_offloaded` is not claimed again by the worker listed in `jobs.excluded_workers`.
+- **Migrations:** `0010_worker_fit` adds `fit_status`, `fit_reason`, `required_vram_gb`, `usable_vram_gb`, `gpu_residency` and `fit_checked_at` to `worker_models` and creates `model_requests`. `0011_job_excluded_workers` adds `jobs.excluded_workers`. Both are additive. After the upgrade, existing models stay `unknown_vram` until the first fit check at gateway start, a few seconds.
 
 ## Credentials
 

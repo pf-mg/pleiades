@@ -13,8 +13,6 @@ from __future__ import annotations
 
 import importlib.util
 import os
-import shutil
-import subprocess
 import sys
 from pathlib import Path
 
@@ -149,20 +147,5 @@ def test_built_panel_refers_to_no_telemetry_or_upstream_host() -> None:
     assert [str(f) for f in scan.scan_directory(directory)] == []
 
 
-def _docker_image_present() -> bool:
-    if shutil.which("docker") is None:
-        return False
-    result = subprocess.run(["docker", "image", "inspect", IMAGE], capture_output=True, check=False, timeout=60)
-    return result.returncode == 0
-
-
-@pytest.mark.skipif(not _docker_image_present(), reason=f"image {IMAGE} not built")
-def test_files_served_by_the_image_refer_to_no_telemetry_or_upstream_host(tmp_path: Path) -> None:
-    created = subprocess.run(["docker", "create", IMAGE], capture_output=True, text=True, check=True, timeout=120)
-    container = created.stdout.strip()
-    try:
-        subprocess.run(["docker", "cp", f"{container}:/var/lib/litellm/ui/.", str(tmp_path)], check=True, capture_output=True, timeout=300)
-    finally:
-        subprocess.run(["docker", "rm", container], capture_output=True, check=False, timeout=60)
-    assert (tmp_path / "index.html").is_file()
-    assert [str(f) for f in scan.scan_directory(tmp_path)] == []
+def test_files_served_by_the_image_refer_to_no_telemetry_or_upstream_host(image_ui_dir: Path) -> None:
+    assert [str(f) for f in scan.scan_directory(image_ui_dir)] == []

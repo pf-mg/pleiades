@@ -1,4 +1,4 @@
-"""Pleiades name in the API documentation (Requirement 4.2).
+"""Pleiades name in the API documentation.
 
 The gateway app is built with the upstream title and description. They reach the OpenAPI schema
 and the API reference page, so they are replaced here, outside the upstream files.

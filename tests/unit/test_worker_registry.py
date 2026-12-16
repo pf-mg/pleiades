@@ -1,4 +1,4 @@
-"""Worker registration codes, Worker_Tokens and the worker routes (Requirements 7.5 and 9.3)."""
+"""Worker registration codes, Worker_Tokens and the worker routes."""
 
 from __future__ import annotations
 

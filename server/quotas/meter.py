@@ -1,8 +1,8 @@
 """Turns a finished request into a usage row and the weighted tokens shown in ``usage.pleiades``.
 
 ``open`` is called when the request starts and reads the multiplier then, so an administrator who changes a
-multiplier while a request runs affects only the next requests (Requirement 27.5). ``close`` is called when the
-worker reports the real token counts. It finds the owner of the worker that ran the job (Requirement 28.4),
+multiplier while a request runs affects only the next requests. ``close`` is called when the
+worker reports the real token counts. It finds the owner of the worker that ran the job,
 computes the weight, stores the row and returns the weighted tokens. A failure to store is logged and does not fail
 a request that already has its answer.
 

@@ -1,4 +1,4 @@
-"""Command line of the worker: ``register``, ``run``, ``pause``, ``resume``, ``status``, ``unregister``."""
+"""Command line of the worker: ``register``, ``run``, ``pause``, ``resume``, ``status``, ``unregister``, ``uninstall``."""
 from __future__ import annotations
 
 import argparse
@@ -6,10 +6,13 @@ import asyncio
 import logging
 import os
 import platform
+import shutil
 import signal
 import socket
+import subprocess
 import sys
 import time
+from pathlib import Path
 from typing import Optional
 
 import httpx
@@ -18,6 +21,7 @@ from . import state
 from .agent import Agent, FatalError, RuntimeSettings, build_registry, security_reports
 from .benchmark import BenchmarkError, BenchmarkReport, run_benchmark
 from .proxy import force_loopback_no_proxy, server_proxy_url
+from .tls import InsecureServerUrlError, check_server_url, context_for
 
 REGISTER_PATH = "/pleiades/worker/register"
 UNREGISTER_PATH = "/pleiades/worker/unregister"
@@ -28,7 +32,11 @@ PERSONAL_CODE_PATH = "/v1/pleiades/workers/registration-code"
 
 def _http(server_url: str, timeout: float = 20) -> httpx.Client:
     # Only the server is contacted here, through the corporate proxy when the environment names one.
-    return httpx.Client(timeout=timeout, trust_env=False, proxy=server_proxy_url(server_url))
+    # The URL is checked first, so no token or code travels in clear text; https is verified with the Trust_Bundle.
+    check_server_url(server_url)
+    return httpx.Client(
+        timeout=timeout, trust_env=False, proxy=server_proxy_url(server_url), verify=context_for(server_url) or True
+    )
 
 
 def _fail(message: str, code: int = 1) -> int:
@@ -49,7 +57,7 @@ def _server_error(res: httpx.Response) -> str:
 def cmd_register(args: argparse.Namespace) -> int:
     if state.load_token():
         return _fail("this machine is already registered. Run 'unregister' first.")
-    code = args.code or os.environ.get("PLEIADES_REGISTRATION_CODE", "")
+    code = args.code or os.environ.get("PLEIADES_CODE", "") or os.environ.get("PLEIADES_REGISTRATION_CODE", "")
     server = (args.server or os.environ.get("PLEIADES_SERVER_URL", "")).rstrip("/")
     if args.personal and not code:
         # The GPU of the person who runs this command: the code comes from the client port, with the personal key.
@@ -58,7 +66,7 @@ def cmd_register(args: argparse.Namespace) -> int:
             return issued
         code = issued
     if not code or not server:
-        return _fail("--server and --code are required (or PLEIADES_SERVER_URL and PLEIADES_REGISTRATION_CODE).")
+        return _fail("--server and --code are required (or PLEIADES_SERVER_URL and PLEIADES_CODE).")
     name = args.name or socket.gethostname()
     payload = {"code": code, "name": name, "os": platform.system()}
     if args.sharing:
@@ -134,7 +142,68 @@ def cmd_sharing(args: argparse.Namespace) -> int:
     return 0
 
 
+def _refusal_lines(res: httpx.Response) -> list[str]:
+    """Per-model reasons of a refused allocation (409), when the server gave them."""
+    try:
+        detail = res.json().get("detail")
+    except (ValueError, AttributeError):
+        return []
+    if not isinstance(detail, dict):
+        return []
+    lines = [
+        f"  {r.get('model')}: {r.get('reason') or r.get('code')}"
+        for r in detail.get("refusals") or []
+        if isinstance(r, dict)
+    ]
+    if detail.get("reason") == "allocation_refused":
+        if detail.get("required_gb") is not None and detail.get("available_gb") is not None:
+            lines.append(f"  {detail['required_gb']:g} GB required, {detail['available_gb']:g} GB available")
+        lines += [f"  {m}: no VRAM figure" for m in detail.get("unknown_models") or []]
+    return lines
+
+
+def _fit_line(item: dict) -> str:
+    def gb(value: object) -> str:
+        return f"{value:g} GB" if isinstance(value, (int, float)) else "?"
+
+    residency = item.get("residency")
+    parts = [
+        f"{item.get('model')}: {item.get('status')}",
+        f"required {gb(item.get('required_gb'))}",
+        f"usable {gb(item.get('usable_gb'))}",
+    ]
+    if isinstance(residency, (int, float)):
+        parts.append(f"residency {residency * 100:.0f}%")
+    if item.get("reason"):
+        parts.append(str(item["reason"]))
+    return "  " + ", ".join(parts)
+
+
+def _cmd_allocation_set(args: argparse.Namespace) -> int:
+    models = sorted({m.strip() for m in args.models.split(",") if m.strip()})
+    if not models:
+        return _fail("give at least one model, separated by commas.")
+    res = _authorized("PUT", ALLOCATION_PATH, json={"models": models})
+    if isinstance(res, int):
+        return res
+    if res.status_code != 200:
+        print(f"error: the server refused ({_server_error(res)}).", file=sys.stderr)
+        for line in _refusal_lines(res):
+            print(line, file=sys.stderr)
+        return 1
+    body = res.json()
+    print("Allocation set: " + ", ".join(f"{a['model']} ({a['state']})" for a in body.get("allocations") or []))
+    requests = body.get("model_requests") or []
+    if requests:
+        print("Waiting for an administrator: " + ", ".join(str(r) for r in requests))
+    return 0
+
+
 def cmd_allocation(args: argparse.Namespace) -> int:
+    if args.action == "set":
+        if not args.models:
+            return _fail("'allocation set' needs the models, e.g. 'allocation set llama3,qwen2'.")
+        return _cmd_allocation_set(args)
     if args.action == "accept":
         res = _authorized("POST", ALLOCATION_PATH + "/accept")
     else:
@@ -153,6 +222,10 @@ def cmd_allocation(args: argparse.Namespace) -> int:
     print("Waiting: " + (", ".join(f"{p['model']} (asked by {p['requested_by']})" for p in waiting) or "none"))
     if waiting:
         print("Run 'allocation accept' to serve them.")
+    fit = body.get("fit") or []
+    print("Fit:" + ("" if fit else " none"))
+    for item in fit:
+        print(_fit_line(item))
     return 0
 
 
@@ -163,7 +236,10 @@ def cmd_run(args: argparse.Namespace) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)
     settings = RuntimeSettings.from_env(config)
-    agent = Agent(config["server_url"], token, config.get("name") or socket.gethostname(), settings, config.get("worker_id"))
+    try:
+        agent = Agent(config["server_url"], token, config.get("name") or socket.gethostname(), settings, config.get("worker_id"))
+    except FatalError as exc:
+        return _fail(str(exc))
 
     async def main() -> None:
         loop = asyncio.get_running_loop()
@@ -231,6 +307,68 @@ def cmd_unregister(args: argparse.Namespace) -> int:
             return _fail(f"the server refused ({_server_error(res)}).")
     state.clear_registration()
     print("Unregistered. The token was removed from this machine.")
+    return 0
+
+
+SERVICE_NAME = "pleiades-worker"  # scheduled task (install.ps1) and systemd unit (install.sh)
+SYSTEMD_UNIT = f"/etc/systemd/system/{SERVICE_NAME}.service"
+
+
+def _run_quiet(command: list[str]) -> bool:
+    """Run a service-manager command without echoing its output. ``True`` when it succeeded."""
+    try:
+        return subprocess.run(command, capture_output=True, check=False, timeout=60).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def _remove_service() -> str:
+    """Stop and remove the scheduled task (Windows) or the systemd unit (Linux). Returns a one-line result."""
+    if os.name == "nt":
+        script = (
+            f"$t = Get-ScheduledTask -TaskName '{SERVICE_NAME}' -ErrorAction SilentlyContinue; "
+            "if (-not $t) { exit 3 }; "
+            f"Stop-ScheduledTask -TaskName '{SERVICE_NAME}' -ErrorAction SilentlyContinue; "
+            f"Unregister-ScheduledTask -TaskName '{SERVICE_NAME}' -Confirm:$false"
+        )
+        try:
+            code = subprocess.run(
+                ["powershell", "-NoProfile", "-NonInteractive", "-Command", script], capture_output=True, check=False, timeout=60
+            ).returncode
+        except (OSError, subprocess.SubprocessError):
+            return f"could not remove the scheduled task '{SERVICE_NAME}'"
+        if code == 3:
+            return f"no scheduled task '{SERVICE_NAME}' found"
+        return f"scheduled task '{SERVICE_NAME}' removed" if code == 0 else f"could not remove the scheduled task '{SERVICE_NAME}'"
+    if not os.path.exists(SYSTEMD_UNIT):
+        return f"no systemd unit '{SERVICE_NAME}' found"
+    _run_quiet(["systemctl", "disable", "--now", f"{SERVICE_NAME}.service"])
+    try:
+        os.remove(SYSTEMD_UNIT)
+    except OSError:
+        return f"could not remove {SYSTEMD_UNIT} (run as root)"
+    _run_quiet(["systemctl", "daemon-reload"])
+    return f"systemd unit '{SERVICE_NAME}' removed"
+
+
+def cmd_uninstall(args: argparse.Namespace) -> int:
+    """Remove the background service and, unless ``--keep-state``, the local state. The server is not contacted."""
+    print(_remove_service() + ".")
+    directory = state.state_dir()
+    if args.keep_state:
+        print(f"Local state kept in {directory}.")
+        return 0
+    if not directory.exists():
+        print("No local state found.")
+        return 0
+    resolved = directory.resolve()
+    if resolved == Path(resolved.anchor) or resolved == Path.home().resolve():
+        return _fail(f"refusing to delete {directory}.")
+    try:
+        shutil.rmtree(directory)
+    except OSError as exc:
+        return _fail(f"could not remove {directory} ({type(exc).__name__}).")
+    print(f"Local state removed ({directory}). The server still lists this worker until an administrator revokes it.")
     return 0
 
 
@@ -319,7 +457,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
     reg = sub.add_parser("register", help="exchange a registration code for a worker token")
     reg.add_argument("--server", help="worker port URL, e.g. http://host:4001")
-    reg.add_argument("--code", help="registration code (pld_rc_...)")
+    reg.add_argument("--code", help="registration code (pld_rc_...); default: the PLEIADES_CODE environment variable")
     reg.add_argument("--name", help="worker name (default: the machine name)")
     reg.add_argument("--sharing", choices=("private", "shared"), help="personal worker: serve only you (default) or the cluster too")
     reg.add_argument("--personal", action="store_true", help="make this your own GPU: get the code with your key (PLEIADES_API_KEY)")
@@ -329,7 +467,8 @@ def build_parser() -> argparse.ArgumentParser:
     share.add_argument("mode", choices=("private", "shared"))
     share.set_defaults(func=cmd_sharing)
     alloc = sub.add_parser("allocation", help="personal worker: show or accept the models an administrator asked for")
-    alloc.add_argument("action", choices=("show", "accept"), nargs="?", default="show")
+    alloc.add_argument("action", choices=("show", "accept", "set"), nargs="?", default="show")
+    alloc.add_argument("models", nargs="?", help="with 'set': model names separated by commas")
     alloc.set_defaults(func=cmd_allocation)
     bench = sub.add_parser("benchmark", help="measure a model on the local runtime and send the result to the server")
     bench.add_argument("model", help="model name as the local runtime lists it")
@@ -345,10 +484,16 @@ def build_parser() -> argparse.ArgumentParser:
     unreg = sub.add_parser("unregister", help="revoke the token and forget this registration")
     unreg.add_argument("--local-only", action="store_true", help="only delete the local token")
     unreg.set_defaults(func=cmd_unregister)
+    unins = sub.add_parser("uninstall", help="remove the background service and the local state")
+    unins.add_argument("--keep-state", action="store_true", help="keep the token and settings on this machine")
+    unins.set_defaults(func=cmd_uninstall)
     return parser
 
 
 def main(argv: Optional[list[str]] = None) -> int:
     args = build_parser().parse_args(argv)
     force_loopback_no_proxy()  # the corporate proxy is for the server only, never for the local runtime
-    return int(args.func(args) or 0)
+    try:
+        return int(args.func(args) or 0)
+    except InsecureServerUrlError as exc:  # refuse before any token or code leaves the machine
+        return _fail(str(exc))

@@ -1,4 +1,4 @@
-"""The retry rule of the job queue (Requirements 7.11 and 7.12).
+"""The retry rule of the job queue.
 
 A job that fails with a retryable error is tried again after 10, 30 and 90 seconds. ``attempt`` counts
 the failures a job already had, so the failure that finds ``attempt = n`` waits ``RETRY_DELAYS[n]``.
@@ -24,7 +24,14 @@ MAX_RETRIES = len(RETRY_DELAYS)
 WORKER_LOST = "worker_lost"
 LEASE_EXPIRED = "lease_expired"
 
-RETRYABLE_ERRORS: frozenset[str] = frozenset({"runtime_unavailable", WORKER_LOST, LEASE_EXPIRED, "timeout"})
+# The model spilled out of GPU memory on the reporting worker: retryable, on another worker.
+MODEL_OFFLOADED = "model_offloaded"
+# Codes after which the worker that reported the error does not get the same job again.
+EXCLUDING_ERRORS: frozenset[str] = frozenset({MODEL_OFFLOADED})
+
+RETRYABLE_ERRORS: frozenset[str] = frozenset(
+    {"runtime_unavailable", WORKER_LOST, LEASE_EXPIRED, "timeout", MODEL_OFFLOADED}
+)
 NON_RETRYABLE_ERRORS: frozenset[str] = frozenset(
     {"invalid_request", "model_not_found", "context_length_exceeded", "content_policy"}
 )
@@ -76,6 +83,10 @@ def requeue_sql(where: str) -> str:
         f"not_before = CASE WHEN {exceeded} THEN not_before ELSE CAST(:now AS timestamptz) + ({delay}) * interval '1 second' END, "
         f"finished_at = CASE WHEN {exceeded} THEN CAST(:now AS timestamptz) ELSE NULL END, "
         "error_code = :code, "
+        "excluded_workers = CASE WHEN CAST(:code AS text) = ANY(ARRAY["
+        + ", ".join(f"'{c}'" for c in sorted(EXCLUDING_ERRORS))
+        + "]) AND worker_id IS NOT NULL AND NOT (worker_id = ANY(excluded_workers)) "
+        "THEN array_append(excluded_workers, worker_id) ELSE excluded_workers END, "
         f"worker_id = CASE WHEN {exceeded} THEN worker_id ELSE NULL END, "
         "lease_expires_at = NULL "
         f"WHERE {where} RETURNING id, state"
@@ -83,8 +94,10 @@ def requeue_sql(where: str) -> str:
 
 
 __all__ = [
+    "EXCLUDING_ERRORS",
     "LEASE_EXPIRED",
     "MAX_RETRIES",
+    "MODEL_OFFLOADED",
     "NON_RETRYABLE_ERRORS",
     "RETRYABLE_ERRORS",
     "RETRY_DELAYS",

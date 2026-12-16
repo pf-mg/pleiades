@@ -1,12 +1,12 @@
 """Model catalog: the model policy (states) and the model profiles.
 
-* ``models`` holds the Politica_Modelos: one state per model (Requirement 12.1).
-* ``model_profiles`` holds the Perfil_Modelo, the sheet of each model (Requirement 23.2).
+* ``models`` holds the model policy: one state per model.
+* ``model_profiles`` holds the model profile, the sheet of each model.
 * ``CatalogService.announce`` is called when a worker announces a model. An unknown model is
   added with the state ``pending_approval`` and a provisional profile made from what the
-  runtime reported (Requirements 12.2 and 23.3). Known models are left untouched.
+  runtime reported. Known models are left untouched.
 * Nothing is cached here. Every read goes to the store, so a state change applies to the next
-  request without a restart (Requirement 12.5). ``add_listener`` lets the router sync (task 7.2)
+  request without a restart. ``add_listener`` lets the router sync
   react to a change.
 
 The module does not import the gateway, so it can be tested alone.
@@ -18,6 +18,7 @@ import asyncio
 import enum
 import json
 import logging
+import math
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any, Awaitable, Callable, Mapping, Optional, Protocol
@@ -33,7 +34,7 @@ CAPABILITIES = ("vision", "tools", "reasoning")
 
 
 class ModelState(str, enum.Enum):
-    """The Politica_Modelos states."""
+    """The model policy states."""
 
     AVAILABLE = "available"
     PENDING_APPROVAL = "pending_approval"
@@ -42,7 +43,7 @@ class ModelState(str, enum.Enum):
     LOCAL_ONLY = "local_only"
 
 
-# States that need a reason, because the panel shows it to the administrator (Requirement 12.4).
+# States that need a reason, because the panel shows it to the administrator.
 REASON_REQUIRED = frozenset({ModelState.UNAVAILABLE, ModelState.BLOCKED})
 
 
@@ -52,6 +53,12 @@ class CatalogError(Exception):
 
 class InvalidCatalogInput(CatalogError):
     """A value is outside what the catalog accepts."""
+
+
+class VramRequired(InvalidCatalogInput):
+    """A model cannot be approved because its profile has no VRAM figure (error code ``vram_required``)."""
+
+    code = "vram_required"
 
 
 class UnknownModel(CatalogError):
@@ -88,6 +95,30 @@ class ModelProfile:
     updated_at: Optional[datetime] = None
 
 
+@dataclass(frozen=True)
+class ModelRequest:
+    """A model outside the Catalog that an Owner announced on their Personal_Worker."""
+
+    model: str
+    worker_id: str
+    owner_email: str
+    provisional_vram_gb: Optional[float] = None
+    created_at: Optional[datetime] = None
+
+
+GIB = 1024**3
+CONTEXT_MARGIN = 1.10
+
+
+def provisional_vram_gb(size_bytes: Optional[int]) -> Optional[float]:
+    """Provisional VRAM figure from the runtime size: GiB plus 10% for the context, rounded up to 0.1 GB (4.3)."""
+    if size_bytes is None or isinstance(size_bytes, bool) or size_bytes <= 0:
+        return None
+    # Tenths of a GB = size / GIB * 1.1 * 10 = size * 11 / GIB, rounded up with integer arithmetic.
+    tenths = -(-(size_bytes * 11) // GIB)
+    return tenths / 10
+
+
 def _clean_name(model: str) -> str:
     name = (model or "").strip()
     if not name:
@@ -111,6 +142,28 @@ def validate_profile(profile: ModelProfile) -> ModelProfile:
     return replace(profile, model=_clean_name(profile.model))
 
 
+def _is_figure(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value >= 0
+
+
+def has_vram_figure(profile: Optional[ModelProfile]) -> bool:
+    """True when at least one runtime has a non-negative VRAM figure, directly or for the profile quantization."""
+    if profile is None:
+        return False
+    for value in profile.vram_gb.values():
+        if isinstance(value, Mapping):
+            value = value.get(profile.quantization or "")
+        if _is_figure(value):
+            return True
+    return False
+
+
+def validate_vram(profile: Optional[ModelProfile]) -> None:
+    """Raise ``VramRequired`` unless the profile has a VRAM figure for some runtime."""
+    if not has_vram_figure(profile):
+        raise VramRequired("vram_gb is required to approve a model")
+
+
 # --- storage -----------------------------------------------------------------------------
 
 
@@ -126,6 +179,8 @@ class CatalogStore(Protocol):
     async def insert_profile_if_absent(self, profile: ModelProfile) -> bool: ...
     async def upsert_profile(self, profile: ModelProfile) -> ModelProfile: ...
     async def delete_profile(self, model: str) -> bool: ...
+    async def add_request(self, request: ModelRequest) -> bool: ...
+    async def list_requests(self) -> list[ModelRequest]: ...
 
 
 class MemoryCatalogStore:
@@ -134,6 +189,17 @@ class MemoryCatalogStore:
     def __init__(self) -> None:
         self._models: dict[str, ModelEntry] = {}
         self._profiles: dict[str, ModelProfile] = {}
+        self._requests: dict[tuple[str, str], ModelRequest] = {}
+
+    async def add_request(self, request: ModelRequest) -> bool:
+        key = (request.model, request.worker_id)
+        if key in self._requests:
+            return False
+        self._requests[key] = replace(request, created_at=self._now())
+        return True
+
+    async def list_requests(self) -> list[ModelRequest]:
+        return [self._requests[key] for key in sorted(self._requests)]
 
     @staticmethod
     def _now() -> datetime:
@@ -387,6 +453,52 @@ class PostgresCatalogStore:
             ).first()
         return self._profile(row)
 
+    async def add_request(self, request: ModelRequest) -> bool:
+        return await asyncio.to_thread(self._add_request, request)
+
+    def _add_request(self, request: ModelRequest) -> bool:
+        from sqlalchemy import text  # noqa: PLC0415
+
+        with self._engine.begin() as conn:
+            row = conn.execute(
+                text(
+                    'INSERT INTO "pleiades"."model_requests" (model, worker_id, owner_email, provisional_vram_gb) '
+                    "VALUES (:model, :worker, :owner, :vram) ON CONFLICT (model, worker_id) DO NOTHING "
+                    "RETURNING model"
+                ),
+                {
+                    "model": request.model,
+                    "worker": request.worker_id,
+                    "owner": request.owner_email,
+                    "vram": request.provisional_vram_gb,
+                },
+            ).first()
+        return row is not None
+
+    async def list_requests(self) -> list[ModelRequest]:
+        return await asyncio.to_thread(self._list_requests)
+
+    def _list_requests(self) -> list[ModelRequest]:
+        from sqlalchemy import text  # noqa: PLC0415
+
+        with self._engine.connect() as conn:
+            rows = conn.execute(
+                text(
+                    "SELECT model, worker_id, owner_email, provisional_vram_gb, created_at "
+                    'FROM "pleiades"."model_requests" ORDER BY created_at, model, worker_id'
+                )
+            )
+            return [
+                ModelRequest(
+                    r.model,
+                    r.worker_id,
+                    r.owner_email,
+                    float(r.provisional_vram_gb) if r.provisional_vram_gb is not None else None,
+                    r.created_at,
+                )
+                for r in rows
+            ]
+
     async def delete_profile(self, model: str) -> bool:
         return await asyncio.to_thread(self._delete_profile, model)
 
@@ -407,7 +519,7 @@ ChangeListener = Callable[[str], Awaitable[None]]
 
 
 class CatalogService:
-    """Politica_Modelos and Perfil_Modelo operations. State changes are audited."""
+    """model policy and model profile operations. State changes are audited."""
 
     def __init__(self, store: CatalogStore, audit: AuditSink = log_sink) -> None:
         self._store = store
@@ -438,15 +550,28 @@ class CatalogService:
         context_window: Optional[int] = None,
         capabilities: Optional[Mapping[str, bool]] = None,
         vram_gb: Optional[float] = None,
+        size_bytes: Optional[int] = None,
+        worker_id: Optional[str] = None,
+        owner_email: Optional[str] = None,
     ) -> ModelEntry:
         """Register a model announced by a worker. A known model is returned unchanged.
 
         An unknown model gets the state ``pending_approval`` and a provisional profile with
         the data the runtime reported. ``vram_gb`` is stored under the runtime name.
+
+        When the worker is a Personal_Worker (``worker_id`` and ``owner_email``) and the model is
+        ``pending_approval``, the announcement is stored as a Model_Request (4.1). A request that
+        brings ``size_bytes`` but no ``vram_gb`` gets a provisional ``vram_gb`` from the size (4.3).
         """
         name = _clean_name(model)
+        owner = (owner_email or "").strip()
+        requested = bool(owner and worker_id)
+        provisional = provisional_vram_gb(size_bytes) if requested and vram_gb is None else None
+        figure = vram_gb if vram_gb is not None else provisional
         existing = await self._store.get_model(name)
         if existing is not None:
+            if requested and existing.state is ModelState.PENDING_APPROVAL:
+                await self._store.add_request(ModelRequest(name, str(worker_id), owner, figure))
             return existing
         entry = ModelEntry(model=name, state=ModelState.PENDING_APPROVAL, updated_by=SYSTEM_ACTOR)
         created = await self._store.insert_model_if_absent(entry)
@@ -458,19 +583,26 @@ class CatalogService:
                     size_b=size_b,
                     quantization=quantization,
                     context_window=context_window,
-                    vram_gb={runtime: vram_gb} if vram_gb is not None else {},
+                    vram_gb={runtime: figure} if figure is not None else {},
                     capabilities={k: bool(v) for k, v in (capabilities or {}).items() if k in CAPABILITIES},
                     provisional=True,
                     updated_by=SYSTEM_ACTOR,
                 )
             )
             await self._store.insert_profile_if_absent(profile)
+            if requested:
+                await self._store.add_request(ModelRequest(name, str(worker_id), owner, figure))
             await self._audit(
                 AuditEvent(SYSTEM_ACTOR, "model.announced", name, "", details={"state": entry.state.value})
             )
             await self._notify(name)
         stored = await self._store.get_model(name)
         return stored if stored is not None else entry
+
+    async def list_requests(self) -> list[ModelRequest]:
+        """Model_Requests whose model is still ``pending_approval`` (4.6)."""
+        states = {e.model: e.state for e in await self._store.list_models()}
+        return [r for r in await self._store.list_requests() if states.get(r.model) is ModelState.PENDING_APPROVAL]
 
     async def get(self, model: str) -> Optional[ModelEntry]:
         return await self._store.get_model(model)
@@ -497,7 +629,10 @@ class CatalogService:
         reason: Optional[str] = None,
         origin_ip: str = "",
     ) -> ModelEntry:
-        """Change the state of a model. Raises ``UnknownModel`` or ``InvalidCatalogInput``."""
+        """Change the state of a model. Raises ``UnknownModel`` or ``InvalidCatalogInput``.
+
+        Approving (``AVAILABLE``) a model whose profile has no VRAM figure raises ``VramRequired``.
+        """
         state = ModelState(state)
         clean_reason = (reason or "").strip() or None
         if state in REASON_REQUIRED and clean_reason is None:
@@ -508,6 +643,8 @@ class CatalogService:
         previous = await self._store.get_model(name)
         if previous is None:
             raise UnknownModel(name)
+        if state is ModelState.AVAILABLE:
+            validate_vram(await self._store.get_profile(name))
         updated = await self._store.update_state(name, state, clean_reason, actor)
         if updated is None:
             raise UnknownModel(name)

@@ -74,7 +74,7 @@ Short architecture decision records. Each has Context, Decision and Consequences
 
 **Consequences.** The prototype is not a base for new features. Its tests and scripts are removed or rewritten with the code they cover.
 
-**Update.** The prototype code was removed in task 18 of the `pleiades-gateway` spec. See [removed-v0.md](architecture.md).
+**Update.** The prototype code has been removed. See [architecture.md](architecture.md).
 
 ## ADR 10: The public repository is neutral
 
@@ -82,15 +82,15 @@ Short architecture decision records. Each has Context, Decision and Consequences
 
 **Decision.** Documents and code use placeholders such as `<SERVER_IP>` and `<ADMIN_API_KEY>`. Real values live only in a local, git-ignored `.env`. A list of terms to avoid is kept locally outside the repository. A scanner script checks the working tree, paths, commit messages and commit trees against that list and against secret patterns. Commits and pushes happen only when the scanner reports nothing.
 
-**Consequences.** Every change must pass the scanner. The terms list must be maintained by hand. The history of the old repository is not published. A new repository gets a single clean commit.
+**Consequences.** Every change must pass the scanner. The terms list must be maintained by hand. The history of the old repository is not published.
 
-## ADR 11: Documents in `docs/` are the source of truth, specs are for work in progress
+## ADR 11: Documents in `docs/` are the source of truth
 
-**Context.** Local specs are not versioned and are written in another language. Contributors cannot see them.
+**Context.** Notes kept outside the repository are not versioned and contributors cannot see them.
 
-**Decision.** `docs/TODO.md`, `docs/architecture.md` and `docs/decisions.md` (English, neutral) hold the plan, the design and the decisions. Local specs hold only work in progress. Finished specs move to a local archive. When a phase starts, a new and smaller spec is created for it.
+**Decision.** `docs/TODO.md`, `docs/architecture.md` and `docs/decisions.md` (English, neutral) hold the plan, the design and the decisions.
 
-**Consequences.** Plans and decisions must be updated in `docs/` when they change. Specs may be discarded without losing the project's knowledge.
+**Consequences.** Plans and decisions must be updated in `docs/` when they change.
 
 ## ADR 12: "Worker" replaces "node", and runtimes are pluggable adapters
 
@@ -99,14 +99,13 @@ Short architecture decision records. Each has Context, Decision and Consequences
 **Decision.**
 
 - **Term.** "Worker" replaces "node" in code, routes, variables, scripts, logs and documents. The folders keep the `pleiades-` prefix: `pleiades-server`, `pleiades-worker` (formerly `pleiades-node`) and `pleiades-observatory`. Folders were moved with `git mv` to keep history.
-- **Legacy aliases.** Old names stay accepted and emit a deprecation warning that names the new form and never prints a value. This covers environment variables (the new name wins when both are set), the routes `/register`, `/heartbeat`, `/jobs/{job_id}/result`, `/node/server-model-policy`, `/node/console-key` and `GET /admin/nodes` (same authentication and behavior, plus a `Deprecation: true` header), `node_id` and `node_name` in request bodies (the `worker_*` field wins), the local `node-config.json` file, and the old script names (thin wrappers). Responses carry both the new and the old field, for example `worker_id` and `node_id`, and `active_safe_workers_count` and `active_safe_nodes_count`. A new worker falls back to the legacy routes when an older server answers 404.
-- **Transition period.** The aliases stayed until the prototype was removed in task 18, which also deleted the `node` aliases, `node-config.json` and the wrapper scripts. "Worker" is the only term in use.
-- **Database.** The physical names (`nodes`, `node_models`, `node_id`, `ollama_safe_to_use`) are kept. The ORM uses new logical names (`Worker`, `WorkerModel`, `worker_id`) mapped onto them. The change adds `node_models.runtime` (default `'ollama'`), `nodes.vllm_safe_to_use` and `nodes.vllm_security_json`, and makes the model key `(node_id, model_name, runtime)`. The migration is idempotent and runs in one transaction with rollback. A database with no tables gets the final schema. A stored application type of `node_console` is read as equivalent to `worker_console`, and new rows use `worker_console`.
+- **No legacy aliases.** Old `node` names are not accepted anywhere: no environment variable aliases, routes, request fields, config files or wrapper scripts. Operators update their `.env` and scripts together with the deploy. Server and workers must be upgraded together.
+- **Database.** The physical names (`nodes`, `node_models`, `node_id`, `ollama_safe_to_use`) are kept. The ORM uses new logical names (`Worker`, `WorkerModel`, `worker_id`) mapped onto them. The change adds `node_models.runtime` (default `'ollama'`), `nodes.vllm_safe_to_use` and `nodes.vllm_security_json`, and makes the model key `(node_id, model_name, runtime)`. The migration is idempotent and runs in one transaction with rollback. A database with no tables gets the final schema.
 - **Rollback.** Because no table or column was renamed or dropped, the previous server version still opens the migrated database. It ignores the added columns. One caveat: a model advertised by two runtimes under the same name has two rows after the change, and the previous version assumes one row per name. Roll back only after removing the duplicate rows or while only one runtime is in use.
 - **Runtimes.** The worker talks to local runtimes through one `LocalRuntime` interface and a `RuntimeRegistry`. Each adapter (Ollama, vLLM) reports models and generates text. Every advertised model carries one runtime tag. When the same name exists in both runtimes, the tag is chosen by `PLEIADES_WORKER_RUNTIME_PREFERENCE` (default `ollama,vllm`). The executor and the server dispatcher do not know which runtime serves a job. The dispatcher only selects workers whose runtime for that model is marked safe.
 - **Runtime security.** Both runtimes must listen on loopback only, with no environment proxy. The vLLM URL defaults to `http://127.0.0.1:8001`. A vLLM runtime without an API key is allowed with a warning in warn-only mode and is blocked in strict mode. The API key is never logged, reported or sent to the server.
 
-**Consequences.** Operators can upgrade the server and the workers in any order. Old scripts, variables and routes keep working while they are in use, at the cost of carrying two names for each. Documents and tests must cover both. The alias code must be removed in a later change. Adding another runtime means adding one adapter and registering it, with no change to the executor.
+**Consequences.** One name per concept and no compatibility code to carry. Server and workers are upgraded together. Adding another runtime means adding one adapter and registering it, with no change to the executor.
 
 ## ADR 13: Pleiades is a fork of LiteLLM, versioned from 1.0.0
 
@@ -128,7 +127,7 @@ The license analysis, with sources and the legal review notice, is in [license.m
 
 ## ADR 14: Hardened images for every container, and the release quality gates
 
-**Context.** The quality gates of task 19.1 scanned the three images of the stack. The Docker Official Images of Postgres (`postgres:17.12`, Debian with `gosu`) and Caddy (`caddy:2.11.9-alpine`) carried critical, high and medium vulnerabilities that already had fixes, in OpenSSL, glibc, zstd, BusyBox and the Go standard library of `gosu` and Caddy, and no newer tag of either image had them yet. The gateway image carried fixable findings only in the npm that came with the Node binary (`tar`, `glob`, `minimatch`) and in the Python package `filelock`.
+**Context.** The quality gates scanned the three images of the stack. The Docker Official Images of Postgres (`postgres:17.12`, Debian with `gosu`) and Caddy (`caddy:2.11.9-alpine`) carried critical, high and medium vulnerabilities that already had fixes, in OpenSSL, glibc, zstd, BusyBox and the Go standard library of `gosu` and Caddy, and no newer tag of either image had them yet. The gateway image carried fixable findings only in the npm that came with the Node binary (`tar`, `glob`, `minimatch`) and in the Python package `filelock`.
 
 **Decision.**
 
@@ -140,3 +139,10 @@ The license analysis, with sources and the legal review notice, is in [license.m
 - **Locale-independent panel tests.** The upstream panel tests assume English formatting and UTC. The test setup fixes both (`tests/defaultLocale.ts`, `process.env.TZ`), so the result does not depend on the machine. Tests that checked the LiteLLM name in the panel now check the Pleiades name.
 
 **Consequences.** Base image updates come from the hardened catalog, which needs a login to `dhi.io` on the build and deployment hosts. A host that ran the official images moves its data once with a dump and a restore. The proxy health check can only check that the configuration loads, because the image has no HTTP client. A crash still ends the container and the restart policy brings it back.
+## ADR 15: The secret scanner skips private keys, certificate files and private addresses in the vendored gateway tree
+
+**Context.** gateway/ is the vendored LiteLLM fork (ADR 13). Its upstream tests, fixtures and UI code contain PEM private key headers (dummy keys used to test redaction and credential forms) and a public key file (gateway/litellm/proxy/auth/public_key.pem). scripts/scan-secrets.py reported them as secret:private-key and secret:cert-file. Its upstream tests and examples also contain private-network addresses, reported as secret:private-ip. They are not Pleiades credentials, and editing them would make every upstream update conflict.
+
+**Decision.** scripts/scan-secrets.py does not apply secret:private-key, secret:cert-file and secret:private-ip to paths under gateway/. Every other rule still applies there, and every rule applies to every other path. There is no per-finding allowlist. The exemption is a path prefix plus a fixed list of three labels in the script, covered by a unit test.
+
+**Consequences.** A real key or internal address committed under gateway/ would not be reported by this scanner. The .gitignore rules for key and certificate extensions and review of changes to gateway/ remain the controls there. Rocket and Rocket Web have no such exemption.

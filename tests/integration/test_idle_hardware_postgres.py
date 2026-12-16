@@ -1,4 +1,4 @@
-"""Idle hardware and queue priority against a real PostgreSQL (a throwaway database), Requirements 13.3 and 13.4."""
+"""Idle hardware and queue priority against a real PostgreSQL (a throwaway database)."""
 
 from __future__ import annotations
 
@@ -34,8 +34,8 @@ def env(database_url):
         )
         conn.execute(
             text(
-                'INSERT INTO "pleiades"."worker_models" (worker_id, model, runtime, max_concurrency) '
-                "VALUES (:id, 'model-a', 'ollama', 1)"
+                'INSERT INTO "pleiades"."worker_models" (worker_id, model, runtime, max_concurrency, fit_status) '
+                "VALUES (:id, 'model-a', 'ollama', 1, 'fits')"
             ),
             {"id": registration.worker.id},
         )

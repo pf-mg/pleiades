@@ -1,4 +1,4 @@
-"""``UsageLedger``: the ``pleiades.usage`` table and the quota windows (Requirements 13.1, 27.4 and 28.4).
+"""``UsageLedger``: the ``pleiades.usage`` table and the quota windows.
 
 * ``record`` stores one finished request with its real tokens, its weight and its weighted tokens.
 * ``window_totals`` adds the weighted tokens of one person (by e-mail, all keys and clients together) in three

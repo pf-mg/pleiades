@@ -1,4 +1,8 @@
 # Panel and administration, certificate from ACME for PLEIADES_ADMIN_HOST.
 {$PLEIADES_ADMIN_HOST}:4443 {
+	tls {
+		protocols tls1.2 tls1.3
+	}
+	header Strict-Transport-Security "max-age=31536000"
 	reverse_proxy gateway:8002
 }

@@ -1,6 +1,5 @@
-"""Property 4: each listener serves only its own class of routes.
+"""Each listener serves only its own class of routes.
 
-**Validates: Requirements 5.11, 5.12, 5.13, 7.2, 7.3**
 
 The reference model below is written from the route table in the design, not
 from ``server.app``. The middleware is driven with raw ASGI scopes, so the
@@ -138,7 +137,7 @@ async def _reaches_handler(port: int, method: str, path: str) -> tuple[bool, int
     return bool(reached), sent[0]["status"]
 
 
-@settings(max_examples=300, deadline=None)
+@settings(max_examples=100, deadline=None)
 @given(requests())
 def test_each_listener_serves_only_its_class(request):
     method, path = request

@@ -1,4 +1,4 @@
-"""Administrator routes behind the panel screens (task 16.3): reads, catalog and allocation writes, audit filters."""
+"""Administrator routes behind the panel screens: reads, catalog and allocation writes, audit filters."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ from server.governance.allocation import (
     MemoryHardwareDirectory,
     WorkerHardware,
 )
-from server.governance.catalog import CatalogService, MemoryCatalogStore, ModelProfile
+from server.governance.catalog import CatalogService, MemoryCatalogStore, ModelProfile, ModelState
 from server.quotas.ledger import MemoryUsageStore, UsageLedger, UsageRecord
 from server.quotas.limits import MemoryOverrideStore, QuotaService
 
@@ -38,7 +38,20 @@ def worker_row(worker_id="w1", name="gpu-box", owner=None):
         "sharing": "shared",
         "os": "windows",
         "created_at": NOW.isoformat(),
-        "models": [{"model": "llama3:8b", "runtime": "ollama", "loaded": True, "max_concurrency": 2}],
+        "models": [
+            {
+                "model": "llama3:8b",
+                "runtime": "ollama",
+                "loaded": True,
+                "max_concurrency": 2,
+                "fit_status": "fits",
+                "fit_reason": "",
+                "required_vram_gb": 6.5,
+                "usable_vram_gb": 22.0,
+                "gpu_residency": None,
+                "fit_checked_at": NOW.isoformat(),
+            }
+        ],
         "active_jobs": 1,
         "capacity": 2,
         "local_usage": {"requests": 0, "input_tokens": 0, "output_tokens": 0},
@@ -82,10 +95,10 @@ class FakeAuditLog:
         return [AuditRecord(1, NOW, "admin", "model.state_changed", "m", "192.0.2.1", "success", {"to": "available"})]
 
 
-def make_client(admin=lambda: "admin@example", with_audit_log=True):
+def make_client(admin=lambda: "admin@example", with_audit_log=True, extra_workers=()):
     events = MemoryAuditLog()
     catalog = CatalogService(MemoryCatalogStore(), events)
-    hardware = MemoryHardwareDirectory([WorkerHardware("w1", (Gpu("RTX 4090", 24, 20),))])
+    hardware = MemoryHardwareDirectory([WorkerHardware("w1", (Gpu("RTX 4090", 24, 20),)), *extra_workers])
     allocations = AllocationService(catalog, hardware, MemoryAllocationStore(), events)
     usage = MemoryUsageStore()
     ledger = UsageLedger(usage)
@@ -197,14 +210,31 @@ def test_profile_save_validates_and_delete_removes_it():
     assert client.delete("/pleiades/admin/models/profile", params={"model": "llama3:8b"}).status_code == 404
 
 
+async def _approve(catalog, *models):
+    for model in models:
+        await catalog.announce(model, "ollama")
+        await catalog.set_state(model, ModelState.AVAILABLE, actor="admin")
+
+
 def test_allocation_is_stored_and_a_refused_one_reports_required_and_available_vram():
     client, catalog, usage, events, *_ = make_client()
     run(seed(catalog, usage))
+    run(_approve(catalog, "llama3:8b", "huge"))
     ok = client.put("/pleiades/admin/workers/w1/allocation", json={"models": [{"model": "llama3:8b", "runtime": "ollama"}]})
     assert ok.status_code == 200 and ok.json()["allocations"][0]["state"] == "active"
     listing = client.get("/pleiades/admin/allocations").json()
     assert listing["workers"][0]["allocations"][0]["model"] == "llama3:8b"
     assert listing["workers"][0]["vram_free_gb"] == 20
+    assert listing["workers"][0]["announced"][0] == {
+        "model": "llama3:8b",
+        "runtime": "ollama",
+        "fit_status": "fits",
+        "fit_reason": "",
+        "required_vram_gb": 6.5,
+        "usable_vram_gb": 22.0,
+        "gpu_residency": None,
+        "fit_checked_at": NOW.isoformat(),
+    }
     refused = client.put("/pleiades/admin/workers/w1/allocation", json={"models": [{"model": "huge", "runtime": "ollama"}]})
     assert refused.status_code == 409
     details = refused.json()["details"]
@@ -247,3 +277,78 @@ def test_audit_passes_the_filters_and_answers_when_there_is_no_database():
     assert call["since"] == datetime(2026, 1, 1, tzinfo=timezone.utc) and call["until"] is None
     empty = make_client(with_audit_log=False)[0].get("/pleiades/admin/audit").json()
     assert empty == {"available": False, "records": []}
+
+
+# -- worker model management --
+
+
+def test_admin_allocation_of_a_model_the_catalog_does_not_allow_returns_409_with_refusals():
+    client, catalog, usage, events, *_ = make_client()
+    run(seed(catalog, usage))  # llama3:8b stays pending_approval
+    run(catalog.save_profile(ModelProfile("blk", "admin", vram_gb={"ollama": 4}), actor="admin"))
+    run(catalog.announce("blk", "ollama"))
+    run(catalog.set_state("blk", ModelState.BLOCKED, actor="admin", reason="license"))
+    resp = client.put(
+        "/pleiades/admin/workers/w1/allocation",
+        json={"models": [{"model": "llama3:8b", "runtime": "ollama"}, {"model": "blk", "runtime": "ollama"}]},
+    )
+    assert resp.status_code == 409
+    details = resp.json()["details"]
+    assert details["reason"] == "model_not_allowed"
+    assert {r["model"] for r in details["refusals"]} == {"llama3:8b", "blk"}
+    assert all({"code", "model", "state", "reason"} <= set(r) for r in details["refusals"])
+    assert not [e for e in events.events if e.action == "worker_allocation.set"]
+
+
+def test_admin_allocation_on_a_personal_worker_is_pending_owner_and_audits_actor_kind():
+    personal = WorkerHardware("p1", (Gpu("RTX 4090", 24, 24),), "owner@example")
+    client, catalog, usage, events, *_ = make_client(extra_workers=(personal,))
+    run(seed(catalog, usage))  # llama3:8b is pending_approval, still allowed for an admin on a personal worker
+    resp = client.put(
+        "/pleiades/admin/workers/p1/allocation", json={"models": [{"model": "llama3:8b", "runtime": "ollama"}]}
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["allocations"][0]["state"] == "pending_owner"
+    audited = [e for e in events.events if e.action == "worker_allocation.set"]
+    assert audited[-1].details["actor_kind"] == "admin" and audited[-1].details["state"] == "pending_owner"
+
+
+def test_allocations_listing_carries_fit_fields_for_each_announced_model():
+    client, _, _, _, _, reader = make_client()
+    reader.rows[0]["models"].append({"model": "old", "runtime": "ollama", "loaded": False, "max_concurrency": 1})
+    announced = {m["model"]: m for m in client.get("/pleiades/admin/allocations").json()["workers"][0]["announced"]}
+    assert announced["llama3:8b"]["fit_status"] == "fits" and announced["llama3:8b"]["required_vram_gb"] == 6.5
+    assert announced["llama3:8b"]["usable_vram_gb"] == 22.0
+    assert announced["old"]["fit_status"] is None and announced["old"]["fit_checked_at"] is None
+
+
+def test_model_requests_list_only_pending_ones_and_are_admin_only():
+    client, catalog, *_ = make_client()
+    run(catalog.announce("req-a", "ollama", size_bytes=4_000_000_000, worker_id="w1", owner_email="o@example"))
+    run(catalog.announce("req-b", "ollama", vram_gb=5, worker_id="w1", owner_email="o@example"))
+    listed = client.get("/pleiades/admin/model-requests").json()["requests"]
+    assert {r["model"] for r in listed} == {"req-a", "req-b"}
+    first = next(r for r in listed if r["model"] == "req-a")
+    assert first["owner_email"] == "o@example" and first["worker"] == "gpu-box" and first["provisional_vram_gb"] > 0
+    run(catalog.set_state("req-b", ModelState.BLOCKED, actor="admin", reason="no"))
+    assert [r["model"] for r in client.get("/pleiades/admin/model-requests").json()["requests"]] == ["req-a"]
+
+    def deny():
+        raise HTTPException(403, detail={"code": "forbidden", "message": "no"})
+
+    assert make_client(admin=deny)[0].get("/pleiades/admin/model-requests").status_code == 403
+
+
+def test_approving_a_model_without_vram_returns_vram_required_and_keeps_it_pending():
+    client, catalog, *_ = make_client()
+    run(catalog.announce("novram", "ollama"))
+    resp = client.put("/pleiades/admin/models/state", json={"model": "novram", "state": "available"})
+    assert resp.status_code == 400 and resp.json()["error"] == "vram_required"
+    assert run_get_state(catalog, "novram") is ModelState.PENDING_APPROVAL
+    client.put("/pleiades/admin/models/profile", json={"model": "novram", "vram_gb": {"ollama": 8}})
+    ok = client.put("/pleiades/admin/models/state", json={"model": "novram", "state": "available"})
+    assert ok.status_code == 200
+
+
+def run_get_state(catalog, model):
+    return run(catalog.get(model)).state

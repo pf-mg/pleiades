@@ -1,4 +1,4 @@
-"""Server side of the model measurement: protocol, storage, worker route, admin request and the hub (Requirement 24)."""
+"""Server side of the model measurement: protocol, storage, worker route, admin request and the hub."""
 from __future__ import annotations
 
 import asyncio

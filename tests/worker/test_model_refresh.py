@@ -29,7 +29,7 @@ class _Ws:
 
 
 def _agent(registry):
-    agent = Agent("http://s:4001", "pld_wk_test", "box", RuntimeSettings(mode="warn_only"))
+    agent = Agent("https://s:4001", "pld_wk_test", "box", RuntimeSettings(mode="warn_only"))
     agent._registry = registry
     agent._security = {"runtimes": {"ollama": {"ok": True}}}
     agent._announced = {m: "ollama" for m in registry.models}

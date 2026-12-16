@@ -1,4 +1,4 @@
-"""The Registro_Auditoria: audit events and the append-only ``audit_log`` table (Requirement 17).
+"""The audit log: audit events and the append-only ``audit_log`` table.
 
 Every administrative action becomes an ``AuditEvent``. ``PostgresAuditLog`` is the sink that stores it in
 ``pleiades.audit_log``; the table refuses ``UPDATE``, ``DELETE`` and ``TRUNCATE`` in the database itself.
@@ -163,7 +163,7 @@ class PostgresAuditLog:
         until: Optional[datetime] = None,
         limit: int = 100,
     ) -> Sequence[AuditRecord]:
-        """Newest first, filtered by person, action and period (Requirement 17.3)."""
+        """Newest first, filtered by person, action and period."""
         return await asyncio.to_thread(self._query, actor, action, since, until, limit)
 
     def _query(

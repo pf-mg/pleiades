@@ -17,6 +17,10 @@ ENV_FILE = Path(__file__).resolve().parents[1] / "deploy" / ".env"
 
 
 def _admin_url() -> str:
+    # Optional override, e.g. postgresql://user:pass@127.0.0.1:5544 (no database name): a throwaway server.
+    override = os.environ.get("PLEIADES_TEST_POSTGRES_URL", "").strip().rstrip("/")
+    if override:
+        return override
     if not ENV_FILE.exists():
         pytest.skip("deploy/.env not found")
     values = {}
@@ -52,3 +56,24 @@ def database_url():
         with admin.connect() as conn:
             conn.execute(text(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
         admin.dispose()
+
+
+@pytest.fixture(scope="session")
+def image_ui_dir(tmp_path_factory):
+    """Static panel files served by ``pleiades-gateway:1.0.0``, copied out once per session (skips without Docker/image)."""
+    import shutil  # noqa: PLC0415
+    import subprocess  # noqa: PLC0415
+
+    image = "pleiades-gateway:1.0.0"
+    if shutil.which("docker") is None:
+        pytest.skip("docker not available")
+    if subprocess.run(["docker", "image", "inspect", image], capture_output=True, check=False, timeout=60).returncode != 0:
+        pytest.skip(f"image {image} not built")
+    target = tmp_path_factory.mktemp("image-ui")
+    container = subprocess.run(["docker", "create", image], capture_output=True, text=True, check=True, timeout=120).stdout.strip()
+    try:
+        subprocess.run(["docker", "cp", f"{container}:/var/lib/litellm/ui/.", str(target)], check=True, capture_output=True, timeout=300)
+    finally:
+        subprocess.run(["docker", "rm", container], capture_output=True, check=False, timeout=60)
+    assert (target / "index.html").is_file()
+    return target

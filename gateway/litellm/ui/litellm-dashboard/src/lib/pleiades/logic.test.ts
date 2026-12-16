@@ -81,7 +81,18 @@ describe("allocation", () => {
       vram_total_gb: 1,
       vram_free_gb: 1,
       allocations: [{ model: "x", state: "active", requested_by: "a" }, { model: "y", state: "active", requested_by: "a" }],
-      announced: [{ model: "x", runtime: "vllm" }],
+      announced: [
+        {
+          model: "x",
+          runtime: "vllm",
+          fit_status: "fits" as const,
+          fit_reason: null,
+          required_vram_gb: 1,
+          usable_vram_gb: 1,
+          gpu_residency: null,
+          fit_checked_at: null,
+        },
+      ],
     };
     expect(allocationDraft(worker, "ollama")).toEqual([
       { model: "x", runtime: "vllm" },

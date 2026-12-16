@@ -21974,6 +21974,11 @@
       "noJobs": "No jobs yet.",
       "attempt": "Attempt"
     },
+    "health": {
+      "certificateExpiring_one": "The server certificate expires in {{count}} day ({{date}}). Renew it and restart the proxy.",
+      "certificateExpiring_other": "The server certificate expires in {{count}} days ({{date}}). Renew it and restart the proxy.",
+      "certificateExpired": "The server certificate expired on {{date}}. Renew it and restart the proxy."
+    },
     "models": {
       "catalog": "Models",
       "empty": "No model has been announced yet.",
@@ -22002,7 +22007,15 @@
       "multiplierValue": "Multiplier {{value}}",
       "fitWorkers": "Workers with enough free VRAM",
       "noFit": "none",
-      "fitLine": "{{runtime}} ({{need}} GB): {{workers}}"
+      "fitLine": "{{runtime}} ({{need}} GB): {{workers}}",
+      "requestsTitle": "Model requests",
+      "requestsEmpty": "No model is waiting for approval.",
+      "requestOwner": "Requested by",
+      "requestWorker": "Worker",
+      "requestVram": "Provisional VRAM",
+      "requestCreated": "Created",
+      "requestVramValue": "{{value}} GB",
+      "vramRequired": "{{model}} cannot be approved without a VRAM figure. Enter vram_gb in the profile of the model, then approve it again."
     },
     "benchmarks": {
       "requestTitle": "Request a measurement",
@@ -22031,7 +22044,16 @@
       "addModel": "Add the model to {{worker}}",
       "save": "Save the allocation of {{worker}}",
       "refused": "The allocation was refused. It needs {{required}} GB of VRAM and the worker has {{available}} GB.",
-      "unknown": "Models without a sheet or without a VRAM figure for the runtime: {{models}}."
+      "unknown": "Models without a sheet or without a VRAM figure for the runtime: {{models}}.",
+      "fitTitle": "Fit on the GPU",
+      "fitVram": "needs {{required}} GB, {{usable}} GB usable",
+      "residency": "{{percent}}% on the GPU"
+    },
+    "fitStatus": {
+      "fits": "Fits",
+      "too_large": "Too large",
+      "unknown_vram": "VRAM unknown",
+      "offloaded": "Offloaded to RAM"
     },
     "quotas": {
       "useByWindow": "Use by person and window",
@@ -22092,7 +22114,16 @@
       "showOnce": "Copy it now. It is not shown again.",
       "copy": "Copy",
       "copied": "Copied",
-      "expires": "Expires on {{when}}."
+      "expires": "Expires on {{when}}.",
+      "install": {
+        "title": "Install a worker",
+        "explain": "Run the command for the worker's system in an administrator terminal on that machine. It checks the platform certificate against the fingerprint below and installs the worker.",
+        "windows": "Windows (PowerShell)",
+        "linux": "Linux (shell)",
+        "fingerprint": "Platform certificate fingerprint (SHA-256)",
+        "fingerprintHelp": "On Windows, the installer stops if the server certificate chain does not contain this fingerprint.",
+        "codeNote": "The command does not contain a registration code. The installer asks for the code when it runs, so generate one below and type it then."
+      }
     },
     "audit": {
       "filters": "Filters",

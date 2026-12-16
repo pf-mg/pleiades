@@ -9,7 +9,7 @@ It registers a throwaway worker, then measures one small model twice:
 Both must leave rows in ``pleiades.model_benchmarks``. The runs are short on purpose (a few prompts, few tokens),
 so the GPU is busy for a short time only. The script never touches the other workers or the production server.
 
-Requirements: the local stack is up (``deploy/docker-compose.yml``) with the current gateway image, and Ollama
+Prerequisites: the local stack is up (``deploy/docker-compose.yml``) with the current gateway image, and Ollama
 answers on ``127.0.0.1:11434`` with the model (default ``qwen2.5-coder:7b``). Run it with the project environment:
 
     uv run --no-project python scripts/e2e-worker-benchmark.py [model]

@@ -1,6 +1,5 @@
 """Unit tests for the pure helpers of scripts/update-gateway.
 
-Validates: Requirements 3.3, 3.4
 """
 from importlib.machinery import SourceFileLoader
 from importlib.util import module_from_spec, spec_from_loader

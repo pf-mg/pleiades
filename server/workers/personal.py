@@ -1,4 +1,4 @@
-"""Personal workers: the GPU of one user (Requirements 25.5, 28.1, 28.2 and 28.8).
+"""Personal workers: the GPU of one user.
 
 * ``POST /v1/pleiades/workers/registration-code`` (client port): a person with a valid key gets a one-time
   registration code that makes the worker personal. The code carries the e-mail the key names, so the worker
@@ -22,10 +22,20 @@ import logging
 from typing import Any, Awaitable, Callable, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from server.audit import AuditEvent, AuditSink, log_sink
-from server.governance.allocation import ACTIVE, PENDING_OWNER, AllocationService
+from server.governance.allocation import (
+    ACTIVE,
+    OWNER,
+    PENDING_OWNER,
+    AllocationNotAllowed,
+    AllocationRefused,
+    AllocationService,
+    UnknownWorker,
+    WorkerHardware,
+)
+from server.governance.fit import AllocationItem, FitService
 from server.workers.registry import (
     DEFAULT_CODE_TTL_SECONDS,
     MAX_CODE_TTL_SECONDS,
@@ -131,6 +141,13 @@ class SharingIn(BaseModel):
     sharing: Literal["private", "shared"]
 
 
+class AllocationBody(BaseModel):
+    models: list[str] = Field(default_factory=list, max_length=100)
+
+
+DEFAULT_RUNTIME = "ollama"
+
+
 def _forbidden() -> HTTPException:
     return HTTPException(
         403, detail={"code": "forbidden", "message": "Only the owner of a personal worker can do this."}
@@ -143,6 +160,7 @@ def build_router(
     *,
     audit: AuditSink = log_sink,
     on_change: Optional[Callable[[], Awaitable[Any]]] = None,
+    fit: Optional[FitService] = None,
 ) -> APIRouter:
     """Worker-port routes of the owner. ``on_change`` runs after the sharing mode changes (catalog sync)."""
     require_worker = worker_dependency(registry)
@@ -179,10 +197,72 @@ def build_router(
         async def show_allocation(worker: WorkerIdentity = Depends(require_worker)) -> dict[str, Any]:
             owner_of(worker)
             rows = await allocations.list_for(worker.id)
+            fit_rows = await fit.list_for(worker.id) if fit is not None else []
             return {
                 "worker_id": worker.id,
                 "active": [a.model for a in rows if a.state == ACTIVE],
                 "pending": [{"model": a.model, "requested_by": a.requested_by} for a in rows if a.state == PENDING_OWNER],
+                "fit": [
+                    {
+                        "model": f.model,
+                        "status": f.status,
+                        "required_gb": f.required_gb,
+                        "usable_gb": f.usable_gb,
+                        "residency": f.residency,
+                        "reason": f.reason,
+                    }
+                    for f in fit_rows
+                ],
+            }
+
+        @router.put("/pleiades/worker/allocation")
+        async def set_allocation(
+            body: AllocationBody, request: Request, worker: WorkerIdentity = Depends(require_worker)
+        ) -> dict[str, Any]:
+            owner = owner_of(worker)
+            names = sorted({m.strip() for m in body.models if m.strip()})
+            runtimes: dict[str, str] = {}
+            if fit is not None:
+                for row in await fit.list_for(worker.id):
+                    runtimes.setdefault(row.model, row.runtime)
+            items = [AllocationItem(m, runtimes.get(m, DEFAULT_RUNTIME)) for m in names]
+            try:
+                policy = await allocations.policy(WorkerHardware(worker.id, owner_email=owner), names, OWNER)
+                rows = await allocations.set_allocation(
+                    worker.id, items, actor=owner, actor_kind=OWNER, origin_ip=origin(request)
+                )
+            except UnknownWorker:
+                raise HTTPException(404, detail={"code": "not_found", "message": "Worker not found."}) from None
+            except AllocationNotAllowed as exc:
+                raise HTTPException(
+                    409,
+                    detail={
+                        "code": "conflict",
+                        "message": "The Catalog does not allow these models.",
+                        "reason": "model_not_allowed",
+                        "refusals": [
+                            {"code": r.code, "model": r.model, "state": r.state, "reason": r.reason}
+                            for r in exc.result.refusals
+                        ],
+                    },
+                ) from None
+            except AllocationRefused as exc:
+                check = exc.check
+                raise HTTPException(
+                    409,
+                    detail={
+                        "code": "conflict",
+                        "message": "The models do not fit in the VRAM of this worker.",
+                        "reason": "allocation_refused",
+                        "required_gb": check.required_gb,
+                        "available_gb": check.available_gb,
+                        "unknown_models": list(check.unknown),
+                    },
+                ) from None
+            return {
+                "worker_id": worker.id,
+                "allocations": [{"model": a.model, "state": a.state} for a in rows],
+                "model_requests": list(policy.requests),
             }
 
         @router.post("/pleiades/worker/allocation/accept")

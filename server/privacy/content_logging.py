@@ -1,4 +1,4 @@
-"""Content logging switch and its permanent panel warning (Requirement 16.1, 16.2).
+"""Content logging switch and its permanent panel warning.
 
 By default the gateway keeps no prompt or response in its spend logs (``store_prompts_in_spend_logs: false``).
 ``PLEIADES_DEBUG_CONTENT_LOGGING=true`` turns the storage on for debugging. While it is on, either through that

@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { PleiadesApiError, usePleiadesChange, usePleiadesQuery } from "@/lib/pleiades/api";
 import { allocationDraft, type AllocationDraftItem } from "@/lib/pleiades/logic";
 import type { AllocationWorker, Allocations, Catalog } from "@/lib/pleiades/types";
+import FitStatusBadge from "./FitStatusBadge";
 import { ErrorNote, FIELD_CLASS, QueryBoundary, StateBadge, useNumberFormat } from "./PleiadesShared";
 
 function RefusalNote({ error }: { error: PleiadesApiError }) {
@@ -82,6 +83,23 @@ function WorkerAllocation({ worker, catalog, runtimes }: { worker: AllocationWor
           </li>
         ))}
       </ul>
+      {worker.announced.length > 0 && (
+        <div className="flex flex-col gap-1">
+          <h4 className="text-sm font-medium">{t("pleiades.allocations.fitTitle")}</h4>
+          <ul className="flex flex-col gap-1">
+            {worker.announced.map((m) => (
+              <li key={`${m.model}/${m.runtime}`} className="flex flex-wrap items-center gap-2 text-sm">
+                <span className="flex-1">{m.model}</span>
+                <FitStatusBadge status={m.fit_status} reason={m.fit_reason} />
+                <span className="text-xs text-muted-foreground">
+                  {t("pleiades.allocations.fitVram", { required: number(m.required_vram_gb), usable: number(m.usable_vram_gb) })}
+                  {m.gpu_residency !== null && ` · ${t("pleiades.allocations.residency", { percent: number(m.gpu_residency * 100, 0) })}`}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       <div className="flex flex-wrap items-end gap-2">
         <select
           aria-label={t("pleiades.allocations.modelToAdd", { worker: worker.name })}

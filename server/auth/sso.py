@@ -43,6 +43,7 @@ from joserfc.errors import JoseError
 from joserfc.jwk import KeySet
 
 from server.audit import AuditEvent, AuditSink, log_sink
+from server.auth.key_status import log_verification_failure, trust_bundle_verify
 from server.errors import error_response
 
 logger = logging.getLogger(__name__)
@@ -184,12 +185,16 @@ class SsoService:
         self._metadata: Optional[dict[str, Any]] = None
         self._metadata_expires = 0.0
 
+    def _client(self) -> httpx.AsyncClient:
+        verify = True if self._transport is not None else trust_bundle_verify()
+        return httpx.AsyncClient(timeout=HTTP_TIMEOUT, transport=self._transport, verify=verify)
+
     # --- provider metadata ---------------------------------------------------------------
 
     async def _provider(self) -> dict[str, Any]:
         if self._metadata is not None and self._clock() < self._metadata_expires:
             return self._metadata
-        async with httpx.AsyncClient(timeout=HTTP_TIMEOUT, transport=self._transport) as client:
+        async with self._client() as client:
             response = await client.get(f"{self.config.issuer}/.well-known/openid-configuration")
             response.raise_for_status()
             metadata = response.json()
@@ -199,7 +204,7 @@ class SsoService:
         return metadata
 
     async def _keys(self, jwks_uri: str) -> KeySet:
-        async with httpx.AsyncClient(timeout=HTTP_TIMEOUT, transport=self._transport) as client:
+        async with self._client() as client:
             response = await client.get(jwks_uri)
             response.raise_for_status()
             return KeySet.import_key_set(response.json())
@@ -222,7 +227,8 @@ class SsoService:
     async def login(self, request: Request) -> Response:
         try:
             provider = await self._provider()
-        except (httpx.HTTPError, ValueError, _Denied):
+        except (httpx.HTTPError, ValueError, _Denied) as error:
+            log_verification_failure(error, self.config.issuer)
             logger.warning("sso provider unavailable at login")
             return _page(502, "The sign-in provider is unavailable. Try again later.")
         self._prune()
@@ -263,7 +269,8 @@ class SsoService:
         except _Denied as denied:
             await self._record(denied.email, origin, "denied", reason=denied.reason)
             return self._forget(_page(403, "Access denied.", retry=denied.reason in {"not_an_administrator", "missing_role"}))
-        except (httpx.HTTPError, JoseError, ValueError, KeyError):
+        except (httpx.HTTPError, JoseError, ValueError, KeyError) as error:
+            log_verification_failure(error, self.config.issuer)
             logger.warning("sso callback failed")
             await self._record("", origin, "failure", reason="provider_error")
             return self._forget(_page(502, "The sign-in could not be completed. Try again."))
@@ -298,7 +305,7 @@ class SsoService:
         return Identity(email, _roles(claims, self.config.roles_claim))
 
     async def _exchange(self, token_endpoint: str, code: str, flow: _Flow) -> Mapping[str, Any]:
-        async with httpx.AsyncClient(timeout=HTTP_TIMEOUT, transport=self._transport) as client:
+        async with self._client() as client:
             response = await client.post(
                 token_endpoint,
                 auth=httpx.BasicAuth(quote(self.config.client_id, safe=""), quote(self.config.client_secret, safe="")),

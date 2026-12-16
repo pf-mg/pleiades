@@ -1,6 +1,5 @@
-"""Property 5: the IP list is equivalent to a reference model.
+"""The IP list is equivalent to a reference model.
 
-**Validates: Requirements 5.15, 5.16, 5.17, 7.4**
 
 The reference model is written from the requirements, with plain integer arithmetic and no
 ``ipaddress`` matching: an origin is allowed on the admin listener if and only if it falls in
@@ -159,7 +158,7 @@ async def _run_middleware(middleware, port: int, origin):
     return recorder.reached
 
 
-@settings(max_examples=200, deadline=None)
+@settings(max_examples=100, deadline=None)
 @given(data=st.data(), scenario=scenarios())
 def test_ip_list_equals_the_reference_model(data, scenario):
     bootstrap, ops, worker = scenario

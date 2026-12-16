@@ -1,4 +1,4 @@
-"""End-to-end check with both Rocket clients on the local stack (Requirements 18.2, 18.3 and 18.4).
+"""End-to-end check with both Rocket clients on the local stack.
 
 The script starts a throwaway Rocket Web (own container, own Postgres, own network, one free local port), connects it
 to the gateway of the compose project ``pleiades`` and to the development Keycloak, and tears everything down at the

@@ -4,16 +4,16 @@ model_list: []
 general_settings:
   master_key: os.environ/PLEIADES_MASTER_KEY
   database_url: os.environ/DATABASE_URL
-  # Prompts and responses are not stored in the spend logs (Requirement 16.1).
+  # Prompts and responses are not stored in the spend logs.
   store_prompts_in_spend_logs: false
-  # Rocket Web service key and personal keys on the client port (Requirement 5).
+  # Rocket Web service key and personal keys on the client port.
   custom_auth: server.auth.custom_auth.custom_auth
   custom_auth_run_common_checks: true
 
 litellm_settings:
   telemetry: false
-  # usage_hook adds usage.pleiades.weighted_tokens to the last chunk of a stream (Requirement 27.4).\n  # admission_hook sets the queue priority by quota and answers 429 when over quota (Requirement 13).
-  # auto_hook runs after admission_hook and rewrites the Auto model to the chosen model (Requirement 26).
+  # usage_hook adds usage.pleiades.weighted_tokens to the last chunk of a stream.\n  # admission_hook sets the queue priority by quota and answers 429 when over quota.
+  # auto_hook runs after admission_hook and rewrites the Auto model to the chosen model.
   callbacks: ["server.quotas.usage_hook.usage_hook", "server.quotas.admission_hook.admission_hook", "server.provider.auto_hook.auto_hook"]
   # Models offered by workers are routed as pleiades/<model> (ModelCatalog.sync).
   custom_provider_map:

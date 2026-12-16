@@ -1,5 +1,3 @@
-// Feature: pleiades-visual-identity, Property 2: Every palette color has complete metadata
-// **Validates: Requirements 4.2**
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -92,7 +90,7 @@ test('color-table contains 16 tr[data-color] rows', () => {
   assert.equal(rows.length, 16);
 });
 
-test('Property 2: randomly sampled rows have complete metadata', () => {
+test('randomly sampled rows have complete metadata', () => {
   assert.ok(rows.length > 0, 'no rows found');
   for (let i = 0; i < ITERATIONS; i++) {
     const r = pick(rows);
@@ -101,7 +99,7 @@ test('Property 2: randomly sampled rows have complete metadata', () => {
   }
 });
 
-test('Property 2: all rows have unique names and HEX values', () => {
+test('all rows have unique names and HEX values', () => {
   const names = new Set(rows.map((r) => r.attrs['data-name']));
   const hexes = new Set(rows.map((r) => r.attrs['data-hex']));
   assert.equal(names.size, rows.length);

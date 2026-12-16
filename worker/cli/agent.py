@@ -38,10 +38,19 @@ from .allocation import (
     parse_sources,
     pull_ollama_model,
 )
+from .gpu_planner import plan_load, residency
 from .benchmark import BenchmarkError, run_benchmark
 from .proxy import server_proxy_url
 from .security import validate_runtime_security
 from .system_info import collect_hardware
+from .tls import (
+    TLS_FAILURE_WAIT_SECONDS,
+    InsecureServerUrlError,
+    certificate_error,
+    check_server_url,
+    context_for,
+    tls_failure_limit,
+)
 
 logger = logging.getLogger("pleiades.worker")
 
@@ -52,6 +61,11 @@ CONTROL_POLL_SECONDS = 1.0
 MIN_BACKOFF, MAX_BACKOFF = 1.0, 30.0
 CLOSE_REPLACED = 4000
 MAX_CONCURRENCY = 256
+_GIB = 1024**3
+
+
+def _is_ollama(adapter) -> bool:
+    return getattr(adapter, "name", "") == "ollama" and hasattr(adapter, "loaded") and hasattr(adapter, "unload")
 
 
 class FatalError(Exception):
@@ -169,6 +183,11 @@ def security_reports(settings: RuntimeSettings, registry: RuntimeRegistry) -> di
     return {"runtimes": reports}
 
 
+def announceable(name: str) -> bool:
+    """Ollama cloud models (``name:cloud``) run on a remote service, so a worker never announces them."""
+    return not name.endswith(":cloud")
+
+
 def announce(
     settings: RuntimeSettings,
     registry: RuntimeRegistry,
@@ -185,12 +204,16 @@ def announce(
         if settings.mode == "strict" and not security["runtimes"].get(adapter.name, {}).get("ok", False):
             continue
         for name in registry.models_for(adapter.name):
-            if name in seen or (settings.models and name not in settings.models):
+            if name in seen or not announceable(name) or (settings.models and name not in settings.models):
                 continue
             if allocation is not None and not _allocated(name, allocation):
                 continue
             seen.add(name)
-            models.append({"name": name, "runtime": adapter.name, "loaded": False, "max_concurrency": settings.limit_for(name)})
+            entry: dict[str, Any] = {"name": name, "runtime": adapter.name, "loaded": False, "max_concurrency": settings.limit_for(name)}
+            size = (getattr(adapter, "model_sizes", None) or {}).get(name)
+            if isinstance(size, int) and size > 0:
+                entry["size_bytes"] = size
+            models.append(entry)
     return models
 
 
@@ -201,7 +224,12 @@ def _allocated(name: str, allocation: set[str]) -> bool:
 
 class Agent:
     def __init__(self, server_url: str, token: str, name: str, settings: RuntimeSettings, worker_id: Optional[str] = None) -> None:
+        try:
+            check_server_url(server_url)
+        except InsecureServerUrlError as exc:
+            raise FatalError(str(exc)) from None
         self.url = websocket_url(server_url)
+        self._tls_failures = 0
         self._token = token
         self.name = name
         self.worker_id = worker_id
@@ -220,6 +248,8 @@ class Agent:
         self._allocation: Optional[set[str]] = None  # models the server allocated; None: not managed
         self._allocation_task: Optional[asyncio.Task] = None
         self._security: dict[str, Any] = {"runtimes": {}}
+        self._model_fit: dict[str, Any] = {}  # latest ``model_fit`` message from the gateway
+        self._load_lock = asyncio.Lock()  # one load plan at a time
         # One vLLM adapter for the whole life of the agent, so the processes survive a reconnection.
         self._vllm_adapter = VllmRuntime(settings.vllm_url, settings.vllm_api_key or None)
         self._vllm = VllmProcesses(self._vllm_adapter, settings.vllm_command, settings.vllm_start_timeout)
@@ -238,7 +268,18 @@ class Agent:
                     raise
                 except (OSError, ConnectionClosed, websockets.WebSocketException, asyncio.TimeoutError) as exc:
                     self._last_error = type(exc).__name__
-                    logger.warning("connection lost (%s)", type(exc).__name__)
+                    cert = certificate_error(exc)
+                    if cert is not None:
+                        self._tls_failures += 1
+                        self._last_error = "certificate_not_verified"
+                        logger.warning(
+                            "server certificate not verified (%s); the token was not sent (failure %d)",
+                            getattr(cert, "verify_message", None) or type(cert).__name__,
+                            self._tls_failures,
+                        )
+                    else:
+                        self._tls_failures = 0
+                        logger.warning("connection lost (%s)", type(exc).__name__)
                 finally:
                     await self._cancel_benchmark()
                     await self._cancel_allocation()
@@ -249,6 +290,13 @@ class Agent:
                     break
                 backoff = MIN_BACKOFF if time.monotonic() - started > 60 else min(MAX_BACKOFF, backoff * 2)
                 delay = backoff * random.uniform(0.5, 1.0)
+                if self._tls_failures >= tls_failure_limit():
+                    delay = TLS_FAILURE_WAIT_SECONDS
+                    logger.error(
+                        "%d consecutive certificate failures; check the Trust_Bundle in the state folder. Next attempt in %d minutes",
+                        self._tls_failures,
+                        int(delay // 60),
+                    )
                 logger.info("reconnecting in %.1f s", delay)
                 try:
                     await asyncio.wait_for(self.stop.wait(), delay)
@@ -284,6 +332,7 @@ class Agent:
                 self.url,
                 additional_headers={"Authorization": f"Bearer {self._token}"},
                 open_timeout=15,
+                ssl=context_for(self.url),  # verified TLS handshake first; the token header goes out after it
                 max_size=8 * 1024 * 1024,
                 proxy=server_proxy_url(self.url),  # the corporate proxy carries only this connection
             )
@@ -294,6 +343,7 @@ class Agent:
         async with ws:
             await ws.send(json.dumps(hello))
             self._connected_since = time.time()
+            self._tls_failures = 0
             self._last_capacity = None
             logger.info("connected with %d models", len(models))
             self._status(True)
@@ -345,6 +395,8 @@ class Agent:
             elif kind == "allocation":
                 await self._cancel_allocation()  # the newest allocation replaces the one in progress
                 self._allocation_task = asyncio.create_task(self._apply_allocation(ws, message))
+            elif kind == "model_fit":
+                self._model_fit = message
             elif kind == "policy":
                 self.policy = {m["model"]: m for m in message.get("models", []) if isinstance(m, dict) and "model" in m}
 
@@ -353,6 +405,9 @@ class Agent:
             await asyncio.sleep(HEARTBEAT_SECONDS)
             security = await asyncio.to_thread(security_reports, self.settings, self._registry) if self._registry else None
             beat: dict[str, Any] = {"type": "heartbeat", "load": len(self._jobs) / self._capacity()}
+            loaded = await self._ollama_loaded()
+            if loaded is not None:
+                beat["loaded"] = loaded
             if security is not None:
                 beat["security"] = security
                 self._security = security
@@ -432,8 +487,24 @@ class Agent:
     ) -> None:
         seq = first_seq
         extra = {"prefix": prefix} if prefix else {}
+        stream = None
         try:
-            async for event in adapter.astream_chat(model, messages, params, timeout=timeout, **extra):
+            gpu_checked = not _is_ollama(adapter)
+            was_loaded = False
+            if not gpu_checked:
+                refusal, was_loaded = await self._prepare_load(adapter, job_id, model, timeout)
+                if refusal is not None:
+                    await self._send(ws, refusal)
+                    return
+            stream = adapter.astream_chat(model, messages, params, timeout=timeout, **extra)
+            async for event in stream:
+                if not gpu_checked:
+                    gpu_checked = True
+                    if not was_loaded:  # a new load: the weights must sit entirely in VRAM
+                        failure = await self._check_residency(adapter, job_id, model)
+                        if failure is not None:
+                            await self._send(ws, failure)
+                            return
                 if event.delta or event.reasoning_delta:
                     chunk: dict[str, Any] = {"type": "chunk", "job_id": job_id, "seq": seq}
                     if event.delta:
@@ -460,10 +531,89 @@ class Agent:
             logger.exception("job failed")
             await self._send(ws, _error(job_id, "worker_error", "The worker failed to run the job.", True))
         finally:
+            if stream is not None:
+                try:
+                    await stream.aclose()
+                except Exception:  # noqa: BLE001
+                    pass
             self._jobs.pop(job_id, None)
             self._seq.pop(job_id, None)
             self._job_model.pop(job_id, None)
             self._last_capacity = None
+
+    # -- GPU-only execution (Ollama) ----------------------------------------------------
+    async def _ollama_loaded(self) -> Optional[list[dict[str, Any]]]:
+        """Models in Ollama memory (``name``, ``size``, ``size_vram``), or ``None`` when unknown."""
+        adapter = next((a for a in (self._registry.active_runtimes() if self._registry else []) if _is_ollama(a)), None)
+        if adapter is None:
+            return None
+        try:
+            return await asyncio.to_thread(adapter.loaded)
+        except Exception:  # noqa: BLE001
+            return None
+
+    def _fit_entry(self, model: str) -> tuple[Optional[float], Optional[float]]:
+        """``(required_gb, usable_gb)`` from the latest ``model_fit``; ``None`` when the gateway did not send them."""
+        fit = self._model_fit
+        usable = fit.get("usable_gb")
+        for item in fit.get("models") or []:
+            if isinstance(item, dict) and item.get("model") == model:
+                required = item.get("required_gb")
+                return (
+                    float(required) if isinstance(required, (int, float)) else None,
+                    float(usable) if isinstance(usable, (int, float)) else None,
+                )
+        return None, float(usable) if isinstance(usable, (int, float)) else None
+
+    async def _prepare_load(self, adapter, job_id: str, model: str, timeout: float) -> tuple[Optional[dict[str, Any]], bool]:
+        """Unload idle models so ``model`` fits in VRAM. Returns ``(error message or None, model already loaded)``.
+
+        Fails closed: when ``/api/ps`` fails the job is refused with a retryable error and never runs.
+        """
+        required, usable = self._fit_entry(model)
+        deadline = time.monotonic() + timeout
+        while True:
+            async with self._load_lock:
+                try:
+                    loaded = await asyncio.to_thread(adapter.loaded)
+                except Exception:  # noqa: BLE001
+                    logger.warning("ollama /api/ps failed; the job is refused")
+                    return _error(job_id, "runtime_unavailable", "The runtime memory state is unknown.", True), False
+                was_loaded = any(m["name"] == model for m in loaded)
+                if required is None or usable is None:
+                    return None, was_loaded  # no figures from the gateway: nothing to plan
+                busy = {m for j, m in self._job_model.items() if j != job_id}
+                plan = plan_load(model, {m["name"]: m["size"] / _GIB for m in loaded}, busy, required, usable)
+                if not plan.wait:
+                    try:
+                        for name in plan.unload:
+                            await asyncio.to_thread(adapter.unload, name)
+                    except Exception:  # noqa: BLE001
+                        logger.warning("ollama unload failed; the job is refused")
+                        return _error(job_id, "runtime_unavailable", "A model could not be unloaded.", True), False
+                    return None, was_loaded
+            if time.monotonic() >= deadline:
+                return _error(job_id, "worker_busy", "The GPU is held by busy models.", True), False
+            await asyncio.sleep(CONTROL_POLL_SECONDS)  # a busy model has to end first
+
+    async def _check_residency(self, adapter, job_id: str, model: str) -> Optional[dict[str, Any]]:
+        """After a new load: unload and fail with ``model_offloaded`` when residency < 1. Fails closed on ``/api/ps`` errors."""
+        try:
+            loaded = await asyncio.to_thread(adapter.loaded)
+        except Exception:  # noqa: BLE001
+            logger.warning("ollama /api/ps failed after the load; the job is refused")
+            return _error(job_id, "runtime_unavailable", "The runtime memory state is unknown.", True)
+        item = next((m for m in loaded if m["name"] == model), None)
+        if item is None:
+            return _error(job_id, "runtime_unavailable", "The model is not in memory.", True)
+        if residency(item["size"], item["size_vram"]) >= 1:
+            return None
+        logger.warning("model %s is not entirely in GPU memory; unloading it", model)
+        try:
+            await asyncio.to_thread(adapter.unload, model)
+        except Exception:  # noqa: BLE001
+            logger.warning("ollama unload failed for an offloaded model")
+        return _error(job_id, "model_offloaded", "The model did not fit entirely in GPU memory.", True)
 
     async def _cancel(self, job_id: str) -> bool:
         task = self._jobs.pop(job_id, None)

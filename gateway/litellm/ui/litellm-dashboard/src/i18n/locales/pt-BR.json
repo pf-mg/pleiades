@@ -597,6 +597,11 @@
       "noJobs": "Ainda não há jobs.",
       "attempt": "Tentativa"
     },
+    "health": {
+      "certificateExpiring_one": "O certificado do servidor expira em {{count}} dia ({{date}}). Renove-o e reinicie o proxy.",
+      "certificateExpiring_other": "O certificado do servidor expira em {{count}} dias ({{date}}). Renove-o e reinicie o proxy.",
+      "certificateExpired": "O certificado do servidor expirou em {{date}}. Renove-o e reinicie o proxy."
+    },
     "models": {
       "catalog": "Modelos",
       "empty": "Nenhum modelo foi anunciado ainda.",
@@ -625,7 +630,15 @@
       "multiplierValue": "Multiplicador {{value}}",
       "fitWorkers": "Workers com VRAM livre suficiente",
       "noFit": "nenhum",
-      "fitLine": "{{runtime}} ({{need}} GB): {{workers}}"
+      "fitLine": "{{runtime}} ({{need}} GB): {{workers}}",
+      "requestsTitle": "Pedidos de modelo",
+      "requestsEmpty": "Nenhum modelo aguarda aprovação.",
+      "requestOwner": "Pedido por",
+      "requestWorker": "Worker",
+      "requestVram": "VRAM provisória",
+      "requestCreated": "Criado em",
+      "requestVramValue": "{{value}} GB",
+      "vramRequired": "{{model}} não pode ser aprovado sem um valor de VRAM. Informe vram_gb na ficha do modelo e aprove novamente."
     },
     "benchmarks": {
       "requestTitle": "Pedir uma medição",
@@ -655,7 +668,16 @@
       "addModel": "Adicionar o modelo em {{worker}}",
       "save": "Salvar a alocação de {{worker}}",
       "refused": "A alocação foi recusada. Ela precisa de {{required}} GB de VRAM e o worker tem {{available}} GB.",
-      "unknown": "Modelos sem ficha ou sem valor de VRAM para o runtime: {{models}}."
+      "unknown": "Modelos sem ficha ou sem valor de VRAM para o runtime: {{models}}.",
+      "fitTitle": "Ajuste na GPU",
+      "fitVram": "precisa de {{required}} GB, {{usable}} GB utilizáveis",
+      "residency": "{{percent}}% na GPU"
+    },
+    "fitStatus": {
+      "fits": "Cabe",
+      "too_large": "Grande demais",
+      "unknown_vram": "VRAM desconhecida",
+      "offloaded": "Descarregado na RAM"
     },
     "quotas": {
       "useByWindow": "Uso por pessoa e janela",
@@ -718,7 +740,16 @@
       "showOnce": "Copie agora. Ele não será mostrado de novo.",
       "copy": "Copiar",
       "copied": "Copiado",
-      "expires": "Expira em {{when}}."
+      "expires": "Expira em {{when}}.",
+      "install": {
+        "title": "Instalar um worker",
+        "explain": "Execute o comando do sistema do worker em um terminal de administrador na máquina dele. Ele confere o certificado da plataforma com a impressão digital abaixo e instala o worker.",
+        "windows": "Windows (PowerShell)",
+        "linux": "Linux (shell)",
+        "fingerprint": "Impressão digital do certificado da plataforma (SHA-256)",
+        "fingerprintHelp": "No Windows, o instalador para se a cadeia do certificado do servidor não contiver esta impressão digital.",
+        "codeNote": "O comando não contém um código de registro. O instalador pede o código ao executar, então gere um abaixo e digite-o nesse momento."
+      }
     },
     "audit": {
       "filters": "Filtros",

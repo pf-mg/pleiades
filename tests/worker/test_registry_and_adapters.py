@@ -1,7 +1,5 @@
 """Registry detection/refresh and Ollama/vLLM adapters against fake servers.
 
-Feature: worker-runtimes
-Property 11, 12, 13, 20, 24. Validates: Requirements 5.3-5.7, 6.1, 6.2, 7.2, 8.4, 8.5.
 No hypothesis: seeded random + parametrize.
 """
 import itertools
@@ -74,7 +72,7 @@ class _BlackHole:
         self._sock.close()
 
 
-# ------------------------------------------------------------ Property 11
+# ------------------------------------------------------------ runtime detection
 @pytest.mark.parametrize(
     "mode,o_up,v_up",
     list(itertools.product(["auto", "ollama", "vllm"], [True, False], [True, False])),
@@ -155,7 +153,7 @@ def test_duplicate_falls_back_when_preferred_is_down():
     assert reg.resolve("both").name == "vllm"
 
 
-# ------------------------------------------------------------ Property 12
+# ------------------------------------------------------------ refresh without restart
 @pytest.mark.parametrize("seed", range(10))
 def test_refresh_reflects_availability_changes_without_restart(seed):
     rng = random.Random(seed)
@@ -192,7 +190,7 @@ def test_refresh_after_server_goes_down_drops_runtime():
     assert reg.active_runtimes() == []
 
 
-# ------------------------------------------------------------ Property 13
+# ------------------------------------------------------------ model listing
 @pytest.mark.parametrize("seed", range(8))
 def test_list_models_returns_exactly_server_names(seed):
     rng = random.Random(seed)
@@ -229,7 +227,7 @@ def test_ollama_generate_timeout():
             OllamaRuntime(hole.base_url, timeout=1).generate("m", MSGS, GenParams(timeout_seconds=0.3))
 
 
-# ------------------------------------------------------------ Property 20
+# ------------------------------------------------------------ vLLM generation parameters
 @pytest.mark.parametrize("seed", range(10))
 def test_vllm_generate_sends_params_and_extracts_content(seed):
     rng = random.Random(seed)
@@ -268,7 +266,7 @@ def test_vllm_reasoning_only_returns_empty_text_and_warns(caplog):
     assert "thinking..." not in caplog.text
 
 
-# ------------------------------------------------------------ Property 24
+# ------------------------------------------------------------ vLLM bearer key
 @pytest.mark.parametrize("key", ["sk-test-1", "k" * 40, "a-b/c=="])
 def test_vllm_sends_bearer_on_every_call(key):
     with FakeVllmServer(models=["m"], api_key=key) as srv:

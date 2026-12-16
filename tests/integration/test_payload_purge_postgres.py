@@ -1,4 +1,4 @@
-"""Payload purge against a real PostgreSQL (a throwaway database), Requirement 16.3."""
+"""Payload purge against a real PostgreSQL (a throwaway database)"""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Apply a model allocation sent by the server (Requirements 25.2, 25.3 and 25.6).
+"""Apply a model allocation sent by the server.
 
 * Ollama: ``ollama pull`` (the ``/api/pull`` route) for a model that is not installed. A model that leaves the
   allocation is no longer announced. It is never deleted from the disk.
@@ -55,6 +55,9 @@ VLLM_ARGUMENTS: dict[str, type] = {
     "enable_prefix_caching": bool,
     "reasoning_parser": str,
 }
+# vLLM never offloads to the CPU: the flags are always set and a profile cannot change them.
+VLLM_NO_OFFLOAD_FLAGS = ("--cpu-offload-gb", "0", "--swap-space", "0")
+VLLM_FORBIDDEN_ARGUMENTS = frozenset({"cpu_offload_gb", "swap_space"})
 _SAFE_VALUE = re.compile(r"^[A-Za-z0-9_.\-]{1,64}$")
 _MODEL_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:/\-@]{0,199}$")
 _PATH_START = re.compile(r"^(/|\./|\.\./|~|[A-Za-z]:[\\/]|\\\\)")
@@ -103,6 +106,8 @@ def vllm_flags(arguments: Mapping[str, Any]) -> list[str]:
     """``--flag value`` pairs for the accepted arguments. Anything else raises ``AllocationRefusedError``."""
     flags: list[str] = []
     for key in sorted(arguments):
+        if key in VLLM_FORBIDDEN_ARGUMENTS:
+            raise AllocationRefusedError("vllm_argument_not_allowed")
         kind = VLLM_ARGUMENTS.get(key)
         value = arguments[key]
         if kind is None:
@@ -121,7 +126,7 @@ def vllm_flags(arguments: Mapping[str, Any]) -> list[str]:
             if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0 or (kind is int and value != int(value)):
                 raise AllocationRefusedError("vllm_argument_invalid")
             flags += [flag, str(int(value) if kind is int else float(value))]
-    return flags
+    return flags + list(VLLM_NO_OFFLOAD_FLAGS)
 
 
 def _free_port() -> int:

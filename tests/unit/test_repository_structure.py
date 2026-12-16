@@ -4,7 +4,6 @@ The layout of the repository (folders, upstream record, removal of the v0
 prototype) is checked against the tracked files, so a local build directory or a
 stray local file does not change the outcome.
 
-**Validates: Requirements 1.1, 1.2, 1.3, 1.5, 2.1, 2.3, 3.1, 3.2, 21.1, 21.2, 21.3**
 """
 from __future__ import annotations
 

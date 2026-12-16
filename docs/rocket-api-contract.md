@@ -1,6 +1,6 @@
 # Rocket ↔ Pleiades API contract
 
-This document records the routes of the Pleiades gateway that the Rocket clients consume, how each one behaves, and where the clients' expectations still differ from the gateway. Any change to a route or format listed here updates this document in the same commit (Requirement 6.8).
+This document records the routes of the Pleiades gateway that the Rocket clients consume, how each one behaves, and where the clients' expectations still differ from the gateway. Any change to a route or format listed here updates this document in the same commit.
 
 ## Sources read
 
@@ -143,13 +143,3 @@ Rocket Desktop maps `401 invalid_token` to `unauthorized` and every other error 
 3. **Desktop default model and multiplier.** Rocket Desktop does not yet put `auto` first by default, show `pleiades.multiplier` or offer `minha-gpu/<model>` explicitly (see the follow-ups).
 4. **`/v1/models` may hold only `auto`.** With no healthy worker, the list is `[auto]` and a chat request answers `404 model_not_available`.
 5. **Rocket Web compose.** The Rocket Web compose file passes `ENABLE_FORWARD_USER_INFO_HEADERS`, `DEFAULT_MODELS` and `BYPASS_MODEL_ACCESS_CONTROL`. Without the last one a regular user sees an empty model selector (see [rocket-web-setup.md](operations.md#connect-rocket-web)). `scripts/e2e-rocket-clients.py` checks both clients against the gateway.
-
-## Changes from the legacy server
-
-The legacy FastAPI server (the v0 prototype) was replaced by the gateway and removed. See [removed-v0.md](architecture.md). For a client written against it:
-
-- Errors now use the formats above instead of `{"detail": {"error": ...}}`, so `401` reaches Rocket Desktop as `unauthorized`.
-- `GET /v1/app-version` exists, so discrimination no longer falls back to `/health`.
-- Application API keys, Node Tokens, `x-pleiades-async`, `x-pleiades-timeout-seconds`, the `pleiades` object in the completion and `POST /chat` no longer exist. `ModelEntry` fields (`model`, `display_name`, `active_safe_workers_count`, and so on) are replaced by the OpenAI model item above.
-- Streaming is real token streaming, and `usage` carries the real token counts.
-- A body without `model` answers `400 missing_model` instead of `500`.

@@ -1,8 +1,8 @@
 """Create ``audit_log``.
 
-The Registro_Auditoria: one row per administrative action, with who, when, the action, the target, the origin
+The audit log: one row per administrative action, with who, when, the action, the target, the origin
 and the result. It never holds request content or secrets. The table accepts only inserts: a trigger makes the
-database refuse ``UPDATE``, ``DELETE`` and ``TRUNCATE`` for every role (Requirement 17.2).
+database refuse ``UPDATE``, ``DELETE`` and ``TRUNCATE`` for every role.
 
 Revision ID: 0009
 Revises: 0008

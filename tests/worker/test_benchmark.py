@@ -1,4 +1,4 @@
-"""Worker benchmark: fixed prompts, concurrency levels, percentiles, out of memory, CLI command (Requirement 24)."""
+"""Worker benchmark: fixed prompts, concurrency levels, percentiles, out of memory, CLI command."""
 import asyncio
 import json
 

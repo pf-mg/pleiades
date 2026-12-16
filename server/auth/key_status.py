@@ -16,12 +16,53 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import os
+import ssl
 import time
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Callable, Mapping, Optional
 
 import httpx
+
+from server.tls import client_context
+
+logger = logging.getLogger(__name__)
+
+DEFAULT_TRUST_BUNDLE = "/etc/rocket-platform/tls/trust-bundle.pem"
+
+
+def trust_bundle_verify(env: Optional[Mapping[str, str]] = None) -> ssl.SSLContext | bool:
+    """``verify`` argument for the outgoing httpx clients: system roots plus ``PLEIADES_TRUST_BUNDLE``.
+
+    When the bundle file does not exist (Development_Mode, no TLS_Directory), only the system roots apply.
+    """
+    env = os.environ if env is None else env
+    path = (env.get("PLEIADES_TRUST_BUNDLE") or "").strip() or DEFAULT_TRUST_BUNDLE
+    if not Path(path).is_file():
+        return True
+    return client_context(path)
+
+
+def verification_failure(error: BaseException) -> Optional[str]:
+    """The reason of a certificate verification failure found in the cause chain of ``error``, else ``None``."""
+    seen: set[int] = set()
+    current: Optional[BaseException] = error
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        if isinstance(current, ssl.SSLCertVerificationError):
+            return current.verify_message or "certificate verification failed"
+        current = current.__cause__ or current.__context__
+    return None
+
+
+def log_verification_failure(error: BaseException, url: str) -> None:
+    """Log a failed certificate verification with host and reason only, never request content."""
+    reason = verification_failure(error)
+    if reason is not None:
+        logger.warning("tls verification failed host=%s reason=%s", httpx.URL(url).host, reason)
+
 
 KEY_STATUS_PATH = "/api/v1/rocket/key-status"
 DEFAULT_TIMEOUT_SECONDS = 5.0
@@ -142,7 +183,14 @@ class KeyStatusClient:
     ) -> None:
         self._url = base_url.rstrip("/") + KEY_STATUS_PATH
         self._cache = cache
-        self._http = httpx.AsyncClient(timeout=timeout, transport=transport, follow_redirects=False, trust_env=False)
+        # With an injected transport (tests) no TLS happens, so ``verify`` only matters on the real transport.
+        self._http = httpx.AsyncClient(
+            timeout=timeout,
+            transport=transport,
+            follow_redirects=False,
+            trust_env=False,
+            verify=True if transport is not None else trust_bundle_verify(),
+        )
 
     async def aclose(self) -> None:
         await self._http.aclose()
@@ -156,7 +204,8 @@ class KeyStatusClient:
                 return cached
         try:
             response = await self._http.get(self._url, headers={"Authorization": f"Bearer {key}"})
-        except httpx.HTTPError:
+        except httpx.HTTPError as error:
+            log_verification_failure(error, self._url)
             raise AuthError(IDENTITY_UNAVAILABLE) from None
         identity = _map_response(response)
         if self._cache is not None:

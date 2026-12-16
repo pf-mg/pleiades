@@ -1,4 +1,4 @@
-"""Model policy states and profiles (Requirements 12.1, 12.2, 12.5, 23.1, 23.2, 23.3)."""
+"""Model policy states and profiles."""
 
 from __future__ import annotations
 
@@ -14,6 +14,8 @@ from server.governance.catalog import (
     ModelProfile,
     ModelState,
     UnknownModel,
+    VramRequired,
+    validate_vram,
 )
 
 
@@ -71,7 +73,7 @@ def test_announcing_a_known_model_changes_nothing():
     service, events, _ = make()
 
     async def go():
-        await service.announce("m", "vllm")
+        await service.announce("m", "vllm", vram_gb=16)
         await service.set_state("m", ModelState.AVAILABLE, actor="admin")
         events.clear()
         again = await service.announce("m", "vllm", family="other")
@@ -87,7 +89,7 @@ def test_state_change_is_seen_by_the_next_read_and_audited():
     service, events, changed = make()
 
     async def go():
-        await service.announce("m", "ollama")
+        await service.announce("m", "ollama", vram_gb=6.5)
         before = await service.available_models()
         await service.set_state("m", ModelState.AVAILABLE, actor="admin", origin_ip="192.0.2.1")
         during = await service.available_models()
@@ -175,7 +177,72 @@ def test_a_failing_listener_does_not_undo_the_change():
     service.add_listener(boom)
 
     async def go():
-        await service.announce("m", "ollama")
+        await service.announce("m", "ollama", vram_gb=6.5)
         return await service.set_state("m", ModelState.AVAILABLE, actor="admin")
 
     assert run(go()).state is ModelState.AVAILABLE
+
+
+def test_approving_a_model_without_vram_is_refused_and_the_state_is_kept():
+    service, _, _ = make()
+
+    async def go():
+        await service.announce("m", "ollama")
+        with pytest.raises(VramRequired) as caught:
+            await service.set_state("m", ModelState.AVAILABLE, actor="admin")
+        assert caught.value.code == "vram_required" and "vram_gb" in str(caught.value)
+        await service.save_profile(ModelProfile(model="m", updated_by="x", vram_gb={"ollama": 6.5}), actor="admin")
+        approved = await service.set_state("m", ModelState.AVAILABLE, actor="admin")
+        return approved.state, (await service.get("m")).state
+
+    assert run(go()) == (ModelState.AVAILABLE, ModelState.AVAILABLE)
+    assert run(service.state_of("m")) is ModelState.AVAILABLE
+
+
+def test_validate_vram_accepts_a_number_or_a_quantization_map_and_refuses_the_rest():
+    ok = [
+        ModelProfile(model="m", updated_by="x", vram_gb={"ollama": 0}),
+        ModelProfile(model="m", updated_by="x", quantization="q4", vram_gb={"vllm": {"q4": 8}}),
+    ]
+    for profile in ok:
+        validate_vram(profile)
+    bad = [
+        None,
+        ModelProfile(model="m", updated_by="x"),
+        ModelProfile(model="m", updated_by="x", vram_gb={"ollama": -1}),
+        ModelProfile(model="m", updated_by="x", vram_gb={"ollama": True}),
+        ModelProfile(model="m", updated_by="x", vram_gb={"ollama": float("nan")}),
+        ModelProfile(model="m", updated_by="x", quantization="q8", vram_gb={"vllm": {"q4": 8}}),
+    ]
+    for profile in bad:
+        with pytest.raises(VramRequired):
+            validate_vram(profile)
+
+
+def test_owner_announcement_is_a_model_request_with_provisional_vram_from_size():
+    service, _events, _changed = make()
+    size = 4 * 1024**3  # 4 GiB -> 4.4 GB with the 10% margin
+
+    async def go():
+        await service.announce("m", "ollama", size_bytes=size, worker_id="w1", owner_email="o@example")
+        await service.announce("m", "ollama", size_bytes=size, worker_id="w1", owner_email="o@example")  # idempotent
+        await service.announce("shared", "ollama", size_bytes=size, worker_id="w2")  # no owner: no request
+        return await service.list_requests(), await service.get_profile("m"), await service.get_profile("shared")
+
+    requests, profile, shared = run(go())
+    assert [(r.model, r.worker_id, r.owner_email, r.provisional_vram_gb) for r in requests] == [
+        ("m", "w1", "o@example", 4.4)
+    ]
+    assert profile is not None and profile.vram_gb == {"ollama": 4.4}
+    assert shared is not None and shared.vram_gb == {}
+
+
+def test_approved_model_leaves_the_request_list():
+    service, _events, _changed = make()
+
+    async def go():
+        await service.announce("m", "ollama", size_bytes=1024**3, worker_id="w1", owner_email="o@example")
+        await service.set_state("m", ModelState.AVAILABLE, actor="admin")
+        return await service.list_requests()
+
+    assert run(go()) == []

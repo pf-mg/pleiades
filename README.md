@@ -95,18 +95,19 @@ cp deploy/.env.example deploy/.env      # fill in the secrets; never commit it
 docker compose -f deploy/docker-compose.yml up -d --build
 ```
 
-**Worker (Windows + Ollama)** — with a registration code from the panel:
+**Worker** — create a registration code in the panel (Worker codes screen; creating it is the approval), then run one command on the worker machine. `<host>` is `PLEIADES_WORKER_PUBLIC_URL`, for example `https://192.0.2.10:4001`:
 
 ```powershell
-uv sync --project worker
-.\worker\install\pleiades-worker-start.ps1 -Server http://<SERVER_HOST>:4001 -Code pld_rc_<CODE> -Models <MODEL>
+# Windows (PowerShell, no administrator rights)
+irm https://<host>:4001/install.ps1 | iex
 ```
-
-**Worker (Linux)**
 
 ```sh
-sudo worker/install/install.sh --server http://<SERVER_HOST>:4001 --code pld_rc_<CODE> --runtime auto --models <MODEL>
+# Linux (systemd)
+curl -fsSL https://<host>:4001/install.sh | bash
 ```
+
+On a machine that does not trust the platform certificate yet, copy the Bootstrap_Command from the panel instead (Windows and Linux). It checks the CA fingerprint (`<CA_FINGERPRINT>`) before it downloads anything, and Linux pipes it into `bash`. The Installer asks for the code (hidden) or reads `PLEIADES_CODE` (set it in the shell first: `export PLEIADES_CODE=... && curl ... | bash`; a prefix before `curl` would not reach `bash`), and downloads the worker from `https://<host>:4001/worker-bundles/manifest.json` with a SHA-256 check. Options (`--runtime`, `--uninstall`, `--unregister`, `-Uninstall`, `-Unregister`) are in [Operations](docs/operations.md#install-a-worker-with-the-installer). `worker/install/pleiades-worker-start.ps1` is for development only.
 
 **Tests**
 

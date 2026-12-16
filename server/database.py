@@ -2,7 +2,7 @@
 
 The gateway (Prisma) owns the ``public`` schema. The Pleiades tables live in the
 ``pleiades`` schema and are created and changed only by the Alembic migrations in
-``server/migrations/`` (Requirement 15.3).
+``server/migrations/``.
 """
 
 from __future__ import annotations
