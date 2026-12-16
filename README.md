@@ -95,19 +95,44 @@ cp deploy/.env.example deploy/.env      # fill in the secrets; never commit it
 docker compose -f deploy/docker-compose.yml up -d --build
 ```
 
-**Worker** — create a registration code in the panel (Worker codes screen; creating it is the approval), then run one command on the worker machine. `<host>` is `PLEIADES_WORKER_PUBLIC_URL`, for example `https://192.0.2.10:4001`:
+### How to install a worker
 
-```powershell
-# Windows (PowerShell, no administrator rights)
-irm https://<host>:4001/install.ps1 | iex
-```
+Repeat these steps for every machine you want to add. A worker needs no open inbound port: it connects out to the server.
 
-```sh
-# Linux (systemd)
-curl -fsSL https://<host>:4001/install.sh | bash
-```
+**Before you start**
 
-On a machine that does not trust the platform certificate yet, copy the Bootstrap_Command from the panel instead (Windows and Linux). It checks the CA fingerprint (`<CA_FINGERPRINT>`) before it downloads anything, and Linux pipes it into `bash`. The Installer asks for the code (hidden) or reads `PLEIADES_CODE` (set it in the shell first: `export PLEIADES_CODE=... && curl ... | bash`; a prefix before `curl` would not reach `bash`), and downloads the worker from `https://<host>:4001/worker-bundles/manifest.json` with a SHA-256 check. Options (`--runtime`, `--uninstall`, `--unregister`, `-Uninstall`, `-Unregister`) are in [Operations](docs/operations.md#install-a-worker-with-the-installer). `worker/install/pleiades-worker-start.ps1` is for development only.
+- The worker machine has Ollama or vLLM installed and can reach port `4001` of the server.
+- You can sign in to the Pleiades panel as an administrator.
+
+**Steps**
+
+1. Open the Pleiades panel in a browser: `https://<SERVER_HOST>:4443/ui`. This is the server's web panel, not the GitHub page.
+2. Go to the **Worker codes** screen and create a registration code. Creating the code is the approval for the new worker.
+3. On the worker machine, run the command for its operating system. `<host>` is the host of `PLEIADES_WORKER_PUBLIC_URL`, for example `192.0.2.10`.
+
+   ```powershell
+   # Windows (PowerShell, no administrator rights)
+   irm https://<host>:4001/install.ps1 | iex
+   ```
+
+   ```sh
+   # Linux (systemd)
+   curl -fsSL https://<host>:4001/install.sh | bash
+   ```
+
+4. When the Installer asks for the registration code, paste it. The input is hidden.
+
+The Installer downloads the worker from `https://<host>:4001/worker-bundles/manifest.json` and checks its SHA-256 before it runs it.
+
+**If the machine does not trust the platform certificate yet**
+
+The commands above fail with a certificate error. Use the Bootstrap_Command instead. On the **Worker codes** screen of the panel, the **Install a worker** card shows one ready-made command for Windows and one for Linux, with the CA fingerprint (`<CA_FINGERPRINT>`) already filled in. Copy it from there and run it on the worker machine. It checks the fingerprint before it downloads anything.
+
+**Options**
+
+- To pass the code without a prompt, set `PLEIADES_CODE` first. On Linux, set it in the shell and then pipe: `export PLEIADES_CODE=... && curl ... | bash`. A variable written before `curl` does not reach `bash`.
+- `--runtime` chooses the runtime. `--uninstall` and `--unregister` (Windows: `-Uninstall`, `-Unregister`) remove the worker. See [Operations](docs/operations.md#install-a-worker-with-the-installer).
+- `worker/install/pleiades-worker-start.ps1` is for development only.
 
 **Tests**
 
