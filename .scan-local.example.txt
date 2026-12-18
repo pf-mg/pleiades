@@ -1,0 +1,5 @@
+# Template for .scan-local.txt (untracked, never commit the real file).
+# Copy this file to .scan-local.txt at the repo root and add one regex or
+# literal per line. Lines starting with "#" are comments; blank lines are ignored.
+# A line that is not a valid regex is matched as a literal, case-insensitively.
+# Put institution-specific domains, hostnames, names or IDs there, never here.
