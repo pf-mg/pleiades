@@ -1,12 +1,12 @@
 # Upstream record
 
-This directory is a fork of [LiteLLM](https://github.com/BerriAI/litellm) (MIT License, Berri AI), imported with `git subtree`. The Python package keeps the internal name `litellm` so upstream updates stay possible.
+This directory is a fork of [LiteLLM](https://github.com/BerriAI/litellm) (MIT License, Berri AI), imported by copying the upstream tree. The Python package keeps the internal name `litellm` so upstream updates stay possible.
 
 ## Imports
 
 | Date | Upstream tag | Upstream commit | Notes |
 | --- | --- | --- | --- |
-| 2026-12-10 | `v1.113.2` | `ef776b97d4c4ceca1b03216800cffe9f94bb18a3` | Initial import (`git subtree add --prefix=gateway --squash`). Latest stable release at the time; `v1.113.1` was superseded. |
+| 2026-12-10 | `v1.113.2` | `ef776b97d4c4ceca1b03216800cffe9f94bb18a3` | Initial import of the upstream tree into `gateway/`. Latest stable release at the time; `v1.113.1` was superseded. |
 
 ## Removed paths
 

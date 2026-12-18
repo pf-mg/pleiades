@@ -14,7 +14,7 @@ The repository holds three kinds of material.
 
 How to read this document. Section 2 lists what comes from LiteLLM and is used as is. Section 3 is the catalog of Pleiades features, each with what it does, why LiteLLM does not cover it, where it lives and its status. Section 4 lists what was changed or removed inside the LiteLLM code. Section 5 lists planned work that does not exist yet. Section 6 explains how to keep the document accurate, and ends with a glossary.
 
-Base used: LiteLLM `v1.113.2`, commit `ef776b97d4c4ceca1b03216800cffe9f94bb18a3` ([BerriAI/litellm](https://github.com/BerriAI/litellm), MIT license). It entered the repository with `git subtree add --prefix=gateway --squash`.
+Base used: LiteLLM `v1.113.2`, commit `ef776b97d4c4ceca1b03216800cffe9f94bb18a3` ([BerriAI/litellm](https://github.com/BerriAI/litellm), MIT license). The repository history starts after that import, so the upstream tree is fetched by tag when it is needed.
 
 ## 2. What LiteLLM already provides and Pleiades uses as is
 
@@ -314,10 +314,11 @@ Other items not done: embeddings and audio transcription through workers, pinnin
 
 Each spec or change that adds, removes or edits a file inside `gateway/` updates this document in the same change, and records the file in [gateway/UPSTREAM.md](../gateway/UPSTREAM.md). A new Pleiades feature outside the fork gets a subsection in section 3. A feature that ships moves out of section 5. When LiteLLM is updated with `python scripts/update-gateway <tag>` (see [operations.md](operations.md#update-the-litellm-base)), update the base in section 1 and re-check sections 2 and 4.
 
-Verify. To list the files Pleiades touched inside the fork (status letters `M`, `A`, `D`), run from the repository root, using the tree of the squash import commit as the base (it is the upstream tree):
+Verify. To list the files Pleiades touched inside the fork (status letters `M`, `A`, `D`), run from the repository root. The first command fetches the upstream tag (depth 1) and the second compares its tree with `gateway/`:
 
 ```text
-git diff --no-renames --name-status 'a4ed75b0^{tree}' HEAD:gateway
+git fetch --depth=1 --no-tags https://github.com/BerriAI/litellm.git refs/tags/v1.113.2
+git diff --no-renames --name-status 'FETCH_HEAD^{tree}' HEAD:gateway
 ```
 
 Do not use the result for statistics. Use it to find which areas to describe.
@@ -328,7 +329,6 @@ Do not use the result for statistics. Use it to find which areas to describe.
 | --- | --- |
 | Upstream | The original LiteLLM project by Berri AI, the source of `gateway/`. |
 | Fork | A copy of an open source project that can change on its own. Here, `gateway/`. |
-| Git subtree | A way to keep a copy of another repository inside this one and pull new versions into it. |
 | Gateway | The Pleiades server: LiteLLM plus the code in `server/`. |
 | Proxy | The LiteLLM server that receives requests and sends them to models. |
 | Provider | An adapter that talks to one model service. `pleiades` is the provider that sends work to workers. |

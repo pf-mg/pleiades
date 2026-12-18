@@ -22,7 +22,7 @@ All stars are gold. There is no cyan or blue in the brand. The brand is recogniz
 | `symbol-light.svg` | Symbol alone on a light background. |
 | `favicon-dark.svg` | Browser tab and small icons (16, 32 and 48 px) in a dark context. Simplified version: thicker lines and larger stars. |
 | `favicon-light.svg` | Favicon in a light context. |
-| `logo-dark.svg` | Horizontal logo (symbol + "Pleiades") on a dark background. Headers, documents, presentations. |
+| `logo-dark.svg` | Horizontal logo (symbol + "Pleiades") on a dark background. Headers and documents. |
 | `logo-light.svg` | Horizontal logo on a light background. |
 | `logo-vertical-dark.svg` | Vertical logo on a dark background. Covers and spaces that are taller than wide. |
 | `logo-vertical-light.svg` | Vertical logo on a light background. |

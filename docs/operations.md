@@ -301,7 +301,7 @@ To roll back, set `PLEIADES_VERSION=previous` in `deploy/.env` and `up -d gatewa
 
 ## Update the LiteLLM base
 
-`gateway/` is a `git subtree --squash` of LiteLLM, and `gateway/UPSTREAM.md` records every import and every change to an upstream file. Check for a new stable tag weekly, and the same day for a security advisory.
+`gateway/` is a copy of LiteLLM, updated with `scripts/update-gateway`, and `gateway/UPSTREAM.md` records every import and every change to an upstream file. Check for a new stable tag weekly, and the same day for a security advisory.
 
 ```sh
 python scripts/update-gateway --check                     # exit 10 when a newer stable tag exists

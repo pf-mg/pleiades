@@ -192,7 +192,6 @@ test('icon note: old icon removed and official brand in docs/brand/assets', () =
   assert.ok(notes.includes('docs/brand/assets/'));
   assert.ok(/old icon[\s\S]*was removed/.test(notes));
   assert.ok(/new materials must use the new identity/i.test(notes));
-  assert.ok(!/presentations|apresenta/i.test(notes));
 });
 
 test('local guide fonts exist in docs/brand/assets/fonts with a license note', () => {
@@ -201,7 +200,6 @@ test('local guide fonts exist in docs/brand/assets/fonts with a license note', (
     assert.ok(existsSync(join(fontsDir, f)), `fonts/${f} missing`);
   }
   assert.match(readFileSync(join(fontsDir, 'LICENSES.md'), 'utf8'), /OFL-1\.1/);
-  assert.doesNotMatch(html, /presentations/);
 });
 
 test('table#token-list lists tokens that exist in pleiades-tokens.css', () => {

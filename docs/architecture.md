@@ -284,7 +284,7 @@ The panel has no analytics script, and its upstream documentation links point to
 
 ```text
 pleiades/
-├── gateway/   LiteLLM v1.113.2 fork (git subtree); every change is recorded in gateway/UPSTREAM.md
+├── gateway/   LiteLLM v1.113.2 fork; every change is recorded in gateway/UPSTREAM.md
 ├── server/    Pleiades code loaded by the gateway: auth, provider, scheduler, quotas,
 │              workers, governance, privacy, audit, observability, admin, migrations
 ├── worker/    worker agent: cli/, runtimes/ (Ollama, vLLM), install/ (Windows, Linux)

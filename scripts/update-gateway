@@ -2,7 +2,9 @@
 """Bring a new LiteLLM release into gateway/ and re-apply the Pleiades changes.
 
 Steps of a real update (gateway/UPSTREAM.md records the result):
-  1. git subtree pull --squash of the given upstream tag into gateway/.
+  1. Three-way merge of the given upstream tag into gateway/. The base is the
+     upstream tree of the previous import (fetched by tag, depth 1), so the
+     repository needs no subtree metadata in its history.
   2. Delete litellm/enterprise/ (commercial license, never kept) and the
      litellm/proxy/enterprise link. The script never opens those files.
   3. Re-apply the recorded changes to gateway/pyproject.toml.
@@ -159,8 +161,6 @@ def say(msg: str = "") -> None:
 def check_preconditions(allow_dirty: bool) -> None:
     if shutil.which("git") is None:
         raise StepError("git not found in PATH")
-    if run([*GIT, "subtree", "--help"], check=False).returncode not in (0, 129):
-        raise StepError("git subtree is not available")
     if not UPSTREAM_MD.exists():
         raise StepError("gateway/UPSTREAM.md not found")
     branch = git("rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
@@ -190,19 +190,52 @@ def rehearse_reapply() -> None:
     say("re-apply rehearsal (in memory): ok")
 
 
+def upstream_tree(tag: str) -> str:
+    """Fetch an upstream tag (depth 1) and return the id of its root tree."""
+    git("fetch", "--depth=1", "--no-tags", UPSTREAM_URL, f"refs/tags/{tag}")
+    return git("rev-parse", "FETCH_HEAD^{tree}").stdout.strip()
+
+
+def wrap_in_prefix(tree: str, parent: str | None = None) -> str:
+    """Commit whose tree holds `tree` under gateway/, so it can be merged with HEAD."""
+    mktree = subprocess.run([*GIT, "mktree"], cwd=ROOT, text=True, input=f"040000 tree {tree}\t{PREFIX}\n",
+                            capture_output=True)
+    if mktree.returncode != 0:
+        raise StepError(f"git mktree failed: {mktree.stderr.strip()}")
+    args = ["commit-tree", mktree.stdout.strip(), "-m", "upstream"]
+    if parent:
+        args += ["-p", parent]
+    return git(*args).stdout.strip()
+
+
+def merge_upstream(old_tag: str, new_tag: str) -> None:
+    """Merge the upstream change old_tag -> new_tag into gateway/ and fast-forward to the result.
+
+    The repository history has no subtree metadata, so the merge base is the pristine
+    upstream tree of the previous import, fetched by tag.
+    """
+    base = wrap_in_prefix(upstream_tree(old_tag))
+    theirs = wrap_in_prefix(upstream_tree(new_tag))
+    merged = git("merge-tree", "--write-tree", f"--merge-base={base}", "HEAD", theirs, check=False)
+    if merged.returncode != 0:
+        raise StepError(
+            "the upstream change conflicts with the Pleiades changes in gateway/. Nothing was changed. "
+            "Merge by hand: fetch the two tags, diff them, and apply the result on top of the files "
+            "listed in UPSTREAM.md.\n" + (merged.stdout or merged.stderr))
+    tree = merged.stdout.split()[0]
+    commit = git("commit-tree", tree, "-p", "HEAD", "-m", f"chore(gateway): update LiteLLM to {new_tag}").stdout.strip()
+    git("merge", "--ff-only", commit)
+
+
 def do_update(tag: str, commit: str, force_same: bool) -> str:
     previous = current_import(UPSTREAM_MD.read_text(encoding="utf-8"))
     if previous and parse_tag(previous[0]) and parse_tag(tag) and not force_same:
         if parse_tag(tag) <= parse_tag(previous[0]):
             raise StepError(f"{tag} is not newer than the imported {previous[0]}")
-    say(f"step 1/4: git subtree pull {tag}")
-    pull = git("subtree", "pull", f"--prefix={PREFIX}", UPSTREAM_URL, tag, "--squash",
-               "-m", f"chore(gateway): update LiteLLM to {tag}", check=False)
-    if pull.returncode != 0:
-        raise StepError(
-            "subtree pull failed or has conflicts. Resolve them in gateway/ (keep the Pleiades "
-            "changes listed in UPSTREAM.md), run `git commit`, then re-run the remaining steps "
-            "by hand. To give up: `git merge --abort`.\n" + (pull.stderr or pull.stdout))
+    if previous is None:
+        raise StepError("UPSTREAM.md has no import row to use as the merge base")
+    say(f"step 1/4: three-way merge of upstream {previous[0]} -> {tag} into gateway/")
+    merge_upstream(previous[0], tag)
     say("step 2/4: delete enterprise code")
     git("rm", "-r", "-q", "--ignore-unmatch", "--", *ENTERPRISE_PATHS)
     for rel in ENTERPRISE_PATHS:  # leftovers not tracked by the index
@@ -218,7 +251,7 @@ def do_update(tag: str, commit: str, force_same: bool) -> str:
     if residue:
         raise StepError(f"enterprise lines remain in gateway/pyproject.toml: {residue}")
     say("step 4/4: update UPSTREAM.md and commit")
-    note = (f"Update via `scripts/update-gateway` (`git subtree pull --squash`). "
+    note = (f"Update via `scripts/update-gateway` (three-way merge of the upstream tag). "
             f"Enterprise code removed and recorded changes re-applied.")
     md = UPSTREAM_MD.read_text(encoding="utf-8")
     UPSTREAM_MD.write_text(add_import_row(md, dt.date.today().isoformat(), tag, commit, note),
@@ -310,7 +343,7 @@ def main(argv=None) -> int:
         say(f"upstream {args.tag} -> {commit}")
         rehearse_reapply()
         if args.dry_run:
-            say("dry run: would pull the tag, delete enterprise code, re-apply changes, "
+            say("dry run: would merge the tag, delete enterprise code, re-apply changes, "
                 "update UPSTREAM.md, commit and run the checks. Nothing was changed.")
             return EXIT_OK
         say(f"update committed as {do_update(args.tag, commit, args.force_same)}")
