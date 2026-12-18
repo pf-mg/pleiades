@@ -1,6 +1,6 @@
 # Architecture
 
-How Pleiades, Rocket Web and Rocket Desktop work together. How to run each piece is in [operations.md](operations.md), why it was built this way in [decisions.md](decisions.md), and the API the clients use in [rocket-api-contract.md](rocket-api-contract.md).
+How Pleiades, Rocket Web and Rocket Desktop work together. How to run each piece is in [operations.md](operations.md), why it was built this way in [decisions.md](decisions.md), and the API the clients use in [rocket-api-contract.md](rocket-api-contract.md). What is Pleiades code and what is LiteLLM is in [fork-vs-upstream.md](fork-vs-upstream.md).
 
 Host names and addresses in this repository are placeholders (`<SERVER_HOST>`, `<GPU_HOST>`). No inventory of real machines is kept here.
 
@@ -220,7 +220,7 @@ A resumed answer continues from a prefix, so it can differ from an uninterrupted
 
 ## Workers and models
 
-- A worker registers once with a one-time code (`pld_rc_…`) and keeps a worker token (`pld_wk_…`) in its own file. Its name defaults to the machine name. On Windows it runs as one `pleiades-worker.exe` process under the scheduled task `pleiades-worker`; on Linux as the systemd unit `pleiades-worker`.
+- A worker registers once with a one-time code (`pld_rc_…`) and keeps a worker token (`pld_wk_…`) in its own file. Its name defaults to the machine name. On Windows it runs as one windowless `pleiades-workerw.exe` process (log in `logs\worker.log` of the state folder) under the scheduled task `pleiades-worker`; on Linux as the systemd unit `pleiades-worker`.
 - It opens one outbound WebSocket to port 4001. The server never connects to a worker, so workers need no inbound firewall rule and work behind NAT and HTTP proxies (`HTTPS_PROXY` is used only for the server, never for the runtime).
 - Each runtime must listen on loopback only, with no proxy in between. In strict mode a runtime that fails the checks announces no model.
 - Every heartbeat (15 s) the worker reads its runtime again and re-announces when the model list changed, so models pulled or removed by hand reach the server within one heartbeat.
