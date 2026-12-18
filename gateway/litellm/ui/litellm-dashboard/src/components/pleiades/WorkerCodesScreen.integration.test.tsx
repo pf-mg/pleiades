@@ -1,7 +1,7 @@
 import { fireEvent, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { BOOTSTRAP_PATH } from "./InstallWorkerCard";
+import { BOOTSTRAP_PATH, RUNTIME_INSTALLERS_PATH } from "./InstallWorkerCard";
 import { renderWithClient, stubFetch, type Responder } from "./PleiadesTestUtils";
 import WorkerCodesScreen from "./WorkerCodesScreen";
 
@@ -21,6 +21,51 @@ const respond =
   };
 
 afterEach(() => vi.unstubAllGlobals());
+
+const OLLAMA = {
+  tag: null,
+  size: null,
+  published_at: null,
+  fetched_at: null,
+  last_check_at: null,
+  last_result: null,
+  last_cause: null,
+  check_enabled: true,
+};
+
+const withInstaller = (ollama: Partial<typeof OLLAMA> & { tag?: string | null; last_result?: string | null }): Responder => {
+  const base = respond();
+  return (call) => (call.url === RUNTIME_INSTALLERS_PATH ? { body: { ollama: { ...OLLAMA, ...ollama } } } : base(call));
+};
+
+describe("Ollama installer status line", () => {
+  it("says not available yet when the store is empty", async () => {
+    stubFetch(withInstaller({}));
+    renderWithClient(<WorkerCodesScreen />);
+    expect(await screen.findByTestId("ollama-installer-status")).toHaveTextContent("not available yet");
+  });
+
+  it("shows the tag and the last check result", async () => {
+    stubFetch(withInstaller({ tag: "v0.40.22", last_check_at: "2030-01-02T03:04:05Z", last_result: "updated" }));
+    renderWithClient(<WorkerCodesScreen />);
+    const line = await screen.findByTestId("ollama-installer-status");
+    expect(line).toHaveTextContent("v0.40.22");
+    expect(line).toHaveTextContent("last check");
+    expect(line).toHaveTextContent("OK");
+  });
+
+  it("shows the cause of a failed check", async () => {
+    stubFetch(withInstaller({ tag: "v0.40.22", last_check_at: "2030-01-02T03:04:05Z", last_result: "failed", last_cause: "network" }));
+    renderWithClient(<WorkerCodesScreen />);
+    expect(await screen.findByTestId("ollama-installer-status")).toHaveTextContent("last check failed: network");
+  });
+
+  it("says the weekly check is off when it is disabled", async () => {
+    stubFetch(withInstaller({ check_enabled: false }));
+    renderWithClient(<WorkerCodesScreen />);
+    expect(await screen.findByTestId("ollama-installer-status")).toHaveTextContent("weekly check off");
+  });
+});
 
 describe("WorkerCodesScreen", () => {
   it("shows the install command of each system and the platform certificate fingerprint in groups of two", async () => {

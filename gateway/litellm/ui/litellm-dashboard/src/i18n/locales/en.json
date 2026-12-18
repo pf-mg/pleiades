@@ -22122,7 +22122,12 @@
         "linux": "Linux (shell)",
         "fingerprint": "Platform certificate fingerprint (SHA-256)",
         "fingerprintHelp": "On Windows, the installer stops if the server certificate chain does not contain this fingerprint.",
-        "codeNote": "The command does not contain a registration code. The installer asks for the code when it runs, so generate one below and type it then."
+        "codeNote": "The command does not contain a registration code. The installer asks for the code when it runs, so generate one below and type it then.",
+        "ollamaLabel": "Ollama for new Windows workers",
+        "ollamaNone": "not available yet",
+        "ollamaChecked": "last check {{when}} · OK",
+        "ollamaFailed": "last check failed: {{cause}}",
+        "ollamaCheckOff": "weekly check off"
       }
     },
     "audit": {

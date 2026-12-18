@@ -748,7 +748,12 @@
         "linux": "Linux (shell)",
         "fingerprint": "Impressão digital do certificado da plataforma (SHA-256)",
         "fingerprintHelp": "No Windows, o instalador para se a cadeia do certificado do servidor não contiver esta impressão digital.",
-        "codeNote": "O comando não contém um código de registro. O instalador pede o código ao executar, então gere um abaixo e digite-o nesse momento."
+        "codeNote": "O comando não contém um código de registro. O instalador pede o código ao executar, então gere um abaixo e digite-o nesse momento.",
+        "ollamaLabel": "Ollama para novos workers Windows",
+        "ollamaNone": "ainda não disponível",
+        "ollamaChecked": "última verificação {{when}} · OK",
+        "ollamaFailed": "última verificação falhou: {{cause}}",
+        "ollamaCheckOff": "verificação semanal desativada"
       }
     },
     "audit": {
