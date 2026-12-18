@@ -237,6 +237,7 @@ class JobBroker:
                 try:
                     event = await asyncio.wait_for(live.events.get(), min(self._poll_interval, remaining, wait_left))
                 except asyncio.TimeoutError:
+                    await self._keep_lease(live)
                     await self._check_status(live)
                     if own and not live.started:
                         await self._require_own_worker(email, model)
@@ -396,6 +397,17 @@ class JobBroker:
         if await self._queue.preempt(live.job_id, event.worker_id):
             live.worker_id = None
             self._wake.set()
+
+    async def _keep_lease(self, live: _Live) -> None:
+        """Renew the lease of a job whose worker is connected but has sent nothing yet.
+
+        A worker that loads a model or reads a long prompt sends no chunk for a while, so the renewal in
+        ``_on_chunk`` never runs and the lease would end although the worker is healthy. The hub already
+        requeues the jobs of a worker whose heartbeat stops or whose connection ends, and the job timeout
+        still bounds a worker that never answers.
+        """
+        if live.worker_id is not None and live.worker_id in self._hub.connected():
+            await self._renew(live)
 
     async def _renew(self, live: _Live) -> None:
         now = time.monotonic()
