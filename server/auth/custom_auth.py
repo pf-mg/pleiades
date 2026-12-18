@@ -120,7 +120,7 @@ class RocketAuthenticator:
     admin_delegate: AdminDelegate
     make_token: TokenFactory
 
-    async def authenticate(self, request: Any, api_key: str) -> Any:
+    async def authenticate(self, request: Any, api_key: Optional[str]) -> Any:
         api_key = _bearer(api_key)
         listener = self._listener(request)
         if listener == ADMIN:
@@ -145,7 +145,10 @@ class RocketAuthenticator:
         return self.port_to_listener.get(server[1])
 
 
-def _bearer(api_key: str) -> str:
+def _bearer(api_key: Optional[str]) -> str:
+    """Key without a ``Bearer`` prefix. A request without credentials (``None``) gives ``""``."""
+    if not api_key:
+        return ""
     return api_key[7:].strip() if api_key.lower().startswith("bearer ") else api_key
 
 
@@ -247,7 +250,7 @@ def build_authenticator(
 _authenticator: Optional[RocketAuthenticator] = None
 
 
-async def custom_auth(request: Any, api_key: str) -> Any:
+async def custom_auth(request: Any, api_key: Optional[str]) -> Any:
     """Entry point called by the gateway."""
     global _authenticator
     if _authenticator is None:

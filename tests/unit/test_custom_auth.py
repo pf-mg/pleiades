@@ -113,6 +113,34 @@ def test_admin_listener_delegates_and_rejects_the_service_key_path():
     assert seen == [SERVICE_KEY]
 
 
+@pytest.mark.parametrize("key", [None, "", "Bearer ", "Bearer    "])
+def test_request_without_credentials_is_invalid_token_not_a_crash(key):
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        return httpx.Response(200, json={"email": EMAIL, "role": "user"})
+
+    with pytest.raises(AuthError) as info:
+        _run(_auth(handler), _request(), key)
+    assert info.value.code == "invalid_token"
+    assert info.value.status_code == 401
+    assert calls == []
+
+
+@pytest.mark.parametrize("key", [None, ""])
+def test_admin_listener_without_credentials_reaches_the_delegate_with_an_empty_key(key):
+    seen = []
+
+    async def delegate(request, token):
+        seen.append(token)
+        raise AuthError("invalid_token")
+
+    with pytest.raises(AuthError):
+        _run(_auth(delegate=delegate), _request(port=4443), key)
+    assert seen == [""]
+
+
 def test_unknown_listener_and_worker_listener_are_refused():
     for port in (4001, 9999):
         with pytest.raises(AuthError) as info:
