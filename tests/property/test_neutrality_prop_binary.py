@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import re
 
-from hypothesis import HealthCheck, given, settings, strategies as st
+from hypothesis import HealthCheck, assume, given, settings, strategies as st
 
 from neutrality_support import TERM_ALPHABET, run_scanner, workspace, write_terms
 
@@ -20,7 +20,19 @@ def binary_blob(draw, secret: str):
     """Bytes that are binary (NUL byte or invalid UTF-8) with the term embedded."""
     head, tail = draw(st.binary(max_size=20)), draw(st.binary(max_size=20))
     breaker = draw(st.sampled_from([b"\x00", b"\xff\xfe", b"\x80"]))
-    return head + breaker + secret.encode() + tail
+    blob = head + breaker + secret.encode() + tail
+    # A lone breaker can join neighbouring bytes into valid UTF-8 (b"\xc2" + b"\x80"
+    # is U+0080), which is text, not binary. Keep only real binaries.
+    assume(b"\x00" in blob or not _is_utf8(blob))
+    return blob
+
+
+def _is_utf8(data: bytes) -> bool:
+    try:
+        data.decode("utf-8")
+    except UnicodeDecodeError:
+        return False
+    return True
 
 
 @st.composite
