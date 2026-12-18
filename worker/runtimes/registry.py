@@ -31,6 +31,8 @@ class RuntimeRegistry:
         self._preference += [n for n in self._adapters if n not in self._preference]
         self._windows = os.name == "nt" if platform_is_windows is None else platform_is_windows
         self._models: dict[str, list[str]] = {}  # active runtime name -> model names
+        self._reported_down: set[str] = set()  # runtimes whose outage was already logged
+        self._none_reported = False
         self.refresh()
 
     def _candidates(self) -> list[str]:
@@ -40,26 +42,34 @@ class RuntimeRegistry:
     def refresh(self) -> None:
         """Re-probe candidates. Called at startup and on every heartbeat."""
         active: dict[str, list[str]] = {}
-        failures: list[str] = []
+        failures: dict[str, str] = {}
         for name in self._candidates():
             adapter = self._adapters[name]
             try:
                 active[name] = list(adapter.list_models())
             except Exception as exc:  # unreachable, auth failure, bad payload
                 reason = getattr(exc, "reason", "") or type(exc).__name__
-                failures.append(f"{name} at {getattr(adapter, 'base_url', '?')} ({reason})")
+                failures[name] = f"{name} at {getattr(adapter, 'base_url', '?')} ({reason})"
         previous = set(self._models)
         self._models = active
         for name in active:
             if name not in previous:
                 logger.info("Runtime %s answered the probe and was activated (%d models)", name, len(active[name]))
+        # Log each outage once. The runtime is logged again only after it answered and went down again.
+        self._reported_down &= set(self._candidates()) - set(active)
         if not active:
-            logger.warning("No local runtime available; probed: %s. Will retry on next heartbeat.", "; ".join(failures) or "none")
-            if self.mode == "vllm" and self._windows:
-                logger.warning("vLLM runs on Windows only through WSL2 or Docker; make sure the endpoint is reachable.")
+            if not self._none_reported:
+                self._none_reported = True
+                logger.warning("No local runtime available; probed: %s. Will retry on next heartbeat.", "; ".join(failures.values()) or "none")
+                if self.mode == "vllm" and self._windows:
+                    logger.warning("vLLM runs on Windows only through WSL2 or Docker; make sure the endpoint is reachable.")
+            self._reported_down.update(failures)
         else:
-            for failure in failures:
-                logger.info("Runtime not available: %s", failure)
+            self._none_reported = False
+            for name, failure in failures.items():
+                if name not in self._reported_down:
+                    self._reported_down.add(name)
+                    logger.info("Runtime not available: %s", failure)
 
     def active_runtimes(self) -> list[LocalRuntime]:
         return [self._adapters[n] for n in self._preference if n in self._models]

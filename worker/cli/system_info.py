@@ -7,6 +7,8 @@ from typing import Any, Optional
 
 import psutil
 
+from .procflags import NO_WINDOW
+
 
 def _gpus() -> list[dict[str, Any]]:
     exe = shutil.which("nvidia-smi")
@@ -19,6 +21,8 @@ def _gpus() -> list[dict[str, Any]]:
             text=True,
             timeout=5,
             check=False,
+            stdin=subprocess.DEVNULL,
+            creationflags=NO_WINDOW,
         ).stdout
     except (OSError, subprocess.SubprocessError):
         return []
@@ -46,6 +50,8 @@ def gpu_memory_gb() -> Optional[tuple[float, float]]:
             text=True,
             timeout=5,
             check=False,
+            stdin=subprocess.DEVNULL,
+            creationflags=NO_WINDOW,
         ).stdout
     except (OSError, subprocess.SubprocessError):
         return None

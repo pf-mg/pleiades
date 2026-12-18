@@ -59,3 +59,44 @@ def test_none_available_does_not_fail_and_logs_windows_hint(caplog):
         reg = RuntimeRegistry({"ollama": o, "vllm": v}, mode="vllm", platform_is_windows=True)
     assert reg.active_runtimes() == []
     assert "WSL2" in caplog.text
+
+
+def _outage_records(caplog):
+    return [r for r in caplog.records if "not available" in r.getMessage() or "No local runtime" in r.getMessage()]
+
+
+def test_outage_is_logged_once_until_the_runtime_answers_again(caplog):
+    o = FakeRuntime("ollama", ["a"], up=True)
+    v = FakeRuntime("vllm", up=False)
+    with caplog.at_level(logging.INFO):
+        reg = RuntimeRegistry({"ollama": o, "vllm": v}, mode="auto")
+        for _ in range(5):
+            reg.refresh()
+        assert len([r for r in _outage_records(caplog) if "vllm" in r.getMessage()]) == 1
+        v.up = True
+        reg.refresh()
+        v.up = False
+        reg.refresh()
+        reg.refresh()
+    assert len([r for r in _outage_records(caplog) if "vllm" in r.getMessage()]) == 2
+
+
+def test_no_runtime_warning_is_logged_once_per_outage(caplog):
+    o = FakeRuntime("ollama", ["a"], up=False)
+    with caplog.at_level(logging.INFO):
+        reg = RuntimeRegistry({"ollama": o}, mode="ollama")
+        for _ in range(4):
+            reg.refresh()
+        assert len(_outage_records(caplog)) == 1
+        o.up = True
+        reg.refresh()
+        o.up = False
+        reg.refresh()
+    assert len(_outage_records(caplog)) == 2
+
+
+def test_windows_vllm_hint_stays(caplog):
+    v = FakeRuntime("vllm", up=False)
+    with caplog.at_level(logging.WARNING):
+        RuntimeRegistry({"vllm": v}, mode="vllm", platform_is_windows=True)
+    assert "WSL2" in caplog.text

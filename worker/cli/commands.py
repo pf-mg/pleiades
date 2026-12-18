@@ -20,6 +20,8 @@ import httpx
 from . import state
 from .agent import Agent, FatalError, RuntimeSettings, build_registry, security_reports
 from .benchmark import BenchmarkError, BenchmarkReport, run_benchmark
+from .logsetup import configure_logging
+from .procflags import NO_WINDOW
 from .proxy import force_loopback_no_proxy, server_proxy_url
 from .tls import InsecureServerUrlError, check_server_url, context_for
 
@@ -230,11 +232,11 @@ def cmd_allocation(args: argparse.Namespace) -> int:
 
 
 def cmd_run(args: argparse.Namespace) -> int:
+    # Without a console (pleiades-workerw.exe) the log goes to <state dir>/logs/worker.log; see logsetup.
+    configure_logging()
     token, config = state.load_token(), state.load_config()
     if not token or not config.get("server_url"):
         return _fail("this machine is not registered. Run 'register' first.")
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-    logging.getLogger("httpx").setLevel(logging.WARNING)
     settings = RuntimeSettings.from_env(config)
     try:
         agent = Agent(config["server_url"], token, config.get("name") or socket.gethostname(), settings, config.get("worker_id"))
@@ -317,7 +319,7 @@ SYSTEMD_UNIT = f"/etc/systemd/system/{SERVICE_NAME}.service"
 def _run_quiet(command: list[str]) -> bool:
     """Run a service-manager command without echoing its output. ``True`` when it succeeded."""
     try:
-        return subprocess.run(command, capture_output=True, check=False, timeout=60).returncode == 0
+        return subprocess.run(command, capture_output=True, check=False, timeout=60, creationflags=NO_WINDOW).returncode == 0
     except (OSError, subprocess.SubprocessError):
         return False
 
@@ -333,7 +335,8 @@ def _remove_service() -> str:
         )
         try:
             code = subprocess.run(
-                ["powershell", "-NoProfile", "-NonInteractive", "-Command", script], capture_output=True, check=False, timeout=60
+                ["powershell", "-NoProfile", "-NonInteractive", "-Command", script], capture_output=True, check=False, timeout=60,
+                creationflags=NO_WINDOW,
             ).returncode
         except (OSError, subprocess.SubprocessError):
             return f"could not remove the scheduled task '{SERVICE_NAME}'"
@@ -452,6 +455,14 @@ def cmd_benchmark(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_default_runtime(args: argparse.Namespace) -> int:
+    if state.set_default_runtime(args.runtime):
+        print(f"Local runtime set to {args.runtime}.")
+    else:
+        print(f"Local runtime kept as {state.load_config().get('runtime')}.")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="pleiades-worker", description="Pleiades worker agent.")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -477,6 +488,9 @@ def build_parser() -> argparse.ArgumentParser:
     bench.add_argument("--max-tokens", type=int, help="limit of generated tokens per request (default: from the prompt set)")
     bench.add_argument("--no-upload", action="store_true", help="only print the result")
     bench.set_defaults(func=cmd_benchmark)
+    default_runtime = sub.add_parser("default-runtime", help="use this runtime unless one was already chosen (used by the installer)")
+    default_runtime.add_argument("runtime", choices=("auto", "ollama", "vllm"))
+    default_runtime.set_defaults(func=cmd_default_runtime)
     sub.add_parser("run", help="connect to the server and run jobs").set_defaults(func=cmd_run)
     sub.add_parser("pause", help="stop accepting new jobs").set_defaults(func=lambda a: _set_paused(True))
     sub.add_parser("resume", help="accept jobs again").set_defaults(func=lambda a: _set_paused(False))

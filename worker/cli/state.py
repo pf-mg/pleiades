@@ -15,6 +15,8 @@ import time
 from pathlib import Path
 from typing import Any, Iterator, Optional
 
+from .procflags import NO_WINDOW
+
 CONFIG_FILE = "worker.json"
 TOKEN_FILE = "worker.token"
 STATUS_FILE = "status.json"
@@ -43,6 +45,8 @@ def _restrict(path: Path) -> None:
         ["icacls", str(path), "/inheritance:r", "/grant:r", f"{user}:(F)" if path.is_file() else f"{user}:(OI)(CI)F"],
         capture_output=True,
         check=False,
+        stdin=subprocess.DEVNULL,
+        creationflags=NO_WINDOW,
     )
     if result.returncode != 0:
         raise OSError("could not restrict access to the state directory")
@@ -93,6 +97,19 @@ def update_config(**changes: Any) -> dict[str, Any]:
     config.update(changes)
     save_config(config)
     return config
+
+
+def set_default_runtime(runtime: str) -> bool:
+    """Save ``runtime`` only when the settings hold no ``runtime`` key. Any saved value, even ``auto``, is a choice and stays.
+
+    Returns True when the file was changed.
+    """
+    config = load_config()
+    if config.get("runtime"):
+        return False
+    config["runtime"] = runtime
+    save_config(config)
+    return True
 
 
 def save_token(token: str) -> None:
