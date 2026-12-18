@@ -106,3 +106,149 @@ def test_install_sh_platform_certificate_contract():
     assert "update-ca-certificates" in text and "update-ca-trust" in text and "sudo" in text
     assert "/dev/tty" in text and "--no-system-trust" in text
     assert '${STATE_DIR}/trust-bundle.pem' in text
+
+
+# --- Ollama distribution: the installers never reach Ollama's own download site ---
+
+PS1_INSTALLER = INSTALL / "templates" / "install.ps1"
+
+
+def test_install_sh_has_no_ollama_download_address():
+    assert "ollama.com" not in SH.read_text().lower()
+
+
+def test_install_ps1_downloads_only_from_the_injected_server_url():
+    import re
+
+    text = PS1_INSTALLER.read_text()
+    code = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
+
+    # ollama.com appears only inside the manual-install hint messages, never in a download call.
+    for line in code.splitlines():
+        if "ollama.com" in line.lower():
+            assert "$manual =" in line or line.lstrip().startswith("Write-Host"), line
+            assert not re.search(r"Invoke-(WebRequest|RestMethod)|GetAsync|DownloadFile|Start-BitsTransfer", line), line
+
+    # Every download call takes its address from the injected server URL (directly or through a base built from it).
+    assert "$base = $Url.TrimEnd('/') + '/runtime-installers/ollama/'" in code
+    assert "$fileUrl = $base + $file" in code
+    assert "Save-OllamaInstaller -Url $Server" in code
+    assert "$manifestUrl = $Server.TrimEnd('/') + '/worker-bundles/manifest.json'" in code
+    assert "$Url.TrimEnd('/') + '/trust-bundle.pem'" in code
+
+    # No literal http(s) address other than ollama.com hints and the loopback probes of the local runtimes.
+    literals = re.findall(r"https?://[^\s'\"`)]+", code)
+    allowed = ("https://ollama.com/download", "http://127.0.0.1:")
+    unexpected = [u for u in literals if not u.startswith(allowed) and "<host>" not in u]
+    assert unexpected == [], unexpected
+
+
+def test_install_ps1_never_writes_ollama_settings():
+    import re
+
+    code = PS1_INSTALLER.read_text()
+    # The only Ollama setting written is the user variable of requirement 3.10.
+    writes = re.findall(r"SetEnvironmentVariable\(\s*'([^']+)'", code)
+    # Written once on install and cleared once by -RemoveOllama.
+    assert writes == ["OLLAMA_MAX_LOADED_MODELS", "OLLAMA_MAX_LOADED_MODELS"]
+    assert "SetEnvironmentVariable('OLLAMA_MAX_LOADED_MODELS', $null, 'User')" in code
+    assert not re.search(r"\bsetx\b", code, re.IGNORECASE)
+    # No Ollama config or database file, and no auto-update switch.
+    for forbidden in ("config.json", "db.sqlite", "OLLAMA_AUTO_UPDATE", "auto_update", "autoUpdate", "OLLAMA_HOST ="):
+        assert forbidden not in code, forbidden
+    # The only file created under %LOCALAPPDATA%\Ollama is the empty 'upgraded' marker.
+    assert code.count("'Ollama\\upgraded'") >= 1
+
+
+def test_install_ps1_remove_ollama_is_scoped_and_keeps_user_data():
+    import re
+
+    text = PS1_INSTALLER.read_text()
+    code = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
+
+    # The switch exists, is rejected without -Uninstall/-Unregister, and runs only from the uninstall branch.
+    assert "[switch] $RemoveOllama" in code
+    assert "if ($RemoveOllama -and -not ($Uninstall -or $Unregister))" in code
+    branch = code[code.index("if ($Uninstall -or $Unregister) {"):code.index("Save-TrustBundle -Url $Server")]
+    assert "if ($RemoveOllama) { Remove-Ollama }" in branch
+    assert branch.index("Remove-Worker") < branch.index("Remove-Ollama")
+
+    # Ollama's own uninstaller, silent, with a timeout; processes are stopped by image path first.
+    body = code[code.index("function Remove-Ollama {"):code.index("if ($Uninstall -or $Unregister) {")]
+    assert "unins000.exe" in body and "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART" in body
+    assert "WaitForExit(5 * 60 * 1000)" in body
+    assert "'ollama app', 'ollama'" in body
+    assert body.index("Stop-Process") < body.index("[System.Diagnostics.Process]::Start")
+
+    # Models and user data are never deleted.
+    assert not re.search(r"Remove-Item[^\n]*\.ollama|\.ollama[^\n]*Remove-Item|Remove-Item[^\n]*USERPROFILE", code)
+    assert "USERPROFILE" not in body.replace("%USERPROFILE%", "")
+
+    # Without the switch the script never mentions Ollama's uninstaller outside Remove-Ollama.
+    assert text.split("#>", 1)[1].count("unins000.exe") == body.count("unins000.exe")
+
+
+# --- Windowless worker: the scheduled task runs pleiades-workerw.exe and the agent logs to a file ---
+
+
+def test_install_ps1_task_runs_the_windowless_exe_and_stop_worker_finds_it():
+    text = PS1_INSTALLER.read_text()
+    code = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
+
+    assert "$WorkerExeW = Join-Path $AppDir 'python\\pleiades-workerw.exe'" in code
+    task = code[code.index("function Register-WorkerTask {"):code.index("function Test-Runtime {")]
+    assert "New-ScheduledTaskAction -Execute $WorkerExeW -Argument '-m cli run'" in task
+    assert "$WorkerExe " not in task and "$WorkerExe)" not in task
+    # Hand-run commands (register, allocation, status) keep the console exe.
+    assert "& $WorkerExe -m cli @Arguments" in code
+    # Stop-Worker matches both process names, by path under the app folder.
+    stop = code[code.index("function Stop-Worker {"):code.index("function Remove-Worker {")]
+    assert "'pleiades-worker', 'pleiades-workerw'" in stop and "StartsWith($AppDir" in stop
+    # The bundle must contain it, and the log location is shown.
+    assert "The bundle does not contain $WorkerExeW" in code
+    assert "logs\\worker.log" in code
+
+
+def test_install_ps1_ollama_success_message_and_path_refresh():
+    text = PS1_INSTALLER.read_text()
+    code = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
+    assert "Open a new terminal to use the ollama command (for example: ollama list)." in code
+    body = code[code.index("function Install-Ollama {"):code.index("function Remove-Ollama {")]
+    assert body.index("Update-SessionPath") < body.index("Open a new terminal")
+    refresh = code[code.index("function Update-SessionPath {"):code.index("function Install-Ollama {")]
+    assert "'Machine'" in refresh and "'User'" in refresh and "catch { }" in refresh
+
+
+def test_bundle_script_documents_the_windowless_exe():
+    text = (INSTALL.parents[1] / "scripts" / "build-worker-bundle.py").read_text()
+    assert "python/pleiades-workerw.exe" in text
+
+
+def test_install_ps1_probes_only_ollama_and_defaults_the_runtime_to_ollama():
+    text = PS1_INSTALLER.read_text()
+    code = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
+    probe = code[code.index("function Test-Runtime {"):code.index("function Get-OllamaPlan {")]
+    assert "api/version" in probe and "8001" not in probe and "vllm" not in probe.lower() and "/v1/models" not in probe
+    # The saved setting is written after registration and before the task starts, and never overrides a choice.
+    assert "@('default-runtime', 'ollama')" in code
+    assert code.index("Register-Worker }") < code.index("@('default-runtime', 'ollama')") < code.index("\nRegister-WorkerTask\n")
+
+
+def test_default_runtime_command_keeps_an_existing_choice(tmp_path, monkeypatch):
+    from cli import commands, state
+
+    monkeypatch.setenv("PLEIADES_WORKER_HOME", str(tmp_path))
+    monkeypatch.setattr(state, "_restrict", lambda path: None)
+    assert commands.main(["default-runtime", "ollama"]) == 0
+    assert state.load_config()["runtime"] == "ollama"
+    state.update_config(runtime="vllm", name="box")
+    assert commands.main(["default-runtime", "ollama"]) == 0
+    assert state.load_config() == {"runtime": "vllm", "name": "box"}
+    state.save_config({"name": "box"})  # an older install: no runtime saved
+    assert commands.main(["default-runtime", "ollama"]) == 0
+    assert state.load_config() == {"name": "box", "runtime": "ollama"}
+    # The environment variable still wins over the saved value.
+    from cli.agent import RuntimeSettings
+
+    monkeypatch.setenv("PLEIADES_WORKER_RUNTIME", "vllm")
+    assert RuntimeSettings.from_env(state.load_config()).runtime == "vllm"

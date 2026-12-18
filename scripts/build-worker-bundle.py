@@ -7,17 +7,28 @@ One self-contained archive per platform:
 * ``pleiades-worker-<version>-linux-x64.tar.gz``
 * ``manifest.json`` with ``version`` and, per file, ``file``, ``sha256`` and ``size``.
 
-Archive layout (everything under ``python/``, the root of the pinned
-python-build-standalone ``install_only`` archive):
+Archive layout (everything under ``python/``):
 
-* the relocatable CPython interpreter, unchanged;
+* the CPython interpreter, unchanged:
+  - Windows: the official python.org "embeddable package". Its ``python.exe`` and
+    DLLs carry the Python Software Foundation Authenticode signature, which
+    Microsoft Defender attack surface reduction rules (for example "Use advanced
+    protection against ransomware") accept; an unsigned interpreter is blocked
+    on managed machines;
+  - Linux: the relocatable python-build-standalone ``install_only`` archive;
 * the worker dependencies (``worker/requirements.txt``) in its ``site-packages``,
-  installed with ``uv pip install --target --python-platform``;
+  installed with ``uv pip install --target --python-platform`` (console-script
+  launchers under ``bin/`` are left out: the worker never runs them);
 * ``worker/cli`` and ``worker/runtimes`` next to them, importable as the
   top-level packages ``cli`` and ``runtimes``;
-* Windows only: ``python/pleiades-worker.exe``, a copy of ``python.exe``, so the
+* Windows only: ``python/python313._pth`` rewritten to add ``Lib\\site-packages``
+  (``import site`` stays off, so the user site-packages and ``PYTHONPATH`` are
+  never read), and ``python/pleiades-worker.exe``, a byte-for-byte copy of the
+  signed ``python.exe`` (the signature does not cover the file name), so the
   process keeps the name ``pleiades-worker.exe``. Run it as
-  ``pleiades-worker.exe -m cli <command>``.
+  ``pleiades-worker.exe -m cli <command>``. ``python/pleiades-workerw.exe`` is the same
+  kind of copy of the signed ``pythonw.exe`` (GUI subsystem, no console window); the
+  scheduled task runs it and the agent logs to a file.
 
 The archives are built without extracting the interpreter to disk (Linux
 symlinks do not survive on Windows), are sorted and carry fixed timestamps for
@@ -56,14 +67,20 @@ PYTHON_VERSION = "3.13"
 PBS_RELEASE = "20261211"
 PBS_CPYTHON = "3.13.18"
 _PBS_BASE = f"https://github.com/astral-sh/python-build-standalone/releases/download/{PBS_RELEASE}"
+# Latest 3.13 release with Windows binaries (3.13.18 is a source-only security release).
+EMBED_CPYTHON = "3.13.17"
 
-# Pinned python-build-standalone `install_only` archives. The SHA-256 values
-# were checked against the release's SHA256SUMS file and the GitHub asset
-# digests (release 20261211). Update URL and hash together.
+# Pinned interpreter archives. Update URL and hash together.
+# * windows-x64: python.org embeddable package; SHA-256 from the python.org downloads API
+#   (sha256_sum of the release file). python.exe, pythonw.exe and python313.dll are signed
+#   by the Python Software Foundation.
+# * linux-x64: python-build-standalone `install_only`; SHA-256 checked against the release's
+#   SHA256SUMS file and the GitHub asset digest (release 20261211).
 PLATFORMS: dict[str, dict[str, str]] = {
     "windows-x64": {
-        "url": f"{_PBS_BASE}/cpython-{PBS_CPYTHON}%2B{PBS_RELEASE}-x86_64-pc-windows-msvc-install_only.tar.gz",
-        "sha256": "b2beeb6595d743546592a04c476f80b0f840073c04f281993b07499f7c80fa9e",
+        "url": f"https://www.python.org/ftp/python/{EMBED_CPYTHON}/python-{EMBED_CPYTHON}-embed-amd64.zip",
+        "sha256": "9e35319bffedab8b36ad44d8f377cb4f1733bcec257a0b6d04d94f01486ddb38",
+        "cache_name": f"python-{EMBED_CPYTHON}-embed-amd64.zip",
         "uv_platform": "windows",
         "site_packages": "python/Lib/site-packages",
         "extension": "zip",
@@ -71,11 +88,19 @@ PLATFORMS: dict[str, dict[str, str]] = {
     "linux-x64": {
         "url": f"{_PBS_BASE}/cpython-{PBS_CPYTHON}%2B{PBS_RELEASE}-x86_64-unknown-linux-gnu-install_only.tar.gz",
         "sha256": "edb354775570823a7f1e9beb417e53fa74463e194540178808eb6392bce02277",
+        "cache_name": f"cpython-{PBS_CPYTHON}-{PBS_RELEASE}-linux-x64.tar.gz",
         "uv_platform": "linux",
         "site_packages": f"python/lib/python{PYTHON_VERSION}/site-packages",
         "extension": "tar.gz",
     },
 }
+
+# Search path file of the embeddable package (the stdlib zip, the interpreter folder, then the
+# worker packages). `import site` stays commented out: no user site-packages, no PYTHONPATH.
+EMBED_PTH_NAME = "python313._pth"
+EMBED_PTH = "python313.zip\r\n.\r\nLib\\site-packages\r\n# import site stays off on purpose\r\n"
+# Folders of `uv pip install --target` that the bundle leaves out (console-script launchers).
+_SKIPPED_DEP_DIRS = {"bin"}
 
 _FIXED_ZIP_DATE = (2020, 1, 1, 0, 0, 0)
 
@@ -140,7 +165,7 @@ def fetch_python(platform: str, cache: Path) -> bytes:
     """Download (or reuse from cache) the pinned archive and check its SHA-256."""
     spec = PLATFORMS[platform]
     cache.mkdir(parents=True, exist_ok=True)
-    path = cache / f"cpython-{PBS_CPYTHON}-{PBS_RELEASE}-{platform}.tar.gz"
+    path = cache / spec["cache_name"]
     if path.is_file() and sha256_hex(path.read_bytes()) == spec["sha256"]:
         return path.read_bytes()
     print(f"[{platform}] downloading {spec['url']}")
@@ -174,18 +199,24 @@ def install_dependencies(platform: str, target: Path) -> None:
 # -------------------------------------------------------------------- archives
 
 
-def _added_files(root: Path, prefix: str) -> list[tuple[str, Path]]:
-    """Regular files under ``root`` as (archive name, path), sorted, without bytecode caches."""
+def _added_files(root: Path, prefix: str, skip_top: frozenset[str] = frozenset()) -> list[tuple[str, Path]]:
+    """Regular files under ``root`` as (archive name, path), sorted, without bytecode caches.
+
+    Files whose first path component is in ``skip_top`` are left out.
+    """
     out = []
     for path in sorted(root.rglob("*")):
+        rel = path.relative_to(root)
+        if rel.parts and rel.parts[0] in skip_top:
+            continue
         if path.is_file() and "__pycache__" not in path.parts and path.suffix != ".pyc":
-            out.append((f"{prefix}/{path.relative_to(root).as_posix()}", path))
+            out.append((f"{prefix}/{rel.as_posix()}", path))
     return out
 
 
 def _collect_additions(platform: str, deps: Path) -> list[tuple[str, Path]]:
     site = PLATFORMS[platform]["site_packages"]
-    files = _added_files(deps, site)
+    files = _added_files(deps, site, frozenset(_SKIPPED_DEP_DIRS))
     for package in ("cli", "runtimes"):
         files += _added_files(WORKER_DIR / package, f"{site}/{package}")
     return files
@@ -199,34 +230,52 @@ def _check_no_duplicates(names: list[str]) -> None:
         seen.add(name)
 
 
-def build_zip(source: tarfile.TarFile, additions: list[tuple[str, Path]]) -> bytes:
-    """Windows bundle: interpreter members, additions, and python/pleiades-worker.exe."""
+def build_zip(source: zipfile.ZipFile, additions: list[tuple[str, Path]]) -> bytes:
+    """Windows bundle from the embeddable package.
+
+    Every member goes under ``python/`` unchanged, except ``python313._pth``, which is replaced
+    by ``EMBED_PTH``. Then ``python/pleiades-worker.exe`` (copy of the signed ``python.exe``),
+    ``python/pleiades-workerw.exe`` (copy of the signed, windowless ``pythonw.exe``) and
+    the additions.
+    """
     buf = io.BytesIO()
     names: list[str] = []
     exe_data: bytes | None = None
+    exew_data: bytes | None = None
+    pth_found = False
+
+    def write(zf: zipfile.ZipFile, name: str, data: bytes) -> None:
+        info = zipfile.ZipInfo(name, _FIXED_ZIP_DATE)
+        info.compress_type = zipfile.ZIP_DEFLATED
+        info.external_attr = 0o644 << 16
+        zf.writestr(info, data)
+        names.append(name)
+
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
-        for member in source:
-            if member.isdir():
+        for member in sorted(source.infolist(), key=lambda m: m.filename):
+            if member.is_dir():
                 continue
-            if not member.isfile():
-                raise SystemExit(f"unexpected non-regular member in Windows archive: {member.name}")
-            data = source.extractfile(member).read()  # type: ignore[union-attr]
-            if member.name == "python/python.exe":
+            if "/" in member.filename or "\\" in member.filename or member.filename.startswith("."):
+                raise SystemExit(f"unexpected member in the embeddable package: {member.filename}")
+            data = source.read(member)
+            if member.filename == "python.exe":
                 exe_data = data
-            info = zipfile.ZipInfo(member.name, _FIXED_ZIP_DATE)
-            info.compress_type = zipfile.ZIP_DEFLATED
-            info.external_attr = 0o644 << 16
-            zf.writestr(info, data)
-            names.append(member.name)
+            if member.filename == "pythonw.exe":
+                exew_data = data
+            if member.filename == EMBED_PTH_NAME:
+                pth_found = True
+                data = EMBED_PTH.encode("ascii")
+            write(zf, f"python/{member.filename}", data)
         if exe_data is None:
-            raise SystemExit("python/python.exe not found in the Windows archive")
-        extra = [("python/pleiades-worker.exe", exe_data)] + [(n, p.read_bytes()) for n, p in additions]
-        for name, data in extra:
-            info = zipfile.ZipInfo(name, _FIXED_ZIP_DATE)
-            info.compress_type = zipfile.ZIP_DEFLATED
-            info.external_attr = 0o644 << 16
-            zf.writestr(info, data)
-            names.append(name)
+            raise SystemExit("python.exe not found in the embeddable package")
+        if exew_data is None:
+            raise SystemExit("pythonw.exe not found in the embeddable package")
+        if not pth_found:
+            raise SystemExit(f"{EMBED_PTH_NAME} not found in the embeddable package")
+        write(zf, "python/pleiades-worker.exe", exe_data)
+        write(zf, "python/pleiades-workerw.exe", exew_data)
+        for name, path in additions:
+            write(zf, name, path.read_bytes())
     _check_no_duplicates(names)
     return buf.getvalue()
 
@@ -261,10 +310,11 @@ def build_platform(platform: str, version: str, cache: Path) -> tuple[str, bytes
         deps = Path(tmp) / "site-packages"
         install_dependencies(platform, deps)
         additions = _collect_additions(platform, deps)
-        with tarfile.open(fileobj=io.BytesIO(python_archive), mode="r:gz") as source:
-            if platform == "windows-x64":
+        if platform == "windows-x64":
+            with zipfile.ZipFile(io.BytesIO(python_archive)) as source:
                 data = build_zip(source, additions)
-            else:
+        else:
+            with tarfile.open(fileobj=io.BytesIO(python_archive), mode="r:gz") as source:
                 data = build_targz(source, additions)
     return f"pleiades-worker-{version}-{platform}.{spec['extension']}", data
 

@@ -426,8 +426,8 @@ if [ "$runtime_up" -eq 0 ]; then
     curl -s -o /dev/null --max-time 3 "${VLLM_URL:-http://127.0.0.1:8000}/v1/models" && runtime_up=1
 fi
 if [ "$runtime_up" -eq 0 ]; then
-    echo "No local runtime answered (Ollama on 127.0.0.1:11434 or vLLM)."
-    echo "Install Ollama from https://ollama.com/download and set OLLAMA_MAX_LOADED_MODELS=1 for the Ollama service."
+    echo "No local runtime answered (vLLM on ${VLLM_URL:-http://127.0.0.1:8000}, Ollama on 127.0.0.1:11434)."
+    echo "Install vLLM (docs/operations.md, \"Linux from a repository copy\") and start it on 127.0.0.1."
 fi
 
 echo "Worker '${WORKER_NAME}' is installed and the service '${SERVICE}' is running."

@@ -22,6 +22,8 @@ curl http://127.0.0.1:4000/health
 
 ### Panel sign-in
 
+`https://<SERVER_HOST>:4443/` answers 307 and sends the browser to `/ui/` (compose sets `ROOT_REDIRECT_URL=/ui/`), and `/ui` also redirects to `/ui/`. The panel itself stays under `/ui/`: its pages, its hundreds of internal links and the SSO return (`/ui?login=success`) are built for that prefix, and its page paths (`/teams`, `/guardrails`, `/policies` and others) share names with API routes of the admin listener. The API reference moved from `/` to `/docs` on the admin listener (`DOCS_URL=/docs`).
+
 The panel (`https://<SERVER_HOST>:4443/ui`) has no user name and password. Set `PLEIADES_SSO_ISSUER`, `PLEIADES_SSO_CLIENT_ID`, `PLEIADES_SSO_CLIENT_SECRET`, `PLEIADES_ADMIN_EMAILS` and optionally `PLEIADES_SSO_REQUIRED_ROLE` in `deploy/.env`. At the provider, register a confidential client with S256 PKCE and the redirect URI `https://<SERVER_HOST>:4443/pleiades/sso/callback`. Only the listed e-mails (with the role, when set) get in, and only from the admin IP allowlist (bootstrap: `PLEIADES_ADMIN_BOOTSTRAP_RANGES`, then the panel). `PLEIADES_MASTER_KEY` stays valid as a bearer key for command-line maintenance.
 
 Moving from the temporary Keycloak to the institutional provider changes only these variables. Recreate the gateway container to apply them.
@@ -153,7 +155,7 @@ Rocket Web calls port 4000 with one service key and forwards the signed-in user'
 
 ## Workers
 
-A worker needs a runtime on loopback (Ollama on 11434 or vLLM on 8001) and a one-time registration code. Create it in the panel (Worker codes screen); such a code has no owner and gives a shared worker. For a person's own GPU, the person asks for a code with their personal key at `POST /v1/pleiades/workers/registration-code` on port 4000.
+A worker needs a runtime on loopback (Ollama on 11434, or vLLM on 8001 on Linux) and a one-time registration code. Create it in the panel (Worker codes screen); such a code has no owner and gives a shared worker. For a person's own GPU, the person asks for a code with their personal key at `POST /v1/pleiades/workers/registration-code` on port 4000.
 
 ### Install a worker with the Installer
 
@@ -170,14 +172,28 @@ This is the normal way to install a worker. The worker machine needs no reposito
 
 The Installer downloads `https://<host>:4001/worker-bundles/manifest.json`, which lists the bundle for each platform with its SHA-256, downloads the bundle, and stops before changing anything when the hash does not match. Running it again updates the worker and keeps the registration. The bundle files are public on the worker port and hold no secret.
 
+On Windows the bundle uses the official python.org embeddable package, unchanged. `pleiades-worker.exe` is a byte-for-byte copy of its `python.exe`, signed by the Python Software Foundation. Microsoft Defender attack surface reduction rules on managed machines (for example "Use advanced protection against ransomware") accept a validly signed file, while an unsigned interpreter is blocked and the Installer stops with "Access denied". `pleiades-workerw.exe` is the same kind of copy of the signed `pythonw.exe` (no console window). The scheduled task runs this one, so no window opens at logon or when the Installer starts the task; `pleiades-worker.exe` (console) stays for the commands you run by hand (`-m cli status`, `allocation set`, and so on). The bundle ships no other `.exe` of its own. If a machine still blocks it, open Windows Security > Protection history: the entry names the rule, and the IT team can add a per-rule exclusion for `%LOCALAPPDATA%\Pleiades\worker\app\python\pleiades-worker.exe` and `pleiades-workerw.exe`.
+
+**Worker log on Windows.** The worker has no window, so it writes its log to `%LOCALAPPDATA%\Pleiades\worker\gateway\logs\worker.log` (it rotates at about 1 MB and keeps `worker.log.1` to `worker.log.3`). It holds runtime status, connection state and errors, never prompts, answers, tokens or codes. Read it with `Get-Content "$env:LOCALAPPDATA\Pleiades\worker\gateway\logs\worker.log" -Tail 50 -Wait`. `pleiades-worker.exe -m cli status` shows the current state without the log. To see the log live in a console instead, stop the task (`Stop-ScheduledTask pleiades-worker`) and run `& "$env:LOCALAPPDATA\Pleiades\worker\app\python\pleiades-worker.exe" -m cli run`.
+
 | Option | Windows (`install.ps1`) | Linux (`install.sh`) |
 |---|---|---|
-| Choose the runtime | n.a. (Ollama) | `--runtime auto\|ollama\|vllm` |
+| Choose the runtime | n.a. (Ollama; see "Runtime on Windows" below) | `--runtime auto\|ollama\|vllm` |
+| Do not install or start Ollama | `-NoOllama` | n.a. |
 | Remove the worker, keep the registration | `-Uninstall` | `--uninstall` |
 | Remove the worker and revoke the registration | `-Uninstall -Unregister` | `--uninstall --unregister` |
+| Also remove Ollama (only with `-Uninstall` or `-Unregister`) | `-RemoveOllama` | n.a. |
 | Registration code, unattended | `$env:PLEIADES_CODE` | `PLEIADES_CODE` |
 
 On Windows, options need the script block form: `& ([scriptblock]::Create((irm https://<host>:4001/install.ps1))) -Uninstall`. On Linux, pass them to `bash -s --`: `curl -fsSL https://<host>:4001/install.sh | bash -s -- --uninstall --unregister`. `install.sh --help` lists the other options (`--name`, `--ollama-url`, `--vllm-url`, `--prefix`).
+
+**`-RemoveOllama` (Windows).** Without it, `-Uninstall` and `-Unregister` leave Ollama untouched. With it, after the worker is removed the Installer stops the Ollama processes (`ollama app`, `ollama`) that run from `%LOCALAPPDATA%\Programs\Ollama`, runs Ollama's own `unins000.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART` (waits at most 5 minutes) and removes the user variable `OLLAMA_MAX_LOADED_MODELS`. Models and `%USERPROFILE%\.ollama` are never deleted. If Ollama is not installed, the Installer says so and finishes normally; if its uninstaller fails, it prints how to remove Ollama in Windows Settings and the variable is kept. `-RemoveOllama` alone is refused with a message and changes nothing.
+
+**Ollama on Windows.** After the worker is installed, `install.ps1` handles Ollama unless `-NoOllama` is given or Ollama already answers on 127.0.0.1:11434 (only Ollama is probed; vLLM and port 8001 are not). If Ollama is installed but not answering, the Installer starts it hidden. If it is not installed, the Installer downloads the Ollama installer from the Gateway (`/runtime-installers/ollama/`, about 2 GB, so it can take several minutes; progress prints every 10 seconds), checks its size and SHA-256 against the Runtime_Manifest, then checks the Authenticode signature: the status must be `Valid` and the signer must be `Ollama Inc.`. A file that fails either check is deleted and not run. Ollama is then installed silently for the current user (no window, no administrator rights), `OLLAMA_MAX_LOADED_MODELS=1` is set for the user, and the Installer waits up to 60 seconds for `/api/version`. When any of this fails, the worker stays installed, the cause is printed, and the Installer shows the manual step (install Ollama from https://ollama.com/download; the worker starts serving as soon as Ollama runs). The temporary download folder is always removed. After a successful install the Installer refreshes `PATH` of the current PowerShell session, so `ollama` works at once when the script ran in that session; in any other terminal that was already open, the message "Open a new terminal to use the ollama command (for example: `ollama list`)" applies, because a terminal keeps the `PATH` it started with.
+
+**Runtime on Windows.** Windows workers use Ollama. The Installer saves `"runtime": "ollama"` in `%LOCALAPPDATA%\Pleiades\worker\gateway\worker.json` through `pleiades-worker.exe -m cli default-runtime ollama`, so the agent does not probe vLLM on port 8001. Installing again over an existing install adds that value only when the file has no `runtime` key. Any value already saved (`vllm`, `ollama` or `auto`) is kept. `PLEIADES_WORKER_RUNTIME` in the environment of the worker still overrides the file. vLLM on Windows works only through WSL2 or Docker, with `PLEIADES_WORKER_RUNTIME=vllm` and `PLEIADES_VLLM_URL` pointing at the endpoint. The worker logs "Runtime not available" and "No local runtime available" once per outage, and again only after the runtime answered and went down again. Real errors are logged every time.
+
+**Update a worker on Windows.** Running the install command again is enough: the Installer stops the task, replaces the app folder with the new bundle, keeps the registration (no code is asked) and the models, and starts the task again. `-Uninstall` first is not needed.
 
 `pleiades-worker-start.ps1` (below) is for development only, from a repository copy. Do not give it to the people who install workers.
 
