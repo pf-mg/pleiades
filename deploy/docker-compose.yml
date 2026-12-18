@@ -77,10 +77,15 @@ services:
       PLEIADES_LOW_PRIORITY_WAIT_SECONDS: ${PLEIADES_LOW_PRIORITY_WAIT_SECONDS:-120}
       PLEIADES_PAYLOAD_TTL_HOURS: ${PLEIADES_PAYLOAD_TTL_HOURS:-24}
       PLEIADES_DEBUG_CONTENT_LOGGING: ${PLEIADES_DEBUG_CONTENT_LOGGING:-false}
+      PLEIADES_RUNTIME_INSTALLERS_DIR: ${PLEIADES_RUNTIME_INSTALLERS_DIR:-/var/lib/pleiades/runtime-installers}
+      PLEIADES_OLLAMA_RELEASE_CHECK: ${PLEIADES_OLLAMA_RELEASE_CHECK:-true}
       PLEIADES_BIND: ${PLEIADES_BIND:-127.0.0.1}
       PLEIADES_TLS: ${PLEIADES_TLS:-files}
       PLEIADES_ADMIN_TLS: ${PLEIADES_ADMIN_TLS:-files}
       PLEIADES_TRUST_BUNDLE: ${PLEIADES_TRUST_BUNDLE:-/etc/rocket-platform/tls/trust-bundle.pem}
+      # Admin address root: GET / redirects (307) to the panel. The API reference moves from / to /docs.
+      DOCS_URL: /docs
+      ROOT_REDIRECT_URL: /ui/
       PLEIADES_GATEWAY_BIND: 0.0.0.0
       PLEIADES_GATEWAY_CLIENT_PORT: "8000"
       PLEIADES_GATEWAY_WORKER_PORT: "8001"
@@ -95,6 +100,8 @@ services:
       - /tmp
     volumes:
       - ${PLEIADES_TLS_DIR:-/etc/rocket-platform/tls}:/etc/rocket-platform/tls:ro
+      # Ollama installer store. The only writable path besides /tmp.
+      - runtime-installers:/var/lib/pleiades/runtime-installers
     cap_drop:
       - ALL
     security_opt:
@@ -176,3 +183,5 @@ volumes:
     name: pleiades-caddy-data
   proxy-config:
     name: pleiades-caddy-config
+  runtime-installers:
+    name: pleiades-runtime-installers

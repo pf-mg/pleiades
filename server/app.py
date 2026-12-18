@@ -76,6 +76,7 @@ from server.workers.hub import build_router as build_hub_router
 from server.workers.benchmarks import BenchmarkStore, PostgresBenchmarkStore, benchmark_recorder
 from server.workers.benchmarks import build_router as build_benchmarks_router
 from server.workers.install import build_router as build_install_router
+from server.workers.runtime_installers import ReleaseChecker
 from server.workers.personal import PersonalCodeMiddleware
 from server.workers.personal import build_router as build_personal_router
 from server.workers.registry import WorkerRegistry
@@ -99,8 +100,9 @@ CLIENT_ROUTES: frozenset[tuple[str, str]] = frozenset(
 )
 CLIENT_PATHS: frozenset[str] = frozenset(path for _, path in CLIENT_ROUTES)
 WORKER_PREFIX = "/pleiades/worker/"
-WORKER_FILE_PATHS: frozenset[str] = frozenset({"/platform-ca.crt", "/trust-bundle.pem", "/install.sh", "/install.ps1", "/worker-bundles/manifest.json"})
+WORKER_FILE_PATHS: frozenset[str] = frozenset({"/platform-ca.crt", "/trust-bundle.pem", "/install.sh", "/install.ps1", "/worker-bundles/manifest.json", "/runtime-installers/ollama/manifest.json"})
 WORKER_FILE_PREFIX = "/worker-bundles/"
+RUNTIME_INSTALLER_PREFIX = "/runtime-installers/ollama/"
 HEALTH_PATH = "/health"
 
 
@@ -119,6 +121,8 @@ def route_class(path: str, method: str) -> str:
     if path in WORKER_FILE_PATHS and method in ("GET", "HEAD"):
         return WORKER
     if path.startswith(WORKER_FILE_PREFIX) and len(path) > len(WORKER_FILE_PREFIX) and method in ("GET", "HEAD"):
+        return WORKER
+    if path.startswith(RUNTIME_INSTALLER_PREFIX) and len(path) > len(RUNTIME_INSTALLER_PREFIX) and method in ("GET", "HEAD"):
         return WORKER
     if (method, path) in CLIENT_ROUTES:
         return CLIENT
@@ -209,6 +213,7 @@ def install_pleiades(
     catalog: Optional[CatalogService] = None,
     fit: Optional[FitService] = None,
     audit: AuditSink = log_sink,
+    install_router: Optional[Any] = None,
 ) -> Any:
     """Attach the Pleiades middlewares to the gateway app. Call before the app starts."""
     apply_branding(app)
@@ -251,7 +256,7 @@ def install_pleiades(
             )
         )
     if workers is not None:
-        app.include_router(build_install_router())
+        app.include_router(install_router if install_router is not None else build_install_router())
     if hub is not None:
         app.include_router(build_hub_router(hub))
     if workers is not None and benchmarks is not None:
@@ -459,6 +464,11 @@ def main() -> None:
         panel_reader = PostgresPanelReader(database_url)
         purger = PayloadPurger(database_url, payload_ttl_hours())
         background.extend((broker.run, queue.run, purger.run))
+    install_router = build_install_router()
+    if os.environ.get("PLEIADES_OLLAMA_RELEASE_CHECK", "true").strip().lower() != "false":
+        # Same store instance as the routes that serve it.
+        checker = ReleaseChecker(install_router.runtime_store, None, audit)
+        background.append(checker.run)
     app = install_pleiades(
         load_gateway_app(),
         config,
@@ -478,6 +488,7 @@ def main() -> None:
         catalog=catalog_service,
         fit=fit_service,
         audit=audit,
+        install_router=install_router,
     )
     install_log_redaction()  # again: the gateway may have added handlers while loading
     if models is not None:

@@ -20,15 +20,21 @@ import ipaddress
 import json
 import os
 import re
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Callable, Mapping, Optional
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import Response
+from fastapi.responses import FileResponse, Response
 
 from server.tls import _is_loopback
 from server.workers.registry import ADMIN_ROUTE_PREFIX
+from server.workers.runtime_installers import RuntimeStore, valid_installer_name
+
+DEFAULT_RUNTIME_INSTALLERS_DIR = "/var/lib/pleiades/runtime-installers"
+RUNTIME_PREFIX = "/runtime-installers/ollama/"
+RUNTIME_MANIFEST_PATH = RUNTIME_PREFIX + "manifest.json"
 
 DEFAULT_TLS_DIR = "/etc/rocket-platform/tls"
 DEFAULT_WORKER_PORT = 4001
@@ -36,6 +42,7 @@ DEFAULT_BUNDLES_DIR = "/app/worker-bundles"
 BUNDLES_PREFIX = "/worker-bundles/"
 BUNDLES_MANIFEST_PATH = BUNDLES_PREFIX + "manifest.json"
 BOOTSTRAP_PATH = f"{ADMIN_ROUTE_PREFIX}/bootstrap-commands"
+RUNTIME_INSTALLERS_PATH = f"{ADMIN_ROUTE_PREFIX}/runtime-installers"
 
 _FINGERPRINT = re.compile(r"[0-9A-Fa-f]{64}")
 _DNS_LABEL = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?")
@@ -267,6 +274,49 @@ def build_router(
             raise HTTPException(404, detail={"code": "not_found", "message": "Unknown worker bundle."}) from None
         media = "application/zip" if name.endswith(".zip") else "application/gzip" if name.endswith(".gz") else "application/octet-stream"
         return Response(data, media_type=media, headers={"Cache-Control": "no-cache"})
+
+    store = RuntimeStore(environ.get("PLEIADES_RUNTIME_INSTALLERS_DIR") or DEFAULT_RUNTIME_INSTALLERS_DIR)
+    router.runtime_store = store  # type: ignore[attr-defined]
+
+    @router.api_route(RUNTIME_MANIFEST_PATH, methods=["GET", "HEAD"])
+    async def runtime_manifest() -> Response:
+        manifest = store.manifest()
+        if manifest is None:
+            raise HTTPException(404, detail={"code": "not_found", "message": "No Ollama installer is available yet."})
+        return Response(
+            json.dumps(asdict(manifest)).encode("utf-8"),
+            media_type="application/json",
+            headers={"Cache-Control": "no-cache"},
+        )
+
+    @router.api_route(RUNTIME_PREFIX + "{name}", methods=["GET", "HEAD"])
+    async def runtime_file(name: str) -> FileResponse:
+        manifest = store.manifest()
+        if not valid_installer_name(name, manifest):
+            raise HTTPException(404, detail={"code": "not_found", "message": "Unknown runtime installer."})
+        return FileResponse(
+            store.path / manifest.file,  # type: ignore[union-attr]
+            media_type="application/octet-stream",
+            headers={"Cache-Control": "no-cache"},
+        )
+
+    @router.get(RUNTIME_INSTALLERS_PATH)
+    async def runtime_installers(_actor: str = Depends(admin_dependency)) -> dict[str, Any]:
+        manifest = store.manifest()
+        state = store.state()
+        enabled = (environ.get("PLEIADES_OLLAMA_RELEASE_CHECK") or "true").strip().lower() != "false"
+        return {
+            "ollama": {
+                "tag": manifest.tag if manifest else None,
+                "size": manifest.size if manifest else None,
+                "published_at": manifest.published_at if manifest else None,
+                "fetched_at": manifest.fetched_at if manifest else None,
+                "last_check_at": state.last_check_at if state else None,
+                "last_result": state.result if state else None,
+                "last_cause": state.cause if state else None,
+                "check_enabled": enabled,
+            }
+        }
 
     @router.get(BOOTSTRAP_PATH)
     async def bootstrap_commands(request: Request, host: Optional[str] = None, _actor: str = Depends(admin_dependency)) -> dict[str, Any]:

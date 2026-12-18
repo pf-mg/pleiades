@@ -93,3 +93,36 @@ def test_default_bind_is_loopback_and_tls_defaults_are_files(tmp_path):
     gateway_env = services["gateway"]["environment"]
     assert gateway_env["PLEIADES_TLS"] == "files"
     assert gateway_env["PLEIADES_ADMIN_TLS"] == "files"
+
+
+STORE_DIR = "/var/lib/pleiades/runtime-installers"
+
+
+def test_gateway_mounts_the_runtime_installers_volume(services):
+    mounts = [v for v in services["gateway"].get("volumes", []) if v.get("target") == STORE_DIR]
+    assert len(mounts) == 1
+    mount = mounts[0]
+    assert mount["type"] == "volume"
+    assert mount["source"] == "runtime-installers"
+    assert not mount.get("read_only", False)
+
+
+def test_gateway_root_filesystem_stays_read_only(services):
+    assert services["gateway"]["read_only"] is True
+    # The store is the only writable mount besides tmpfs.
+    writable = [
+        v["target"] for v in services["gateway"].get("volumes", []) if not v.get("read_only", False)
+    ]
+    assert writable == [STORE_DIR]
+
+
+def test_runtime_installer_variables_have_defaults(services):
+    gateway_env = services["gateway"]["environment"]
+    assert gateway_env["PLEIADES_RUNTIME_INSTALLERS_DIR"] == STORE_DIR
+    assert gateway_env["PLEIADES_OLLAMA_RELEASE_CHECK"] == "true"
+
+
+def test_admin_root_redirects_to_the_panel_and_docs_leave_the_root(services):
+    gateway_env = services["gateway"]["environment"]
+    assert gateway_env["ROOT_REDIRECT_URL"] == "/ui/"
+    assert gateway_env["DOCS_URL"] not in ("", "/")
