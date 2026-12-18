@@ -30,6 +30,8 @@ import httpx
 
 from runtimes.vllm import VllmRuntime
 
+from .procflags import NO_WINDOW
+
 logger = logging.getLogger("pleiades.worker")
 
 DEFAULT_SOURCES = ("ollama.com", "huggingface.co")
@@ -139,20 +141,51 @@ def parse_command(value: Optional[str]) -> list[str]:
     return shlex.split(value, posix=os.name != "nt") if value and value.strip() else ["vllm"]
 
 
-async def ollama_installed(base_url: str) -> list[str]:
+CLOUD_SUFFIXES = (":cloud", "-cloud")
+CLOUD_MODEL_CODE = "cloud_model"
+
+
+async def _ollama_tags(base_url: str) -> list[dict[str, Any]]:
     async with httpx.AsyncClient(timeout=10, trust_env=False) as client:
         res = await client.get(f"{base_url.rstrip('/')}/api/tags")
         res.raise_for_status()
-    return [m["name"] for m in res.json().get("models", [])]
+    return [m for m in res.json().get("models", []) if isinstance(m, dict) and isinstance(m.get("name"), str)]
 
 
-def _same_model(name: str, installed: list[str]) -> bool:
+def cloud_names(entries: list[dict[str, Any]]) -> frozenset[str]:
+    """Names of the ``/api/tags`` entries that run on a remote service (``remote_host`` or ``remote_model`` set)."""
+    return frozenset(m["name"] for m in entries if m.get("remote_host") or m.get("remote_model"))
+
+
+def _same_model(name: str, installed: Any) -> bool:
     return name in installed or (":" not in name and f"{name}:latest" in installed)
 
 
+def is_cloud_model(name: str, cloud_models: Any = frozenset()) -> bool:
+    """A Cloud_Model: the name ends in ``:cloud`` or ``-cloud``, or Ollama reports it as remote."""
+    lowered = name.strip().lower()
+    return lowered.endswith(CLOUD_SUFFIXES) or _same_model(name, cloud_models)
+
+
+async def ollama_installed(base_url: str) -> list[str]:
+    return [m["name"] for m in await _ollama_tags(base_url)]
+
+
+async def refuse_cloud_model(base_url: str, model: str) -> None:
+    """Raise ``AllocationRefusedError("cloud_model")`` when ``model`` is a Cloud_Model (suffix or ``/api/tags``)."""
+    if is_cloud_model(model) or is_cloud_model(model, cloud_names(await _ollama_tags(base_url))):
+        raise AllocationRefusedError(CLOUD_MODEL_CODE)
+
+
 async def pull_ollama_model(base_url: str, model: str, timeout: float = PULL_TIMEOUT_SECONDS) -> None:
-    """Pull one model through the local Ollama. Skipped when it is installed. The server's pull stream is read to its end."""
-    if _same_model(model, await ollama_installed(base_url)):
+    """Pull one model through the local Ollama. Skipped when it is installed. The server's pull stream is read to its end.
+
+    A Cloud_Model is never pulled: ``AllocationRefusedError("cloud_model")`` is raised before any change.
+    """
+    entries = await _ollama_tags(base_url)
+    if is_cloud_model(model, cloud_names(entries)):
+        raise AllocationRefusedError(CLOUD_MODEL_CODE)
+    if _same_model(model, [m["name"] for m in entries]):
         return
     logger.info("pulling model %s", model)
     async with httpx.AsyncClient(timeout=httpx.Timeout(timeout, connect=5), trust_env=False) as client:
@@ -200,7 +233,7 @@ class VllmProcesses:
         port, key = _free_port(), secrets.token_urlsafe(32)
         argv = [*self.command, "serve", model, "--host", "127.0.0.1", "--port", str(port), "--api-key", key, *flags]
         logger.info("starting vllm for %s on port %d", model, port)
-        popen = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        popen = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=NO_WINDOW)
         self._processes[model] = _Process(popen, port)
         url = f"http://127.0.0.1:{port}"
         deadline = time.monotonic() + self.start_timeout

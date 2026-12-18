@@ -35,6 +35,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from server.audit import AuditEvent, AuditSink, log_sink
 from server.scheduler import retry
 from server.workers import protocol as proto
+from server.workers.cloud import drop_cloud_models
 from server.workers.protocol import BenchmarkResult, Heartbeat, Hello, JobEvent, ProtocolError
 from server.workers.registry import WORKER_ROUTE_PREFIX, WorkerIdentity, WorkerRegistry, bearer_token
 
@@ -552,6 +553,7 @@ class WorkerHub:
                 return
             if hello is None:
                 return
+            hello = self._without_cloud(hello, session.worker.id)
             previous = self._sessions.get(worker.id)
             if previous is not None:
                 # A new connection means the worker restarted: it knows nothing about its old jobs.
@@ -605,6 +607,19 @@ class WorkerHub:
             raise ProtocolError("worker_id does not match the token")
         return hello
 
+    @staticmethod
+    def _filter_cloud(
+        models: tuple[proto.AnnouncedModel, ...], worker_id: str
+    ) -> tuple[proto.AnnouncedModel, ...]:
+        """Drop cloud models; log only how many, never the names."""
+        kept, dropped = drop_cloud_models(models)
+        if dropped:
+            logger.info("worker %s: dropped %d cloud models from its announcement", worker_id, dropped)
+        return kept
+
+    def _without_cloud(self, hello: Hello, worker_id: str) -> Hello:
+        return replace(hello, models=self._filter_cloud(hello.models, worker_id))
+
     async def _announce(self, hello: Hello, worker_id: str) -> None:
         if self._on_announce is None:
             return
@@ -645,6 +660,7 @@ class WorkerHub:
 
     async def _models_changed(self, worker_id: str, models: tuple[proto.AnnouncedModel, ...]) -> None:
         """The worker applied an allocation: store its new models and refresh the catalog and the router."""
+        models = self._filter_cloud(models, worker_id)
         await self._store.set_models(worker_id, models)
         hello = self._hellos.get(worker_id)
         if hello is not None:

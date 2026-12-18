@@ -37,6 +37,7 @@ from .allocation import (
     parse_command,
     parse_sources,
     pull_ollama_model,
+    refuse_cloud_model,
 )
 from .gpu_planner import plan_load, residency
 from .benchmark import BenchmarkError, run_benchmark
@@ -183,9 +184,12 @@ def security_reports(settings: RuntimeSettings, registry: RuntimeRegistry) -> di
     return {"runtimes": reports}
 
 
-def announceable(name: str) -> bool:
-    """Ollama cloud models (``name:cloud``) run on a remote service, so a worker never announces them."""
-    return not name.endswith(":cloud")
+def announceable(name: str, cloud_models: frozenset[str] = frozenset()) -> bool:
+    """Cloud models run on a remote service, so a worker never announces them.
+
+    A model is cloud when the runtime reported it as remote (``cloud_models``) or its name ends in ``:cloud`` or ``-cloud``.
+    """
+    return name not in cloud_models and not name.endswith((":cloud", "-cloud"))
 
 
 def announce(
@@ -203,8 +207,9 @@ def announce(
     for adapter in registry.active_runtimes():
         if settings.mode == "strict" and not security["runtimes"].get(adapter.name, {}).get("ok", False):
             continue
+        cloud = getattr(adapter, "cloud_models", None) or frozenset()
         for name in registry.models_for(adapter.name):
-            if name in seen or not announceable(name) or (settings.models and name not in settings.models):
+            if name in seen or not announceable(name, cloud) or (settings.models and name not in settings.models):
                 continue
             if allocation is not None and not _allocated(name, allocation):
                 continue
@@ -662,6 +667,8 @@ class Agent:
         settings = self.settings
         try:
             await asyncio.to_thread(registry.refresh)
+            if self._runtime_for(model, arguments) == "ollama":
+                await refuse_cloud_model(settings.ollama_url, model)  # before the resolve check: an installed cloud entry is not ready
             if registry.resolve(model) is None and registry.resolve(f"{model}:latest") is None:
                 runtime = self._runtime_for(model, arguments)
                 check_source(model, runtime, settings.model_sources)

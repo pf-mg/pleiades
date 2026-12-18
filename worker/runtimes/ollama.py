@@ -16,6 +16,7 @@ class OllamaRuntime:
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
         self.model_sizes: dict[str, int] = {}  # model name -> size on disk in bytes, from the last list_models()
+        self.cloud_models: frozenset[str] = frozenset()  # models served by a remote host (remote_host / remote_model), from the last list_models()
 
     def health_check(self) -> RuntimeHealth:
         report = validate_runtime_security("ollama", self.base_url, timeout=5)
@@ -27,6 +28,7 @@ class OllamaRuntime:
             res.raise_for_status()
         models = res.json().get("models", [])
         self.model_sizes = {m["name"]: int(m.get("size") or 0) for m in models}
+        self.cloud_models = frozenset(m["name"] for m in models if m.get("remote_host") or m.get("remote_model"))
         return [m["name"] for m in models]
 
     def loaded(self) -> list[dict]:
