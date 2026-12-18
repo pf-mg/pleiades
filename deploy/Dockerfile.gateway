@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1.7
+# syntax=docker/dockerfile:1.19
 #
 # Pleiades gateway image (pleiades-gateway:<version>).
 #
@@ -80,18 +80,11 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-install-project --no-install-workspace --no-default-groups --no-editable \
     --extra proxy --extra extra_proxy --python /usr/bin/python3
 
-# Source, with the panel built above in place of the committed bundle.
-COPY gateway/ ./
-RUN rm -rf litellm/proxy/_experimental/out
-COPY --from=ui-builder /ui/out/. litellm/proxy/_experimental/out/
-# The build fails if the upstream name or logo is in the panel files.
-# Only the About screen and the license notices may name it.
-COPY scripts/scan-panel-brand.py /tmp/scan-panel-brand.py
-RUN /usr/bin/python3 /tmp/scan-panel-brand.py litellm/proxy/_experimental/out
-# The build also fails if the panel refers to a telemetry, analytics or upstream service host
-# (docs/architecture.md).
-COPY scripts/scan-panel-egress.py /tmp/scan-panel-egress.py
-RUN /usr/bin/python3 /tmp/scan-panel-egress.py litellm/proxy/_experimental/out
+# Source without the admin panel (litellm/ui, the committed litellm/proxy/_experimental/out
+# bundle) and the editor extension, so a panel change does not invalidate the Rust compile
+# or the uv sync below. The compiled panel is added to the installed package afterwards.
+COPY --exclude=litellm/ui --exclude=litellm/vscode-extension --exclude=litellm/proxy/_experimental/out \
+    gateway/ ./
 
 # The project wheel (pure Python plus the maturin-built Rust extension) and the
 # workspace package litellm-proxy-extras. --locked keeps Cargo.lock authoritative.
@@ -106,10 +99,48 @@ RUN HOME=/opt/prisma XDG_CACHE_HOME=/opt/prisma/.cache PRISMA_BINARY_CACHE_DIR=/
     npm_config_cache=/root/.npm \
     prisma generate --schema=litellm/schema.prisma
 
+# The compiled panel goes into the installed package (site-packages/litellm/proxy/_experimental/out).
+RUN --mount=type=bind,from=ui-builder,source=/ui/out,target=/mnt/panel \
+    OUT="$(cd /tmp && python -c 'import importlib.util as u, pathlib; print(pathlib.Path(next(iter(u.find_spec("litellm").submodule_search_locations)), "proxy/_experimental/out"))')" \
+    && echo "panel -> ${OUT}" \
+    && rm -rf "${OUT}" \
+    && mkdir -p "${OUT}" \
+    && cp -r /mnt/panel/. "${OUT}/" \
+    && echo "${OUT}" > /tmp/panel-out-path
+# The build fails if the upstream name or logo is in the panel files.
+# Only the About screen and the license notices may name it.
+COPY scripts/scan-panel-brand.py /tmp/scan-panel-brand.py
+RUN /usr/bin/python3 /tmp/scan-panel-brand.py "$(cat /tmp/panel-out-path)"
+# The build also fails if the panel refers to a telemetry, analytics or upstream service host
+# (docs/architecture.md).
+COPY scripts/scan-panel-egress.py /tmp/scan-panel-egress.py
+RUN /usr/bin/python3 /tmp/scan-panel-egress.py "$(cat /tmp/panel-out-path)"
+
 # Panel files for the non-root layout (LITELLM_NON_ROOT=true).
 RUN mkdir -p /var/lib/litellm/ui /var/lib/litellm/assets \
-    && cp -r litellm/proxy/_experimental/out/. /var/lib/litellm/ui/ \
+    && cp -r "$(cat /tmp/panel-out-path)/." /var/lib/litellm/ui/ \
     && touch /var/lib/litellm/ui/.litellm_ui_ready
+
+# Folder of the Ollama installer store, the mount point of the pleiades-runtime-installers volume.
+RUN mkdir -p /var/lib/pleiades/runtime-installers
+
+# Size reductions (see gateway/UPSTREAM.md, "Container image"):
+# - polars and polars-runtime-32 (172 MB) are imported only by the optional cost export
+#   integrations (cloudzero, focus, ternary, vantage, mavvrik). None is enabled in
+#   deploy/gateway-config.yaml, and importing litellm.proxy.proxy_server does not need polars.
+# - Query engines and caches for platforms other than this image (debian, OpenSSL 3).
+# - tests directories of third-party packages and *.pyi stubs. __pycache__ stays: the
+#   runtime file system is read-only and PYTHONDONTWRITEBYTECODE=1.
+RUN uv pip uninstall --python /app/.venv/bin/python polars polars-runtime-32 \
+    && SP="$(cd /tmp && python -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')" \
+    && find "${SP}" -mindepth 2 -maxdepth 2 -type d -name tests ! -path "${SP}/litellm/*" -prune -exec rm -rf {} + \
+    && find "${SP}" -name '*.pyi' -delete \
+    && rm -rf /opt/prisma/binaries/node_modules/prisma/query-engine-linux-musl \
+              /opt/prisma/binaries/node_modules/prisma/query-engine-linux-musl-openssl-3.0.x \
+              /opt/prisma/binaries/node_modules/prisma/query-engine-debian-openssl-1.1.x \
+              /opt/prisma/.cache/prisma/master/*/linux-musl \
+              /opt/prisma/.cache/prisma/master/*/linux-musl-openssl-3.0.x \
+              /opt/prisma/.cache/prisma/master/*/debian-openssl-1.1.x
 
 # Fail the build here, where there is a shell, if the pieces are missing. Run from
 # /tmp so that the installed package is checked, not the source tree in /app.
@@ -117,7 +148,10 @@ RUN cd /tmp \
     && python -c "from litellm.rust_bridge import _native" \
     && test -x /opt/prisma/binaries/node_modules/.bin/prisma \
     && ls /opt/prisma/binaries/node_modules/@prisma/engines/query-engine-* >/dev/null \
-    && python -c "import litellm_proxy_extras, alembic, psycopg"
+    && python -c "import litellm_proxy_extras, alembic, psycopg" \
+    && python -c "import litellm.proxy.proxy_server" \
+    && ! python -c "import polars" 2>/dev/null \
+    && /opt/prisma/binaries/node_modules/.bin/prisma --version >/dev/null
 
 # ---------------------------------------------------------------------------
 # Worker bundles: one archive per platform plus manifest.json.
@@ -159,7 +193,8 @@ ENV PATH="/app/.venv/bin:/opt/node/bin:${PATH}" \
     CHECKPOINT_DISABLE=1 \
     PRISMA_ENGINES_CHECKSUM_IGNORE_MISSING=1 \
     PRISMA_OFFLINE_MODE=true \
-    CONFIG_FILE_PATH=/app/config.yaml
+    CONFIG_FILE_PATH=/app/config.yaml \
+    PLEIADES_RUNTIME_INSTALLERS_DIR=/var/lib/pleiades/runtime-installers
 
 WORKDIR /app
 COPY --from=builder /app/.venv /app/.venv
@@ -173,6 +208,8 @@ COPY --from=builder /usr/bin/cat /usr/bin/cat
 COPY --from=builder /opt/prisma /opt/prisma
 COPY --from=builder /app/litellm/schema.prisma /app/litellm/schema.prisma
 COPY --from=builder --chown=65532:0 /var/lib/litellm /var/lib/litellm
+# Owned by the runtime user, so the named volume mounted here is writable with a read-only root file system.
+COPY --from=builder --chown=65532:65532 /var/lib/pleiades /var/lib/pleiades
 COPY server/ /app/server/
 # Installer scripts served at /install.sh and /install.ps1.
 COPY worker/install/install.sh /app/worker/install/install.sh
