@@ -50,12 +50,13 @@ def test_reader_returns_workers_jobs_benchmarks_usage_and_auto_choices(database_
         )
         conn.execute(
             text(
-                'INSERT INTO "pleiades"."usage" (email, model, requested_model, worker_id, input_tokens, output_tokens, '
+                'INSERT INTO "pleiades"."usage" (user_id, email, model, requested_model, worker_id, input_tokens, output_tokens, '
                 "weight, weighted_tokens, local) VALUES "
-                "('Ana@example', 'm1', 'm1', 'w1', 5, 7, 0, 0, true), ('bob@example', 'm1', 'm1', 'w1', 1, 1, 1, 2, false)"
+                "('00000000-0000-4000-8000-00000000000a', 'Ana@example', 'm1', 'm1', 'w1', 5, 7, 0, 0, true), "
+                "('00000000-0000-4000-8000-00000000000b', 'bob@example', 'm1', 'm1', 'w1', 1, 1, 1, 2, false)"
             )
         )
-        conn.execute(text('INSERT INTO "pleiades"."quota_overrides" (email, limit_5h, updated_by) VALUES (\'carl@example\', 10, \'a\')'))
+        conn.execute(text('INSERT INTO "pleiades"."quota_overrides" (email, user_id, limit_5h, updated_by) VALUES (\'carl@example\', \'00000000-0000-4000-8000-00000000000c\', 10, \'a\')'))
         conn.execute(
             text(
                 'INSERT INTO "pleiades"."auto_decisions" (email, tier, model, downgraded) VALUES '
@@ -76,7 +77,11 @@ def test_reader_returns_workers_jobs_benchmarks_usage_and_auto_choices(database_
         rows = asyncio.run(reader.benchmarks("m1", None))
         assert {(r["concurrency"], r["tokens_per_second"]) for r in rows} == {(1, 12.0), (4, 30.0)}
         assert rows[0]["worker_name"] == "Box"
-        assert asyncio.run(reader.quota_emails(since)) == ["ana@example", "bob@example", "carl@example"]
+        assert asyncio.run(reader.quota_users(since)) == [
+            {"user_id": "00000000-0000-4000-8000-00000000000a", "email": "ana@example"},
+            {"user_id": "00000000-0000-4000-8000-00000000000b", "email": "bob@example"},
+            {"user_id": "00000000-0000-4000-8000-00000000000c", "email": None},
+        ]
         local = asyncio.run(reader.local_usage(since))
         assert [(r["worker_name"], r["email"], r["requests"]) for r in local] == [("Box", "ana@example", 1)]
         choices = asyncio.run(reader.auto_choices(since))

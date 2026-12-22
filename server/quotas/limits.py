@@ -2,7 +2,7 @@
 
 * Default limits per window come from the environment (``PLEIADES_QUOTA_5H_TOKENS``, ``PLEIADES_QUOTA_WEEK_TOKENS``
   and ``PLEIADES_QUOTA_MONTH_TOKENS``, in weighted tokens). A window with no value has no limit.
-* ``quota_overrides`` holds the limits an administrator sets for one person. An override that leaves a window
+* ``quota_overrides`` holds the limits an administrator sets for one user (keyed by ``user_id``). An override that leaves a window
   empty keeps the default for that window.
 * ``QuotaService.status`` joins the usage of ``UsageLedger.window_totals`` with the limits.
 
@@ -50,8 +50,9 @@ def default_limits(env: Optional[Mapping[str, str]] = None) -> Limits:
     return {window: _parse_limit(name, env.get(name)) for window, name in ENV_NAMES.items()}
 
 
-def _key(email: str) -> str:
-    return email.strip().lower()
+def _key(user_id: str) -> str:
+    """Store key of a user: the User_Id in lower case. The e-mail is never a key."""
+    return user_id.strip().lower()
 
 
 def _checked(limits: Mapping[str, Optional[float]]) -> Limits:
@@ -68,11 +69,11 @@ def _checked(limits: Mapping[str, Optional[float]]) -> Limits:
 
 
 class OverrideStore(Protocol):
-    async def get(self, email: str) -> Optional[Limits]: ...
+    async def get(self, user_id: str) -> Optional[Limits]: ...
 
-    async def set(self, email: str, limits: Mapping[str, Optional[float]], updated_by: str) -> None: ...
+    async def set(self, user_id: str, limits: Mapping[str, Optional[float]], updated_by: str) -> None: ...
 
-    async def delete(self, email: str) -> bool: ...
+    async def delete(self, user_id: str) -> bool: ...
 
 
 class MemoryOverrideStore:
@@ -81,15 +82,15 @@ class MemoryOverrideStore:
     def __init__(self) -> None:
         self._rows: dict[str, Limits] = {}
 
-    async def get(self, email: str) -> Optional[Limits]:
-        row = self._rows.get(_key(email))
+    async def get(self, user_id: str) -> Optional[Limits]:
+        row = self._rows.get(_key(user_id))
         return dict(row) if row is not None else None
 
-    async def set(self, email: str, limits: Mapping[str, Optional[float]], updated_by: str) -> None:
-        self._rows[_key(email)] = _checked(limits)
+    async def set(self, user_id: str, limits: Mapping[str, Optional[float]], updated_by: str) -> None:
+        self._rows[_key(user_id)] = _checked(limits)
 
-    async def delete(self, email: str) -> bool:
-        return self._rows.pop(_key(email), None) is not None
+    async def delete(self, user_id: str) -> bool:
+        return self._rows.pop(_key(user_id), None) is not None
 
 
 class PostgresOverrideStore:
@@ -102,18 +103,18 @@ class PostgresOverrideStore:
 
         self._engine = create_engine(sqlalchemy_url(database_url), pool_pre_ping=True, pool_size=1, max_overflow=0)
 
-    async def get(self, email: str) -> Optional[Limits]:
-        return await asyncio.to_thread(self._get, email)
+    async def get(self, user_id: str) -> Optional[Limits]:
+        return await asyncio.to_thread(self._get, user_id)
 
-    def _get(self, email: str) -> Optional[Limits]:
+    def _get(self, user_id: str) -> Optional[Limits]:
         from sqlalchemy import text  # noqa: PLC0415
 
         with self._engine.connect() as conn:
             row = conn.execute(
                 text(
-                    'SELECT limit_5h, limit_week, limit_month FROM "pleiades"."quota_overrides" WHERE email = :email'
+                    'SELECT limit_5h, limit_week, limit_month FROM "pleiades"."quota_overrides" WHERE user_id = CAST(:user_id AS uuid)'
                 ),
-                {"email": _key(email)},
+                {"user_id": _key(user_id)},
             ).first()
         if row is None:
             return None
@@ -122,40 +123,51 @@ class PostgresOverrideStore:
             for window, value in zip(WINDOWS, (row.limit_5h, row.limit_week, row.limit_month))
         }
 
-    async def set(self, email: str, limits: Mapping[str, Optional[float]], updated_by: str) -> None:
-        await asyncio.to_thread(self._set, email, _checked(limits), updated_by)
+    async def set(self, user_id: str, limits: Mapping[str, Optional[float]], updated_by: str) -> None:
+        await asyncio.to_thread(self._set, user_id, _checked(limits), updated_by)
 
-    def _set(self, email: str, limits: Limits, updated_by: str) -> None:
+    def _set(self, user_id: str, limits: Limits, updated_by: str) -> None:
         from sqlalchemy import text  # noqa: PLC0415
 
+        params = {
+            "user_id": _key(user_id),
+            "label": _key(user_id),
+            "l5h": limits["5h"],
+            "lweek": limits["week"],
+            "lmonth": limits["month"],
+            "by": updated_by,
+        }
         with self._engine.begin() as conn:
-            conn.execute(
+            # One row per user_id. Until migration 0013 moves the primary key, the table still has the e-mail
+            # key, so the row is updated by user_id first and inserted otherwise (the e-mail column holds the
+            # User_Id text as a placeholder label). The advisory lock keeps two writers from inserting twice.
+            conn.execute(text("SELECT pg_advisory_xact_lock(hashtext(:label))"), params)
+            updated = conn.execute(
                 text(
-                    'INSERT INTO "pleiades"."quota_overrides" '
-                    "(email, limit_5h, limit_week, limit_month, updated_by, updated_at) "
-                    "VALUES (:email, :l5h, :lweek, :lmonth, :by, now()) "
-                    "ON CONFLICT (email) DO UPDATE SET limit_5h = EXCLUDED.limit_5h, "
-                    "limit_week = EXCLUDED.limit_week, limit_month = EXCLUDED.limit_month, "
-                    "updated_by = EXCLUDED.updated_by, updated_at = now()"
+                    'UPDATE "pleiades"."quota_overrides" SET limit_5h = :l5h, limit_week = :lweek, '
+                    "limit_month = :lmonth, updated_by = :by, updated_at = now() "
+                    "WHERE user_id = CAST(:user_id AS uuid)"
                 ),
-                {
-                    "email": _key(email),
-                    "l5h": limits["5h"],
-                    "lweek": limits["week"],
-                    "lmonth": limits["month"],
-                    "by": updated_by,
-                },
+                params,
             )
+            if updated.rowcount == 0:
+                conn.execute(
+                    text(
+                        'INSERT INTO "pleiades"."quota_overrides" '
+                        "(email, user_id, limit_5h, limit_week, limit_month, updated_by, updated_at) "
+                        "VALUES (:label, CAST(:user_id AS uuid), :l5h, :lweek, :lmonth, :by, now())"
+                    ),
+                    params,
+                )
+    async def delete(self, user_id: str) -> bool:
+        return await asyncio.to_thread(self._delete, user_id)
 
-    async def delete(self, email: str) -> bool:
-        return await asyncio.to_thread(self._delete, email)
-
-    def _delete(self, email: str) -> bool:
+    def _delete(self, user_id: str) -> bool:
         from sqlalchemy import text  # noqa: PLC0415
 
         with self._engine.begin() as conn:
             result = conn.execute(
-                text('DELETE FROM "pleiades"."quota_overrides" WHERE email = :email'), {"email": _key(email)}
+                text('DELETE FROM "pleiades"."quota_overrides" WHERE user_id = CAST(:user_id AS uuid)'), {"user_id": _key(user_id)}
             )
         return result.rowcount > 0
 
@@ -192,25 +204,28 @@ class QuotaService:
     def defaults(self) -> Limits:
         return dict(self._defaults)
 
-    async def limits_for(self, email: str) -> Limits:
-        """Limit of each window for a person: the override where it has a value, else the default."""
-        override = await self._overrides.get(email)
+    async def limits_for(self, user_id: str) -> Limits:
+        """Limit of each window for a user: the override where it has a value, else the default."""
+        override = await self._overrides.get(user_id)
         if override is None:
             return dict(self._defaults)
         return {window: override[window] if override[window] is not None else self._defaults[window] for window in WINDOWS}
 
-    async def status(self, email: str, now: Optional[datetime] = None) -> dict[str, WindowStatus]:
+    async def status(self, user_id: str, now: Optional[datetime] = None) -> dict[str, WindowStatus]:
         now = now or self._clock()
-        used = await self._ledger.window_totals(email, now)
-        limits = await self.limits_for(email)
+        used = await self._ledger.window_totals(user_id, now)
+        limits = await self.limits_for(user_id)
         starts = window_starts(now, self._ledger.zone)
         return {window: WindowStatus(used[window], limits[window], starts[window]) for window in WINDOWS}
 
-    async def response(self, email: str, now: Optional[datetime] = None) -> dict[str, Any]:
-        """Body of ``GET /v1/pleiades/quota``."""
-        statuses = await self.status(email, now)
+    async def response(
+        self, user_id: str, now: Optional[datetime] = None, email: Optional[str] = None
+    ) -> dict[str, Any]:
+        """Body of ``GET /v1/pleiades/quota``. ``email`` is only echoed as a label, never used for lookup."""
+        statuses = await self.status(user_id, now)
         return {
-            "email": _key(email),
+            "user_id": _key(user_id),
+            "email": email,
             "unit": "weighted_tokens",
             "timezone": str(self._ledger.zone),
             "windows": {
@@ -233,7 +248,7 @@ class QuotaRouteMiddleware:
     """Answers ``GET /v1/pleiades/quota`` with the use and the limit of the caller in each window.
 
     Authentication is the one of the client listener (``authenticate(request, api_key)``), so a personal key and
-    the service key with the e-mail header both work. The person is always the one the token names.
+    the service key with the identity headers both work. The user is always the User_Id the token names.
     """
 
     PATH = "/v1/pleiades/quota"
@@ -257,10 +272,13 @@ class QuotaRouteMiddleware:
         try:
             key = request.headers.get("authorization") or request.headers.get("x-api-key") or ""
             token = await self.authenticate(request, key)
-            email = getattr(token, "user_email", None) or getattr(token, "user_id", None) or ""
-            if not email:
+            user_id = getattr(token, "user_id", None) or ""
+            if not user_id:
                 raise AuthError("invalid_token")
-            response: Any = JSONResponse(await self.quota.response(email), headers={"cache-control": "no-store"})
+            email = getattr(token, "user_email", None)
+            response: Any = JSONResponse(
+                await self.quota.response(user_id, email=email), headers={"cache-control": "no-store"}
+            )
         except AuthError as error:
             response = error_response(error.code, error.message, chat=False)
         except Exception:  # noqa: BLE001

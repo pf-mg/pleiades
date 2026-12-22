@@ -26,9 +26,9 @@ def run(coro):
     return asyncio.run(coro)
 
 
-def usage(email, at, tokens=100):
+def usage(user_id, at, tokens=100):
     return UsageRecord(
-        email=email, model="m", requested_model="m", input_tokens=tokens, output_tokens=0, weight=1.0, at=at
+        user_id=user_id, email=f"{user_id}@example.test", model="m", requested_model="m", input_tokens=tokens, output_tokens=0, weight=1.0, at=at
     )
 
 
@@ -85,10 +85,10 @@ def test_status_joins_usage_and_limits_by_window():
         await store.insert(usage("user-ana", NOW - timedelta(hours=1)))
         await store.insert(usage("user-ana", NOW - timedelta(hours=1), tokens=100))
         await store.insert(usage("user-ana", NOW - timedelta(days=1)))
-        return await service.response("User-Ana")
+        return await service.response("user-ana")
 
     body = run(scenario())
-    assert body["email"] == "user-ana" and body["unit"] == "weighted_tokens"
+    assert body["user_id"] == "user-ana" and body["email"] is None and body["unit"] == "weighted_tokens"
     assert body["timezone"] == "America/Sao_Paulo"
     five, week, month = (body["windows"][w] for w in ("5h", "week", "month"))
     assert (five["used"], five["limit"], five["remaining"], five["exceeded"]) == (200.0, 150.0, 0.0, True)
@@ -110,9 +110,9 @@ def make_app(service, outcome):
 
 
 class Token:
-    def __init__(self, email):
+    def __init__(self, user_id, email=None):
         self.user_email = email
-        self.user_id = None
+        self.user_id = user_id
 
 
 async def get(app, path="/v1/pleiades/quota"):

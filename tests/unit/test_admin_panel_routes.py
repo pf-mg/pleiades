@@ -76,8 +76,8 @@ class FakeReader:
     async def benchmarks(self, model, worker_id):
         return [{"worker_id": worker_id or "w1", "model": model or "m", "concurrency": 1}]
 
-    async def quota_emails(self, since):
-        return ["ana@example"]
+    async def quota_users(self, since):
+        return [{"user_id": "11111111-1111-4111-8111-111111111111", "email": "ana@example"}]
 
     async def local_usage(self, since):
         return [{"worker_id": "w1", "worker_name": "gpu-box", "email": "ana@example", "requests": 2}]
@@ -133,7 +133,7 @@ async def seed(catalog, usage):
         ModelProfile("llama3:8b", "admin", family="llama", vram_gb={"ollama": 6}, tier=2, multiplier=2.0), actor="admin"
     )
     await catalog.save_profile(ModelProfile("huge", "admin", vram_gb={"ollama": 80}), actor="admin")
-    await usage.insert(UsageRecord("ana@example", "llama3:8b", "llama3:8b", 10, 20, 1.0, datetime.now(timezone.utc)))
+    await usage.insert(UsageRecord("11111111-1111-4111-8111-111111111111", "ana@example", "llama3:8b", "llama3:8b", 10, 20, 1.0, datetime.now(timezone.utc)))
 
 
 @pytest.fixture()

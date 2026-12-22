@@ -103,6 +103,9 @@ def test_the_database_accepts_only_inserts(database_url):
 # --- the quota admin route --------------------------------------------------------------
 
 
+ANA = "0b0c9a52-3f0e-4a57-9d3e-5f5a1c1d2e3f"
+
+
 def _quota_app(events, overrides):
     app = FastAPI()
     install_error_handlers(app)
@@ -126,23 +129,25 @@ def test_quota_override_routes_store_and_audit_each_change():
         client = httpx.AsyncClient(transport=httpx.ASGITransport(app=app, client=("192.0.2.5", 1)), base_url="http://t")
         base = "/pleiades/admin/quotas"
         async with client:
-            put = await client.put(f"{base}/Ana", json={"limits": {"5h": 500, "month": 9000}})
-            shown = await client.get(f"{base}/ana")
-            bad = await client.put(f"{base}/ana", json={"limits": {"year": 1}})
-            negative = await client.put(f"{base}/ana", json={"limits": {"5h": -1}})
-            gone = await client.delete(f"{base}/ana")
-            missing = await client.delete(f"{base}/ana")
-        return events, put, shown, bad, negative, gone, missing
+            put = await client.put(f"{base}/{ANA.upper()}", json={"limits": {"5h": 500, "month": 9000}})
+            shown = await client.get(f"{base}/{ANA}")
+            bad = await client.put(f"{base}/{ANA}", json={"limits": {"year": 1}})
+            negative = await client.put(f"{base}/{ANA}", json={"limits": {"5h": -1}})
+            gone = await client.delete(f"{base}/{ANA}")
+            missing = await client.delete(f"{base}/{ANA}")
+            invalid = await client.get(f"{base}/ana@example")
+        return events, put, shown, bad, negative, gone, missing, invalid
 
-    events, put, shown, bad, negative, gone, missing = asyncio.run(scenario())
+    events, put, shown, bad, negative, gone, missing, invalid = asyncio.run(scenario())
     assert put.status_code == 200 and put.json()["effective"] == {"5h": 500.0, "week": None, "month": 9000.0}
     assert shown.json()["override"] == {"5h": 500.0, "week": None, "month": 9000.0}
     assert shown.json()["defaults"]["5h"] == 100.0
     assert bad.status_code == 400 and negative.status_code == 400
     assert gone.status_code == 200 and gone.json()["effective"]["5h"] == 100.0
     assert missing.status_code == 404
+    assert invalid.status_code == 400 and invalid.json()["error"] == "invalid_request"
     assert [e.action for e in events] == ["quota.override_set", "quota.override_deleted"]
-    assert events[0].actor == "admin" and events[0].target == "ana" and events[0].origin_ip == "192.0.2.5"
+    assert events[0].actor == "admin" and events[0].target == ANA and events[0].origin_ip == "192.0.2.5"
     assert events[0].details["limit_5h"] == 500.0
 
 

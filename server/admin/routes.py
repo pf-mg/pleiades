@@ -406,10 +406,12 @@ def build_router(
         async def quotas(actor: str = Depends(admin_dependency)) -> dict[str, Any]:
             since = _since(35)
             users = []
-            for email in await reader.quota_emails(since):
-                body = await quota.response(email)
-                limits = await quota.limits_for(email)
-                users.append({"email": email, "windows": body["windows"], "limits": limits})
+            for entry in await reader.quota_users(since):
+                body = await quota.response(entry["user_id"], email=entry["email"])
+                limits = await quota.limits_for(entry["user_id"])
+                users.append(
+                    {"user_id": entry["user_id"], "email": entry["email"], "windows": body["windows"], "limits": limits}
+                )
             return {
                 "unit": "weighted_tokens",
                 "defaults": quota.defaults,

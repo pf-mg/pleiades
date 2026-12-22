@@ -1,8 +1,8 @@
-"""Administrator routes for the per-person quota limits.
+"""Administrator routes for the per-user quota limits.
 
-* ``GET    /pleiades/admin/quotas/{email}`` shows the override, the default and the effective limit of each window.
-* ``PUT    /pleiades/admin/quotas/{email}`` sets the override. A window left ``null`` keeps the default.
-* ``DELETE /pleiades/admin/quotas/{email}`` removes the override.
+* ``GET    /pleiades/admin/quotas/{user_id}`` shows the override, the default and the effective limit of each window.
+* ``PUT    /pleiades/admin/quotas/{user_id}`` sets the override. A window left ``null`` keeps the default.
+* ``DELETE /pleiades/admin/quotas/{user_id}`` removes the override.
 
 The routes are not in the client or worker route lists, so only the admin listener (port 4443) serves them, and
 only to a gateway administrator. Each change is written to the audit log. The module does not import the gateway,
@@ -17,10 +17,10 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from server.audit import AuditEvent, AuditSink, log_sink
-from server.quotas.limits import Limits, OverrideStore, QuotaService, _checked, _key
+from server.auth.custom_auth import canonical_user_id
+from server.quotas.limits import Limits, OverrideStore, QuotaService, _checked
 
 ROUTE_PREFIX = "/pleiades/admin/quotas"
-MAX_EMAIL = 254
 
 
 class OverrideIn(BaseModel):
@@ -29,12 +29,12 @@ class OverrideIn(BaseModel):
     limits: dict[str, Optional[float]] = Field(default_factory=dict)
 
 
-def _person(raw: str) -> str:
-    email = _key(raw)
-    if not email or len(email) > MAX_EMAIL or any(c.isspace() for c in email):
-        raise HTTPException(400, detail={"code": "invalid_request", "message": "Invalid e-mail address."})
-    return email
-
+def _user_id(raw: str) -> str:
+    """The canonical (lower-case, hyphenated) UUID in ``raw``, or a 400 ``invalid_request``."""
+    user_id = canonical_user_id(raw)
+    if user_id is None:
+        raise HTTPException(400, detail={"code": "invalid_request", "message": "The user id must be a UUID."})
+    return user_id
 
 def build_router(
     quota: QuotaService,
@@ -52,45 +52,45 @@ def build_router(
     def origin(request: Request) -> str:
         return request.client.host if request.client else ""
 
-    @router.get("/{email}")
-    async def show(email: str, actor: str = Depends(admin_dependency)) -> dict[str, Any]:
-        person = _person(email)
-        override = await overrides.get(person)
+    @router.get("/{user_id}")
+    async def show(user_id: str, actor: str = Depends(admin_dependency)) -> dict[str, Any]:
+        user_id = _user_id(user_id)
+        override = await overrides.get(user_id)
         return {
-            "email": person,
+            "user_id": user_id,
             "override": override,
             "defaults": quota.defaults,
-            "effective": await quota.limits_for(person),
+            "effective": await quota.limits_for(user_id),
         }
 
-    @router.put("/{email}")
+    @router.put("/{user_id}")
     async def set_override(
-        email: str, body: OverrideIn, request: Request, actor: str = Depends(admin_dependency)
+        user_id: str, body: OverrideIn, request: Request, actor: str = Depends(admin_dependency)
     ) -> dict[str, Any]:
-        person = _person(email)
+        user_id = _user_id(user_id)
         try:
             limits: Limits = _checked(body.limits)
         except ValueError as exc:
             raise HTTPException(400, detail={"code": "invalid_request", "message": str(exc)}) from None
-        await overrides.set(person, limits, actor)
+        await overrides.set(user_id, limits, actor)
         await audit(
             AuditEvent(
                 actor,
                 "quota.override_set",
-                person,
+                user_id,
                 origin(request),
                 "success",
                 {"limit_5h": limits["5h"], "limit_week": limits["week"], "limit_month": limits["month"]},
             )
         )
-        return {"email": person, "override": limits, "effective": await quota.limits_for(person)}
+        return {"user_id": user_id, "override": limits, "effective": await quota.limits_for(user_id)}
 
-    @router.delete("/{email}")
-    async def delete_override(email: str, request: Request, actor: str = Depends(admin_dependency)) -> dict[str, Any]:
-        person = _person(email)
-        if not await overrides.delete(person):
-            raise HTTPException(404, detail={"code": "not_found", "message": "There is no override for this person."})
-        await audit(AuditEvent(actor, "quota.override_deleted", person, origin(request), "success"))
-        return {"email": person, "override": None, "effective": await quota.limits_for(person)}
+    @router.delete("/{user_id}")
+    async def delete_override(user_id: str, request: Request, actor: str = Depends(admin_dependency)) -> dict[str, Any]:
+        user_id = _user_id(user_id)
+        if not await overrides.delete(user_id):
+            raise HTTPException(404, detail={"code": "not_found", "message": "There is no override for this user."})
+        await audit(AuditEvent(actor, "quota.override_deleted", user_id, origin(request), "success"))
+        return {"user_id": user_id, "override": None, "effective": await quota.limits_for(user_id)}
 
     return router

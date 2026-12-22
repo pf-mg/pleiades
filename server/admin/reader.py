@@ -26,7 +26,7 @@ class PanelReader(Protocol):
 
     async def benchmarks(self, model: Optional[str], worker_id: Optional[str]) -> list[dict[str, Any]]: ...
 
-    async def quota_emails(self, since: datetime) -> list[str]: ...
+    async def quota_users(self, since: datetime) -> list[dict[str, Any]]: ...
 
     async def local_usage(self, since: datetime) -> list[dict[str, Any]]: ...
 
@@ -222,21 +222,24 @@ class PostgresPanelReader:
 
     # -- quotas --
 
-    async def quota_emails(self, since: datetime) -> list[str]:
-        return await asyncio.to_thread(self._quota_emails, since)
+    async def quota_users(self, since: datetime) -> list[dict[str, Any]]:
+        return await asyncio.to_thread(self._quota_users, since)
 
-    def _quota_emails(self, since: datetime) -> list[str]:
+    def _quota_users(self, since: datetime) -> list[dict[str, Any]]:
         from sqlalchemy import text  # noqa: PLC0415
 
         with self._engine.connect() as conn:
             rows = conn.execute(
                 text(
-                    'SELECT lower(email) AS email FROM "pleiades"."usage" WHERE at >= :since '
-                    'UNION SELECT lower(email) FROM "pleiades"."quota_overrides" ORDER BY 1'
+                    'SELECT u.user_id::text AS user_id, (array_agg(lower(u.email) ORDER BY u.at DESC))[1] AS email '
+                    'FROM "pleiades"."usage" u WHERE u.at >= :since AND u.user_id IS NOT NULL GROUP BY u.user_id '
+                    'UNION SELECT o.user_id::text, NULL FROM "pleiades"."quota_overrides" o '
+                    "WHERE o.user_id IS NOT NULL AND o.user_id NOT IN "
+                    '(SELECT user_id FROM "pleiades"."usage" WHERE at >= :since AND user_id IS NOT NULL) ORDER BY 1'
                 ),
                 {"since": since},
             ).all()
-        return [r.email for r in rows]
+        return [{"user_id": r.user_id, "email": r.email} for r in rows]
 
     async def local_usage(self, since: datetime) -> list[dict[str, Any]]:
         return await asyncio.to_thread(self._local_usage, since)
