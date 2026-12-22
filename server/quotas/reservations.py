@@ -10,12 +10,17 @@ pure functions of that mechanism; it does not import the gateway, so it can be t
 
 from __future__ import annotations
 
+import asyncio
+import hashlib
 import os
+import uuid
 from dataclasses import dataclass, replace
-from datetime import datetime
-from typing import Mapping, Optional, Sequence
+from datetime import datetime, timedelta
+from typing import Any, Callable, Mapping, Optional, Protocol, Sequence
+from zoneinfo import ZoneInfo
 
 from server.quotas.admission import LOW, NORMAL, WAIT_LOW, Admission, AdmissionState, admit
+from server.quotas.ledger import WINDOWS, timezone_from_env, window_starts
 from server.scheduler.queue import NORMAL_PRIORITY
 
 DEFAULT_OUTPUT_TOKENS = 2048
@@ -177,3 +182,307 @@ def expire_reservation(row: ReservationRow, now: datetime) -> Optional[Reservati
     if row.state != HELD or row.expires_at > now:
         return None
     return replace(row, state=EXPIRED)
+
+# --- Reservation storage ---------------------------------------------------------------------------------------
+
+PURGE_AFTER = timedelta(days=7)
+
+# Decision made inside the admission transaction: (settled usage per window, Held_Total, held count) -> Admission.
+Decide = Callable[[Mapping[str, float], float, int], Admission]
+
+
+@dataclass(frozen=True)
+class Reserved:
+    """Outcome of ``ReservationStore.reserve``. ``reservation_id`` is ``None`` when the request holds nothing."""
+
+    admission: Admission
+    reservation_id: Optional[int] = None
+
+
+class ReservationStore(Protocol):
+    async def reserve(
+        self, user_id: str, estimated: float, decide: Decide, now: datetime, ttl_seconds: Optional[int] = None
+    ) -> Reserved: ...
+
+    async def settle(self, reservation_id: int, usage: Any, now: datetime, *, partial: bool = False) -> bool: ...
+
+    async def release(self, reservation_id: int, now: datetime) -> bool: ...
+
+    async def sweep_expired(self, now: datetime) -> int: ...
+
+    async def release_all_held(self, before: datetime, now: datetime) -> int: ...
+
+    async def purge_old(self, now: datetime) -> int: ...
+
+
+def canonical_user_id(user_id: str) -> str:
+    """Lowercase canonical form of a UUID. Raises ``ValueError`` for anything else."""
+    return str(uuid.UUID(str(user_id)))
+
+
+def advisory_lock_key(user_id: str) -> int:
+    """Stable signed 64-bit key of the per-user admission lock (same value in every process and Python version)."""
+    digest = hashlib.blake2b(f"pleiades:quota:{canonical_user_id(user_id)}".encode(), digest_size=8).digest()
+    return int.from_bytes(digest, "big", signed=True)
+
+
+@dataclass
+class _Held:
+    id: int
+    user_id: str
+    estimated: float
+    state: str
+    created_at: datetime
+    expires_at: datetime
+    ended_at: Optional[datetime] = None
+    usage: Any = None
+
+
+class MemoryReservationStore:
+    """In-process store, for tests and for a gateway started without a database.
+
+    ``settled`` returns the settled usage per window of a user at ``now`` (default: nothing used). ``usage_rows`` holds
+    the usage records written by ``settle``.
+    """
+
+    def __init__(
+        self,
+        settled: Optional[Callable[[str, datetime], Mapping[str, float]]] = None,
+        ttl_seconds: Optional[int] = None,
+    ) -> None:
+        self._settled = settled or (lambda user_id, now: {name: 0.0 for name in WINDOWS})
+        self._ttl = ttl_seconds
+        self._rows: dict[int, _Held] = {}
+        self._next_id = 1
+        self.usage_rows: list[Any] = []
+
+    def rows(self) -> list[_Held]:
+        return list(self._rows.values())
+
+    async def reserve(
+        self, user_id: str, estimated: float, decide: Decide, now: datetime, ttl_seconds: Optional[int] = None
+    ) -> Reserved:
+        user = canonical_user_id(user_id)
+        live = [r for r in self._rows.values() if r.user_id == user and r.state == HELD and r.expires_at > now]
+        admission = decide(self._settled(user, now), sum(r.estimated for r in live), len(live))
+        if not holds_reservation(admission):
+            return Reserved(admission)
+        ttl = ttl_seconds or self._ttl or reservation_ttl_seconds()
+        row = _Held(self._next_id, user, float(estimated), HELD, now, now + timedelta(seconds=ttl))
+        self._next_id += 1
+        self._rows[row.id] = row
+        return Reserved(admission, row.id)
+
+    async def settle(self, reservation_id: int, usage: Any, now: datetime, *, partial: bool = False) -> bool:
+        row = self._rows.get(reservation_id)
+        if row is None or row.state != HELD:
+            return False
+        row.state = PARTIAL_SETTLED if partial else SETTLED
+        row.ended_at = now
+        row.usage = usage
+        self.usage_rows.append(usage)
+        return True
+
+    async def release(self, reservation_id: int, now: datetime) -> bool:
+        row = self._rows.get(reservation_id)
+        if row is None or row.state != HELD:
+            return False
+        row.state = RELEASED
+        row.ended_at = now
+        return True
+
+    async def sweep_expired(self, now: datetime) -> int:
+        due = [r for r in self._rows.values() if r.state == HELD and r.expires_at <= now]
+        for row in due:
+            row.state = EXPIRED
+        return len(due)
+
+    async def release_all_held(self, before: datetime, now: datetime) -> int:
+        stale = [r for r in self._rows.values() if r.state == HELD and r.created_at < before]
+        for row in stale:
+            row.state = RELEASED
+            row.ended_at = now
+        return len(stale)
+
+    async def purge_old(self, now: datetime) -> int:
+        limit = now - PURGE_AFTER
+        old = [r.id for r in self._rows.values() if r.state != HELD and (r.ended_at or r.expires_at) < limit]
+        for row_id in old:
+            del self._rows[row_id]
+        return len(old)
+
+
+_USAGE_INSERT = (
+    'INSERT INTO "pleiades"."usage" (user_id, email, model, requested_model, worker_id, input_tokens, output_tokens, '
+    "weight, weighted_tokens, local, at, client, partial) VALUES (CAST(:user_id AS uuid), :email, :model, "
+    ":requested, :worker, :input, :output, :weight, :weighted, :local, :at, :client, :partial) RETURNING id"
+)
+
+
+def usage_params(usage: Any, user_id: str, partial: bool) -> dict[str, Any]:
+    """Columns of the ``usage`` row of a settlement, read from a ``UsageRecord``-shaped object.
+
+    Duck-typed on purpose: only the attributes below are read, so this does not depend on how ``UsageRecord`` is
+    declared in ``ledger.py``. ``email`` is only the label column kept NOT NULL until migration 0013.
+    """
+    return {
+        "user_id": user_id,
+        "email": getattr(usage, "email", None) or "",
+        "model": usage.model,
+        "requested": usage.requested_model,
+        "worker": getattr(usage, "worker_id", None),
+        "input": usage.input_tokens,
+        "output": usage.output_tokens,
+        "weight": usage.weight,
+        "weighted": usage.weighted_tokens,
+        "local": getattr(usage, "local", False),
+        "at": usage.at,
+        "client": getattr(usage, "client", "other"),
+        "partial": partial,
+    }
+
+
+class PostgresReservationStore:
+    """``pleiades.quota_reservations`` through SQLAlchemy and psycopg, run in a worker thread.
+
+    Admission and settlement of one user both run under ``pg_advisory_xact_lock`` of that user, so a reader never
+    sees a reservation counted both as held and as settled usage.
+    """
+
+    def __init__(self, database_url: str, zone: Optional[ZoneInfo] = None) -> None:
+        from sqlalchemy import create_engine  # noqa: PLC0415
+
+        from server.database import sqlalchemy_url  # noqa: PLC0415
+
+        self._engine = create_engine(sqlalchemy_url(database_url), pool_pre_ping=True, pool_size=5, max_overflow=5)
+        self._zone = zone or timezone_from_env()
+
+    def dispose(self) -> None:
+        self._engine.dispose()
+
+    @staticmethod
+    def _lock(conn: Any, user_id: str) -> None:
+        from sqlalchemy import text  # noqa: PLC0415
+
+        conn.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": advisory_lock_key(user_id)})
+
+    async def reserve(
+        self, user_id: str, estimated: float, decide: Decide, now: datetime, ttl_seconds: Optional[int] = None
+    ) -> Reserved:
+        ttl = ttl_seconds or reservation_ttl_seconds()
+        return await asyncio.to_thread(self._reserve, canonical_user_id(user_id), estimated, decide, now, ttl)
+
+    def _reserve(self, user_id: str, estimated: float, decide: Decide, now: datetime, ttl: int) -> Reserved:
+        from sqlalchemy import text  # noqa: PLC0415
+
+        starts = window_starts(now, self._zone)
+        with self._engine.begin() as conn:
+            self._lock(conn, user_id)
+            settled = {
+                name: float(
+                    conn.execute(
+                        text(
+                            'SELECT COALESCE(SUM(weighted_tokens), 0) FROM "pleiades"."usage" '
+                            "WHERE user_id = CAST(:u AS uuid) AND at >= :since AND at <= :until"
+                        ),
+                        {"u": user_id, "since": starts[name], "until": now},
+                    ).scalar_one()
+                )
+                for name in WINDOWS
+            }
+            held = conn.execute(
+                text(
+                    'SELECT COALESCE(SUM(estimated_weighted_tokens), 0) AS total, count(*) AS n '
+                    'FROM "pleiades"."quota_reservations" '
+                    "WHERE user_id = CAST(:u AS uuid) AND state = 'held' AND expires_at > :now"
+                ),
+                {"u": user_id, "now": now},
+            ).one()
+            admission = decide(settled, float(held.total), int(held.n))
+            if not holds_reservation(admission):
+                return Reserved(admission)
+            reservation_id = conn.execute(
+                text(
+                    'INSERT INTO "pleiades"."quota_reservations" (user_id, estimated_weighted_tokens, created_at, '
+                    "expires_at) VALUES (CAST(:u AS uuid), :est, :now, :exp) RETURNING id"
+                ),
+                {"u": user_id, "est": estimated, "now": now, "exp": now + timedelta(seconds=ttl)},
+            ).scalar_one()
+        return Reserved(admission, int(reservation_id))
+
+    async def settle(self, reservation_id: int, usage: Any, now: datetime, *, partial: bool = False) -> bool:
+        return await asyncio.to_thread(self._settle, reservation_id, usage, now, partial)
+
+    def _settle(self, reservation_id: int, usage: Any, now: datetime, partial: bool) -> bool:
+        """State change and usage row in one transaction. Any error rolls both back: the reservation stays ``held``."""
+        from sqlalchemy import text  # noqa: PLC0415
+
+        with self._engine.begin() as conn:
+            owner = conn.execute(
+                text('SELECT user_id::text FROM "pleiades"."quota_reservations" WHERE id = :id'),
+                {"id": reservation_id},
+            ).scalar_one_or_none()
+            if owner is None:
+                return False
+            self._lock(conn, owner)
+            moved = conn.execute(
+                text(
+                    'UPDATE "pleiades"."quota_reservations" SET state = :state, settled_at = :now '
+                    "WHERE id = :id AND state = 'held' RETURNING id"
+                ),
+                {"state": PARTIAL_SETTLED if partial else SETTLED, "now": now, "id": reservation_id},
+            ).scalar_one_or_none()
+            if moved is None:
+                return False
+            usage_id = conn.execute(text(_USAGE_INSERT), usage_params(usage, owner, partial)).scalar_one()
+            conn.execute(
+                text('UPDATE "pleiades"."quota_reservations" SET usage_id = :usage WHERE id = :id'),
+                {"usage": usage_id, "id": reservation_id},
+            )
+        return True
+
+    async def release(self, reservation_id: int, now: datetime) -> bool:
+        return await asyncio.to_thread(self._release, reservation_id, now)
+
+    def _release(self, reservation_id: int, now: datetime) -> bool:
+        from sqlalchemy import text  # noqa: PLC0415
+
+        with self._engine.begin() as conn:
+            row = conn.execute(
+                text(
+                    'UPDATE "pleiades"."quota_reservations" SET state = \'released\', settled_at = :now '
+                    "WHERE id = :id AND state = 'held' RETURNING id"
+                ),
+                {"now": now, "id": reservation_id},
+            ).scalar_one_or_none()
+        return row is not None
+
+    async def sweep_expired(self, now: datetime) -> int:
+        return await asyncio.to_thread(
+            self._count,
+            'UPDATE "pleiades"."quota_reservations" SET state = \'expired\' '
+            "WHERE state = 'held' AND expires_at <= :now",
+            {"now": now},
+        )
+
+    async def release_all_held(self, before: datetime, now: datetime) -> int:
+        return await asyncio.to_thread(
+            self._count,
+            'UPDATE "pleiades"."quota_reservations" SET state = \'released\', settled_at = :now '
+            "WHERE state = 'held' AND created_at < :before",
+            {"now": now, "before": before},
+        )
+
+    async def purge_old(self, now: datetime) -> int:
+        return await asyncio.to_thread(
+            self._count,
+            'DELETE FROM "pleiades"."quota_reservations" '
+            "WHERE state <> 'held' AND COALESCE(settled_at, expires_at) < :limit",
+            {"limit": now - PURGE_AFTER},
+        )
+
+    def _count(self, sql: str, params: dict[str, Any]) -> int:
+        from sqlalchemy import text  # noqa: PLC0415
+
+        with self._engine.begin() as conn:
+            return int(conn.execute(text(sql), params).rowcount)
