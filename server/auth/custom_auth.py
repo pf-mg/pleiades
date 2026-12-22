@@ -139,6 +139,11 @@ class RocketAuthenticator:
     admin_delegate: AdminDelegate
     make_token: TokenFactory
 
+    @property
+    def key_cache(self) -> Optional[KeyCache]:
+        """The Key_Cache the revocation route drops entries from."""
+        return getattr(self.key_status, "_cache", None)
+
     async def authenticate(self, request: Any, api_key: Optional[str]) -> Any:
         api_key = _bearer(api_key)
         listener = self._listener(request)

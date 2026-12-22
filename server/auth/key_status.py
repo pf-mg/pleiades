@@ -67,7 +67,7 @@ def log_verification_failure(error: BaseException, url: str) -> None:
 
 KEY_STATUS_PATH = "/api/v1/rocket/key-status"
 DEFAULT_TIMEOUT_SECONDS = 5.0
-DEFAULT_CACHE_SECONDS = 60
+DEFAULT_CACHE_SECONDS = 30
 DEFAULT_CACHE_MAX_ENTRIES = 4096
 
 ROLE_USER = "user"
@@ -145,7 +145,11 @@ def effective_ttl(configured_seconds: float, expires_at: Optional[datetime], now
         now = now.replace(tzinfo=timezone.utc)
     return min(configured, max(0.0, (expires_at - now).total_seconds()))
 class KeyCache:
-    """Identity cache keyed by ``sha256(key)``. The plain key is never stored."""
+    """Identity cache keyed by ``sha256(key)``. The plain key is never stored.
+
+    A reverse index ``user_id -> digests`` makes ``drop_user`` cost proportional to the entries of
+    that user, not to the size of the cache.
+    """
 
     def __init__(
         self,
@@ -158,9 +162,26 @@ class KeyCache:
         self._max = max(1, int(max_entries))
         self._clock = clock
         self._entries: dict[str, tuple[Identity, float]] = {}
+        self._by_user: dict[str, set[str]] = {}
 
     def __len__(self) -> int:
         return len(self._entries)
+
+    @property
+    def ttl_seconds(self) -> float:
+        return self._ttl
+
+    def _remove(self, digest: str) -> None:
+        entry = self._entries.pop(digest, None)
+        if entry is None:
+            return
+        user_id = entry[0].user_id
+        if user_id is not None:
+            digests = self._by_user.get(user_id)
+            if digests is not None:
+                digests.discard(digest)
+                if not digests:
+                    del self._by_user[user_id]
 
     def get(self, key: str) -> Optional[Identity]:
         digest = hash_key(key)
@@ -169,23 +190,39 @@ class KeyCache:
             return None
         identity, expires_at = entry
         if self._clock() >= expires_at:
-            del self._entries[digest]
+            self._remove(digest)
             return None
         return identity
 
-    def put(self, key: str, identity: Identity) -> None:
-        if self._ttl <= 0:
+    def put(self, key: str, identity: Identity, ttl_override: Optional[float] = None) -> None:
+        """Cache ``identity``. ``ttl_override`` replaces the configured TTL (never raises it above it)."""
+        ttl = self._ttl if ttl_override is None else min(self._ttl, float(ttl_override))
+        if ttl <= 0:
             return
         now = self._clock()
+        digest = hash_key(key)
+        self._remove(digest)
         if len(self._entries) >= self._max:
-            self._entries = {d: e for d, e in self._entries.items() if e[1] > now}
+            for stale in [d for d, e in self._entries.items() if e[1] <= now]:
+                self._remove(stale)
             while len(self._entries) >= self._max:
-                self._entries.pop(next(iter(self._entries)))
-        self._entries[hash_key(key)] = (identity, now + self._ttl)
+                self._remove(next(iter(self._entries)))
+        self._entries[digest] = (identity, now + ttl)
+        if identity.user_id is not None:
+            self._by_user.setdefault(identity.user_id, set()).add(digest)
+
+    def drop_user(self, user_id: str) -> int:
+        """Remove every entry of ``user_id``; return how many were removed."""
+        digests = self._by_user.pop(user_id, None)
+        if not digests:
+            return 0
+        for digest in digests:
+            self._entries.pop(digest, None)
+        return len(digests)
 
     def clear(self) -> None:
         self._entries.clear()
-
+        self._by_user.clear()
 
 class KeyStatusClient:
     """Validates a personal key at the Rocket Web ``key-status`` endpoint."""
@@ -226,7 +263,8 @@ class KeyStatusClient:
             raise AuthError(IDENTITY_UNAVAILABLE) from None
         identity = _map_response(response)
         if self._cache is not None:
-            self._cache.put(key, identity)
+            ttl = effective_ttl(self._cache.ttl_seconds, identity.key_expires_at, datetime.now(timezone.utc))
+            self._cache.put(key, identity, ttl_override=ttl)
         return identity
 
 

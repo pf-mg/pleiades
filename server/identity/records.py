@@ -1,0 +1,231 @@
+"""Identity records: latest label snapshot per ``user_id`` (Requirements 1.7, 8.6).
+
+The e-mail here is a label only. Never use it for lookup or quota.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+from datetime import datetime, timedelta
+from typing import Optional, Protocol
+
+WRITE_INTERVAL = timedelta(seconds=60)
+
+
+@dataclass(frozen=True)
+class IdentityRecord:
+    user_id: str
+    email: str
+    name: Optional[str]
+    first_seen_at: datetime
+    last_seen_at: datetime
+    key_created_at: Optional[datetime] = None
+    key_expires_at: Optional[datetime] = None
+    key_last_used_at: Optional[datetime] = None
+
+
+def should_write(
+    last_written_at: Optional[datetime],
+    last_email: Optional[str],
+    email: str,
+    now: datetime,
+    *,
+    interval: timedelta = WRITE_INTERVAL,
+) -> bool:
+    """Pure throttle: write when never written, the e-mail changed, or ``interval`` elapsed."""
+    if last_written_at is None or last_email is None:
+        return True
+    if email != last_email:
+        return True
+    return now - last_written_at >= interval
+
+
+class IdentityStore(Protocol):
+    def upsert(
+        self,
+        user_id: str,
+        email: str,
+        now: datetime,
+        *,
+        name: Optional[str] = None,
+        key_created_at: Optional[datetime] = None,
+        key_expires_at: Optional[datetime] = None,
+        key_last_used_at: Optional[datetime] = None,
+    ) -> bool:
+        """Write the snapshot if the throttle allows it. Return True when a write happened."""
+
+    def get(self, user_id: str) -> Optional[IdentityRecord]: ...
+
+    def list_page(self, page: int, page_size: int) -> tuple[list[IdentityRecord], int]:
+        """Records ordered by ``last_seen_at`` descending (then ``user_id``), 1-based page, plus the total."""
+
+    def search(self, text: str, limit: int = 50) -> list[IdentityRecord]:
+        """Case-insensitive substring match on e-mail, name or user_id."""
+
+
+class MemoryIdentityStore:
+    def __init__(self) -> None:
+        self._rows: dict[str, IdentityRecord] = {}
+
+    def upsert(
+        self,
+        user_id: str,
+        email: str,
+        now: datetime,
+        *,
+        name: Optional[str] = None,
+        key_created_at: Optional[datetime] = None,
+        key_expires_at: Optional[datetime] = None,
+        key_last_used_at: Optional[datetime] = None,
+    ) -> bool:
+        current = self._rows.get(user_id)
+        if current is not None and not should_write(current.last_seen_at, current.email, email, now):
+            return False
+        self._rows[user_id] = IdentityRecord(
+            user_id=user_id,
+            email=email,
+            name=name,
+            first_seen_at=current.first_seen_at if current else now,
+            last_seen_at=now,
+            key_created_at=key_created_at,
+            key_expires_at=key_expires_at,
+            key_last_used_at=key_last_used_at,
+        )
+        return True
+
+    def get(self, user_id: str) -> Optional[IdentityRecord]:
+        row = self._rows.get(user_id)
+        return replace(row) if row else None
+
+    def list_page(self, page: int, page_size: int) -> tuple[list[IdentityRecord], int]:
+        ordered = sorted(self._rows.values(), key=lambda r: (-r.last_seen_at.timestamp(), r.user_id))
+        start = max(page - 1, 0) * page_size
+        return ordered[start : start + page_size], len(ordered)
+
+    def search(self, text: str, limit: int = 50) -> list[IdentityRecord]:
+        needle = text.strip().lower()
+        hits = [
+            r
+            for r in self._rows.values()
+            if needle in r.email.lower() or needle in (r.name or "").lower() or needle in r.user_id.lower()
+        ]
+        hits.sort(key=lambda r: (r.email.lower(), r.user_id))
+        return hits[:limit]
+
+
+_COLUMNS = (
+    "user_id::text AS user_id, email, name, first_seen_at, last_seen_at, "
+    "key_created_at, key_expires_at, key_last_used_at"
+)
+
+
+def _record(row) -> IdentityRecord:
+    return IdentityRecord(
+        user_id=row.user_id,
+        email=row.email,
+        name=row.name,
+        first_seen_at=row.first_seen_at,
+        last_seen_at=row.last_seen_at,
+        key_created_at=row.key_created_at,
+        key_expires_at=row.key_expires_at,
+        key_last_used_at=row.key_last_used_at,
+    )
+
+
+def _like_pattern(value: str) -> str:
+    escaped = value.strip().lower().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
+
+
+class PostgresIdentityStore:
+    """``pleiades.identities`` through SQLAlchemy and psycopg (table created by migration 0012).
+
+    The throttle of :func:`should_write` runs inside the ``ON CONFLICT ... WHERE`` clause, so concurrent
+    gateway workers cannot both write inside one interval.
+    """
+
+    def __init__(self, database_url: str) -> None:
+        from sqlalchemy import create_engine  # noqa: PLC0415
+
+        from server.database import sqlalchemy_url  # noqa: PLC0415
+
+        self._engine = create_engine(sqlalchemy_url(database_url), pool_pre_ping=True, pool_size=1, max_overflow=0)
+
+    def upsert(
+        self,
+        user_id: str,
+        email: str,
+        now: datetime,
+        *,
+        name: Optional[str] = None,
+        key_created_at: Optional[datetime] = None,
+        key_expires_at: Optional[datetime] = None,
+        key_last_used_at: Optional[datetime] = None,
+    ) -> bool:
+        from sqlalchemy import text  # noqa: PLC0415
+
+        with self._engine.begin() as conn:
+            row = conn.execute(
+                text(
+                    'INSERT INTO "pleiades"."identities" AS i '
+                    "(user_id, email, name, first_seen_at, last_seen_at, "
+                    "key_created_at, key_expires_at, key_last_used_at) "
+                    "VALUES (CAST(:user_id AS uuid), :email, :name, :now, :now, :kc, :ke, :kl) "
+                    "ON CONFLICT (user_id) DO UPDATE SET email = EXCLUDED.email, name = EXCLUDED.name, "
+                    "last_seen_at = EXCLUDED.last_seen_at, key_created_at = EXCLUDED.key_created_at, "
+                    "key_expires_at = EXCLUDED.key_expires_at, key_last_used_at = EXCLUDED.key_last_used_at "
+                    "WHERE i.email IS DISTINCT FROM EXCLUDED.email "
+                    "OR EXCLUDED.last_seen_at - i.last_seen_at >= make_interval(secs => :interval) "
+                    "RETURNING 1"
+                ),
+                {
+                    "user_id": user_id,
+                    "email": email,
+                    "name": name,
+                    "now": now,
+                    "kc": key_created_at,
+                    "ke": key_expires_at,
+                    "kl": key_last_used_at,
+                    "interval": WRITE_INTERVAL.total_seconds(),
+                },
+            ).first()
+        return row is not None
+
+    def get(self, user_id: str) -> Optional[IdentityRecord]:
+        from sqlalchemy import text  # noqa: PLC0415
+
+        with self._engine.connect() as conn:
+            row = conn.execute(
+                text(f'SELECT {_COLUMNS} FROM "pleiades"."identities" WHERE user_id = CAST(:user_id AS uuid)'),
+                {"user_id": user_id},
+            ).first()
+        return _record(row) if row else None
+
+    def list_page(self, page: int, page_size: int) -> tuple[list[IdentityRecord], int]:
+        from sqlalchemy import text  # noqa: PLC0415
+
+        offset = max(page - 1, 0) * page_size
+        with self._engine.connect() as conn:
+            total = conn.execute(text('SELECT count(*) FROM "pleiades"."identities"')).scalar_one()
+            rows = conn.execute(
+                text(
+                    f'SELECT {_COLUMNS} FROM "pleiades"."identities" '
+                    "ORDER BY last_seen_at DESC, user_id LIMIT :limit OFFSET :offset"
+                ),
+                {"limit": page_size, "offset": offset},
+            ).all()
+        return [_record(r) for r in rows], int(total)
+
+    def search(self, text: str, limit: int = 50) -> list[IdentityRecord]:
+        from sqlalchemy import text as sql  # noqa: PLC0415
+
+        with self._engine.connect() as conn:
+            rows = conn.execute(
+                sql(
+                    f'SELECT {_COLUMNS} FROM "pleiades"."identities" '
+                    "WHERE lower(email) LIKE :p ESCAPE '\\' OR lower(coalesce(name, '')) LIKE :p ESCAPE '\\' "
+                    "OR user_id::text LIKE :p ESCAPE '\\' "
+                    "ORDER BY lower(email), user_id LIMIT :limit"
+                ),
+                {"p": _like_pattern(text), "limit": limit},
+            ).all()
+        return [_record(r) for r in rows]

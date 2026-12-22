@@ -25,6 +25,7 @@ PORTS = {8000: "client", 8001: "worker", 8002: "admin"}
         ("GET", "/models", "client"),
         ("GET", "/v1/app-version", "client"),
         ("GET", "/v1/pleiades/quota", "client"),
+        ("POST", "/v1/pleiades/key-revocations", "client"),
         ("POST", "/v1/pleiades/workers/registration-code", "client"),
         ("OPTIONS", "/v1/chat/completions", "client"),
         ("GET", "/health", "health"),

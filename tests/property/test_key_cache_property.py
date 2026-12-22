@@ -84,3 +84,30 @@ def test_cache_respects_max_entries_without_storing_keys(keys, identity, limit):
         cache.put(key, identity)
     assert len(cache) <= limit
     assert all(key not in text for key in keys for text in _stored_strings(cache))
+
+
+def _entry(user_id, local):
+    return Identity(email=f"{local}@example.test", user_id=user_id)
+
+
+@settings(max_examples=100, deadline=None)
+@given(
+    owners=st.lists(st.integers(0, 3), min_size=1, max_size=15),
+    target=st.integers(0, 4),
+)
+def test_drop_user_removes_only_that_user(owners, target):
+    """**Validates: Requirements 9.3, 9.4**"""
+    cache = KeyCache(60, clock=_Clock())
+    keys = [f"pld_key{i}" for i in range(len(owners))]
+    for key, owner in zip(keys, owners):
+        cache.put(key, _entry(f"user-{owner}", f"u{owner}"))
+    before = {k: cache.get(k) for k in keys}
+    removed = cache.drop_user(f"user-{target}")
+    assert removed == sum(1 for o in owners if o == target)
+    for key, owner in zip(keys, owners):
+        if owner == target:
+            assert cache.get(key) is None
+        else:
+            assert cache.get(key) == before[key]
+    assert cache.drop_user(f"user-{target}") == 0
+    assert set(cache._by_user) == {f"user-{o}" for o in owners if o != target}

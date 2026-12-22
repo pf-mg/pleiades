@@ -18,7 +18,7 @@ Neither client repository was modified. Rocket Web setup is in [rocket-web-setup
 | Client | Credential | Identity |
 | --- | --- | --- |
 | Rocket Web | Service key (`PLEIADES_ROCKET_WEB_SERVICE_KEY`), accepted only from `PLEIADES_ROCKET_WEB_ADDRESSES` | The e-mail in `X-OpenWebUI-User-Email` (sent with `ENABLE_FORWARD_USER_INFO_HEADERS=true`) |
-| Rocket Desktop | Personal key (`sk-...`) generated in Rocket Web | The e-mail that `GET /api/v1/rocket/key-status` of Rocket Web returns for the key. Successful results are cached for `PLEIADES_KEY_CACHE_SECONDS` (default 60) by hash, never in clear |
+| Rocket Desktop | Personal key (`sk-...`) generated in Rocket Web | The e-mail that `GET /api/v1/rocket/key-status` of Rocket Web returns for the key. Successful results are cached for `PLEIADES_KEY_CACHE_SECONDS` (default 30) by hash, never in clear |
 
 Both credentials go in `Authorization: Bearer <key>`. Usage from both clients is counted against the same e-mail. The client API is served only on the client port (`PLEIADES_PORT`, default 4000). The worker port and the admin port answer `404 not_found` to these routes. Virtual keys and the master key of the gateway are not accepted on the client port.
 

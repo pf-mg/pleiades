@@ -41,6 +41,7 @@ from server.governance.model_catalog import (
     PostgresWorkerDirectory,
     gateway_router_updater,
 )
+from server.identity.revocation import KeyRevocationMiddleware
 from server.observability.metrics import MetricsSource, PostgresMetricsSource
 from server.observability.metrics import build_router as build_metrics_router
 from server.privacy.content_logging import ContentLoggingBannerMiddleware, apply_content_logging
@@ -95,6 +96,7 @@ CLIENT_ROUTES: frozenset[tuple[str, str]] = frozenset(
         ("GET", "/models"),
         ("GET", "/v1/app-version"),
         ("GET", "/v1/pleiades/quota"),
+        ("POST", "/v1/pleiades/key-revocations"),
         ("POST", "/v1/pleiades/workers/registration-code"),
     }
 )
@@ -214,9 +216,15 @@ def install_pleiades(
     fit: Optional[FitService] = None,
     audit: AuditSink = log_sink,
     install_router: Optional[Any] = None,
+    revocation: Optional[dict[str, Any]] = None,
 ) -> Any:
-    """Attach the Pleiades middlewares to the gateway app. Call before the app starts."""
+    """Attach the Pleiades middlewares to the gateway app. Call before the app starts.
+
+    ``revocation`` holds ``cache``, ``service_key`` and ``allowed_addresses`` of the key revocation route.
+    """
     apply_branding(app)
+    if revocation is not None:
+        app.add_middleware(KeyRevocationMiddleware, **revocation)
     # Added first, so it runs inside the port routing: /v1/app-version is 404 off the client port.
     app.add_middleware(ContractRoutesMiddleware)
     app.add_middleware(ContentLoggingBannerMiddleware)
@@ -387,6 +395,7 @@ def main() -> None:
     fit_service: Optional[FitService] = None
     audit: AuditSink = log_sink
     background: list[Callable[[], Any]] = []
+    revocation: Optional[dict[str, Any]] = None
     workers = WorkerRegistry.from_env()
     database_url = os.environ.get("DATABASE_URL")
     if database_url:
@@ -399,7 +408,14 @@ def main() -> None:
             PostgresWorkerDirectory(database_url, int(os.environ.get("PLEIADES_HEARTBEAT_SECONDS") or 15)),
             router_updater=gateway_router_updater(),
         )
-        authenticate = build_authenticator(config=config).authenticate
+        authenticator = build_authenticator(config=config)
+        authenticate = authenticator.authenticate
+        if authenticator.key_cache is not None:
+            revocation = {
+                "cache": authenticator.key_cache,
+                "service_key": authenticator.service_key,
+                "allowed_addresses": authenticator.allowed_addresses,
+            }
         interval = heartbeat_seconds()
         benchmarks = PostgresBenchmarkStore(database_url)
         allocations = AllocationService(
@@ -489,6 +505,7 @@ def main() -> None:
         fit=fit_service,
         audit=audit,
         install_router=install_router,
+        revocation=revocation,
     )
     install_log_redaction()  # again: the gateway may have added handlers while loading
     if models is not None:

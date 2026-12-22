@@ -126,10 +126,10 @@ def test_cache_evicts_oldest_at_capacity():
 
 
 def test_cache_seconds_from_env():
-    assert cache_seconds_from_env({}) == 60.0
+    assert cache_seconds_from_env({}) == 30.0
     assert cache_seconds_from_env({"PLEIADES_KEY_CACHE_SECONDS": "5"}) == 5.0
-    assert cache_seconds_from_env({"PLEIADES_KEY_CACHE_SECONDS": "x"}) == 60.0
-    assert cache_seconds_from_env({"PLEIADES_KEY_CACHE_SECONDS": "-1"}) == 60.0
+    assert cache_seconds_from_env({"PLEIADES_KEY_CACHE_SECONDS": "x"}) == 30.0
+    assert cache_seconds_from_env({"PLEIADES_KEY_CACHE_SECONDS": "-1"}) == 30.0
 
 
 def test_key_object_is_parsed_and_missing_id_is_unavailable():
