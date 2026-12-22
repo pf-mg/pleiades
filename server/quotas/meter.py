@@ -58,12 +58,17 @@ class UsageMeter:
         output_tokens: int,
         user_id: Optional[str] = None,
     ) -> float:
-        # `user_id` is the quota subject. Until the callers pass it (tasks 7 and 9) a request without one is
-        # never local by routing; there is no e-mail fallback.
+        # `user_id` is the quota subject; `email` is only the label stored with the row. Until the callers pass
+        # `user_id` (tasks 7 and 9) a request without one is not local and is not recorded: there is no e-mail
+        # fallback.
         owner = await self._owner_of(worker_id) if worker_id else None
         applied = weight(user_id, ticket.requested_model, owner, ticket.multiplier)
         weighted = weighted_tokens(input_tokens, output_tokens, applied)
+        if not user_id:
+            logger.error("usage of %s has no user_id and was not recorded", ticket.model)
+            return weighted
         record = UsageRecord(
+            user_id=user_id,
             email=email,
             model=ticket.model,
             requested_model=ticket.requested_model,

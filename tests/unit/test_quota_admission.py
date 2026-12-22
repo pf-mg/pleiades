@@ -113,8 +113,8 @@ def make_admission(idle, mode="reject", limit=100.0):
     return AdmissionService(quota, ledger, probe, mode=mode, clock=lambda: NOW), store
 
 
-def spend(store, email, tokens, age):
-    record = UsageRecord(email, "m", "m", tokens, 0, 1.0, NOW - age)
+def spend(store, user_id, tokens, age):
+    record = UsageRecord(user_id, f"{user_id}@example.test", "m", "m", tokens, 0, 1.0, NOW - age)
     asyncio.run(store.insert(record))
 
 
@@ -122,7 +122,7 @@ def test_service_reads_usage_and_decides_per_person():
     service, store = make_admission(idle=False)
     spend(store, "heavy-user", 150, timedelta(hours=2))
     spend(store, "light-user", 10, timedelta(hours=2))
-    heavy = asyncio.run(service.decide("Heavy-user", "m"))
+    heavy = asyncio.run(service.decide("heavy-user", "m"))
     assert heavy.kind == REJECT and heavy.retry_after == 3 * 3600
     assert asyncio.run(service.decide("light-user", "m")).kind == NORMAL
 

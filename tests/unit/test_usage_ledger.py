@@ -45,9 +45,10 @@ def test_weighted_tokens_scale_the_sum_of_input_and_output(input_tokens, output_
     assert weighted_tokens(input_tokens, output_tokens, factor) == (input_tokens + output_tokens) * factor
 
 
-def record(email, at, tokens=100, weight_=1.0, **extra):
+def record(user_id, at, tokens=100, weight_=1.0, **extra):
+    extra.setdefault("email", f"{user_id}@example")
     return UsageRecord(
-        email=email, model="m", requested_model="m", input_tokens=tokens, output_tokens=0, weight=weight_, at=at, **extra
+        user_id=user_id, model="m", requested_model="m", input_tokens=tokens, output_tokens=0, weight=weight_, at=at, **extra
     )
 
 
@@ -60,13 +61,13 @@ def test_calendar_windows_follow_the_configured_zone():
     assert starts["week"].weekday() == 0
 
 
-def test_window_totals_count_by_e_mail_and_window():
+def test_window_totals_count_by_user_id_and_window():
     now = datetime(2030, 5, 15, 15, 0, tzinfo=UTC)
     store = MemoryUsageStore()
     ledger = UsageLedger(store, SAO_PAULO)
 
     async def scenario():
-        await ledger.record(record("User-Ana", now - timedelta(hours=1)))
+        await ledger.record(record("user-ana", now - timedelta(hours=1), email="Ana.Old@example"))
         await ledger.record(record("user-ana", now - timedelta(hours=6), weight_=2.0))
         await ledger.record(record("user-ana", now - timedelta(days=5)))
         await ledger.record(record("user-ana", now - timedelta(days=30)))
@@ -104,8 +105,8 @@ def test_meter_records_weight_and_returns_weighted_tokens():
     meter, store = make_meter({"big": 3.0}, {"w-own": "user-ana"}, now)
 
     async def scenario():
-        specific = await meter.close(await meter.open("big", "big"), "user-ana", "w-shared", 10, 5)
-        auto = await meter.close(await meter.open("auto", "big"), "user-ana", "w-shared", 10, 5)
+        specific = await meter.close(await meter.open("big", "big"), "user-ana", "w-shared", 10, 5, user_id="user-ana")
+        auto = await meter.close(await meter.open("auto", "big"), "user-ana", "w-shared", 10, 5, user_id="user-ana")
         local = await meter.close(await meter.open("auto", "big"), "user-ana", "w-own", 10, 5, user_id="user-ana")
         return specific, auto, local
 
@@ -117,6 +118,17 @@ def test_meter_records_weight_and_returns_weighted_tokens():
     ]
 
 
+def test_meter_does_not_record_a_request_without_user_id_and_never_falls_back_to_the_e_mail():
+    now = datetime(2030, 5, 15, 15, 0, tzinfo=UTC)
+    meter, store = make_meter({}, {}, now)
+
+    async def scenario():
+        return await meter.close(await meter.open("m", "m"), "user-ana@example", None, 3, 4)
+
+    assert run(scenario()) == 7.0
+    assert store.records == []
+
+
 def test_multiplier_change_applies_only_to_requests_opened_after_it():
     now = datetime(2030, 5, 15, 15, 0, tzinfo=UTC)
     multipliers = {"big": 2.0}
@@ -125,8 +137,8 @@ def test_multiplier_change_applies_only_to_requests_opened_after_it():
     async def scenario():
         running = await meter.open("big", "big")
         multipliers["big"] = 5.0
-        before = await meter.close(running, "user-ana", None, 10, 0)
-        after = await meter.close(await meter.open("big", "big"), "user-ana", None, 10, 0)
+        before = await meter.close(running, "user-ana", None, 10, 0, user_id="user-ana")
+        after = await meter.close(await meter.open("big", "big"), "user-ana", None, 10, 0, user_id="user-ana")
         return before, after
 
     assert run(scenario()) == (20.0, 50.0)
@@ -148,7 +160,7 @@ def test_meter_keeps_the_answer_when_the_store_fails():
     meter = UsageMeter(UsageLedger(Broken(), SAO_PAULO), multiplier_of, owner_of, lambda: now)
 
     async def scenario():
-        return await meter.close(await meter.open("m", "m"), "user-ana", None, 3, 4)
+        return await meter.close(await meter.open("m", "m"), "user-ana", None, 3, 4, user_id="user-ana")
 
     assert run(scenario()) == 14.0
 

@@ -17,6 +17,8 @@ from server.quotas.limits import MemoryOverrideStore, QuotaService  # noqa: E402
 from server.scheduler.queue import LOW_PRIORITY, PostgresJobQueue  # noqa: E402
 from server.workers.registry import PostgresWorkerStore, WorkerRegistry  # noqa: E402
 
+OVER = "5a1f3c2e-9b44-4d6a-8e07-1c2d3e4f5a6b"
+INSIDE = "c3d4e5f6-0a1b-4c2d-8e3f-4a5b6c7d8e9f"
 SECURITY = json.dumps({"runtimes": {"ollama": {"ok": True}}})
 
 
@@ -95,11 +97,11 @@ def test_admission_with_the_real_ledger_and_queue(env):
         from datetime import datetime, timezone
 
         now = datetime.now(timezone.utc)
-        await ledger.record(UsageRecord("over-user", "model-a", "model-a", 200, 0, 1.0, now))
-        first = await service.decide("over-user", "model-a")
+        await ledger.record(UsageRecord(OVER, "over@example", "model-a", "model-a", 200, 0, 1.0, now))
+        first = await service.decide(OVER, "model-a")
         await queue.enqueue("normal", "in-user", "model-a", priority=0)
-        second = await service.decide("over-user", "model-a")
-        third = await service.decide("in-user", "model-a")
+        second = await service.decide(OVER, "model-a")
+        third = await service.decide(INSIDE, "model-a")
         return first, second, third
 
     first, second, third = asyncio.run(scenario())

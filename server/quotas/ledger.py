@@ -1,7 +1,7 @@
 """``UsageLedger``: the ``pleiades.usage`` table and the quota windows.
 
 * ``record`` stores one finished request with its real tokens, its weight and its weighted tokens.
-* ``window_totals`` adds the weighted tokens of one person (by e-mail, all keys and clients together) in three
+* ``window_totals`` adds the weighted tokens of one user (by ``user_id``, all keys and clients together; the e-mail is only a label) in three
   windows. The 5 h window slides. The week (starts on Monday) and the month are calendar windows in the zone
   ``PLEIADES_TIMEZONE`` (default ``America/Sao_Paulo``). Usage on the user's own worker has weight 0, so it adds nothing.
 
@@ -27,6 +27,7 @@ CLIENTS = frozenset({"rocket-web", "rocket-desktop", "other"})
 
 @dataclass(frozen=True)
 class UsageRecord:
+    user_id: str
     email: str
     model: str
     requested_model: str
@@ -37,6 +38,7 @@ class UsageRecord:
     worker_id: Optional[str] = None
     local: bool = False
     client: str = "other"
+    partial: bool = False
 
     @property
     def weighted_tokens(self) -> float:
@@ -60,13 +62,9 @@ def window_starts(now: datetime, zone: ZoneInfo) -> dict[str, datetime]:
 class UsageStore(Protocol):
     async def insert(self, record: UsageRecord) -> None: ...
 
-    async def sum_between(self, email: str, since: datetime, until: datetime) -> float: ...
+    async def sum_between(self, user_id: str, since: datetime, until: datetime) -> float: ...
 
-    async def events_since(self, email: str, since: datetime, until: datetime) -> list[tuple[datetime, float]]: ...
-
-
-def _key(email: str) -> str:
-    return email.strip().lower()
+    async def events_since(self, user_id: str, since: datetime, until: datetime) -> list[tuple[datetime, float]]: ...
 
 
 class MemoryUsageStore:
@@ -78,13 +76,11 @@ class MemoryUsageStore:
     async def insert(self, record: UsageRecord) -> None:
         self.records.append(record)
 
-    async def sum_between(self, email: str, since: datetime, until: datetime) -> float:
-        who = _key(email)
-        return sum(r.weighted_tokens for r in self.records if _key(r.email) == who and since <= r.at <= until)
+    async def sum_between(self, user_id: str, since: datetime, until: datetime) -> float:
+        return sum(r.weighted_tokens for r in self.records if r.user_id == user_id and since <= r.at <= until)
 
-    async def events_since(self, email: str, since: datetime, until: datetime) -> list[tuple[datetime, float]]:
-        who = _key(email)
-        rows = [(r.at, r.weighted_tokens) for r in self.records if _key(r.email) == who and since <= r.at <= until]
+    async def events_since(self, user_id: str, since: datetime, until: datetime) -> list[tuple[datetime, float]]:
+        rows = [(r.at, r.weighted_tokens) for r in self.records if r.user_id == user_id and since <= r.at <= until]
         return sorted(rows, key=lambda row: row[0])
 
 
@@ -107,11 +103,12 @@ class PostgresUsageStore:
         with self._engine.begin() as conn:
             conn.execute(
                 text(
-                    'INSERT INTO "pleiades"."usage" (email, model, requested_model, worker_id, input_tokens, '
-                    "output_tokens, weight, weighted_tokens, local, at, client) VALUES (:email, :model, :requested, "
-                    ":worker, :input, :output, :weight, :weighted, :local, :at, :client)"
+                    'INSERT INTO "pleiades"."usage" (user_id, email, model, requested_model, worker_id, input_tokens, '
+                    "output_tokens, weight, weighted_tokens, local, at, client, partial) VALUES (:user_id, :email, :model, :requested, "
+                    ":worker, :input, :output, :weight, :weighted, :local, :at, :client, :partial)"
                 ),
                 {
+                    "user_id": record.user_id,
                     "email": record.email,
                     "model": record.model,
                     "requested": record.requested_model,
@@ -123,38 +120,39 @@ class PostgresUsageStore:
                     "local": record.local,
                     "at": record.at,
                     "client": record.client,
+                    "partial": record.partial,
                 },
             )
 
-    async def sum_between(self, email: str, since: datetime, until: datetime) -> float:
-        return await asyncio.to_thread(self._sum_between, email, since, until)
+    async def sum_between(self, user_id: str, since: datetime, until: datetime) -> float:
+        return await asyncio.to_thread(self._sum_between, user_id, since, until)
 
-    def _sum_between(self, email: str, since: datetime, until: datetime) -> float:
+    def _sum_between(self, user_id: str, since: datetime, until: datetime) -> float:
         from sqlalchemy import text  # noqa: PLC0415
 
         with self._engine.connect() as conn:
             total = conn.execute(
                 text(
                     'SELECT COALESCE(SUM(weighted_tokens), 0) FROM "pleiades"."usage" '
-                    "WHERE lower(email) = :email AND at >= :since AND at <= :until"
+                    "WHERE user_id = :user_id AND at >= :since AND at <= :until"
                 ),
-                {"email": _key(email), "since": since, "until": until},
+                {"user_id": user_id, "since": since, "until": until},
             ).scalar_one()
         return float(total)
 
-    async def events_since(self, email: str, since: datetime, until: datetime) -> list[tuple[datetime, float]]:
-        return await asyncio.to_thread(self._events_since, email, since, until)
+    async def events_since(self, user_id: str, since: datetime, until: datetime) -> list[tuple[datetime, float]]:
+        return await asyncio.to_thread(self._events_since, user_id, since, until)
 
-    def _events_since(self, email: str, since: datetime, until: datetime) -> list[tuple[datetime, float]]:
+    def _events_since(self, user_id: str, since: datetime, until: datetime) -> list[tuple[datetime, float]]:
         from sqlalchemy import text  # noqa: PLC0415
 
         with self._engine.connect() as conn:
             rows = conn.execute(
                 text(
                     'SELECT at, weighted_tokens FROM "pleiades"."usage" '
-                    "WHERE lower(email) = :email AND at >= :since AND at <= :until ORDER BY at"
+                    "WHERE user_id = :user_id AND at >= :since AND at <= :until ORDER BY at"
                 ),
-                {"email": _key(email), "since": since, "until": until},
+                {"user_id": user_id, "since": since, "until": until},
             ).all()
         return [(row.at, float(row.weighted_tokens)) for row in rows]
 
@@ -173,10 +171,10 @@ class UsageLedger:
             raise ValueError(f"unknown client: {record.client}")
         await self._store.insert(record)
 
-    async def window_totals(self, email: str, now: datetime) -> dict[str, float]:
+    async def window_totals(self, user_id: str, now: datetime) -> dict[str, float]:
         starts = window_starts(now, self._zone)
-        return {name: await self._store.sum_between(email, starts[name], now) for name in WINDOWS}
+        return {name: await self._store.sum_between(user_id, starts[name], now) for name in WINDOWS}
 
-    async def events_5h(self, email: str, now: datetime) -> list[tuple[datetime, float]]:
+    async def events_5h(self, user_id: str, now: datetime) -> list[tuple[datetime, float]]:
         """Usage rows of the last 5 h as ``(at, weighted_tokens)``, oldest first."""
-        return await self._store.events_since(email, now - FIVE_HOURS, now)
+        return await self._store.events_since(user_id, now - FIVE_HOURS, now)

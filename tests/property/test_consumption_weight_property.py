@@ -42,7 +42,7 @@ def test_weight_follows_the_rule(email: str, model: str, owner, multiplier: floa
 def test_weighted_tokens_is_total_times_weight(input_tokens: int, output_tokens: int, w: float) -> None:
     expected = (input_tokens + output_tokens) * w
     assert weighted_tokens(input_tokens, output_tokens, w) == expected
-    record = UsageRecord("a-USER", "m", "m", input_tokens, output_tokens, w, datetime.now(timezone.utc))
+    record = UsageRecord("a-user", "a@example", "m", "m", input_tokens, output_tokens, w, datetime.now(timezone.utc))
     assert record.weighted_tokens == expected
     assert weighted_tokens(input_tokens, output_tokens, 0.0) == 0.0
 
