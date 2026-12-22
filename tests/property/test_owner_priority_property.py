@@ -21,8 +21,8 @@ from hypothesis import HealthCheck, given, settings, strategies as st
 from server.scheduler.preemption import RunningJob, WaitingJob, WorkerLoad, plan_preemptions, select_victim
 from server.scheduler.queue import LOW_PRIORITY
 
-OWNER = "owner-USER"
-OTHERS = ["ana-USER", "bob-USER"]
+OWNER = "owner-user"
+OTHERS = ["ana-user", "bob-user"]
 MODELS = ["m1", "m2"]
 OWN = "minha-gpu/"
 T0 = datetime(2030, 1, 1, tzinfo=timezone.utc)

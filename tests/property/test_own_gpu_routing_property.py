@@ -27,7 +27,7 @@ from sqlalchemy import text  # noqa: E402
 from server.provider.broker import JobBroker, JobFailed  # noqa: E402
 from server.scheduler.queue import PostgresJobQueue  # noqa: E402
 
-USERS = ["ana-USER", "bob-USER", "cid-USER"]
+USERS = ["ana-user", "bob-user", "cid-user"]
 MODELS = ["m1", "m2"]
 WORKERS = ["w0", "w1", "w2", "w3"]
 OWN = "minha-gpu/"
