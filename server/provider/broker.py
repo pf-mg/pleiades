@@ -123,6 +123,7 @@ class JobFailed(Exception):
 class Delta:
     text: str
     reasoning: str
+    tool_calls: tuple[dict[str, Any], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -263,7 +264,7 @@ class JobBroker:
 
     def _consume(self, live: _Live, event: JobEvent) -> Optional[Delta | Finished]:
         if event.type == proto.CHUNK:
-            return Delta(event.data["delta"], event.data["reasoning_delta"])
+            return Delta(event.data["delta"], event.data["reasoning_delta"], tuple(event.data.get("tool_calls") or ()))
         if event.type == proto.DONE:
             usage = event.data["usage"]
             return Finished(event.data["finish_reason"], usage["prompt_tokens"], usage["completion_tokens"], event.worker_id)
