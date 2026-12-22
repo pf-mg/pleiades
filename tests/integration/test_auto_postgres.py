@@ -23,7 +23,7 @@ def test_decisions_are_stored_without_content_and_with_a_lower_case_e_mail(datab
         columns = {r[0] for r in conn.execute(text(
             "SELECT column_name FROM information_schema.columns WHERE table_name = 'auto_decisions'"))}
     assert tuple(row) == ("user-ana", 3, "big", True)
-    assert columns == {"id", "at", "email", "tier", "model", "downgraded"}
+    assert columns == {"id", "at", "email", "user_id", "tier", "model", "downgraded"}
 
 
 def test_the_database_refuses_a_tier_out_of_range(database_url):
