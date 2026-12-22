@@ -510,12 +510,14 @@ class Agent:
                         if failure is not None:
                             await self._send(ws, failure)
                             return
-                if event.delta or event.reasoning_delta:
+                if event.delta or event.reasoning_delta or event.tool_calls:
                     chunk: dict[str, Any] = {"type": "chunk", "job_id": job_id, "seq": seq}
                     if event.delta:
                         chunk["delta"] = event.delta
                     if event.reasoning_delta:
                         chunk["reasoning_delta"] = event.reasoning_delta
+                    if event.tool_calls:
+                        chunk["tool_calls"] = event.tool_calls
                     await self._send(ws, chunk)
                     self._seq[job_id] = seq
                     seq += 1

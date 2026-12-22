@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Protocol
 
 
@@ -38,6 +38,7 @@ class StreamEvent:
 
     delta: str = ""
     reasoning_delta: str = ""
+    tool_calls: list = field(default_factory=list)  # OpenAI-format tool calls: "index", "id", "type", "function"
     finish_reason: str | None = None
     usage: dict | None = None  # {"prompt_tokens": int, "completion_tokens": int}
 

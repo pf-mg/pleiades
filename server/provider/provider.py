@@ -17,7 +17,13 @@ from typing import Any, AsyncIterator, Mapping, Optional, Sequence
 
 from litellm.llms.custom_llm import CustomLLM, CustomLLMError
 from litellm.types.utils import Delta as StreamDelta
-from litellm.types.utils import GenericStreamingChunk, ModelResponseStream, StreamingChoices, Usage
+from litellm.types.utils import (
+    ChatCompletionMessageToolCall,
+    GenericStreamingChunk,
+    ModelResponseStream,
+    StreamingChoices,
+    Usage,
+)
 from litellm.utils import ModelResponse
 
 from server.errors import PLEIADES_CODE_FIELD
@@ -178,12 +184,16 @@ class PleiadesProvider(CustomLLM):
                         index=0,
                     )
                     return
-                if piece.reasoning:
+                if piece.reasoning or piece.tool_calls:
                     yield ModelResponseStream(
                         choices=[
                             StreamingChoices(
                                 index=0,
-                                delta=StreamDelta(content=piece.text or None, reasoning_content=piece.reasoning),
+                                delta=StreamDelta(
+                                    content=piece.text or None,
+                                    reasoning_content=piece.reasoning or None,
+                                    tool_calls=list(piece.tool_calls) or None,
+                                ),
                             )
                         ]
                     )
@@ -209,6 +219,7 @@ class PleiadesProvider(CustomLLM):
         pieces = self._pieces(model, messages, litellm_params, optional_params, False, email)
         text: list[str] = []
         reasoning: list[str] = []
+        tool_calls: list[dict[str, Any]] = []
         done: Optional[Finished] = None
         try:
             async for piece in pieces:
@@ -217,6 +228,7 @@ class PleiadesProvider(CustomLLM):
                     break
                 text.append(piece.text)
                 reasoning.append(piece.reasoning)
+                tool_calls.extend(piece.tool_calls)
         except JobFailed as exc:
             raise _public_error(exc) from exc
         finally:
@@ -227,6 +239,10 @@ class PleiadesProvider(CustomLLM):
         message.content = "".join(text)
         if any(reasoning):
             message.reasoning_content = "".join(reasoning)
+        if tool_calls:
+            message.tool_calls = [  # type: ignore[assignment]
+                ChatCompletionMessageToolCall(**{k: v for k, v in call.items() if k != "index"}) for call in tool_calls
+            ]
         model_response.choices[0].finish_reason = done.finish_reason  # type: ignore[union-attr]
         model_response.model = model
         setattr(model_response, "usage", Usage(**_usage_block(done, await _weighted(ticket, email, done))))

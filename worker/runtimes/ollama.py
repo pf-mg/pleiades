@@ -7,6 +7,48 @@ from cli.security import validate_runtime_security
 
 
 GPU_LAYERS = 999
+_CONTEXT_MARKERS = ("context length", "context window", "context size")
+
+
+def _is_context_exceeded(body: str) -> bool:
+    lowered = body.lower()
+    return any(marker in lowered for marker in _CONTEXT_MARKERS)
+
+
+def _arguments(value) -> dict:
+    """OpenAI sends tool-call arguments as a JSON string; Ollama wants an object."""
+    if isinstance(value, dict):
+        return value
+    try:
+        parsed = json.loads(value) if isinstance(value, str) and value else {}
+    except ValueError:
+        return {}
+    return parsed if isinstance(parsed, dict) else {}
+
+
+def to_ollama_messages(messages: list[dict]) -> list[dict]:
+    """OpenAI-style messages to ``/api/chat`` messages: tool-call arguments become objects, tool results carry ``tool_name``."""
+    names: dict[str, str] = {}
+    out = []
+    for message in messages:
+        message = dict(message)
+        calls = message.get("tool_calls")
+        if isinstance(calls, list) and calls:
+            converted = []
+            for call in calls:
+                function = dict((call or {}).get("function") or {})
+                function["arguments"] = _arguments(function.get("arguments"))
+                if isinstance(call, dict) and call.get("id") and function.get("name"):
+                    names[str(call["id"])] = str(function["name"])
+                converted.append({"function": function})
+            message["tool_calls"] = converted
+        if message.get("role") == "tool":
+            name = message.pop("name", None) or names.get(str(message.get("tool_call_id")))
+            message.pop("tool_call_id", None)
+            if name:
+                message["tool_name"] = name
+        out.append(message)
+    return out
 
 
 class OllamaRuntime:
@@ -69,7 +111,10 @@ class OllamaRuntime:
         if params.get("max_tokens") is not None:
             options["num_predict"] = params["max_tokens"]
         options["num_gpu"] = GPU_LAYERS  # every layer on the GPU, never the CPU
-        body = {"model": model, "messages": messages, "stream": True, "options": options}
+        body = {"model": model, "messages": to_ollama_messages(messages), "stream": True, "options": options}
+        if params.get("tools"):
+            body["tools"] = params["tools"]
+        tool_count = 0
         try:
             async with httpx.AsyncClient(timeout=httpx.Timeout(timeout, connect=5), trust_env=False) as client:
                 async with client.stream("POST", f"{self.base_url}/api/chat", json=body) as res:
@@ -87,11 +132,24 @@ class OllamaRuntime:
                         if data.get("error"):
                             if is_out_of_memory(str(data["error"])):
                                 raise RuntimeStreamError(OUT_OF_MEMORY, False)
+                            if _is_context_exceeded(str(data["error"])):
+                                raise RuntimeStreamError("runtime_context_exceeded", False)
                             raise RuntimeStreamError("runtime_error")
                         message = data.get("message") or {}
                         event = StreamEvent(delta=message.get("content") or "", reasoning_delta=message.get("thinking") or "")
+                        for call in message.get("tool_calls") or []:
+                            function = (call or {}).get("function") or {}
+                            event.tool_calls.append(
+                                {
+                                    "index": tool_count,
+                                    "id": f"call_{tool_count}",
+                                    "type": "function",
+                                    "function": {"name": str(function.get("name") or ""), "arguments": json.dumps(function.get("arguments") or {})},
+                                }
+                            )
+                            tool_count += 1
                         if data.get("done"):
-                            event.finish_reason = "length" if data.get("done_reason") == "length" else "stop"
+                            event.finish_reason = "tool_calls" if tool_count else ("length" if data.get("done_reason") == "length" else "stop")
                             event.usage = {
                                 "prompt_tokens": int(data.get("prompt_eval_count") or 0),
                                 "completion_tokens": int(data.get("eval_count") or 0),

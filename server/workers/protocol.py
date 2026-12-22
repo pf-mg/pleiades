@@ -431,6 +431,36 @@ def ready_paused(message: Mapping[str, Any]) -> bool:
     return paused
 
 
+MAX_TOOL_CALLS = 32
+MAX_TOOL_ARGUMENTS = 200_000
+
+
+def _tool_calls(calls: Any) -> list[dict[str, Any]]:
+    """Tool calls of a chunk, in OpenAI format. Anything else is a protocol error."""
+    if not isinstance(calls, list) or len(calls) > MAX_TOOL_CALLS:
+        raise ProtocolError("tool_calls must be a short list")
+    checked = []
+    for position, call in enumerate(calls):
+        function = call.get("function") if isinstance(call, Mapping) else None
+        if not isinstance(function, Mapping):
+            raise ProtocolError("tool_calls items need a function")
+        name, arguments = function.get("name"), function.get("arguments", "")
+        if not isinstance(name, str) or not name or len(name) > 200:
+            raise ProtocolError("tool call name is invalid")
+        if not isinstance(arguments, str) or len(arguments) > MAX_TOOL_ARGUMENTS:
+            raise ProtocolError("tool call arguments must be a JSON string")
+        call_id = call.get("id")
+        checked.append(
+            {
+                "index": _integer(call.get("index", position), "index", minimum=0, maximum=MAX_TOOL_CALLS),
+                "id": call_id[:100] if isinstance(call_id, str) and call_id else f"call_{position}",
+                "type": "function",
+                "function": {"name": name, "arguments": arguments},
+            }
+        )
+    return checked
+
+
 def parse_job_event(message: Mapping[str, Any], worker_id: str) -> JobEvent:
     kind = message["type"]
     job_id = _text(message.get("job_id"), "job_id", limit=100, required=True) or ""
@@ -440,6 +470,9 @@ def parse_job_event(message: Mapping[str, Any], worker_id: str) -> JobEvent:
         if not isinstance(delta, str) or not isinstance(reasoning, str):
             raise ProtocolError("delta and reasoning_delta must be strings")
         data = {"seq": _integer(message.get("seq"), "seq", minimum=0, maximum=2**31 - 1), "delta": delta, "reasoning_delta": reasoning}
+        calls = message.get("tool_calls")
+        if calls is not None:
+            data["tool_calls"] = _tool_calls(calls)
     elif kind == DONE:
         usage = message.get("usage") or {}
         if not isinstance(usage, Mapping):
