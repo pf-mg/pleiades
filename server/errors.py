@@ -46,6 +46,7 @@ ERROR_TABLE: dict[str, tuple[int, str]] = {
     "model_not_available": (404, NOT_FOUND),
     "quota_exceeded": (429, RATE_LIMIT),
     "quota_wait_timeout": (429, RATE_LIMIT),
+    "too_many_requests": (429, RATE_LIMIT),
     "max_retries_exceeded": (502, SERVER),
     "job_timed_out": (504, SERVER),
     "worker_lost": (502, SERVER),
