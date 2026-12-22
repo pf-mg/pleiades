@@ -56,9 +56,12 @@ class UsageMeter:
         worker_id: Optional[str],
         input_tokens: int,
         output_tokens: int,
+        user_id: Optional[str] = None,
     ) -> float:
+        # `user_id` is the quota subject. Until the callers pass it (tasks 7 and 9) a request without one is
+        # never local by routing; there is no e-mail fallback.
         owner = await self._owner_of(worker_id) if worker_id else None
-        applied = weight(email, ticket.requested_model, owner, ticket.multiplier)
+        applied = weight(user_id, ticket.requested_model, owner, ticket.multiplier)
         weighted = weighted_tokens(input_tokens, output_tokens, applied)
         record = UsageRecord(
             email=email,
@@ -69,7 +72,7 @@ class UsageMeter:
             weight=applied,
             at=self._clock(),
             worker_id=worker_id,
-            local=is_local(email, ticket.requested_model, owner),
+            local=is_local(user_id, ticket.requested_model, owner),
         )
         try:
             await self._ledger.record(record)

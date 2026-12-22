@@ -12,9 +12,9 @@ from datetime import datetime, timezone
 from hypothesis import given, settings, strategies as st
 
 from server.quotas.ledger import UsageRecord
-from server.quotas.weights import weight, weighted_tokens
+from server.quotas.weights import is_local, same_user, weight, weighted_tokens
 
-_emails = st.sampled_from(["a-USER", "b-USER", "A-USER"])
+_emails = st.sampled_from(["a-USER", "b-USER", "A-USER"])  # stand-ins for canonical user_id values
 _owner = st.one_of(st.none(), _emails)
 _explicit = st.text(alphabet="abcdefg-.:0123456789", min_size=1, max_size=10).filter(lambda m: m != "auto")
 _model = st.one_of(
@@ -45,3 +45,35 @@ def test_weighted_tokens_is_total_times_weight(input_tokens: int, output_tokens:
     record = UsageRecord("a-USER", "m", "m", input_tokens, output_tokens, w, datetime.now(timezone.utc))
     assert record.weighted_tokens == expected
     assert weighted_tokens(input_tokens, output_tokens, 0.0) == 0.0
+
+_uuids = st.uuids().map(str)
+_case = st.sampled_from([str.lower, str.upper])
+
+
+@settings(max_examples=100, deadline=None)
+@given(
+    user=_uuids,
+    other=_uuids,
+    owner_is_user=st.booleans(),
+    has_owner=st.booleans(),
+    own_gpu=st.booleans(),
+    case=_case,
+    model=_explicit,
+    multiplier=_multiplier,
+)
+def test_own_worker_weighting_compares_user_id_not_email(
+    user: str, other: str, owner_is_user: bool, has_owner: bool, own_gpu: bool, case, model: str, multiplier: float
+) -> None:
+    """Feature: quota-identity-hardening, Property 6: Own-worker weighting compares user_id, not e-mail.
+
+    **Validates: Requirements 2.5**
+    """
+    owner = None if not has_owner else (case(user) if owner_is_user else other)
+    requested = ("minha-gpu/" + model) if own_gpu else model
+    same = has_owner and owner_is_user or (has_owner and other.lower() == user.lower())
+    expected_local = own_gpu or same
+    assert same_user(user, owner) == same
+    assert is_local(user, requested, owner) == expected_local
+    assert weight(user, requested, owner, multiplier) == (0.0 if expected_local else multiplier)
+    # a request with no user_id is never local by routing: there is no e-mail fallback
+    assert weight(None, model, owner, multiplier) == multiplier

@@ -106,7 +106,7 @@ def test_meter_records_weight_and_returns_weighted_tokens():
     async def scenario():
         specific = await meter.close(await meter.open("big", "big"), "user-ana", "w-shared", 10, 5)
         auto = await meter.close(await meter.open("auto", "big"), "user-ana", "w-shared", 10, 5)
-        local = await meter.close(await meter.open("auto", "big"), "user-ana", "w-own", 10, 5)
+        local = await meter.close(await meter.open("auto", "big"), "user-ana", "w-own", 10, 5, user_id="user-ana")
         return specific, auto, local
 
     assert run(scenario()) == (45.0, 15.0, 0.0)
