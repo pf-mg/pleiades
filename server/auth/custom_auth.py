@@ -5,7 +5,7 @@ Configured as ``general_settings.custom_auth: server.auth.custom_auth.custom_aut
 
 * Client listener, key equal to ``PLEIADES_ROCKET_WEB_SERVICE_KEY`` (constant-time
   comparison): the request must come from an address in ``PLEIADES_ROCKET_WEB_ADDRESSES``
-  and carry the user e-mail header. The user is that e-mail. Otherwise 403 ``forbidden_origin``.
+  and carry the user e-mail header and a canonical-UUID user id header. The user is that e-mail. Otherwise 403 ``forbidden_origin``.
 * Client listener, any other key: personal key, validated at the Rocket Web key-status
   endpoint (``PLEIADES_ROCKET_WEB_URL``) through ``KeyStatusClient``.
 * Admin listener: handed to ``admin_delegate`` (master key and virtual keys, which
@@ -20,6 +20,7 @@ from __future__ import annotations
 import hmac
 import ipaddress
 import os
+import re
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Mapping, Optional, Sequence, Union
 
@@ -35,6 +36,7 @@ from server.auth.key_status import (
 from server.config import ADMIN, CLIENT, GatewayConfig
 
 EMAIL_HEADER = "x-openwebui-user-email"
+USER_ID_HEADER = "x-openwebui-user-id"
 USER_ROLE = "internal_user"
 
 IpNetwork = Union[ipaddress.IPv4Network, ipaddress.IPv6Network]
@@ -92,23 +94,40 @@ def is_service_key(candidate: str, service_key: str) -> bool:
     return hmac.compare_digest(candidate.encode("utf-8"), service_key.encode("utf-8"))
 
 
+_CANONICAL_UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+
+
+def canonical_user_id(value: Optional[str]) -> Optional[str]:
+    """The lowercase hyphenated UUID in ``value`` (surrounding spaces ignored), or ``None``.
+
+    Only the canonical 8-4-4-4-12 form is accepted; braces, ``urn:uuid:`` and the form
+    without hyphens are not.
+    """
+    lowered = (value or "").strip().lower()
+    return lowered if _CANONICAL_UUID.fullmatch(lowered) else None
+
+
 def service_identity(
     candidate: str,
     service_key: str,
     origin: Optional[str],
     email: Optional[str],
+    user_id: Optional[str],
     allowed: Sequence[IpNetwork],
 ) -> Optional[Identity]:
     """Identity for a service-key request, ``None`` when the key is not the service key.
 
-    Raises ``AuthError(forbidden_origin)`` when the key matches but the origin or e-mail is missing.
+    Raises ``AuthError(forbidden_origin)`` when the key matches but the origin, the e-mail or the
+    user id (a canonical UUID, lowercased in the result) is missing or invalid. One error code for
+    all of them, so a prober learns nothing about which check failed.
     """
     if not is_service_key(candidate, service_key):
         return None
     cleaned = (email or "").strip()
-    if not cleaned or not address_allowed(origin, allowed):
+    uid = canonical_user_id(user_id)
+    if not cleaned or uid is None or not address_allowed(origin, allowed):
         raise AuthError(FORBIDDEN_ORIGIN)
-    return Identity(email=cleaned)
+    return Identity(email=cleaned, user_id=uid)
 
 
 @dataclass
@@ -132,6 +151,7 @@ class RocketAuthenticator:
             self.service_key,
             request.client.host if request.client else None,
             request.headers.get(EMAIL_HEADER),
+            request.headers.get(USER_ID_HEADER),
             self.allowed_addresses,
         )
         if identity is None:

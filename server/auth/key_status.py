@@ -21,6 +21,7 @@ import os
 import ssl
 import time
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Mapping, Optional
 
@@ -109,6 +110,9 @@ class Identity:
     role: str = ROLE_USER
     user_id: Optional[str] = None
     name: Optional[str] = None
+    key_created_at: Optional[datetime] = None
+    key_expires_at: Optional[datetime] = None
+    key_last_used_at: Optional[datetime] = None
 
 
 def hash_key(key: str) -> str:
@@ -127,6 +131,19 @@ def cache_seconds_from_env(env: Optional[Mapping[str, str]] = None) -> float:
     return value if value >= 0 else float(DEFAULT_CACHE_SECONDS)
 
 
+def effective_ttl(configured_seconds: float, expires_at: Optional[datetime], now: datetime) -> float:
+    """Cache TTL bounded by the key's remaining lifetime; never negative.
+
+    ``expires_at`` unset: the configured TTL. A naive ``expires_at`` or ``now`` is taken as UTC.
+    """
+    configured = max(0.0, float(configured_seconds))
+    if expires_at is None:
+        return configured
+    if expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=timezone.utc)
+    return min(configured, max(0.0, (expires_at - now).total_seconds()))
 class KeyCache:
     """Identity cache keyed by ``sha256(key)``. The plain key is never stored."""
 
@@ -231,11 +248,43 @@ def _map_response(response: httpx.Response) -> Identity:
     email = body.get("email")
     if role not in (ROLE_USER, ROLE_ADMIN) or not isinstance(email, str) or not email.strip():
         raise AuthError(IDENTITY_UNAVAILABLE)
-    user_id = body.get("id")
+    # Imported here: custom_auth imports this module at load time.
+    from server.auth.custom_auth import canonical_user_id
+
+    raw_id = body.get("id")
+    user_id = canonical_user_id(raw_id) if isinstance(raw_id, str) else None
+    if user_id is None:
+        raise AuthError(IDENTITY_UNAVAILABLE)
     name = body.get("name")
+    key = body.get("key")
+    key = key if isinstance(key, dict) else {}
     return Identity(
         email=email,
         role=role,
-        user_id=user_id if isinstance(user_id, str) else None,
+        user_id=user_id,
         name=name if isinstance(name, str) else None,
+        key_created_at=_parse_datetime(key.get("created_at")),
+        key_expires_at=_parse_datetime(key.get("expires_at")),
+        key_last_used_at=_parse_datetime(key.get("last_used_at")),
     )
+
+
+def _parse_datetime(value: object) -> Optional[datetime]:
+    """Unix seconds (Requirement 8.7) or ISO-8601 string to an aware ``datetime``; anything else is ``None``."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        try:
+            return datetime.fromtimestamp(value, tz=timezone.utc)
+        except (OverflowError, OSError, ValueError):
+            return None
+    if not isinstance(value, str) or not value.strip():
+        return None
+    text = value.strip()
+    if text[-1] in "zZ":
+        text = text[:-1] + "+00:00"
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=timezone.utc)

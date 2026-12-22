@@ -1,4 +1,4 @@
-"""The service key is valid only from the right origin and with an e-mail.
+"""The service key is valid only from the right origin and with an e-mail (and a valid user id).
 
 
 The reference model is written from the requirement, not from ``custom_auth``:
@@ -18,7 +18,7 @@ from types import SimpleNamespace
 import httpx
 from hypothesis import given, settings, strategies as st
 
-from server.auth.custom_auth import EMAIL_HEADER, build_authenticator
+from server.auth.custom_auth import EMAIL_HEADER, USER_ID_HEADER, build_authenticator
 from server.auth.key_status import AuthError, KeyStatusClient
 from server.config import GatewayConfig
 
@@ -30,6 +30,7 @@ V4_NET = ipaddress.ip_network((int(ipaddress.IPv4Address("0.0.0.0")) + (192 << 2
 V6_NET = ipaddress.ip_network((int(ipaddress.IPv6Address("::")) + (0x2001 << 112) + (0xDB8 << 96), 64))
 ALLOWED_RAW = f"{V4_NET}, {V6_NET}"
 KEY_STATUS_EMAIL = "keystatus" + AT + "example.test"
+USER_ID = "3f2b8c1e-5a4d-4e6f-9b7a-0c1d2e3f4a5b"
 
 local_part = st.text(alphabet="abcdefghijklmnopqrstuvwxyz0123456789._-", min_size=1, max_size=12)
 emails = st.builds(lambda name: f"{name}{AT}example.test", local_part)
@@ -75,7 +76,7 @@ def _authenticate(credential, origin, email):
 
     def handler(request):
         calls.append(request)
-        return httpx.Response(200, json={"email": KEY_STATUS_EMAIL, "role": "user"})
+        return httpx.Response(200, json={"id": "0b0c9a52-3f0e-4a57-9d3e-5f5a1c1d2e3f", "email": KEY_STATUS_EMAIL, "role": "user"})
 
     env = {
         "PLEIADES_ROCKET_WEB_SERVICE_KEY": SERVICE_KEY,
@@ -103,7 +104,7 @@ def _authenticate(credential, origin, email):
     request = SimpleNamespace(
         scope={"server": ("127.0.0.1", 4000)},
         client=SimpleNamespace(host=origin) if origin is not None else None,
-        headers={EMAIL_HEADER: email} if email is not None else {},
+        headers={USER_ID_HEADER: USER_ID, **({EMAIL_HEADER: email} if email is not None else {})},
     )
     try:
         result = asyncio.run(auth.authenticate(request, key))

@@ -12,6 +12,7 @@ from server.auth.key_status import (
     hash_key,
 )
 
+UID = "0b0c9a52-3f0e-4a57-9d3e-5f5a1c1d2e3f"
 KEY = "sk-" + "a" * 32
 EMAIL = "person" + chr(64) + "example.test"
 
@@ -42,10 +43,10 @@ def test_success_returns_identity(role):
     def handler(request):
         seen["auth"] = request.headers["authorization"]
         seen["url"] = str(request.url)
-        return httpx.Response(200, json={"id": "u1", "name": "N", "email": EMAIL, "role": role})
+        return httpx.Response(200, json={"id": UID, "name": "N", "email": EMAIL, "role": role})
 
     identity = _validate(handler)
-    assert identity == Identity(email=EMAIL, role=role, user_id="u1", name="N")
+    assert identity == Identity(email=EMAIL, role=role, user_id=UID, name="N")
     assert seen["auth"] == f"Bearer {KEY}"
     assert seen["url"] == "http://rocket.invalid/api/v1/rocket/key-status"
 
@@ -88,7 +89,7 @@ def test_cache_stores_only_hash_and_expires():
 
     def handler(request):
         calls.append(1)
-        return httpx.Response(200, json={"email": EMAIL, "role": "user"})
+        return httpx.Response(200, json={"id": UID, "email": EMAIL, "role": "user"})
 
     async def run():
         client = _client(handler, cache)
@@ -129,3 +130,16 @@ def test_cache_seconds_from_env():
     assert cache_seconds_from_env({"PLEIADES_KEY_CACHE_SECONDS": "5"}) == 5.0
     assert cache_seconds_from_env({"PLEIADES_KEY_CACHE_SECONDS": "x"}) == 60.0
     assert cache_seconds_from_env({"PLEIADES_KEY_CACHE_SECONDS": "-1"}) == 60.0
+
+
+def test_key_object_is_parsed_and_missing_id_is_unavailable():
+    body = {"id": UID.upper(), "email": EMAIL, "role": "user", "key": {"created_at": 1700000000, "expires_at": None, "last_used_at": 1700000100.5}}
+    identity = _validate(_json(200, body))
+    assert identity.user_id == UID
+    assert identity.key_created_at.timestamp() == 1700000000
+    assert identity.key_expires_at is None
+    assert identity.key_last_used_at.timestamp() == 1700000100.5
+    for bad in ({"email": EMAIL, "role": "user"}, {"id": "u1", "email": EMAIL, "role": "user"}):
+        with pytest.raises(AuthError) as info:
+            _validate(_json(200, bad))
+        assert info.value.code == "identity_unavailable"

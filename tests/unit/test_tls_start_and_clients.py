@@ -166,7 +166,7 @@ def tls_world(tmp_path, monkeypatch):
 
         def do_GET(self):
             if self.path == "/api/v1/rocket/key-status":
-                self._send(200, {"email": "ana" "@" "example.com", "role": "user", "id": "u1"})
+                self._send(200, {"email": "ana" "@" "example.com", "role": "user", "id": "0b0c9a52-3f0e-4a57-9d3e-5f5a1c1d2e3f"})
             elif self.path == "/.well-known/openid-configuration":
                 self._send(
                     200,

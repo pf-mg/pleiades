@@ -6,6 +6,7 @@ import pytest
 
 from server.auth.custom_auth import (
     EMAIL_HEADER,
+    USER_ID_HEADER,
     RocketAuthenticator,
     address_allowed,
     build_authenticator,
@@ -18,12 +19,15 @@ SERVICE_KEY = "svc-" + "k" * 24
 PERSONAL_KEY = "sk-" + "p" * 32
 EMAIL = "person" + chr(64) + "example.test"
 OTHER_EMAIL = "other" + chr(64) + "example.test"
+USER_ID = "3f2b8c1e-5a4d-4e6f-9b7a-0c1d2e3f4a5b"
 ALLOWED = "192.0.2.10"
 CONFIG = GatewayConfig(client_port=4000, worker_port=4001, admin_port=4443)
 
 
-def _request(port=4000, host=ALLOWED, email=EMAIL):
+def _request(port=4000, host=ALLOWED, email=EMAIL, user_id=USER_ID):
     headers = {EMAIL_HEADER: email} if email is not None else {}
+    if user_id is not None:
+        headers[USER_ID_HEADER] = user_id
     return SimpleNamespace(
         scope={"server": ("127.0.0.1", port)},
         client=SimpleNamespace(host=host) if host else None,
@@ -32,7 +36,7 @@ def _request(port=4000, host=ALLOWED, email=EMAIL):
 
 
 def _auth(key_status_handler=None, delegate=None):
-    handler = key_status_handler or (lambda r: httpx.Response(200, json={"email": EMAIL, "role": "user"}))
+    handler = key_status_handler or (lambda r: httpx.Response(200, json={"id": "0b0c9a52-3f0e-4a57-9d3e-5f5a1c1d2e3f", "email": EMAIL, "role": "user"}))
     env = {
         "PLEIADES_ROCKET_WEB_SERVICE_KEY": SERVICE_KEY,
         "PLEIADES_ROCKET_WEB_ADDRESSES": "192.0.2.0/28, 2001:db8::/64",
@@ -79,12 +83,38 @@ def test_service_key_without_email_is_forbidden(email):
     assert info.value.code == "forbidden_origin"
 
 
+def test_service_key_without_user_id_is_forbidden():
+    with pytest.raises(AuthError) as info:
+        _run(_auth(), _request(user_id=None), SERVICE_KEY)
+    assert info.value.code == "forbidden_origin"
+    assert info.value.status_code == 403
+
+
+@pytest.mark.parametrize(
+    "user_id",
+    ["", "   ", "not-a-uuid", USER_ID.replace("-", ""), "{" + USER_ID + "}", "urn:uuid:" + USER_ID, USER_ID + "0", EMAIL],
+)
+def test_service_key_with_invalid_user_id_is_forbidden(user_id):
+    with pytest.raises(AuthError) as info:
+        _run(_auth(), _request(user_id=user_id), SERVICE_KEY)
+    assert info.value.code == "forbidden_origin"
+
+
+def test_service_key_user_id_is_lowercased_in_the_identity():
+    from server.auth.custom_auth import service_identity
+
+    networks = parse_addresses("192.0.2.0/28")
+    identity = service_identity(SERVICE_KEY, SERVICE_KEY, ALLOWED, EMAIL, USER_ID.upper(), networks)
+    assert identity.user_id == USER_ID
+    assert identity.email == EMAIL
+
+
 def test_service_key_never_reaches_the_key_status_endpoint():
     calls = []
 
     def handler(request):
         calls.append(request)
-        return httpx.Response(200, json={"email": OTHER_EMAIL, "role": "user"})
+        return httpx.Response(200, json={"id": "0b0c9a52-3f0e-4a57-9d3e-5f5a1c1d2e3f", "email": OTHER_EMAIL, "role": "user"})
 
     assert _run(_auth(handler), _request(), SERVICE_KEY) == ("token", EMAIL)
     assert calls == []
@@ -119,7 +149,7 @@ def test_request_without_credentials_is_invalid_token_not_a_crash(key):
 
     def handler(request):
         calls.append(request)
-        return httpx.Response(200, json={"email": EMAIL, "role": "user"})
+        return httpx.Response(200, json={"id": "0b0c9a52-3f0e-4a57-9d3e-5f5a1c1d2e3f", "email": EMAIL, "role": "user"})
 
     with pytest.raises(AuthError) as info:
         _run(_auth(handler), _request(), key)

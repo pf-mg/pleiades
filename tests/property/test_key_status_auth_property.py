@@ -36,7 +36,7 @@ _OK = st.builds(
     lambda role, email, extra: ("ok", 200, {"role": role, "email": email, **extra}, role, email),
     st.sampled_from(["user", "admin"]),
     _EMAIL,
-    st.fixed_dictionaries({}, optional={"id": st.text(max_size=8), "name": st.text(max_size=8)}),
+    st.fixed_dictionaries({"id": st.uuids().map(str)}, optional={"name": st.text(max_size=8)}),
 )
 _PENDING = st.builds(
     lambda email: ("code", 200, {"role": "pending", "email": email}, ACCOUNT_PENDING, None), _EMAIL
@@ -49,6 +49,8 @@ _OTHER_STATUS = st.builds(
 _BAD_BODY = st.one_of(
     st.just({"role": "superuser", "email": "a-USER"}),
     st.just({"role": "user"}),
+    st.just({"role": "user", "email": "a-USER"}),
+    st.just({"role": "user", "email": "a-USER", "id": "u1"}),
     st.just({"role": "user", "email": "   "}),
     st.just({"role": "admin", "email": 5}),
     st.just({}),
