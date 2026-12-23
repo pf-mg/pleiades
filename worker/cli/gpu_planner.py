@@ -53,6 +53,20 @@ def plan_load(
     return Plan(unload=(), wait=True)
 
 
+def reported_free_gb(smi_free: float, total: float, resident_vram: float) -> float:
+    """Free VRAM to report to the gateway: ``smi_free`` plus the VRAM of Resident_Models, never above ``total``.
+
+    ``resident_vram`` must count only models that are in the allocation, so memory held by a foreign model or
+    by other GPU programs keeps lowering the reported value.
+    """
+    return min(total, smi_free + max(0.0, resident_vram))
+
+
+def effective_usable_gb(gateway_usable: float, smi_free: float, loaded_vram_total: float) -> float:
+    """VRAM ``plan_load`` may use: the lower of the gateway figure and ``smi_free`` plus all loaded VRAM."""
+    return min(gateway_usable, smi_free + max(0.0, loaded_vram_total))
+
+
 def residency(size: float, size_vram: float) -> float:
     """Share of the model that sits in VRAM, between 0 and 1. A model with no size counts as 0."""
     if size <= 0:

@@ -68,6 +68,32 @@ def gpu_memory_gb() -> Optional[tuple[float, float]]:
     return (used, free) if found else None
 
 
+def gpu_utilization() -> Optional[tuple[float, ...]]:
+    """``utilization.gpu`` (percent) of each NVIDIA GPU, or ``None`` when it cannot be read."""
+    exe = shutil.which("nvidia-smi")
+    if not exe:
+        return None
+    try:
+        out = subprocess.run(
+            [exe, "--query-gpu=utilization.gpu", "--format=csv,noheader,nounits"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+            stdin=subprocess.DEVNULL,
+            creationflags=NO_WINDOW,
+        ).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    values: list[float] = []
+    for line in out.splitlines():
+        try:
+            values.append(float(line.strip()))
+        except ValueError:
+            return None
+    return tuple(values) if values else None
+
+
 def collect_hardware() -> dict[str, Any]:
     return {
         "gpus": _gpus(),

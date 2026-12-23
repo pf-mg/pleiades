@@ -39,11 +39,11 @@ from .allocation import (
     pull_ollama_model,
     refuse_cloud_model,
 )
-from .gpu_planner import plan_load, residency
+from .gpu_planner import effective_usable_gb, plan_load, reported_free_gb, residency
 from .benchmark import BenchmarkError, run_benchmark
 from .proxy import server_proxy_url
 from .security import validate_runtime_security
-from .system_info import collect_hardware
+from .system_info import collect_hardware, gpu_memory_gb
 from .tls import (
     TLS_FAILURE_WAIT_SECONDS,
     InsecureServerUrlError,
@@ -328,7 +328,7 @@ class Agent:
             "models": models,
             "security": security,
             "mode": settings.mode,
-            "hardware": await asyncio.to_thread(collect_hardware),
+            "hardware": await self._hardware(),
         }
         if self.worker_id:
             hello["worker_id"] = self.worker_id
@@ -559,6 +559,23 @@ class Agent:
         except Exception:  # noqa: BLE001
             return None
 
+    async def _hardware(self) -> dict[str, Any]:
+        """Hardware report whose free VRAM adds back the VRAM held by Resident_Models (allocated models only)."""
+        hardware = await asyncio.to_thread(collect_hardware)
+        loaded = await self._ollama_loaded()
+        allocation = self._allocation
+        resident = sum(
+            m.get("size_vram", 0) / _GIB for m in loaded or [] if allocation is None or _allocated(m["name"], allocation)
+        )
+        if resident > 0:
+            for gpu in hardware.get("gpus", []):
+                total = float(gpu["vram_total_gb"])
+                free = float(gpu["vram_free_gb"])
+                share = min(resident, max(0.0, total - free))  # a GPU cannot hold more than it has used
+                gpu["vram_free_gb"] = round(reported_free_gb(free, total, share), 2)
+                resident -= share
+        return hardware
+
     def _fit_entry(self, model: str) -> tuple[Optional[float], Optional[float]]:
         """``(required_gb, usable_gb)`` from the latest ``model_fit``; ``None`` when the gateway did not send them."""
         fit = self._model_fit
@@ -590,7 +607,11 @@ class Agent:
                 if required is None or usable is None:
                     return None, was_loaded  # no figures from the gateway: nothing to plan
                 busy = {m for j, m in self._job_model.items() if j != job_id}
-                plan = plan_load(model, {m["name"]: m["size"] / _GIB for m in loaded}, busy, required, usable)
+                memory = await asyncio.to_thread(gpu_memory_gb)
+                plan_usable = usable
+                if memory is not None:
+                    plan_usable = effective_usable_gb(usable, memory[1], sum(m.get("size_vram", 0) for m in loaded) / _GIB)
+                plan = plan_load(model, {m["name"]: m["size"] / _GIB for m in loaded}, busy, required, plan_usable)
                 if not plan.wait:
                     try:
                         for name in plan.unload:
