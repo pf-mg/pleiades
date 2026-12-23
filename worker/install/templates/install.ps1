@@ -20,13 +20,22 @@
        against the Runtime_Manifest and the Authenticode signature (Valid, signer "Ollama Inc."), install it
        silently for the current user and wait for 127.0.0.1:11434. Any failure here leaves the worker
        installed and prints manual instructions.
-  -Uninstall removes the task, the process and the app folder and keeps the registration.
+       With Ollama installed for the current user (and without -NoOllama) the installer also tunes Ollama for the
+       GPU: it asks the worker CLI for a plan (OLLAMA_KEEP_ALIVE=-1, OLLAMA_MAX_LOADED_MODELS=1 and, for a GPU that
+       needs it, the cuda_v12 backend variables), writes only the user variables that have no value yet (an
+       existing value is never overwritten), and restarts the Ollama of this user when it can, so the variables
+       apply. Every variable it writes is listed in the Tuning_Record (<state folder>\tuning.json).
+  -Uninstall removes the task, the process and the app folder and keeps the registration. It also removes the
+       user variables listed in the Tuning_Record whose value is still the recorded one (a value you changed is
+       left alone) and deletes the record. The Ollama application stays as it is and keeps the old values until
+       it restarts.
   -Unregister does the same after revoking the registration (state folder removed).
   -RemoveOllama (only together with -Uninstall or -Unregister) also removes Ollama after the worker: it stops
-       the Ollama processes, runs Ollama's own uninstaller silently (%LOCALAPPDATA%\Programs\Ollama\unins000.exe,
-       5 minutes at most) and removes the user variable OLLAMA_MAX_LOADED_MODELS. Models and
-       %USERPROFILE%\.ollama are never deleted. Without -RemoveOllama, Ollama is left untouched. When Ollama is
-       not installed, the script says so and finishes normally.
+       the Ollama processes and runs Ollama's own uninstaller silently
+       (%LOCALAPPDATA%\Programs\Ollama\unins000.exe, 5 minutes at most). Only the variables of the Tuning_Record
+       are removed, as above. Models and %USERPROFILE%\.ollama are never deleted. Without -RemoveOllama, the
+       Ollama application is left untouched. When Ollama is not installed, the script says so and finishes
+       normally.
 
   Trust_Bundle: downloaded from https://<host>:<port>/trust-bundle.pem over normally verified HTTPS
   (the Platform_CA is already trusted by the Bootstrap_Command or by the institution) and saved as
@@ -353,8 +362,73 @@ function Set-TuningVariables {
         Set-Item -Path ('Env:' + $name) -Value $value
         $written[$name] = $value
         Write-Host "Set $name=$value in the user environment."
+        # Only what was written is recorded, so an uninstall removes only that (never a kept value).
+        $recorded = Invoke-WorkerCliCapture -Arguments @('tuning-record', 'add', $name, $value)
+        if ($recorded.Exit -ne 0) { Write-Host "The tuning record could not be updated for $name; an uninstall will leave it in place." }
     }
     return $written
+}
+
+# Keeps in the Tuning_Record only the entries whose user variable still has the recorded value, so running the
+# installer again neither duplicates entries nor keeps one that the Owner changed or removed. "remove-matching"
+# drops an entry when the value given as current equals the recorded one, so the recorded value is passed.
+function Update-TuningRecord {
+    $show = Invoke-WorkerCliCapture -Arguments @('tuning-record', 'show')
+    if ($show.Exit -ne 0) { return }
+    try { $record = $show.Output | ConvertFrom-Json } catch { return }
+    foreach ($entry in @($record.variables.PSObject.Properties)) {
+        $current = [Environment]::GetEnvironmentVariable([string] $entry.Name, 'User')
+        if ($current -cne [string] $entry.Value) {
+            [void] (Invoke-WorkerCliCapture -Arguments @('tuning-record', 'remove-matching', '--current', "$($entry.Name)=$($entry.Value)"))
+        }
+    }
+}
+
+# -Uninstall and -Unregister, with or without -RemoveOllama: removes each variable of the Tuning_Record whose user
+# value is still the recorded one, from the user environment and from this process. A changed value is left alone.
+# Returns the number of removed variables. Never throws.
+function Remove-TuningVariables {
+    if (-not (Test-Path -LiteralPath $WorkerExe)) {
+        Write-Host 'The tuning record was not read: the worker is not installed here. No Ollama variable was changed.'
+        return 0
+    }
+    try {
+        $show = Invoke-WorkerCliCapture -Arguments @('tuning-record', 'show')
+        if ($show.Exit -ne 0) { Write-Host 'The tuning record could not be read. No Ollama variable was changed.'; return 0 }
+        $record = $show.Output | ConvertFrom-Json
+        $current = @()
+        foreach ($entry in @($record.variables.PSObject.Properties)) {
+            $current += "$($entry.Name)=$([Environment]::GetEnvironmentVariable([string] $entry.Name, 'User'))"
+        }
+        if ($current.Count -eq 0) { return 0 }
+        $answer = Invoke-WorkerCliCapture -Arguments (@('tuning-record', 'remove-matching', '--current') + $current)
+        if ($answer.Exit -ne 0) { Write-Host 'The tuning record could not be updated. No Ollama variable was changed.'; return 0 }
+        $outcome = $answer.Output | ConvertFrom-Json
+        $count = 0
+        foreach ($entry in @($outcome.removed.PSObject.Properties)) {
+            $name = [string] $entry.Name
+            try {
+                [Environment]::SetEnvironmentVariable($name, $null, 'User')
+                Remove-Item ('Env:' + $name) -ErrorAction SilentlyContinue
+                Write-Host "Removed $name=$($entry.Value) (the installer had set it)."
+                $count++
+            } catch {
+                Write-Host "Could not remove $name from the user environment: $($_.Exception.Message)"
+            }
+        }
+        foreach ($entry in @($outcome.changed.PSObject.Properties)) {
+            Write-Host "Left $($entry.Name) alone: it was changed after the installer set it."
+        }
+        return $count
+    } catch {
+        Write-Host "The tuning record was not processed: $($_.Exception.Message) No Ollama variable was changed."
+        return 0
+    }
+}
+
+# Deletes the Tuning_Record file (the last step of the removal).
+function Remove-TuningRecord {
+    if (Test-Path -LiteralPath $WorkerExe) { [void] (Invoke-WorkerCliCapture -Arguments @('tuning-record', 'delete')) }
 }
 
 function Test-OllamaAnswers {
@@ -428,6 +502,7 @@ function Invoke-TuningStep {
         return $result
     }
     try {
+        Update-TuningRecord
         $cudaV12 = Test-Path -LiteralPath (Join-Path $OllamaDir 'lib\ollama\cuda_v12')
         $plan = Invoke-TuningPlan -Nvidia $nvidia -Existing (Get-ExistingTuningValues) -CudaV12Exists $cudaV12
         if ($plan.prefer_cuda_v12) {
@@ -705,6 +780,13 @@ if ($Uninstall -or $Unregister) {
         if ((Invoke-WorkerCli -Arguments @('unregister')) -ne 0) {
             throw 'The registration could not be revoked. Nothing was removed; try again or ask the Admin to revoke this worker.'
         }
+    }
+    # The recorded variables go first: the record lives in the state folder, which -Unregister removes below,
+    # and the worker CLI that reads it lives in the app folder, which Remove-Worker removes.
+    $removedVariables = Remove-TuningVariables
+    Remove-TuningRecord
+    if ($removedVariables -gt 0 -and -not $RemoveOllama) {
+        Write-Host 'The Ollama application remains and keeps the old values until it restarts. The installer did not restart it.'
     }
     if (Test-Path $WorkerExe) {
         Stop-Worker
