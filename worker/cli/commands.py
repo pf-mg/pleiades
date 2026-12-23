@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 import logging
 import os
 import platform
@@ -17,7 +18,7 @@ from typing import Optional
 
 import httpx
 
-from . import state
+from . import ollama_tuning, state
 from .agent import Agent, FatalError, RuntimeSettings, build_registry, security_reports
 from .benchmark import BenchmarkError, BenchmarkReport, run_benchmark
 from .logsetup import configure_logging
@@ -463,9 +464,90 @@ def cmd_default_runtime(args: argparse.Namespace) -> int:
     return 0
 
 
+def _name_value(items: Optional[list[str]]) -> dict[str, str]:
+    """``NAME=VALUE`` arguments to a dict. An argument without ``=`` is ignored."""
+    pairs: dict[str, str] = {}
+    for item in items or []:
+        name, sep, value = item.partition("=")
+        if sep and name:
+            pairs[name] = value
+    return pairs
+
+
+def cmd_tuning_plan(args: argparse.Namespace) -> int:
+    """Hidden, used by the Installer: print the Variable_Plan as JSON. No other I/O."""
+    prefer = ollama_tuning.prefer_cuda_v12(args.capabilities or [], args.cuda_v12 == "yes")
+    plan = ollama_tuning.build_variable_plan(prefer, _name_value(args.existing), args.gpus)
+    rule = ollama_tuning.BACKEND_RULE
+    print(
+        json.dumps(
+            {
+                "prefer_cuda_v12": prefer,
+                "write": plan.write,
+                "kept": plan.kept,
+                "backend_rule": {
+                    "min_compute_capability": f"{rule.min_compute_capability[0]}.{rule.min_compute_capability[1]}",
+                    "measured_ollama_version": rule.measured_ollama_version,
+                    "backend": rule.backend,
+                },
+            }
+        )
+    )
+    return 0
+
+
+def cmd_tuning_probe_verdict(args: argparse.Namespace) -> int:
+    """Hidden, used by the Installer: ``within`` or ``above`` the First_Chunk_Limit for a measured time."""
+    verdict = ollama_tuning.first_chunk_verdict(args.seconds)
+    print(json.dumps({"verdict": verdict, "limit_seconds": ollama_tuning.FIRST_CHUNK_LIMIT_SECONDS}))
+    return 0
+
+
+def cmd_tuning_record(args: argparse.Namespace) -> int:
+    """Hidden, used by the Installer: read and change the Tuning_Record."""
+    path = Path(args.path) if args.path else ollama_tuning.record_path()
+    record = ollama_tuning.read_record(path)
+    if args.action == "add":
+        if not args.name or args.value is None:
+            return _fail("'add' needs NAME and VALUE.")
+        record = ollama_tuning.TuningRecord({**record.variables, args.name: args.value}, record.defender_exclusion)
+        ollama_tuning.write_record(path, record)
+    elif args.action == "remove-matching":
+        current = _name_value(args.current)
+        removed = {k: v for k, v in record.variables.items() if current.get(k) == v}
+        changed = {k: v for k, v in record.variables.items() if k not in removed}
+        record = ollama_tuning.TuningRecord(changed, record.defender_exclusion)
+        ollama_tuning.write_record(path, record)
+        print(json.dumps({"removed": removed, "changed": changed}))
+        return 0
+    elif args.action == "delete":
+        path.unlink(missing_ok=True)
+        return 0
+    print(json.dumps(record.to_json()))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="pleiades-worker", description="Pleiades worker agent.")
-    sub = parser.add_subparsers(dest="command", required=True)
+    # No help= on the hidden commands keeps them out of the list; the metavar keeps them out of the usage line.
+    sub = parser.add_subparsers(dest="command", required=True, metavar="command")
+    plan = sub.add_parser("tuning-plan")
+    plan.add_argument("--capabilities", nargs="*", default=[])
+    plan.add_argument("--cuda-v12", choices=("yes", "no"), default="no")
+    plan.add_argument("--gpus", type=int, default=0)
+    plan.add_argument("--existing", nargs="*", default=[], metavar="NAME=VALUE")
+    plan.add_argument("--json", action="store_true")
+    plan.set_defaults(func=cmd_tuning_plan)
+    verdict = sub.add_parser("tuning-probe-verdict")
+    verdict.add_argument("--seconds", type=float, required=True)
+    verdict.set_defaults(func=cmd_tuning_probe_verdict)
+    record = sub.add_parser("tuning-record")
+    record.add_argument("action", choices=("show", "add", "remove-matching", "delete"))
+    record.add_argument("name", nargs="?")
+    record.add_argument("value", nargs="?")
+    record.add_argument("--current", nargs="*", default=[], metavar="NAME=VALUE")
+    record.add_argument("--path")
+    record.set_defaults(func=cmd_tuning_record)
     reg = sub.add_parser("register", help="exchange a registration code for a worker token")
     reg.add_argument("--server", help="worker port URL, e.g. http://host:4001")
     reg.add_argument("--code", help="registration code (pld_rc_...); default: the PLEIADES_CODE environment variable")
