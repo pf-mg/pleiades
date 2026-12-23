@@ -564,6 +564,14 @@ def cmd_tuning_record(args: argparse.Namespace) -> int:
         ollama_tuning.write_record(path, record)
         print(json.dumps({"removed": removed, "changed": changed}))
         return 0
+    elif args.action == "set-defender":
+        if not args.name:
+            return _fail("'set-defender' needs the excluded folder.")
+        record = ollama_tuning.TuningRecord(record.variables, args.name)
+        ollama_tuning.write_record(path, record)
+    elif args.action == "clear-defender":
+        record = ollama_tuning.TuningRecord(record.variables, None)
+        ollama_tuning.write_record(path, record)
     elif args.action == "delete":
         path.unlink(missing_ok=True)
         return 0
@@ -586,7 +594,7 @@ def build_parser() -> argparse.ArgumentParser:
     verdict.add_argument("--seconds", type=float, required=True)
     verdict.set_defaults(func=cmd_tuning_probe_verdict)
     record = sub.add_parser("tuning-record")
-    record.add_argument("action", choices=("show", "add", "remove-matching", "delete"))
+    record.add_argument("action", choices=("show", "add", "remove-matching", "set-defender", "clear-defender", "delete"))
     record.add_argument("name", nargs="?")
     record.add_argument("value", nargs="?")
     record.add_argument("--current", nargs="*", default=[], metavar="NAME=VALUE")

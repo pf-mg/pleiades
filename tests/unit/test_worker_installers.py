@@ -195,6 +195,21 @@ def test_install_ps1_remove_ollama_is_scoped_and_keeps_user_data():
     assert text.split("#>", 1)[1].count("unins000.exe") == body.count("unins000.exe")
 
 
+def test_install_ps1_defender_exclusion_is_opt_in_and_needs_elevation():
+    text = PS1_INSTALLER.read_text()
+    code = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
+    assert "[switch] $DefenderExclusion" in code
+    # The only call that adds an exclusion sits behind the switch, and the function checks elevation before Add-MpPreference.
+    assert code.count("Add-DefenderExclusion") == 2  # the call and the definition
+    assert "if ($DefenderExclusion) { Add-DefenderExclusion }" in code
+    body = code[code.index("function Add-DefenderExclusion {"):code.index("function Remove-DefenderExclusion {")]
+    assert body.index("Test-Elevated") < body.index("Add-MpPreference -ExclusionPath")
+    # Only the exclusion that the record holds is removed, and only the folder of Ollama is ever added.
+    removal = code[code.index("function Remove-DefenderExclusion {"):code.index("function Remove-TuningRecord {")]
+    assert "defender_exclusion" in removal and "Remove-MpPreference -ExclusionPath $path" in removal
+    assert code.count("Add-MpPreference") == 1
+
+
 # --- Windowless worker: the scheduled task runs pleiades-workerw.exe and the agent logs to a file ---
 
 

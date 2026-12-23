@@ -86,6 +86,20 @@ def test_record_command_add_show_remove_delete(tmp_path, capsys):
     assert not (tmp_path / "tuning.json").exists()
 
 
+def test_record_command_keeps_the_defender_exclusion_apart_from_the_variables(tmp_path, capsys):
+    path = str(tmp_path / "tuning.json")
+    folder = r"C:\Users\x\AppData\Local\Programs\Ollama"
+    _run(capsys, "tuning-record", "add", "OLLAMA_KEEP_ALIVE", "-1", "--path", path)
+    shown = json.loads(_run(capsys, "tuning-record", "set-defender", folder, "--path", path)[1])
+    assert shown == {"variables": {"OLLAMA_KEEP_ALIVE": "-1"}, "defender_exclusion": folder}
+    # Removing the matching variables leaves the exclusion in the record.
+    _run(capsys, "tuning-record", "remove-matching", "--path", path, "--current", "OLLAMA_KEEP_ALIVE=-1")
+    assert json.loads(_run(capsys, "tuning-record", "show", "--path", path)[1]) == {
+        "variables": {}, "defender_exclusion": folder}
+    shown = json.loads(_run(capsys, "tuning-record", "clear-defender", "--path", path)[1])
+    assert shown == {"variables": {}}
+
+
 def test_hidden_commands_stay_out_of_help(capsys):
     with pytest.raises(SystemExit):
         commands.main(["--help"])

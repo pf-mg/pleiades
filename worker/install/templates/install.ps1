@@ -25,6 +25,10 @@
        needs it, the cuda_v12 backend variables), writes only the user variables that have no value yet (an
        existing value is never overwritten), and restarts the Ollama of this user when it can, so the variables
        apply. Every variable it writes is listed in the Tuning_Record (<state folder>\tuning.json).
+       -DefenderExclusion (opt in, elevated session only) adds a Windows Defender exclusion for the Ollama folder
+       %LOCALAPPDATA%\Programs\Ollama, after printing what it costs: files there are no longer scanned in real
+       time. It is listed in the Tuning_Record and removed by -Uninstall and -Unregister (elevated session
+       only); an exclusion that was already there is never added to the record or removed.
   -Uninstall removes the task, the process and the app folder and keeps the registration. It also removes the
        user variables listed in the Tuning_Record whose value is still the recorded one (a value you changed is
        left alone) and deletes the record. The Ollama application stays as it is and keeps the old values until
@@ -54,7 +58,10 @@ param(
     # Do not install or start Ollama.
     [switch] $NoOllama,
     # With -Uninstall or -Unregister: also remove Ollama (models and user data are kept).
-    [switch] $RemoveOllama
+    [switch] $RemoveOllama,
+    # Opt in: ask Windows Defender not to scan the Ollama folder in real time. Needs an elevated session; without
+    # one, nothing is changed. Never added unless this switch is given.
+    [switch] $DefenderExclusion
 )
 $ErrorActionPreference = 'Stop'
 if ($RemoveOllama -and -not ($Uninstall -or $Unregister)) {
@@ -423,6 +430,70 @@ function Remove-TuningVariables {
     } catch {
         Write-Host "The tuning record was not processed: $($_.Exception.Message) No Ollama variable was changed."
         return 0
+    }
+}
+
+# --- Optional Windows Defender exclusion (-DefenderExclusion) ---------------------------------------------------
+function Test-Elevated {
+    try {
+        $principal = New-Object -TypeName Security.Principal.WindowsPrincipal -ArgumentList ([Security.Principal.WindowsIdentity]::GetCurrent())
+        return $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+    } catch { return $false }
+}
+
+# Needs an elevated session: a normal one cannot read the exclusion list.
+function Test-DefenderExcluded {
+    param([Parameter(Mandatory)] [string] $Path)
+    $wanted = $Path.TrimEnd('\')
+    foreach ($excluded in @((Get-MpPreference -ErrorAction Stop).ExclusionPath)) {
+        if ($excluded -and ([string] $excluded).TrimEnd('\') -ieq $wanted) { return $true }
+    }
+    return $false
+}
+
+# Adds the exclusion for the Ollama folder and records it. Without elevation nothing is changed. Never throws.
+function Add-DefenderExclusion {
+    if (-not (Test-Elevated)) {
+        Write-Host 'The Defender exclusion needs administrator rights, so no Defender setting was changed.'
+        Write-Host 'To add it, open PowerShell as administrator and run the installer again with -DefenderExclusion.'
+        return
+    }
+    try {
+        if (Test-DefenderExcluded -Path $OllamaDir) {
+            Write-Host "$OllamaDir is already excluded from Windows Defender scans. The installer left it as it is and will not remove it."
+            return
+        }
+        Write-Host "Defender exclusion requested: files under $OllamaDir will no longer be scanned by Windows Defender in real time."
+        Write-Host 'Malware placed in that folder would not be detected by that scan. The exclusion covers that folder only.'
+        Add-MpPreference -ExclusionPath $OllamaDir -ErrorAction Stop
+        if (-not (Test-DefenderExcluded -Path $OllamaDir)) {
+            throw 'Defender did not keep the exclusion (a policy of the institution or tamper protection may block it)'
+        }
+        $recorded = Invoke-WorkerCliCapture -Arguments @('tuning-record', 'set-defender', $OllamaDir)
+        if ($recorded.Exit -ne 0) { Write-Host 'The tuning record could not be updated; an uninstall will leave the exclusion in place.' }
+        Write-Host "The Defender exclusion for $OllamaDir was added."
+    } catch {
+        Write-Host "The Defender exclusion was not added: $($_.Exception.Message). Nothing else was changed."
+    }
+}
+
+# Removes the exclusion that this installer added (the one in the Tuning_Record), never another one. Never throws.
+function Remove-DefenderExclusion {
+    if (-not (Test-Path -LiteralPath $WorkerExe)) { return }
+    try {
+        $show = Invoke-WorkerCliCapture -Arguments @('tuning-record', 'show')
+        if ($show.Exit -ne 0) { return }
+        $path = [string] ($show.Output | ConvertFrom-Json).defender_exclusion
+        if (-not $path) { return }
+        if (-not (Test-Elevated)) {
+            Write-Host "The Defender exclusion for $path was added by this installer. Removing it needs administrator rights, so it stays."
+            Write-Host "To remove it, run in an elevated PowerShell: Remove-MpPreference -ExclusionPath '$path'"
+            return
+        }
+        Remove-MpPreference -ExclusionPath $path -ErrorAction Stop
+        Write-Host "The Defender exclusion for $path was removed."
+    } catch {
+        Write-Host "The Defender exclusion was not removed: $($_.Exception.Message)"
     }
 }
 
@@ -916,6 +987,7 @@ if ($Uninstall -or $Unregister) {
     # The recorded variables go first: the record lives in the state folder, which -Unregister removes below,
     # and the worker CLI that reads it lives in the app folder, which Remove-Worker removes.
     $removedVariables = Remove-TuningVariables
+    Remove-DefenderExclusion
     Remove-TuningRecord
     if ($removedVariables -gt 0 -and -not $RemoveOllama) {
         Write-Host 'The Ollama application remains and keeps the old values until it restarts. The installer did not restart it.'
@@ -954,6 +1026,7 @@ try {
     $ollamaFresh = $false
     $tuning = $null
     Write-Host ''
+    if ($DefenderExclusion) { Add-DefenderExclusion }
     switch ($plan) {
         'skip' {
             if ($NoOllama) { Write-Host 'Ollama was skipped (-NoOllama).' }
