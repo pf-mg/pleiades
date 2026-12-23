@@ -147,11 +147,18 @@ def test_install_ps1_never_writes_ollama_settings():
     import re
 
     code = PS1_INSTALLER.read_text()
-    # The only Ollama setting written is the user variable of requirement 3.10.
+    # No Tuning_Variable is named in a write: the names come only from the Variable_Plan of the worker CLI, and the
+    # old unconditional write before the Ollama setup and the unconditional removal are gone (spec 6.1).
     writes = re.findall(r"SetEnvironmentVariable\(\s*'([^']+)'", code)
-    # Written once on install and cleared once by -RemoveOllama.
-    assert writes == ["OLLAMA_MAX_LOADED_MODELS", "OLLAMA_MAX_LOADED_MODELS"]
-    assert "SetEnvironmentVariable('OLLAMA_MAX_LOADED_MODELS', $null, 'User')" in code
+    assert writes == []
+    assert "SetEnvironmentVariable('OLLAMA_MAX_LOADED_MODELS'" not in code
+    install_body = code[code.index("function Install-Ollama {"):code.index("function Remove-Ollama {")]
+    assert "OLLAMA_MAX_LOADED_MODELS" not in install_body
+    assert "OLLAMA_MAX_LOADED_MODELS" not in code[code.index("function Remove-Ollama {"):code.index("if ($Uninstall -or $Unregister) {")]
+    # The tuning step asks the CLI for the plan and runs once, after the part that installs or starts Ollama.
+    assert "'tuning-plan'" in code and "function Set-TuningVariables" in code
+    main = code[code.index("$ollamaFresh = $false"):]
+    assert main.index("[void] (Install-Ollama)") < main.index("Invoke-TuningStep", main.index("$plan -ne 'start'"))
     assert not re.search(r"\bsetx\b", code, re.IGNORECASE)
     # No Ollama config or database file, and no auto-update switch.
     for forbidden in ("config.json", "db.sqlite", "OLLAMA_AUTO_UPDATE", "auto_update", "autoUpdate", "OLLAMA_HOST ="):

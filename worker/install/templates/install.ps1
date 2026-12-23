@@ -260,6 +260,193 @@ function Start-OllamaHidden {
     return $true
 }
 
+# --- Ollama runtime tuning ------------------------------------------------------------------------------------
+# The decisions (which variables, which values, never overwrite) live in the worker CLI (tuning-plan). The code
+# below reads nvidia-smi and the user environment, asks the CLI, and applies the answer.
+$OllamaDir = Join-Path $env:LOCALAPPDATA 'Programs\Ollama'
+$OllamaApi = 'http://127.0.0.1:11434'
+$TuningVariableNames = @('OLLAMA_LLM_LIBRARY', 'CUDA_CACHE_MAXSIZE', 'OLLAMA_KEEP_ALIVE', 'OLLAMA_MAX_LOADED_MODELS')
+
+# Runs the worker CLI and returns @{ Exit; Output } with the standard output as one text (the caller parses it).
+function Invoke-WorkerCliCapture {
+    param([Parameter(Mandatory)] [string[]] $Arguments)
+    $env:PLEIADES_WORKER_HOME = $StateDir
+    try {
+        $lines = @(& $WorkerExe -m cli @Arguments)
+        $exit = $LASTEXITCODE
+        return @{ Exit = $exit; Output = (($lines | ForEach-Object { "$_" }) -join "`n") }
+    } finally {
+        Remove-Item Env:\PLEIADES_WORKER_HOME -ErrorAction SilentlyContinue
+    }
+}
+
+# Reads compute_cap and the GPU count from nvidia-smi. Returns @{ Ok; Capabilities; GpuCount; Cause }.
+function Get-NvidiaInfo {
+    $info = @{ Ok = $false; Capabilities = @(); GpuCount = 0; Cause = '' }
+    $command = Get-Command 'nvidia-smi' -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $command) { $info.Cause = 'nvidia-smi was not found'; return $info }
+    # Native stderr must not become a terminating error here: only the exit code and the text matter.
+    $ErrorActionPreference = 'Continue'
+    try {
+        $lines = @(& $command.Source '--query-gpu=compute_cap' '--format=csv,noheader' 2>$null)
+        $exit = $LASTEXITCODE
+    } catch {
+        $info.Cause = "nvidia-smi failed ($($_.Exception.Message))"
+        return $info
+    }
+    if ($exit -ne 0) { $info.Cause = "nvidia-smi exited with code $exit"; return $info }
+    $capabilities = @($lines | ForEach-Object { "$_".Trim() } | Where-Object { $_ })
+    if (@($capabilities | Where-Object { $_ -match '^\d+\.\d+$' }).Count -eq 0) {
+        $info.Cause = 'nvidia-smi printed no compute_cap (an older driver?)'
+        return $info
+    }
+    $info.Ok = $true
+    $info.Capabilities = $capabilities
+    $info.GpuCount = $capabilities.Count
+    return $info
+}
+
+# The non-empty value of each Tuning_Variable in the user or the machine environment (the user value wins).
+function Get-ExistingTuningValues {
+    $existing = @{}
+    foreach ($name in $TuningVariableNames) {
+        foreach ($scope in @('User', 'Machine')) {
+            $value = [Environment]::GetEnvironmentVariable($name, $scope)
+            if ($value) { $existing[$name] = $value; break }
+        }
+    }
+    return $existing
+}
+
+# Asks the worker CLI for the Variable_Plan. Returns the parsed JSON or throws.
+function Invoke-TuningPlan {
+    param([Parameter(Mandatory)] $Nvidia, [Parameter(Mandatory)] [hashtable] $Existing, [Parameter(Mandatory)] [bool] $CudaV12Exists)
+    $arguments = @('tuning-plan', '--capabilities') + @($Nvidia.Capabilities) +
+        @('--cuda-v12', $(if ($CudaV12Exists) { 'yes' } else { 'no' }), '--gpus', [string] $Nvidia.GpuCount)
+    if ($Existing.Count -gt 0) {
+        $arguments += '--existing'
+        foreach ($name in $Existing.Keys) { $arguments += "$name=$($Existing[$name])" }
+    }
+    $arguments += '--json'
+    $answer = Invoke-WorkerCliCapture -Arguments $arguments
+    if ($answer.Exit -ne 0 -or -not $answer.Output.Trim()) { throw "the worker CLI gave no tuning plan (exit code $($answer.Exit))" }
+    return ($answer.Output | ConvertFrom-Json)
+}
+
+# Writes each plan entry to the user environment and to this process, prints one line per written and per kept
+# variable, and returns the written ones as @{ NAME = value }. One failure never stops the others.
+function Set-TuningVariables {
+    param([Parameter(Mandatory)] $Plan)
+    $written = @{}
+    foreach ($entry in $Plan.kept.PSObject.Properties) {
+        Write-Host "Kept $($entry.Name)=$($entry.Value) (already set, not changed)."
+    }
+    foreach ($entry in $Plan.write.PSObject.Properties) {
+        $name = [string] $entry.Name
+        $value = [string] $entry.Value
+        try {
+            [Environment]::SetEnvironmentVariable($name, $value, 'User')
+        } catch {
+            Write-Host "Could not set $name in the user environment: $($_.Exception.Message)"
+            continue
+        }
+        Set-Item -Path ('Env:' + $name) -Value $value
+        $written[$name] = $value
+        Write-Host "Set $name=$value in the user environment."
+    }
+    return $written
+}
+
+function Test-OllamaAnswers {
+    try {
+        Invoke-WebRequest -UseBasicParsing -TimeoutSec 3 -Uri "$OllamaApi/api/version" | Out-Null
+        return $true
+    } catch { return $false }
+}
+
+# Waits up to $Seconds for Ollama to answer on 127.0.0.1:11434.
+function Wait-OllamaAnswer {
+    param([int] $Seconds = 60)
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    while ($clock.Elapsed.TotalSeconds -lt $Seconds) {
+        if (Test-OllamaAnswers) { return $true }
+        Start-Sleep -Seconds 1
+    }
+    return $false
+}
+
+# Ollama processes of the current user that run from the Ollama folder.
+function Get-OllamaProcesses {
+    $prefix = $OllamaDir.TrimEnd('\') + '\'
+    return @(Get-Process -Name 'ollama app', 'ollama', 'ollama_llama_server' -ErrorAction SilentlyContinue |
+        Where-Object { $_.Path -and $_.Path.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase) })
+}
+
+# Stops the Ollama of this user and starts the app hidden again, so new variables apply. Returns 'restarted',
+# 'not_running' (nothing runs, nothing answers), 'cannot_stop' (it answers but this installer cannot stop it) or
+# 'start_failed' (stopped, but it did not come back).
+function Restart-OllamaIfPossible {
+    $processes = Get-OllamaProcesses
+    if ($processes.Count -eq 0) {
+        if (Test-OllamaAnswers) {
+            Write-Host 'Ollama answers on 127.0.0.1:11434 but does not run as a process of this user from the Ollama folder (a service, another user or another folder), so the installer did not stop it.'
+            Write-Host 'The new variables apply after you restart Ollama.'
+            return 'cannot_stop'
+        }
+        return 'not_running'
+    }
+    Write-Host 'Restarting Ollama so the new variables apply. This unloads every model held in Ollama, including models you loaded by hand.'
+    foreach ($p in $processes) {
+        try { Stop-Process -Id $p.Id -Force -ErrorAction Stop } catch { }
+    }
+    foreach ($p in $processes) {
+        try { [void] $p.WaitForExit(10000) } catch { }
+    }
+    if ((Get-OllamaProcesses).Count -gt 0 -or (Test-OllamaAnswers)) {
+        Write-Host 'Ollama could not be stopped, so it was left as it is. The new variables apply after you restart Ollama.'
+        return 'cannot_stop'
+    }
+    if (-not (Start-OllamaHidden)) {
+        Write-Host 'Ollama was stopped but could not be started again. Start it from the Start menu.'
+        return 'start_failed'
+    }
+    if (Wait-OllamaAnswer -Seconds 60) {
+        Write-Host 'Ollama was restarted with the new variables.'
+        return 'restarted'
+    }
+    Write-Host 'Ollama was started again but did not answer within 60 seconds. Start it from the Start menu if it is not running.'
+    return 'start_failed'
+}
+
+# The tuning step: nvidia-smi, plan, write. Returns @{ Applied; Written; CudaV12; Plan }. Applied is false when
+# nothing could be planned (the cause is printed); the installation always goes on.
+function Invoke-TuningStep {
+    $result = @{ Applied = $false; Written = @{}; CudaV12 = $false; Plan = $null }
+    $nvidia = Get-NvidiaInfo
+    if (-not $nvidia.Ok) {
+        Write-Host "Ollama tuning skipped: $($nvidia.Cause). No Ollama variable was changed."
+        return $result
+    }
+    try {
+        $cudaV12 = Test-Path -LiteralPath (Join-Path $OllamaDir 'lib\ollama\cuda_v12')
+        $plan = Invoke-TuningPlan -Nvidia $nvidia -Existing (Get-ExistingTuningValues) -CudaV12Exists $cudaV12
+        if ($plan.prefer_cuda_v12) {
+            $rule = $plan.backend_rule
+            Write-Host "Preferring the Ollama backend $($rule.backend): this GPU has compute capability $($nvidia.Capabilities -join ', '), at least $($rule.min_compute_capability), and the default backend compiles its GPU code at first use (rule measured with Ollama $($rule.measured_ollama_version))."
+        }
+        $result.Written = Set-TuningVariables -Plan $plan
+        $result.CudaV12 = $cudaV12
+        $result.Plan = $plan
+        $result.Applied = $true
+        if ($result.Written.Count -eq 0 -and @($plan.kept.PSObject.Properties).Count -eq 0) {
+            Write-Host 'The tuning plan has nothing to set for this worker.'
+        }
+    } catch {
+        Write-Host "Ollama tuning skipped: $($_.Exception.Message). No Ollama variable was changed."
+    }
+    return $result
+}
+
 # Downloads the Ollama installer from the Gateway into a new %TEMP%\pleiades-ollama-<random> folder and checks
 # its size and SHA-256 against the Runtime_Manifest. Returns @{ Path; Directory; Tag }. On any failure the folder
 # is deleted and the error is thrown. The caller deletes the folder after the installation.
@@ -389,10 +576,6 @@ function Install-Ollama {
             return $false
         }
 
-        # One model loaded at a time; the process variable is inherited by the app the setup starts.
-        [Environment]::SetEnvironmentVariable('OLLAMA_MAX_LOADED_MODELS', '1', 'User')
-        $env:OLLAMA_MAX_LOADED_MODELS = '1'
-
         # The marker makes ollama app start hidden after the silent setup.
         New-Item -ItemType Directory -Force (Split-Path $marker) | Out-Null
         New-Item -ItemType File -Force $marker | Out-Null
@@ -513,10 +696,6 @@ function Remove-Ollama {
     } catch {
         Write-Host "Ollama was not removed: $($_.Exception.Message) Remove it in Windows Settings, Apps."
     }
-    if ($removed) {
-        [Environment]::SetEnvironmentVariable('OLLAMA_MAX_LOADED_MODELS', $null, 'User')
-        Remove-Item Env:\OLLAMA_MAX_LOADED_MODELS -ErrorAction SilentlyContinue
-    }
     Write-Host 'Ollama models and the folder .ollama in your user profile were kept.'
 }
 
@@ -557,6 +736,9 @@ Write-Host "Pleiades worker '$workerName' installed in $AppDir and running as th
 # Step 5: Ollama. A failure here never undoes the worker installation.
 try {
     $plan = Get-OllamaPlan -Answering:(Test-Runtime) -Installed:(Test-OllamaInstalled) -NoOllama:$NoOllama
+    # $ollamaFresh: this run started or restarted Ollama after the tuning was applied (the probe may run).
+    $ollamaFresh = $false
+    $tuning = $null
     Write-Host ''
     switch ($plan) {
         'skip' {
@@ -565,8 +747,11 @@ try {
         }
         'start' {
             Write-Host 'Ollama is installed but not answering. Starting it ...'
+            # The variables are written before Ollama starts, so it needs no restart.
+            $tuning = Invoke-TuningStep
             if (Start-OllamaHidden) {
                 Write-Host 'Ollama was started. The worker connects as soon as it answers.'
+                if ($tuning.Applied -and (Wait-OllamaAnswer -Seconds 60)) { $ollamaFresh = $true }
             } else {
                 Write-Host 'Ollama could not be started. Start it from the Start menu; the worker connects as soon as it answers.'
             }
@@ -574,6 +759,35 @@ try {
         'install' {
             Write-Host 'No local runtime answered. Installing Ollama from the Gateway (about 2 GB download, this can take several minutes).'
             [void] (Install-Ollama)
+        }
+    }
+    # Every other case with Ollama installed for this user: the tuning runs once, after the setup, because
+    # lib\ollama\cuda_v12 exists only after it. Not with -NoOllama.
+    $probeSkipReason = ''
+    if ($plan -ne 'start' -and -not $NoOllama -and (Test-OllamaInstalled)) {
+        Write-Host ''
+        $tuning = Invoke-TuningStep
+        if ($tuning.Applied) {
+            if ($tuning.Written.Count -gt 0) {
+                $restart = Restart-OllamaIfPossible
+                if ($restart -eq 'not_running') {
+                    # Installed but not answering: start it now, after the variables are written.
+                    if (Start-OllamaHidden) {
+                        Write-Host 'Ollama was started.'
+                        $restart = $(if (Wait-OllamaAnswer -Seconds 60) { 'restarted' } else { 'start_failed' })
+                    } else {
+                        $restart = 'start_failed'
+                    }
+                }
+                if ($restart -eq 'restarted') { $ollamaFresh = $true }
+                elseif ($restart -eq 'cannot_stop') { $probeSkipReason = 'Ollama could not be restarted by this installer' }
+                else { $probeSkipReason = 'Ollama did not come back after the restart' }
+            } elseif ($plan -eq 'install' -and (Test-OllamaAnswers)) {
+                # Ollama was installed by this run and the variables it needs were already in the environment.
+                $ollamaFresh = $true
+            } else {
+                $probeSkipReason = 'Ollama was not started or restarted by this run'
+            }
         }
     }
 } catch {
