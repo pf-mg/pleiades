@@ -65,6 +65,7 @@ from server.quotas.admin import build_router as build_quota_admin_router
 from server.quotas.ledger import PostgresUsageStore, UsageLedger
 from server.quotas.limits import OverrideStore, PostgresOverrideStore, QuotaRouteMiddleware, QuotaService
 from server.quotas.meter import PostgresWorkerOwners, UsageMeter, set_active_meter
+from server.quotas.reservation_sweep import ReservationSweeper
 from server.quotas.reservations import PostgresReservationStore
 from server.scheduler.queue import PostgresJobQueue, lease_seconds
 from server.workers.hub import (
@@ -452,12 +453,13 @@ def main() -> None:
         async def idle_hardware(model: str) -> bool:
             return await queue.idle_hardware(model, {w: hub.capacity(w) for w in hub.connected()})
 
+        reservations = PostgresReservationStore(database_url)
         set_active_admission(
             AdmissionService(
                 quota,
                 ledger,
                 idle_hardware,
-                PostgresReservationStore(database_url),
+                reservations,
                 catalog_service.multiplier_of,
                 mode=over_quota_mode(),
                 wait_seconds=low_priority_wait_seconds(),
@@ -468,6 +470,7 @@ def main() -> None:
                 ledger,
                 catalog_service.multiplier_of,
                 PostgresWorkerOwners(database_url),
+                reservations=reservations,
             )
         )
         set_active_auto(
@@ -482,7 +485,7 @@ def main() -> None:
         metrics = PostgresMetricsSource(database_url)
         panel_reader = PostgresPanelReader(database_url)
         purger = PayloadPurger(database_url, payload_ttl_hours())
-        background.extend((broker.run, queue.run, purger.run))
+        background.extend((broker.run, queue.run, purger.run, ReservationSweeper(reservations).run))
     install_router = build_install_router()
     if os.environ.get("PLEIADES_OLLAMA_RELEASE_CHECK", "true").strip().lower() != "false":
         # Same store instance as the routes that serve it.
