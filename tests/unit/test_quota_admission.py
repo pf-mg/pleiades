@@ -21,8 +21,9 @@ from server.quotas.admission import (
     over_quota_mode,
     seconds_until_free,
 )
-from server.quotas.ledger import MemoryUsageStore, UsageLedger, UsageRecord
+from server.quotas.ledger import WINDOWS, MemoryUsageStore, UsageLedger, UsageRecord, window_starts
 from server.quotas.limits import MemoryOverrideStore, QuotaService, WindowStatus
+from server.quotas.reservations import MemoryReservationStore
 from server.scheduler.queue import LOW_PRIORITY, NORMAL_PRIORITY
 
 SAO_PAULO = ZoneInfo("America/Sao_Paulo")
@@ -102,15 +103,30 @@ def test_environment_settings():
         low_priority_wait_seconds({"PLEIADES_LOW_PRIORITY_WAIT_SECONDS": "-1"})
 
 
-def make_admission(idle, mode="reject", limit=100.0):
+HEAVY = "5a1f3c2e-9b44-4d6a-8e07-1c2d3e4f5a6b"
+LIGHT = "c3d4e5f6-0a1b-4c2d-8e3f-4a5b6c7d8e9f"
+
+
+def make_admission(idle, mode="reject", limit=100.0, in_flight_cap=4, reservations=None):
     store = MemoryUsageStore()
     ledger = UsageLedger(store, SAO_PAULO)
     quota = QuotaService(ledger, MemoryOverrideStore(), {"5h": limit, "week": None, "month": None}, lambda: NOW)
 
+    def settled(user_id, now):
+        starts = window_starts(now, SAO_PAULO)
+        return {
+            name: sum(r.weighted_tokens for r in store.records if r.user_id == user_id and starts[name] <= r.at <= now)
+            for name in WINDOWS
+        }
+
     async def probe(model):
         return idle
 
-    return AdmissionService(quota, ledger, probe, mode=mode, clock=lambda: NOW), store
+    reservations = reservations or MemoryReservationStore(settled)
+    service = AdmissionService(
+        quota, ledger, probe, reservations, mode=mode, in_flight_cap=in_flight_cap, clock=lambda: NOW
+    )
+    return service, store
 
 
 def spend(store, user_id, tokens, age):
@@ -120,18 +136,74 @@ def spend(store, user_id, tokens, age):
 
 def test_service_reads_usage_and_decides_per_person():
     service, store = make_admission(idle=False)
-    spend(store, "heavy-user", 150, timedelta(hours=2))
-    spend(store, "light-user", 10, timedelta(hours=2))
-    heavy = asyncio.run(service.decide("heavy-user", "m"))
-    assert heavy.kind == REJECT and heavy.retry_after == 3 * 3600
-    assert asyncio.run(service.decide("light-user", "m")).kind == NORMAL
+    spend(store, HEAVY, 150, timedelta(hours=2))
+    spend(store, LIGHT, 10, timedelta(hours=2))
+    heavy = asyncio.run(service.decide(HEAVY, "m"))
+    assert heavy.kind == REJECT and heavy.retry_after == 3 * 3600 and heavy.reservation_id is None
+    assert asyncio.run(service.decide(LIGHT, "m")).kind == NORMAL
 
 
-def test_own_gpu_requests_are_never_held_back_by_the_quota():
+def test_own_gpu_requests_are_never_held_back_by_the_quota_and_hold_no_reservation():
     service, store = make_admission(idle=False)
-    spend(store, "heavy-user", 500, timedelta(hours=1))
-    assert asyncio.run(service.decide("heavy-user", "minha-gpu/m")).kind == NORMAL
+    spend(store, HEAVY, 500, timedelta(hours=1))
+    admission = asyncio.run(service.decide(HEAVY, "minha-gpu/m"))
+    assert admission.kind == NORMAL and admission.reservation_id is None
+    assert service._reservations.rows() == []
 
+
+def test_an_admitted_request_holds_its_weighted_estimate():
+    service, _ = make_admission(idle=False)
+    admission = asyncio.run(service.decide(LIGHT, "m", token_estimate=40))
+    (row,) = service._reservations.rows()
+    assert admission.reservation_id == row.id and row.state == "held"
+    assert (row.user_id, row.estimated) == (LIGHT, 40.0)
+
+
+def test_held_reservations_count_against_the_window_before_the_new_one_is_added():
+    service, _ = make_admission(idle=False, limit=100.0)
+    first = asyncio.run(service.decide(LIGHT, "m", token_estimate=100))
+    second = asyncio.run(service.decide(LIGHT, "m", token_estimate=100))
+    third = asyncio.run(service.decide(LIGHT, "m", token_estimate=100))
+    assert (first.kind, second.kind, third.kind) == (NORMAL, REJECT, REJECT)
+    assert len(service._reservations.rows()) == 1
+    assert third.retry_after == 60  # held reservations only: no known free time, so the minimum
+
+
+def test_over_quota_with_idle_hardware_still_holds_a_reservation():
+    service, store = make_admission(idle=True)
+    spend(store, HEAVY, 150, timedelta(hours=2))
+    admission = asyncio.run(service.decide(HEAVY, "m", token_estimate=10))
+    assert admission.kind == LOW and admission.reservation_id is not None
+    assert admission.retry_after == 3 * 3600
+
+
+def test_user_at_the_in_flight_cap_gets_too_many_requests_and_no_reservation():
+    service, _ = make_admission(idle=False, limit=None, in_flight_cap=2)
+    kinds = [asyncio.run(service.decide(LIGHT, "m", token_estimate=1)).kind for _ in range(3)]
+    assert kinds == [NORMAL, NORMAL, "too_many_requests"]
+    assert len(service._reservations.rows()) == 2
+
+
+def test_auto_weighs_one_and_other_models_use_their_multiplier():
+    service, _ = make_admission(idle=False, limit=None)
+
+    async def multiplier(model):
+        return 2.5
+
+    service._multiplier_of = multiplier
+    asyncio.run(service.decide(LIGHT, "m", token_estimate=10))
+    asyncio.run(service.decide(LIGHT, "auto", token_estimate=10))
+    assert [r.estimated for r in service._reservations.rows()] == [25.0, 10.0]
+
+
+def test_a_failing_reservation_store_propagates_so_nothing_is_admitted_without_one():
+    class Broken:
+        async def reserve(self, *args, **kwargs):
+            raise RuntimeError("database down")
+
+    service, _ = make_admission(idle=False, reservations=Broken())
+    with pytest.raises(RuntimeError):
+        asyncio.run(service.decide(LIGHT, "m"))
 
 class _Queue:
     lease_seconds = 30.0
@@ -171,3 +243,14 @@ def test_a_wait_low_request_that_gets_no_worker_fails_with_the_retry_after():
     failure = asyncio.run(scenario())
     assert (failure.code, failure.status_code, failure.retry_after) == ("quota_wait_timeout", 429, 900)
     assert queue.priorities == [LOW_PRIORITY] and len(queue.cancelled) == 1
+
+
+def test_request_token_estimate_uses_messages_tools_and_max_tokens():
+    from server.quotas.reservations import request_token_estimate
+
+    data = {"messages": [{"role": "user", "content": "abc"}], "tools": [], "max_tokens": 10}
+    prompt = -(-len(b'[{"role":"user","content":"abc"}]') // 3) + -(-len(b"[]") // 3)
+    assert request_token_estimate(data, {}) == prompt + 10
+    assert request_token_estimate({**data, "max_tokens": None, "max_completion_tokens": 7}, {}) == prompt + 7
+    assert request_token_estimate({**data, "max_tokens": "x"}, {}) == prompt + 2048
+    assert request_token_estimate({**data, "max_tokens": 10**9}, {}) == prompt + 8192

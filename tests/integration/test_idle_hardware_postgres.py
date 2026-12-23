@@ -14,6 +14,7 @@ from server.database import sqlalchemy_url, upgrade  # noqa: E402
 from server.quotas.admission import LOW, NORMAL, REJECT, AdmissionService  # noqa: E402
 from server.quotas.ledger import PostgresUsageStore, UsageLedger, UsageRecord  # noqa: E402
 from server.quotas.limits import MemoryOverrideStore, QuotaService  # noqa: E402
+from server.quotas.reservations import PostgresReservationStore  # noqa: E402
 from server.scheduler.queue import LOW_PRIORITY, PostgresJobQueue  # noqa: E402
 from server.workers.registry import PostgresWorkerStore, WorkerRegistry  # noqa: E402
 
@@ -91,7 +92,7 @@ def test_admission_with_the_real_ledger_and_queue(env):
     async def idle(model):
         return await queue.idle_hardware(model, {worker_id: 2})
 
-    service = AdmissionService(quota, ledger, idle)
+    service = AdmissionService(quota, ledger, idle, PostgresReservationStore(database_url))
 
     async def scenario():
         from datetime import datetime, timezone
@@ -108,3 +109,27 @@ def test_admission_with_the_real_ledger_and_queue(env):
     assert first.kind == LOW
     assert second.kind == REJECT and 60 <= second.retry_after <= 5 * 3600
     assert third.kind == NORMAL
+
+
+def test_parallel_admissions_of_one_user_are_bounded_by_the_reservation(env):
+    queue, worker_id, database_url = env
+    ledger = UsageLedger(PostgresUsageStore(database_url))
+    quota = QuotaService(ledger, MemoryOverrideStore(), {"5h": 100.0, "week": None, "month": None})
+    store = PostgresReservationStore(database_url)
+
+    async def busy(model):
+        return False
+
+    service = AdmissionService(quota, ledger, busy, store, in_flight_cap=3)
+
+    async def scenario():
+        return await asyncio.gather(*(service.decide(INSIDE, "model-a", token_estimate=100) for _ in range(6)))
+
+    results = asyncio.run(scenario())
+    kinds = sorted(r.kind for r in results)
+    # One request fits (held 0 < 100). After it the held total reaches the limit, so the others are over quota
+    # (rejected: no idle hardware) or at the in-flight cap. Only the admitted one holds a reservation.
+    assert kinds.count(NORMAL) == 1
+    assert sum(r.reservation_id is not None for r in results) == 1
+    assert all(r.retry_after is not None and r.retry_after >= 5 for r in results if r.kind != NORMAL)
+    store.dispose()

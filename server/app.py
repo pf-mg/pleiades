@@ -65,6 +65,7 @@ from server.quotas.admin import build_router as build_quota_admin_router
 from server.quotas.ledger import PostgresUsageStore, UsageLedger
 from server.quotas.limits import OverrideStore, PostgresOverrideStore, QuotaRouteMiddleware, QuotaService
 from server.quotas.meter import PostgresWorkerOwners, UsageMeter, set_active_meter
+from server.quotas.reservations import PostgresReservationStore
 from server.scheduler.queue import PostgresJobQueue, lease_seconds
 from server.workers.hub import (
     PostgresWorkerStateStore,
@@ -456,6 +457,8 @@ def main() -> None:
                 quota,
                 ledger,
                 idle_hardware,
+                PostgresReservationStore(database_url),
+                catalog_service.multiplier_of,
                 mode=over_quota_mode(),
                 wait_seconds=low_priority_wait_seconds(),
             )

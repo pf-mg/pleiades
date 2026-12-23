@@ -20,17 +20,18 @@ from server.errors import PLEIADES_CODE_FIELD
 from server.quotas.admission import (
     PRIORITY_KEY,
     REJECT,
+    RESERVATION_KEY,
     RETRY_AFTER_KEY,
     WAIT_KEY,
     WAIT_LOW,
     active_admission,
 )
+from server.quotas.reservations import TOO_MANY_REQUESTS, canonical_user_id, request_token_estimate
 
 logger = logging.getLogger(__name__)
 
 WAIT_TIMEOUT_CODE = "quota_wait_timeout"
 _CHAT_CALLS = frozenset({"completion", "acompletion", "text_completion", "atext_completion"})
-_EMAIL_FIELDS = ("user_id", "end_user_id", "user_email")
 
 
 def carried_code(exc: Exception) -> Optional[str]:
@@ -40,12 +41,19 @@ def carried_code(exc: Exception) -> Optional[str]:
     return code if isinstance(code, str) else None
 
 
-def _email_of(user_api_key_dict: Any) -> str:
-    for name in _EMAIL_FIELDS:
-        value = getattr(user_api_key_dict, name, None)
-        if isinstance(value, str) and value:
-            return value
-    return ""
+def _subject_of(user_api_key_dict: Any) -> str:
+    """The User_Id of the caller (canonical lowercase UUID), or ``""`` when the token has none.
+
+    Only the ``user_id`` field counts. The e-mail is a label and is never a quota key. A token without a User_Id
+    (an Admin session on the admin listener) is not a quota subject.
+    """
+    value = getattr(user_api_key_dict, "user_id", None)
+    if not isinstance(value, str):
+        return ""
+    try:
+        return canonical_user_id(value)
+    except ValueError:
+        return ""
 
 
 class AdmissionHook(CustomLogger):
@@ -54,14 +62,29 @@ class AdmissionHook(CustomLogger):
     ) -> dict[str, Any]:
         service = active_admission()
         model = data.get("model")
-        email = _email_of(user_api_key_dict)
-        if service is None or call_type not in _CHAT_CALLS or not isinstance(model, str) or not email:
+        user_id = _subject_of(user_api_key_dict)
+        if service is None or call_type not in _CHAT_CALLS or not isinstance(model, str) or not user_id:
             return data
         try:
-            admission = await service.decide(email, model)
-        except Exception:  # noqa: BLE001 - a failing quota lookup must not stop the chat
+            admission = await service.decide(user_id, model, token_estimate=request_token_estimate(data))
+        except Exception:  # noqa: BLE001 - without a reservation the request is not admitted (Req 5.15)
             logger.exception("admission could not be decided")
-            return data
+            raise ProxyException(
+                message="The quota service is unavailable.",
+                type="server_error",
+                param=None,
+                code=503,
+                openai_code="service_unavailable",
+            ) from None
+        if admission.kind == TOO_MANY_REQUESTS:
+            raise ProxyException(
+                message="Too many requests are in flight for this account.",
+                type="rate_limit_error",
+                param=None,
+                code=429,
+                headers={"Retry-After": str(admission.retry_after)},
+                openai_code=TOO_MANY_REQUESTS,
+            )
         if admission.kind == REJECT:
             raise ProxyException(
                 message="The usage quota is exhausted.",
@@ -76,6 +99,8 @@ class AdmissionHook(CustomLogger):
             metadata = {}
             data["metadata"] = metadata
         metadata[PRIORITY_KEY] = admission.priority
+        if admission.reservation_id is not None:
+            metadata[RESERVATION_KEY] = admission.reservation_id
         if admission.kind == WAIT_LOW:
             metadata[WAIT_KEY] = admission.wait_seconds
             metadata[RETRY_AFTER_KEY] = admission.retry_after

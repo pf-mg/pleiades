@@ -19,14 +19,14 @@ from __future__ import annotations
 import logging
 import math
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
-from typing import Awaitable, Callable, Mapping, Optional, Sequence
+from typing import Any, Awaitable, Callable, Mapping, Optional, Sequence
 from zoneinfo import ZoneInfo
 
 from server.quotas.ledger import FIVE_HOURS, WINDOWS, UsageLedger, window_starts
 from server.quotas.limits import QuotaService, WindowStatus
-from server.quotas.weights import OWN_GPU_PREFIX
+from server.quotas.weights import AUTO_MODEL, OWN_GPU_PREFIX, weight
 from server.scheduler.queue import LOW_PRIORITY, NORMAL_PRIORITY
 
 logger = logging.getLogger(__name__)
@@ -44,6 +44,7 @@ MIN_RETRY_AFTER_SECONDS = 60
 PRIORITY_KEY = "pleiades_priority"
 WAIT_KEY = "pleiades_wait_seconds"
 RETRY_AFTER_KEY = "pleiades_retry_after"
+RESERVATION_KEY = "pleiades_reservation_id"
 
 
 @dataclass(frozen=True)
@@ -71,6 +72,7 @@ class Admission:
     priority: int
     retry_after: Optional[int] = None
     wait_seconds: Optional[float] = None
+    reservation_id: Optional[int] = None
 
 
 def retry_after_seconds(windows: Mapping[str, WindowState]) -> int:
@@ -140,43 +142,148 @@ def seconds_until_free(
 
 
 IdleProbe = Callable[[str], Awaitable[bool]]
+MultiplierOf = Callable[[str], Awaitable[float]]
+
+
+class _NeedIdle(Exception):
+    """Raised inside the admission transaction when the decision needs the (async) idle-hardware probe."""
 
 
 class AdmissionService:
+    """Decides a chat request and, when it is admitted, holds its reservation in the same database transaction.
+
+    The store reads the settled usage and the held reservations of the user under the per-user lock, calls the
+    decision below, and inserts the ``held`` row. The decision is synchronous (it runs in the store's thread), so the
+    two asynchronous reads it can need are made outside the transaction:
+
+    * the idle-hardware probe: only an over-quota request needs it. The first attempt raises ``_NeedIdle`` (which rolls
+      the transaction back, nothing is held), the probe runs, and the admission runs again;
+    * the 5 h usage rows for ``Retry-After``: read after the reservation, only for an over-quota request.
+    """
+
     def __init__(
         self,
         quota: QuotaService,
         ledger: UsageLedger,
         idle: IdleProbe,
+        reservations: Any,
+        multiplier_of: Optional[MultiplierOf] = None,
         *,
         mode: str = MODE_REJECT,
         wait_seconds: float = DEFAULT_WAIT_SECONDS,
+        in_flight_cap: Optional[int] = None,
         clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
     ) -> None:
+        from server.quotas.reservations import max_inflight_per_user  # noqa: PLC0415 - reservations imports this module
+
         self._quota = quota
         self._ledger = ledger
         self._idle = idle
+        self._reservations = reservations
+        self._multiplier_of = multiplier_of
         self._mode = mode
         self._wait_seconds = wait_seconds
+        self._in_flight_cap = in_flight_cap or max_inflight_per_user()
         self._clock = clock
 
-    async def decide(self, email: str, model: str, now: Optional[datetime] = None) -> Admission:
+    async def decide(
+        self, user_id: str, model: str, now: Optional[datetime] = None, *, token_estimate: int = 0
+    ) -> Admission:
+        """Admission of ``user_id`` for ``model``. An admitted request has ``reservation_id`` set.
+
+        ``token_estimate`` is the Token_Estimate of the request. It is multiplied by the weight that applies now. A
+        database failure propagates: the caller must not admit a request that holds no reservation.
+        """
+        from server.quotas.reservations import (  # noqa: PLC0415 - reservations imports this module
+            admit_with_reservation,
+            estimated_weighted_tokens,
+            in_flight_ok,
+        )
+
         if model.startswith(OWN_GPU_PREFIX):
             return Admission(NORMAL, NORMAL_PRIORITY)
         now = now or self._clock()
-        statuses = await self._quota.status(email, now)
-        if not any(s.exceeded for s in statuses.values()):
-            return Admission(NORMAL, NORMAL_PRIORITY)
-        events = await self._ledger.events_5h(email, now) if statuses["5h"].exceeded else []
-        windows = {
-            window: WindowState(
-                statuses[window].used,
-                statuses[window].limit,
-                seconds_until_free(window, statuses[window], events, now, self._ledger.zone),
+        limits = await self._quota.limits_for(user_id)
+        multiplier = 1.0 if model == AUTO_MODEL or self._multiplier_of is None else await self._multiplier_of(model)
+        estimated = estimated_weighted_tokens(token_estimate, weight(user_id, model, None, multiplier))
+        zone = self._ledger.zone
+        starts = window_starts(now, zone)
+        idle: list[bool] = []
+        seen: dict[str, Any] = {}
+
+        def decision(settled: Mapping[str, float], held_total: float, held_count: int) -> Admission:
+            totals = {window: settled[window] + held_total for window in WINDOWS}
+            over = any(limits[w] is not None and totals[w] >= limits[w] for w in WINDOWS)
+            if over and not idle and in_flight_ok(held_count, self._in_flight_cap):
+                raise _NeedIdle
+            windows = {
+                window: WindowState(
+                    settled[window],
+                    limits[window],
+                    seconds_until_free(
+                        window, WindowStatus(totals[window], limits[window], starts[window]), [], now, zone
+                    ),
+                )
+                for window in WINDOWS
+            }
+            seen["settled"] = dict(settled)
+            seen["held"] = held_total
+            return admit_with_reservation(
+                AdmissionState(windows, bool(idle and idle[0]), self._mode, self._wait_seconds),
+                {window: held_total for window in WINDOWS},
+                held_count=held_count,
+                in_flight_cap=self._in_flight_cap,
             )
-            for window in WINDOWS
-        }
-        return admit(AdmissionState(windows, await self._idle(model), self._mode, self._wait_seconds))
+
+        try:
+            reserved = await self._reservations.reserve(user_id, estimated, decision, now)
+        except _NeedIdle:
+            idle.append(await self._idle(model))
+            reserved = await self._reservations.reserve(user_id, estimated, decision, now)
+        admission = reserved.admission
+        if admission.kind in (LOW, WAIT_LOW, REJECT):
+            admission = await self._with_retry_after(admission, user_id, limits, seen, now)
+        return replace(admission, reservation_id=reserved.reservation_id) if reserved.reservation_id else admission
+
+    async def _with_retry_after(
+        self,
+        admission: Admission,
+        user_id: str,
+        limits: Mapping[str, Optional[float]],
+        seen: Mapping[str, Any],
+        now: datetime,
+    ) -> Admission:
+        """``Retry-After`` with the 5 h usage rows. The decision ran in a synchronous callback and could not read them.
+
+        The 5 h window frees when enough settled rows age out. A window held over its limit only by reservations has
+        no known free time (they settle when their jobs end), so it gets the 60 s minimum.
+        """
+        settled, held = seen["settled"], seen["held"]
+        zone = self._ledger.zone
+        starts = window_starts(now, zone)
+        windows: dict[str, WindowState] = {}
+        for window in WINDOWS:
+            total = settled[window] + held
+            if window == "5h":
+                events = await self._safe_events(user_id, now)
+                frees = (
+                    seconds_until_free("5h", WindowStatus(settled["5h"], limits["5h"], starts["5h"]), events, now, zone)
+                    if events is not None
+                    else FIVE_HOURS.total_seconds()
+                )
+            else:
+                frees = seconds_until_free(window, WindowStatus(total, limits[window], starts[window]), [], now, zone)
+            windows[window] = WindowState(total, limits[window], frees)
+        if not any(w.exceeded for w in windows.values()):
+            return admission
+        return replace(admission, retry_after=retry_after_seconds(windows))
+
+    async def _safe_events(self, user_id: str, now: datetime) -> Optional[list[tuple[datetime, float]]]:
+        try:
+            return await self._ledger.events_5h(user_id, now)
+        except Exception:  # noqa: BLE001 - Retry-After is advice; the reservation is already held
+            logger.exception("5 h usage could not be read for Retry-After")
+            return None
 
 
 _active: Optional[AdmissionService] = None

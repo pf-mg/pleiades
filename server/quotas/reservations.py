@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import os
 import uuid
 from dataclasses import dataclass, replace
@@ -75,6 +76,32 @@ def estimate_tokens(
     output_estimate = default_output if max_tokens is None else max_tokens
     output_estimate = max(min(output_estimate, output_cap), 0)
     return prompt_estimate + output_estimate
+
+
+def _json_bytes(value: Any) -> int:
+    if value is None:
+        return 0
+    return len(json.dumps(value, ensure_ascii=False, separators=(",", ":"), default=str).encode("utf-8"))
+
+
+def request_token_estimate(data: Mapping[str, Any], env: Optional[Mapping[str, str]] = None) -> int:
+    """Token_Estimate of a chat request body: ``messages`` (or ``prompt``), ``tools`` and ``max_tokens``.
+
+    ``max_completion_tokens`` counts when ``max_tokens`` is absent. A value that is not a whole number is treated as
+    absent, so a malformed body gets the Output_Default instead of failing admission.
+    """
+    requested = data.get("max_tokens")
+    if requested is None:
+        requested = data.get("max_completion_tokens")
+    if isinstance(requested, bool) or not isinstance(requested, int):
+        requested = None
+    return estimate_tokens(
+        _json_bytes(data.get("messages", data.get("prompt"))),
+        _json_bytes(data.get("tools")),
+        requested,
+        default_output=default_output_tokens(env),
+        output_cap=max_output_tokens(env),
+    )
 
 
 def estimated_weighted_tokens(token_estimate: int, weight: float) -> float:
