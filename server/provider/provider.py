@@ -74,9 +74,32 @@ def requested_model(litellm_params: Optional[Mapping[str, Any]], model: str) -> 
     return model
 
 
+def flatten_text_parts(message: Any) -> Any:
+    """Turn ``content: [{"type": "text", ...}, ...]`` into one string.
+
+    Clients such as the Rocket engine send a user message with several text parts as an array. Ollama's
+    ``/api/chat`` accepts only a string and answers 400, which reached the client as "Internal server error".
+    A message with any non-text part (image, audio) is left as it is.
+    """
+    if not isinstance(message, Mapping):
+        return message
+    content = message.get("content")
+    if not isinstance(content, list) or not content:
+        return message
+    texts: list[str] = []
+    for part in content:
+        if isinstance(part, str):
+            texts.append(part)
+        elif isinstance(part, Mapping) and part.get("type") == "text" and isinstance(part.get("text"), str):
+            texts.append(part["text"])
+        else:
+            return message
+    return {**message, "content": "".join(texts)}
+
+
 def build_payload(messages: Sequence[Any], optional_params: Mapping[str, Any]) -> dict[str, Any]:
     return {
-        "messages": list(messages),
+        "messages": [flatten_text_parts(m) for m in messages],
         "params": {k: optional_params[k] for k in PASSED_PARAMS if optional_params.get(k) is not None},
     }
 
