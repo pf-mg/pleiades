@@ -25,6 +25,11 @@ Cases (in this order, each one on the state the previous one left):
   are test folders, the probes use unused ports, the user's persistent OLLAMA_MAX_LOADED_MODELS is saved and put
   back, and only processes whose image is under the test LOCALAPPDATA are stopped. When a real Ollama answers on
   127.0.0.1:11434 the fake app listens on another port (the installer's final poll is fixed to 11434).
+* tuning-* (Windows only, after the ollama-* cases): the Ollama tuning of the installer with a stub ``nvidia-smi``, a stub
+  Ollama folder with and without ``lib\\ollama\\cuda_v12`` and a fake Ollama (``/api/tags``, ``/api/show``, ``/api/ps``,
+  ``/api/generate``). They write the persistent user values of the four Tuning_Variables (saved first, put back at the end)
+  and need 127.0.0.1:11434 free: they are skipped when something answers there, when a Tuning_Variable is set for the
+  whole machine, and the Defender case when the session is elevated.
 * every output is scanned: neither the code nor the token may appear in it (9.16).
 
 Platforms (each is skipped cleanly when it cannot run):
@@ -123,13 +128,34 @@ esac
 """
 
 _WINDOWS_STUB = """using System;
+using System.Diagnostics;
 using System.IO;
+using System.Text;
 class Stub {
   static int Main(string[] a) {
     string log = Environment.GetEnvironmentVariable("PLEIADES_STUB_LOG");
     if (!string.IsNullOrEmpty(log)) File.AppendAllText(log, string.Join(" ", a) + "\\n");
     if (a.Length < 3 || a[0] != "-m" || a[1] != "cli") return 2;
     string home = Environment.GetEnvironmentVariable("PLEIADES_WORKER_HOME");
+    // The hidden tuning-* commands are pure Python in the real worker: with PLEIADES_E2E_PYTHON and
+    // PLEIADES_E2E_WORKER_SRC set, the stub runs the real CLI for them. Without them it prints nothing.
+    if (a[2].StartsWith("tuning-")) {
+      string py = Environment.GetEnvironmentVariable("PLEIADES_E2E_PYTHON");
+      string src = Environment.GetEnvironmentVariable("PLEIADES_E2E_WORKER_SRC");
+      if (string.IsNullOrEmpty(py) || string.IsNullOrEmpty(src)) return 0;
+      StringBuilder args = new StringBuilder("-m cli");
+      for (int i = 2; i < a.Length; i++) args.Append(' ').Append('"').Append(a[i]).Append('"');
+      ProcessStartInfo info = new ProcessStartInfo(py, args.ToString());
+      info.UseShellExecute = false;
+      info.RedirectStandardOutput = true;
+      info.EnvironmentVariables["PYTHONPATH"] = src;
+      using (Process p = Process.Start(info)) {
+        string text = p.StandardOutput.ReadToEnd();
+        p.WaitForExit();
+        Console.Write(text);
+        return p.ExitCode;
+      }
+    }
     if (a[2] == "register") {
       string code = Environment.GetEnvironmentVariable("PLEIADES_CODE");
       if (code == "@CODE@" && !string.IsNullOrEmpty(home)) {
@@ -263,16 +289,96 @@ class OllamaStub {
     if (string.IsNullOrEmpty(host)) host = "127.0.0.1:11434";
     host = host.Replace("http://", "").TrimEnd('/');
     if (host.IndexOf(':') < 0) host = host + ":11434";
+    // What the tuning cases check: the variables this process inherited, and its pid.
+    Record("app env OLLAMA_LLM_LIBRARY=" + Environment.GetEnvironmentVariable("OLLAMA_LLM_LIBRARY"));
+    Record("app env CUDA_CACHE_MAXSIZE=" + Environment.GetEnvironmentVariable("CUDA_CACHE_MAXSIZE"));
+    Record("app env OLLAMA_KEEP_ALIVE=" + Environment.GetEnvironmentVariable("OLLAMA_KEEP_ALIVE"));
+    Record("app pid=" + Process.GetCurrentProcess().Id);
+    string loadedText = Environment.GetEnvironmentVariable("OLLAMA_STUB_LOADED");
+    if (!string.IsNullOrEmpty(loadedText)) loadedNames = loadedText.Split(',');
+    string modelText = Environment.GetEnvironmentVariable("OLLAMA_STUB_MODELS");
+    if (!string.IsNullOrEmpty(modelText)) modelEntries = modelText.Split(';');
+    int.TryParse(Environment.GetEnvironmentVariable("OLLAMA_STUB_GENERATE_DELAY_MS"), out generateDelay);
     HttpListener listener = new HttpListener();
     listener.Prefixes.Add("http://" + host + "/");
     listener.Start();
-    byte[] body = Encoding.UTF8.GetBytes("{\\"version\\":\\"0.0.0-e2e\\"}");
     while (true) {
       HttpListenerContext context = listener.GetContext();
+      ThreadPool.QueueUserWorkItem(Handle, context);
+    }
+  }
+
+  // The fake Ollama API. OLLAMA_STUB_MODELS is "name,size,capability;name,size,capability" for /api/tags and
+  // /api/show, OLLAMA_STUB_LOADED is "name,name" for /api/ps, OLLAMA_STUB_GENERATE_DELAY_MS delays the first chunk.
+  // Every request is recorded as "api METHOD /path" (and " keep_alive=0" for an unload).
+  static string[] loadedNames = new string[0];
+  static string[] modelEntries = new string[0];
+  static int generateDelay = 0;
+
+  static string Q(string text) { return '"' + text + '"'; }
+
+  static void Handle(object state) {
+    HttpListenerContext context = (HttpListenerContext) state;
+    try {
+      string path = context.Request.Url.AbsolutePath;
+      string request = "";
+      if (context.Request.HttpMethod == "POST") {
+        using (StreamReader reader = new StreamReader(context.Request.InputStream, Encoding.UTF8)) request = reader.ReadToEnd();
+      }
+      bool unload = request.IndexOf("\\"keep_alive\\":0") >= 0;
+      Record("api " + context.Request.HttpMethod + " " + path + (unload ? " keep_alive=0" : ""));
+      string json = "{\\"version\\":\\"0.0.0-e2e\\"}";
+      if (path == "/api/ps") {
+        StringBuilder list = new StringBuilder();
+        foreach (string name in loadedNames) {
+          if (list.Length > 0) list.Append(',');
+          list.Append("{\\"name\\":").Append(Q(name)).Append('}');
+        }
+        json = "{\\"models\\":[" + list + "]}";
+      } else if (path == "/api/tags") {
+        StringBuilder list = new StringBuilder();
+        foreach (string entry in modelEntries) {
+          string[] parts = entry.Split(',');
+          if (parts.Length < 3) continue;
+          if (list.Length > 0) list.Append(',');
+          list.Append("{\\"name\\":").Append(Q(parts[0])).Append(",\\"size\\":").Append(parts[1]).Append('}');
+        }
+        json = "{\\"models\\":[" + list + "]}";
+      } else if (path == "/api/show") {
+        string capability = "completion";
+        int at = request.IndexOf("\\"model\\":\\"");
+        if (at >= 0) {
+          string rest = request.Substring(at + 9);
+          string model = rest.Substring(0, rest.IndexOf('"'));
+          foreach (string entry in modelEntries) {
+            string[] parts = entry.Split(',');
+            if (parts.Length >= 3 && parts[0] == model) capability = parts[2];
+          }
+        }
+        json = "{\\"capabilities\\":[" + Q(capability) + "]}";
+      } else if (path == "/api/generate") {
+        if (unload) {
+          json = "{\\"done\\":true}";
+        } else {
+          if (generateDelay > 0) Thread.Sleep(generateDelay);
+          context.Response.ContentType = "application/x-ndjson";
+          context.Response.SendChunked = true;
+          byte[] first = Encoding.UTF8.GetBytes("{\\"response\\":\\"a\\",\\"done\\":false}\\n");
+          context.Response.OutputStream.Write(first, 0, first.Length);
+          context.Response.OutputStream.Flush();
+          byte[] last = Encoding.UTF8.GetBytes("{\\"response\\":\\"\\",\\"done\\":true}\\n");
+          context.Response.OutputStream.Write(last, 0, last.Length);
+          context.Response.Close();
+          return;
+        }
+      }
+      byte[] body = Encoding.UTF8.GetBytes(json);
       context.Response.ContentType = "application/json";
       context.Response.ContentLength64 = body.Length;
       context.Response.OutputStream.Write(body, 0, body.Length);
       context.Response.Close();
+    } catch (Exception) {
+      try { context.Response.Abort(); } catch (Exception) { }
     }
   }
 }
@@ -604,6 +710,32 @@ def set_user_max_loaded(value: str) -> None:
     ps_capture("powershell.exe", f"[Environment]::SetEnvironmentVariable('OLLAMA_MAX_LOADED_MODELS',{arg},'User')")
 
 
+TUNING_VARIABLES = ("OLLAMA_LLM_LIBRARY", "CUDA_CACHE_MAXSIZE", "OLLAMA_KEEP_ALIVE", "OLLAMA_MAX_LOADED_MODELS")
+
+
+def tuning_values(scope: str) -> dict[str, str]:
+    """The persistent value of every Tuning_Variable that has one, in ``User`` (HKCU) or ``Machine`` scope."""
+    names = ",".join(f"'{name}'" for name in TUNING_VARIABLES)
+    out = ps_capture("powershell.exe", f"$r=@{{}};foreach($n in {names}){{$v=[Environment]::GetEnvironmentVariable($n,'{scope}');"
+                                       "if($v){$r[$n]=$v}};$r|ConvertTo-Json -Compress")
+    return json.loads(out) if out else {}
+
+
+def set_user_tuning_values(values: dict[str, str]) -> None:
+    """Make the persistent user value of every Tuning_Variable exactly ``values`` (a missing name is deleted)."""
+    parts = []
+    for name in TUNING_VARIABLES:
+        value = values.get(name)
+        arg = "'" + value.replace("'", "''") + "'" if value else "$null"
+        parts.append(f"[Environment]::SetEnvironmentVariable('{name}',{arg},'User')")
+    ps_capture("powershell.exe", ";".join(parts))
+
+
+def is_elevated() -> bool:
+    return ps_capture("powershell.exe", "([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]"
+                                        "::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)") == "True"
+
+
 class _VersionHandler(http.server.BaseHTTPRequestHandler):
     def do_GET(self) -> None:  # noqa: N802
         body = b'{"version":"0.0.0-answering"}'
@@ -715,9 +847,9 @@ def ollama_cases(rep: Report, sec: Secrets, server, tmp: Path, label: str, exe: 
             ("the setup ran with the silent flags", any(x.startswith("setup args=/VERYSILENT") for x in lines)),
             ("the upgraded marker existed during the setup", marker_in_setup),
             ("the installer returned while the setup's child process still runs", child > 0 and pid_alive(child)),
-            ("OLLAMA_MAX_LOADED_MODELS=1 inherited by the setup", "setup env OLLAMA_MAX_LOADED_MODELS=1" in lines),
-            ("OLLAMA_MAX_LOADED_MODELS=1 inherited by the app", "app env OLLAMA_MAX_LOADED_MODELS=1" in lines),
-            ("OLLAMA_MAX_LOADED_MODELS=1 stored for the user", persistent == "1"),
+            # The variable is no longer written before the setup: the Variable_Plan writes it after (tuning-* cases).
+            ("OLLAMA_MAX_LOADED_MODELS not set before the setup", "setup env OLLAMA_MAX_LOADED_MODELS=1" not in lines),
+            ("persistent environment untouched (the stub CLI gives no tuning plan)", persistent == original),
             ("manifest and installer downloaded from the test Gateway",
              f"{RUNTIME_PATH}manifest.json" in requests and f"{RUNTIME_PATH}{signed.file}" in requests),
             ("temporary folder removed", temp_clean()),
@@ -849,7 +981,7 @@ def ollama_cases(rep: Report, sec: Secrets, server, tmp: Path, label: str, exe: 
         code, out, requests = run_case(profile_env, f"http://127.0.0.1:{unused}", "-Uninstall -RemoveOllama", fresh=False)
         lines = log_lines()
         rep.check(f"{label}/ollama-remove-ollama", [
-            ("the installation before it worked", install_code == 0 and pid > 0 and persistent_before == "1"),
+            ("the installation before it worked", install_code == 0 and pid > 0 and persistent_before == original),
             ("exit code 0", code == 0),
             ("worker removed", not (root / "app").exists() and task_state(exe) == "absent"),
             ("registration kept", (root / "gateway" / "worker.token").exists()),
@@ -858,7 +990,7 @@ def ollama_cases(rep: Report, sec: Secrets, server, tmp: Path, label: str, exe: 
             ("the app was stopped before the uninstaller (its file could be deleted)", "uninstall app=deleted" in lines),
             ("the fake app process is gone", not pid_alive(pid)),
             ("removal reported", "Ollama was removed." in out),
-            ("OLLAMA_MAX_LOADED_MODELS removed for the user", user_max_loaded() == ""),
+            ("a variable that is not in the Tuning_Record is not removed (3.6)", user_max_loaded() == original),
             ("models and user data kept", models.is_file() and models.read_bytes() == b"model data"),
             ("nothing fetched from the Ollama store", not fetched_runtime(requests)),
         ], out, sec)
@@ -874,7 +1006,7 @@ def ollama_cases(rep: Report, sec: Secrets, server, tmp: Path, label: str, exe: 
             ("clear message", "Ollama is not installed for this user" in out),
             ("worker uninstalled", "The Pleiades worker was uninstalled." in out and not (root / "app").exists()),
             ("no uninstaller ran", not any(x.startswith("uninstall args=") for x in log_lines())),
-            ("OLLAMA_MAX_LOADED_MODELS removed for the user", user_max_loaded() == ""),
+            ("a variable that is not in the Tuning_Record is not removed (3.6)", user_max_loaded() == "1"),
         ], out, sec)
         set_user_max_loaded(original)
 
@@ -889,7 +1021,7 @@ def ollama_cases(rep: Report, sec: Secrets, server, tmp: Path, label: str, exe: 
             ("the uninstaller never ran", not any(x.startswith("uninstall args=") for x in log_lines())),
             ("the fake app still runs", pid_alive(pid)),
             ("Ollama files kept", (local / "Programs" / "Ollama" / "ollama app.exe").is_file()),
-            ("OLLAMA_MAX_LOADED_MODELS kept", user_max_loaded() == "1"),
+            ("OLLAMA_MAX_LOADED_MODELS kept", user_max_loaded() == original),
             ("models and user data kept", models.is_file()),
         ], out, sec)
         shutil.rmtree(profile, ignore_errors=True)
@@ -902,6 +1034,334 @@ def ollama_cases(rep: Report, sec: Secrets, server, tmp: Path, label: str, exe: 
         kill_under(local)
         remove_task("powershell.exe")
         set_user_max_loaded(original)
+
+
+# A stub nvidia-smi: E2E_SMI_CAPS holds the compute_cap values to print (space separated), E2E_SMI_FAIL makes it fail.
+_SMI_STUB = ("@echo off\r\nif defined E2E_SMI_FAIL (\r\n  echo NVIDIA-SMI has failed 1>&2\r\n  exit /b 2\r\n)\r\n"
+             "for %%c in (%E2E_SMI_CAPS%) do echo %%c\r\n")
+TUNING_CASES = ("v12", "below-12", "no-cuda-v12", "smi-fails", "smi-no-compute-cap", "no-nvidia-smi", "existing-kept",
+                "restart-probe", "cannot-stop", "probe-skipped-loaded", "probe-slow", "uninstall",
+                "uninstall-remove-ollama", "defender-no-elevation", "unregister")
+EXPECTED_ALL = {"OLLAMA_LLM_LIBRARY": "cuda_v12", "CUDA_CACHE_MAXSIZE": "4294967296", "OLLAMA_KEEP_ALIVE": "-1",
+                "OLLAMA_MAX_LOADED_MODELS": "1"}
+EXPECTED_GPU = {"OLLAMA_KEEP_ALIVE": "-1", "OLLAMA_MAX_LOADED_MODELS": "1"}
+
+
+def tuning_cases(rep: Report, sec: Secrets, server, tmp: Path, label: str, exe: str, script: Path,
+                 base_env: dict[str, str], local: Path, root: Path) -> None:
+    """The Ollama tuning of the installer (spec worker-ollama-runtime-tuning, Requirements 2, 3, 4, 13 and 15.5).
+
+    Stubs: ``nvidia-smi`` (a .cmd first on PATH), the Ollama folder (copies of the signed Ollama stub as ``ollama app.exe``
+    with or without ``lib\\ollama\\cuda_v12``) and a fake Ollama (the same stub, running) that answers ``/api/version``,
+    ``/api/tags``, ``/api/show``, ``/api/ps`` and ``/api/generate`` and records every request. The hidden ``tuning-*``
+    commands of the stub worker CLI run the real Python CLI of this repository.
+
+    WARNING: these cases write the persistent (HKCU) user variables of the four Tuning_Variables. They are saved first
+    and put back at the end. The cases start a fake Ollama on 127.0.0.1:11434 (a fixed address of the installer), so
+    all of them are skipped when something already answers there, when a Tuning_Variable is set for the whole machine,
+    and the defender case is skipped in an elevated session (the installer would change the real Defender).
+    """
+    def skip_all(reason: str) -> None:
+        for case in TUNING_CASES:
+            rep.record(f"{label}/tuning-{case}", "SKIP", reason)
+
+    if server.runtime is None:
+        return skip_all("the signed Ollama stub could not be built")
+    if port_open(11434):
+        return skip_all("something answers on 127.0.0.1:11434 (a real Ollama?): the fake Ollama needs that address")
+    machine = tuning_values("Machine")
+    if machine:
+        return skip_all("a Tuning_Variable is set for the whole machine: " + ", ".join(sorted(machine)))
+
+    saved = tuning_values("User")
+    temp = tmp / f"{label}-tuning-temp"
+    bin_dir = tmp / f"{label}-tuning-bin"
+    other = tmp / f"{label}-tuning-other-ollama"
+    stub_log = tmp / f"{label}-tuning.log"
+    ollama_dir = local / "Programs" / "Ollama"
+    record_file = root / "gateway" / "tuning.json"
+    models = "big:8b,5000,completion;embed:1b,100,embedding;x-cloud,1,completion;small:1b,900,completion"
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    (bin_dir / "nvidia-smi.cmd").write_bytes(_SMI_STUB.encode("ascii"))
+    fakes: list[subprocess.Popen] = []
+
+    def make_env(extra: dict[str, str], smi: bool = True) -> dict[str, str]:
+        env = {k: v for k, v in base_env.items() if not k.upper().startswith("OLLAMA_") and k.upper() != "CUDA_CACHE_MAXSIZE"}
+        env.pop("PLEIADES_CODE", None)
+        path = env.get("PATH", os.environ.get("PATH", ""))
+        env.update(TEMP=str(temp), TMP=str(temp), PATH=(str(bin_dir) + os.pathsep + path) if smi else path,
+                   OLLAMA_STUB_LOG=str(stub_log), OLLAMA_STUB_MODELS=models, E2E_SMI_CAPS="12.0",
+                   PLEIADES_E2E_PYTHON=sys.executable, PLEIADES_E2E_WORKER_SRC=str(ROOT / "worker"))
+        env.update(extra)
+        return env
+
+    def run(extra_args: str = "", extra_env: dict[str, str] | None = None, smi: bool = True) -> tuple[int, str]:
+        out_file = tmp / f"{label}-tuning-out.txt"
+        with out_file.open("wb") as sink:  # a file, not a pipe: the fake Ollama keeps the inherited handle open
+            proc = subprocess.Popen(
+                [exe, "-NoProfile", "-ExecutionPolicy", "Bypass", "-OutputFormat", "Text", "-EncodedCommand",
+                 boot._encode(f"$ProgressPreference='SilentlyContinue';& '{script}' {extra_args}")],
+                stdout=sink, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, env=make_env(extra_env or {}, smi))
+            answerer = boot.DialogAnswerer(proc.pid, "yes")
+            answerer.start()
+            try:
+                code = proc.wait(timeout=CASE_TIMEOUT)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                code = -1
+            finally:
+                answerer.stop()
+        out = boot.decode_clixml(out_file.read_text("utf-8", errors="replace"))
+        return code, out + ("\n[timeout]" if code == -1 else "")
+
+    def stop_fakes() -> None:
+        for fake in fakes:
+            if fake.poll() is None:
+                fake.kill()
+        fakes.clear()
+        kill_under(local)
+
+    def reset() -> None:
+        stop_fakes()
+        for folder in (local / "Programs", local / "Ollama", local / "stub-child", other):
+            shutil.rmtree(folder, ignore_errors=True)
+        shutil.rmtree(temp, ignore_errors=True)
+        temp.mkdir(parents=True)
+        stub_log.unlink(missing_ok=True)
+        record_file.unlink(missing_ok=True)
+        set_user_tuning_values({})
+        remove_task("powershell.exe")
+
+    def put_ollama(cuda_v12: bool) -> None:
+        ollama_dir.mkdir(parents=True, exist_ok=True)
+        for name in ("ollama app.exe", "unins000.exe"):
+            (ollama_dir / name).write_bytes(server.runtime.data)
+        backend = ollama_dir / "lib" / "ollama" / ("cuda_v12" if cuda_v12 else "cuda_v13")
+        backend.mkdir(parents=True, exist_ok=True)
+        (backend / "ggml-cuda.dll").write_bytes(b"stub")
+
+    def start_fake(app: Path, extra_env: dict[str, str] | None = None) -> subprocess.Popen:
+        proc = subprocess.Popen([str(app), "hidden"], env=make_env(extra_env or {}), stdin=subprocess.DEVNULL,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
+        fakes.append(proc)
+        deadline = datetime.now() + timedelta(seconds=20)
+        while datetime.now() < deadline and not port_open(11434):
+            threading.Event().wait(0.3)
+        return proc
+
+    def lines() -> list[str]:
+        return stub_log.read_text("utf-8", errors="replace").splitlines() if stub_log.exists() else []
+
+    def record() -> dict | None:
+        return json.loads(record_file.read_text("utf-8")) if record_file.exists() else None
+
+    def recorded() -> dict:
+        return (record() or {}).get("variables", {})
+
+    def calls(word: str) -> int:
+        return sum(1 for line in lines() if word in line)
+
+    def last_env(name: str) -> str | None:
+        found = [line for line in lines() if line.startswith(f"app env {name}=")]
+        return found[-1].split("=", 1)[1] if found else None
+
+    try:
+        # --- the rule matches: all four variables, recorded, inherited by the Ollama started after the write -------
+        reset(); put_ollama(True)
+        code, out = run()
+        rep.check(f"{label}/tuning-v12", [
+            ("exit code 0", code == 0),
+            ("the four variables are written for the user", tuning_values("User") == EXPECTED_ALL),
+            ("the Tuning_Record lists exactly what was written", recorded() == EXPECTED_ALL),
+            ("the reason names cuda_v12 and the Ollama version the rule was measured with",
+             "Preferring the Ollama backend cuda_v12" in out and "0.40.23" in out),
+            ("Ollama was started after the write and inherited the variables",
+             last_env("OLLAMA_KEEP_ALIVE") == "-1" and last_env("OLLAMA_LLM_LIBRARY") == "cuda_v12"
+             and last_env("OLLAMA_MAX_LOADED_MODELS") == "1" and last_env("CUDA_CACHE_MAXSIZE") == "4294967296"),
+            ("the probe ran on the clean start and printed the time", "within the limit of 30 seconds" in out),
+            ("the probe model was unloaded with keep_alive 0", "api POST /api/generate keep_alive=0" in lines()),
+        ], out, sec)
+
+        # --- below compute 12.0, and without lib\ollama\cuda_v12: only the GPU variables --------------------------
+        reset(); put_ollama(True)
+        code, out = run(extra_env={"E2E_SMI_CAPS": "8.9"})
+        rep.check(f"{label}/tuning-below-12", [
+            ("exit code 0", code == 0),
+            ("no backend variable, the GPU variables written", tuning_values("User") == EXPECTED_GPU),
+            ("the record lists the same", recorded() == EXPECTED_GPU),
+            ("no backend reason printed", "Preferring the Ollama backend" not in out),
+        ], out, sec)
+        reset(); put_ollama(False)
+        code, out = run()
+        rep.check(f"{label}/tuning-no-cuda-v12", [
+            ("exit code 0", code == 0),
+            ("compute 12.0 but no cuda_v12 folder: no backend variable", tuning_values("User") == EXPECTED_GPU),
+            ("the record lists the same", recorded() == EXPECTED_GPU),
+        ], out, sec)
+
+        # --- nvidia-smi fails, prints no compute_cap, or is missing: nothing written, the installation finishes -----
+        for case, extra, expected in (("smi-fails", {"E2E_SMI_FAIL": "1"}, "nvidia-smi exited with code 2"),
+                                      ("smi-no-compute-cap", {"E2E_SMI_CAPS": "N/A"}, "printed no compute_cap")):
+            reset(); put_ollama(True)
+            code, out = run(extra_env=extra)
+            rep.check(f"{label}/tuning-{case}", [
+                ("exit code 0", code == 0),
+                ("no Tuning_Variable written", tuning_values("User") == {}),
+                ("no Tuning_Record", record() is None),
+                ("the cause is printed", f"Ollama tuning skipped: {expected}" in out),
+                ("the installation finished", "Next step" in out),
+            ], out, sec)
+        reset(); put_ollama(True)
+        if shutil.which("nvidia-smi", path=make_env({}, smi=False)["PATH"]):
+            rep.record(f"{label}/tuning-no-nvidia-smi", "SKIP",
+                       "a real nvidia-smi is on PATH (System32) and cannot be hidden from the installer")
+        else:
+            code, out = run(smi=False)
+            rep.check(f"{label}/tuning-no-nvidia-smi", [
+                ("exit code 0", code == 0),
+                ("no Tuning_Variable written", tuning_values("User") == {}),
+                ("the cause is printed", "Ollama tuning skipped: nvidia-smi was not found" in out),
+            ], out, sec)
+
+        # --- an existing user value is preserved (the Owner's OLLAMA_KEEP_ALIVE=-1), listed, and not recorded -------
+        reset(); put_ollama(True)
+        set_user_tuning_values({"OLLAMA_KEEP_ALIVE": "-1", "OLLAMA_MAX_LOADED_MODELS": "2"})
+        code, out = run()
+        values = tuning_values("User")
+        rep.check(f"{label}/tuning-existing-kept", [
+            ("exit code 0", code == 0),
+            ("the existing values are unchanged", values.get("OLLAMA_KEEP_ALIVE") == "-1"
+             and values.get("OLLAMA_MAX_LOADED_MODELS") == "2"),
+            ("the missing backend variables were written", values.get("OLLAMA_LLM_LIBRARY") == "cuda_v12"
+             and values.get("CUDA_CACHE_MAXSIZE") == "4294967296"),
+            ("one line per kept variable with its value", "Kept OLLAMA_KEEP_ALIVE=-1" in out
+             and "Kept OLLAMA_MAX_LOADED_MODELS=2" in out),
+            ("the record lists only what was written",
+             recorded() == {"OLLAMA_LLM_LIBRARY": "cuda_v12", "CUDA_CACHE_MAXSIZE": "4294967296"}),
+        ], out, sec)
+
+        # --- a running Ollama that the installer can stop is restarted; the probe runs on the clean restart --------
+        reset(); put_ollama(True)
+        first = start_fake(ollama_dir / "ollama app.exe")
+        code, out = run()
+        rep.check(f"{label}/tuning-restart-probe", [
+            ("exit code 0", code == 0),
+            ("the loaded-models warning came before the restart", "unloads every model" in out),
+            ("the old process is gone and a new one answers", first.poll() is not None and port_open(11434)),
+            ("the restarted Ollama inherited the new variables", last_env("OLLAMA_KEEP_ALIVE") == "-1"),
+            ("restart reported", "Ollama was restarted with the new variables." in out),
+            ("the probe printed the time", "within the limit of 30 seconds" in out),
+            ("the probe model was unloaded with keep_alive 0", "api POST /api/generate keep_alive=0" in lines()),
+        ], out, sec)
+
+        # --- a running Ollama that it cannot stop (another folder) is left alone, with the message, no probe ------
+        reset(); put_ollama(True)
+        other.mkdir(parents=True)
+        (other / "ollama app.exe").write_bytes(server.runtime.data)
+        foreign = start_fake(other / "ollama app.exe")
+        code, out = run()
+        rep.check(f"{label}/tuning-cannot-stop", [
+            ("exit code 0", code == 0),
+            ("the variables are written", tuning_values("User") == EXPECTED_ALL),
+            ("it was not stopped", foreign.poll() is None),
+            ("the message says the variables apply after the Owner restarts Ollama",
+             "does not run as a process of this user from the Ollama folder" in out
+             and "apply after you restart Ollama" in out),
+            ("no generate request reached it", calls("api POST /api/generate") == 0),
+            ("the probe was skipped with the reason", "First-chunk check skipped" in out),
+        ], out, sec)
+
+        # --- a model is loaded at the probe: skipped ----------------------------------------------------------
+        loaded = {"OLLAMA_STUB_LOADED": "mine:1b"}
+        reset(); put_ollama(True)
+        start_fake(ollama_dir / "ollama app.exe", loaded)
+        code, out = run(extra_env=loaded)
+        rep.check(f"{label}/tuning-probe-skipped-loaded", [
+            ("exit code 0", code == 0),
+            ("skipped because a model is loaded", "First-chunk check skipped: a model is loaded in Ollama (mine:1b)" in out),
+            ("no generate request was sent", calls("api POST /api/generate") == 0),
+        ], out, sec)
+
+        # --- a slow first chunk (above the 30 s limit): warning, exit 0, nothing changed ------------------------
+        slow = {"OLLAMA_STUB_GENERATE_DELAY_MS": "32000"}
+        reset(); put_ollama(True)
+        set_user_tuning_values({"OLLAMA_LLM_LIBRARY": "cuda_v13"})
+        start_fake(ollama_dir / "ollama app.exe", slow)
+        code, out = run(extra_env=slow)
+        rep.check(f"{label}/tuning-probe-slow", [
+            ("exit code 0", code == 0),
+            ("the warning names the time and the limit", "WARNING: the first answer took" in out
+             and "above the limit of 30 seconds" in out),
+            ("the backend is reported as not set by Pleiades", "Backend: not set by Pleiades" in out),
+            ("the cause and the manual hint are printed",
+             "compiles the GPU code of its backend at its first use" in out
+             and "set the user environment variable OLLAMA_LLM_LIBRARY to cuda_v12" in out),
+            ("the warning changed no variable", tuning_values("User").get("OLLAMA_LLM_LIBRARY") == "cuda_v13"),
+            ("the probe model was unloaded with keep_alive 0", "api POST /api/generate keep_alive=0" in lines()),
+        ], out, sec)
+
+        # --- -Uninstall removes only the recorded variables whose value is unchanged ---------------------------
+        reset(); put_ollama(True)
+        run()
+        written = tuning_values("User")
+        set_user_tuning_values({**written, "OLLAMA_KEEP_ALIVE": "5m"})  # the Owner changed one
+        stop_fakes()
+        code, out = run("-Uninstall")
+        rep.check(f"{label}/tuning-uninstall", [
+            ("the installation before it wrote the variables", written == EXPECTED_ALL),
+            ("exit code 0", code == 0),
+            ("only the changed variable is left", tuning_values("User") == {"OLLAMA_KEEP_ALIVE": "5m"}),
+            ("the changed variable is reported", "Left OLLAMA_KEEP_ALIVE alone" in out),
+            ("the record is deleted", record() is None),
+            ("it says the Ollama application remains", "The Ollama application remains" in out),
+            ("Ollama was not removed", (ollama_dir / "ollama app.exe").is_file()),
+        ], out, sec)
+
+        # --- -Uninstall -RemoveOllama: the same rule; a value that was kept at install (never recorded) stays -----
+        reset(); put_ollama(True)
+        set_user_tuning_values({"OLLAMA_MAX_LOADED_MODELS": "2"})
+        run()
+        stop_fakes()
+        code, out = run("-Uninstall -RemoveOllama")
+        rep.check(f"{label}/tuning-uninstall-remove-ollama", [
+            ("exit code 0", code == 0),
+            ("the recorded variables are gone and the kept one stays",
+             tuning_values("User") == {"OLLAMA_MAX_LOADED_MODELS": "2"}),
+            ("Ollama was removed", "Ollama was removed." in out),
+            ("the record is deleted", record() is None),
+        ], out, sec)
+
+        # --- -DefenderExclusion without elevation changes nothing ------------------------------------------------
+        if is_elevated():
+            rep.record(f"{label}/tuning-defender-no-elevation", "SKIP",
+                       "this session is elevated: the switch would change the real Defender settings")
+        else:
+            reset(); put_ollama(True)
+            code, out = run("-DefenderExclusion")
+            rep.check(f"{label}/tuning-defender-no-elevation", [
+                ("exit code 0", code == 0),
+                ("it says administrator rights are needed and nothing was changed",
+                 "needs administrator rights" in out and "no Defender setting was changed" in out),
+                ("no exclusion was added", "was added." not in out and "Defender exclusion requested" not in out),
+                ("the record has no exclusion", "defender_exclusion" not in (record() or {})),
+                ("the rest of the installation finished", tuning_values("User") == EXPECTED_ALL),
+            ], out, sec)
+
+        # --- -Unregister removes the recorded variables before the state folder (last: it revokes the registration)
+        reset(); put_ollama(True)
+        run()
+        stop_fakes()
+        code, out = run("-Unregister")
+        rep.check(f"{label}/tuning-unregister", [
+            ("exit code 0", code == 0),
+            ("the recorded variables are gone", tuning_values("User") == {}),
+            ("the state folder (and the record with it) is gone", not (root / "gateway").exists() or record() is None),
+        ], out, sec)
+    finally:
+        stop_fakes()
+        remove_task("powershell.exe")
+        set_user_tuning_values(saved)
+        shutil.rmtree(other, ignore_errors=True)
 
 
 def windows_cases(rep: Report, sec: Secrets, pki, server, tmp: Path, label: str, exe: str, swap: bool,
@@ -1031,6 +1491,7 @@ def windows_cases(rep: Report, sec: Secrets, pki, server, tmp: Path, label: str,
 
         # The registration is kept after the uninstall, so these runs need no code.
         ollama_cases(rep, sec, server, tmp, label, exe, script, base_env, local, root, unsigned)
+        tuning_cases(rep, sec, server, tmp, label, exe, script, base_env, local, root)
     except Exception as exc:  # noqa: BLE001
         rep.record(f"{label}/error", "FAIL", f"{type(exc).__name__}: {exc}")
     finally:
