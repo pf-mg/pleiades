@@ -18,6 +18,7 @@ from datetime import datetime, timezone
 from typing import Awaitable, Callable, Optional
 
 from server.quotas.ledger import UsageLedger, UsageRecord
+from server.quotas.reservations import BYTES_PER_TOKEN, ReservationStore, partial_charge
 from server.quotas.weights import is_local, weight, weighted_tokens
 
 logger = logging.getLogger(__name__)
@@ -31,6 +32,8 @@ class Ticket:
     requested_model: str
     model: str
     multiplier: float
+    reservation_id: Optional[int] = None
+    prompt_estimate: int = 0
 
 
 class UsageMeter:
@@ -40,14 +43,19 @@ class UsageMeter:
         multiplier_of: MultiplierLookup,
         owner_of: OwnerLookup,
         clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
+        reservations: Optional[ReservationStore] = None,
     ) -> None:
         self._ledger = ledger
         self._multiplier_of = multiplier_of
         self._owner_of = owner_of
         self._clock = clock
+        self._reservations = reservations
 
-    async def open(self, requested_model: str, model: str) -> Ticket:
-        return Ticket(requested_model, model, await self._multiplier_of(model))
+    async def open(
+        self, requested_model: str, model: str, reservation_id: Optional[int] = None, prompt_estimate: int = 0
+    ) -> Ticket:
+        """``reservation_id`` is the one admission wrote to the request metadata; ``prompt_estimate`` prices a partial close."""
+        return Ticket(requested_model, model, await self._multiplier_of(model), reservation_id, prompt_estimate)
 
     async def close(
         self,
@@ -58,16 +66,63 @@ class UsageMeter:
         output_tokens: int,
         user_id: Optional[str] = None,
     ) -> float:
-        # `user_id` is the quota subject; `email` is only the label stored with the row. Until the callers pass
-        # `user_id` (tasks 7 and 9) a request without one is not local and is not recorded: there is no e-mail
-        # fallback.
+        # `user_id` is the quota subject; `email` is only the label stored with the row. A request without one is
+        # not local and is not recorded: there is no e-mail fallback.
         owner = await self._owner_of(worker_id) if worker_id else None
         applied = weight(user_id, ticket.requested_model, owner, ticket.multiplier)
         weighted = weighted_tokens(input_tokens, output_tokens, applied)
         if not user_id:
             logger.error("usage of %s has no user_id and was not recorded", ticket.model)
             return weighted
-        record = UsageRecord(
+        record = self._record(ticket, user_id, email, worker_id, owner, applied, input_tokens, output_tokens, False)
+        await self._store(ticket, record, partial=False)
+        return weighted
+
+    async def partial_close(
+        self,
+        ticket: Ticket,
+        email: str,
+        worker_id: Optional[str],
+        text_bytes_received: int,
+        user_id: Optional[str] = None,
+    ) -> float:
+        """Charge a cancelled or timed-out request that already produced output: Partial_Charge, row with ``partial``."""
+        owner = await self._owner_of(worker_id) if worker_id else None
+        applied = weight(user_id, ticket.requested_model, owner, ticket.multiplier)
+        charge = partial_charge(ticket.prompt_estimate, text_bytes_received, applied)
+        if not user_id:
+            logger.error("partial usage of %s has no user_id and was not recorded", ticket.model)
+            return charge
+        output_estimate = -(-max(text_bytes_received, 0) // BYTES_PER_TOKEN)
+        record = self._record(
+            ticket, user_id, email, worker_id, owner, applied, max(ticket.prompt_estimate, 0), output_estimate, True
+        )
+        await self._store(ticket, record, partial=True)
+        return charge
+
+    async def release(self, ticket: Ticket) -> bool:
+        """Give the reservation back without a usage row (nothing was produced). A failure is logged: the sweep expires it."""
+        if ticket.reservation_id is None or self._reservations is None:
+            return False
+        try:
+            return await self._reservations.release(ticket.reservation_id, self._clock())
+        except Exception:  # noqa: BLE001 - the reservation expires by itself
+            logger.exception("reservation %s could not be released", ticket.reservation_id)
+            return False
+
+    def _record(
+        self,
+        ticket: Ticket,
+        user_id: str,
+        email: str,
+        worker_id: Optional[str],
+        owner: Optional[str],
+        applied: float,
+        input_tokens: int,
+        output_tokens: int,
+        partial: bool,
+    ) -> UsageRecord:
+        return UsageRecord(
             user_id=user_id,
             email=email,
             model=ticket.model,
@@ -78,13 +133,23 @@ class UsageMeter:
             at=self._clock(),
             worker_id=worker_id,
             local=is_local(user_id, ticket.requested_model, owner),
+            partial=partial,
         )
+
+    async def _store(self, ticket: Ticket, record: UsageRecord, *, partial: bool) -> None:
+        """Write the usage row; with a reservation, settle it in the same transaction (usage and state land together).
+
+        A write failure is logged and the answer still goes out. With a reservation it stays ``held`` until it expires.
+        """
         try:
-            await self._ledger.record(record)
+            if ticket.reservation_id is not None and self._reservations is not None:
+                if not await self._reservations.settle(ticket.reservation_id, record, record.at, partial=partial):
+                    # Already settled, released or expired: writing the row again would charge twice.
+                    logger.warning("reservation %s was not held; usage of %s not recorded", ticket.reservation_id, ticket.model)
+            else:
+                await self._ledger.record(record)
         except Exception:  # noqa: BLE001 - the answer is already produced
             logger.exception("usage of %s could not be recorded", ticket.model)
-        return weighted
-
 
 class PostgresWorkerOwners:
     """``owner_email`` of a worker, read from ``pleiades.workers``."""
