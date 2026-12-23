@@ -270,6 +270,46 @@ def _set_paused(paused: bool) -> int:
     return 0
 
 
+def _user_env(name: str) -> str:
+    """The value of ``name`` in the user environment (the registry on Windows), or ``""``. Never calls Ollama."""
+    if os.name == "nt":
+        try:
+            import winreg
+
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as key:
+                value, _kind = winreg.QueryValueEx(key, name)
+        except OSError:
+            return ""
+        return value.strip() if isinstance(value, str) else ""
+    return os.environ.get(name, "").strip()
+
+
+def cuda_backend_line(value: str, record: ollama_tuning.TuningRecord) -> str:
+    """The "CUDA backend" status line. The origin is named only when a Tuning_Record exists and a value is set."""
+    value = value.strip()
+    if not value:
+        return "CUDA backend: default"
+    if record.variables or record.defender_exclusion is not None:
+        origin = "set by the installer" if record.variables.get(ollama_tuning.VAR_LLM_LIBRARY) == value else "set by the Owner"
+        return f"CUDA backend: {value} ({origin})"
+    return f"CUDA backend: {value}"
+
+
+def owner_use_line(status: dict) -> Optional[str]:
+    """The "Ollama in use by the Owner" line from the status file, or ``None`` when the entry is missing or malformed."""
+    entry = status.get("owner_use")
+    if not isinstance(entry, dict):
+        return None
+    models = entry.get("models")
+    seconds = entry.get("idle_remaining_seconds")
+    if not isinstance(models, list) or isinstance(seconds, bool) or not isinstance(seconds, (int, float)):
+        return None
+    names = [m for m in models if isinstance(m, str) and m]
+    if not names:
+        return None
+    return f"Ollama in use by the Owner: {', '.join(names)}, {max(0, int(seconds))} s until Pleiades takes the GPU back"
+
+
 def cmd_status(args: argparse.Namespace) -> int:
     config = state.load_config()
     if not state.load_token():
@@ -291,6 +331,10 @@ def cmd_status(args: argparse.Namespace) -> int:
         print(f"Models:    {', '.join(status.get('models') or []) or 'none'}")
         if status.get("last_error") and not status.get("connected"):
             print(f"Last error: {status['last_error']}")
+        owner_line = owner_use_line(status)
+        if owner_line:
+            print(owner_line)
+    print(cuda_backend_line(_user_env(ollama_tuning.VAR_LLM_LIBRARY), ollama_tuning.read_record(ollama_tuning.record_path())))
     if not status and paused:
         print("Paused:    yes (applies when the worker runs)")
     return 0
