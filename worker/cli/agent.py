@@ -43,7 +43,21 @@ from .gpu_planner import effective_usable_gb, plan_load, reported_free_gb, resid
 from .benchmark import BenchmarkError, run_benchmark
 from .proxy import server_proxy_url
 from .security import validate_runtime_security
-from .system_info import collect_hardware, gpu_memory_gb
+from .owner_use import (
+    MIN_SWAP_INTERVAL_SECONDS,
+    OWNER_IDLE_SECONDS,
+    POLL_SECONDS,
+    Action,
+    ActivityState,
+    LoadedInfo,
+    Observation,
+    SwapDecision,
+    decide_swap,
+    foreign_models,
+    ready_capacity,
+    update_activity,
+)
+from .system_info import collect_hardware, gpu_memory_gb, gpu_utilization
 from .tls import (
     TLS_FAILURE_WAIT_SECONDS,
     InsecureServerUrlError,
@@ -255,6 +269,14 @@ class Agent:
         self._security: dict[str, Any] = {"runtimes": {}}
         self._model_fit: dict[str, Any] = {}  # latest ``model_fit`` message from the gateway
         self._load_lock = asyncio.Lock()  # one load plan at a time
+        # Owner-use rule (spec worker-ollama-runtime-tuning, Requirements 9 to 12). The clock is injectable for tests.
+        self._clock = time.monotonic
+        self._activity: Optional[ActivityState] = None
+        self._last_swap: Optional[float] = None
+        self._owner_use = False  # a Foreign_Model is loaded: capacity 0, jobs refused with worker_busy
+        self._swapping = False
+        self._unreadable = False
+        self._owner_status: Optional[dict[str, Any]] = None  # the ``owner_use`` field of status.json
         # One vLLM adapter for the whole life of the agent, so the processes survive a reconnection.
         self._vllm_adapter = VllmRuntime(settings.vllm_url, settings.vllm_api_key or None)
         self._vllm = VllmProcesses(self._vllm_adapter, settings.vllm_command, settings.vllm_start_timeout)
@@ -350,11 +372,13 @@ class Agent:
             self._connected_since = time.time()
             self._tls_failures = 0
             self._last_capacity = None
+            self._activity = None  # a new connection starts the idle clock again
             logger.info("connected with %d models", len(models))
             self._status(True)
             background = [
                 asyncio.create_task(self._heartbeats(ws)),
                 asyncio.create_task(self._control(ws)),
+                asyncio.create_task(self._owner_use_loop()),
             ]
             try:
                 await self._receive(ws)
@@ -442,7 +466,8 @@ class Agent:
         """
         while True:
             paused = bool(state.load_config().get("paused")) or self._measuring()
-            capacity = 0 if paused else max(0, self._capacity() - len(self._jobs))
+            # Owner use and a swap report capacity 0 with ``paused`` false: the server reads "busy", not "paused".
+            capacity = ready_capacity(paused, self._owner_use, self._swapping, self._capacity(), len(self._jobs))
             if (capacity, paused) != self._last_capacity:
                 self._last_capacity = (capacity, paused)
                 await self._send(ws, {"type": "ready", "capacity": capacity, "paused": paused})
@@ -464,6 +489,9 @@ class Agent:
             await self._send(ws, _error(job_id, "model_not_available", "The model is not available on this worker.", False))
             return
         running = sum(1 for m in self._job_model.values() if m == model)
+        if self._owner_use or self._swapping:  # a race with ``ready``: refuse before touching Ollama
+            await self._send(ws, _error(job_id, "worker_busy", "The worker is not available right now.", True))
+            return
         if self._measuring() or len(self._jobs) >= self._capacity() or running >= self.settings.limit_for(model):
             await self._send(ws, _error(job_id, "worker_busy", "The worker has no free slot.", True))
             return
@@ -607,6 +635,7 @@ class Agent:
                 if required is None or usable is None:
                     return None, was_loaded  # no figures from the gateway: nothing to plan
                 busy = {m for j, m in self._job_model.items() if j != job_id}
+                busy |= set(self._foreign_in([m["name"] for m in loaded]))  # protected: never unloaded for a job
                 memory = await asyncio.to_thread(gpu_memory_gb)
                 plan_usable = usable
                 if memory is not None:
@@ -642,6 +671,135 @@ class Agent:
         except Exception:  # noqa: BLE001
             logger.warning("ollama unload failed for an offloaded model")
         return _error(job_id, "model_offloaded", "The model did not fit entirely in GPU memory.", True)
+
+    # -- Owner use (Ollama) -------------------------------------------------------------
+    def _foreign_in(self, names: list[str]) -> tuple[str, ...]:
+        """The loaded models that are not in the allocation. Empty when the worker is not managed."""
+        allocation = self._allocation
+        if allocation is None:
+            return ()
+        return foreign_models(names, {n for n in names if _allocated(n, allocation)})
+
+    def _ollama_adapter(self):
+        return next((a for a in (self._registry.active_runtimes() if self._registry else []) if _is_ollama(a)), None)
+
+    async def _owner_use_loop(self) -> None:
+        """Poll Ollama and the GPU every ``POLL_SECONDS`` and run the Swap when the Owner has been idle long enough."""
+        while True:
+            try:
+                await self._owner_poll()
+            except asyncio.CancelledError:
+                raise
+            except Exception:  # noqa: BLE001 - this rule must never stop the worker
+                logger.exception("owner-use poll failed")
+            await asyncio.sleep(POLL_SECONDS)
+
+    async def _owner_poll(self) -> None:
+        """One poll: observe, update the activity time, set the Owner-use flag, decide, and apply a Swap."""
+        adapter = self._ollama_adapter()
+        if adapter is None or self._allocation is None:
+            self._set_owner_use(False, (), 0.0)
+            return
+        now = self._clock()
+        if self._activity is None:
+            self._activity = ActivityState(last_activity=now)
+        reader = getattr(adapter, "ps", None) or adapter.loaded
+        try:
+            raw = await asyncio.to_thread(reader)
+        except Exception:  # noqa: BLE001
+            raw = None
+        loaded: Optional[dict[str, LoadedInfo]] = None
+        if raw is not None:
+            loaded = {
+                m["name"]: LoadedInfo(m.get("size", 0) / _GIB, m.get("size_vram", 0) / _GIB, str(m.get("expires_at") or ""))
+                for m in raw
+            }
+        utilization = await asyncio.to_thread(gpu_utilization)
+        busy_now = bool(self._jobs) or self._swapping or self._load_lock.locked()
+        unreadable = raw is None or utilization is None
+        if unreadable and not self._unreadable and self._activity.last_foreign:
+            logger.warning("Ollama or the GPU could not be read; the Owner counts as active")
+        self._unreadable = unreadable
+        names = list(loaded or ())
+        # Ollama may list ``name:latest`` for an allocation written as ``name``.
+        allocated = {n for n in names if _allocated(n, self._allocation)} | set(self._allocation)
+        self._activity = update_activity(self._activity, Observation(loaded, utilization, busy_now), allocated, now)
+        if loaded is None:
+            return  # unreadable: keep the flags and decide nothing
+        foreign = foreign_models(names, allocated)
+        idle = now - self._activity.last_activity
+        self._set_owner_use(bool(foreign), foreign, max(0.0, OWNER_IDLE_SECONDS - idle))
+        decision = decide_swap(
+            names, allocated, set(self._job_model.values()), self._activity.restore_set, self._activity.last_activity,
+            now, OWNER_IDLE_SECONDS, self._last_swap, MIN_SWAP_INTERVAL_SECONDS, bool(state.load_config().get("paused")),
+        )
+        if decision.action is Action.UNLOAD_AND_RESTORE:
+            await self._swap(adapter, decision)
+
+    def _set_owner_use(self, active: bool, models: tuple[str, ...], idle_remaining: float) -> None:
+        """Set the Owner-use flag and the ``owner_use`` field of status.json; write the file on a change of 10 s or more."""
+        if active != self._owner_use:
+            if active:
+                logger.info("Ollama is in use by the Owner (%s)", ", ".join(models))
+            else:
+                logger.info("the Owner no longer holds a model in Ollama")
+            self._last_capacity = None
+        self._owner_use = active
+        new = {"models": list(models), "idle_remaining_seconds": int(idle_remaining)} if active else None
+        old = self._owner_status
+        changed = (new is None) != (old is None) or (
+            new is not None and old is not None
+            and (new["models"] != old["models"] or abs(new["idle_remaining_seconds"] - old["idle_remaining_seconds"]) >= 10)
+        )
+        if changed:
+            self._owner_status = new
+            self._status(True)
+
+    async def _swap(self, adapter, decision: SwapDecision) -> None:
+        """Unload the Foreign_Models, then load the Restore_Set again. Failures log one warning and send nothing to the gateway."""
+        async with self._load_lock:
+            self._swapping = True
+            self._last_capacity = None
+            try:
+                logger.info("the Owner has been idle; unloading %s and restoring %s", ", ".join(decision.unload), ", ".join(decision.restore) or "nothing")
+                try:
+                    for name in decision.unload:
+                        await asyncio.to_thread(adapter.unload, name)
+                except Exception:  # noqa: BLE001
+                    logger.warning("swap: a foreign model could not be unloaded")
+                    return
+                for model in decision.restore:
+                    await self._restore(adapter, model)
+            finally:
+                self._swapping = False
+                self._last_swap = self._clock()
+                self._last_capacity = None
+
+    async def _restore(self, adapter, model: str) -> None:
+        """Load ``model`` through the planner and the GPU-only check, as a job would. Never raises."""
+        try:
+            required, usable = self._fit_entry(model)
+            if required is not None and usable is not None:
+                loaded = await asyncio.to_thread(adapter.loaded)
+                memory = await asyncio.to_thread(gpu_memory_gb)
+                plan_usable = usable
+                if memory is not None:
+                    plan_usable = effective_usable_gb(usable, memory[1], sum(m.get("size_vram", 0) for m in loaded) / _GIB)
+                busy = {m for m in self._job_model.values()}
+                plan = plan_load(model, {m["name"]: m["size"] / _GIB for m in loaded}, busy, required, plan_usable)
+                if plan.wait:
+                    logger.warning("swap: model %s was not restored, the GPU is held by busy models", model)
+                    return
+                for name in plan.unload:
+                    await asyncio.to_thread(adapter.unload, name)
+            await asyncio.to_thread(adapter.load, model)
+            failure = await self._check_residency(adapter, "", model)
+            if failure is not None:
+                logger.warning("swap: model %s was not restored (%s)", model, failure["code"])
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001
+            logger.warning("swap: model %s could not be restored", model)
 
     async def _cancel(self, job_id: str) -> bool:
         task = self._jobs.pop(job_id, None)
@@ -805,6 +963,7 @@ class Agent:
             connected_since=self._connected_since,
             last_error=self._last_error,
             paused=bool(state.load_config().get("paused")),
+            owner_use=self._owner_status,  # {"models": [...], "idle_remaining_seconds": N} or None; read by `status`
         )
 
 

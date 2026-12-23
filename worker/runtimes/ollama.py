@@ -83,6 +83,27 @@ class OllamaRuntime:
             for m in res.json().get("models", [])
         ]
 
+    def ps(self) -> list[dict]:
+        """Like ``loaded`` with ``expires_at`` (text) added. The Owner-use tracker reads it to see a refreshed keep-alive."""
+        with httpx.Client(timeout=5, trust_env=False) as client:
+            res = client.get(f"{self.base_url}/api/ps")
+            res.raise_for_status()
+        return [
+            {
+                "name": m["name"],
+                "size": int(m.get("size") or 0),
+                "size_vram": int(m.get("size_vram") or 0),
+                "expires_at": str(m.get("expires_at") or ""),
+            }
+            for m in res.json().get("models", [])
+        ]
+
+    def load(self, model: str) -> None:
+        """Load ``model`` with a request that has no prompt. It sends no ``keep_alive``, so ``OLLAMA_KEEP_ALIVE`` decides how long it stays."""
+        with httpx.Client(timeout=self.timeout * 5, trust_env=False) as client:
+            res = client.post(f"{self.base_url}/api/generate", json={"model": model})
+            res.raise_for_status()
+
     def unload(self, model: str) -> None:
         """Free the memory of ``model`` right away (``keep_alive`` 0). Raises when Ollama fails."""
         with httpx.Client(timeout=30, trust_env=False) as client:
