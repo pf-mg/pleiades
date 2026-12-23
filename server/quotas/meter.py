@@ -152,7 +152,12 @@ class UsageMeter:
             logger.exception("usage of %s could not be recorded", ticket.model)
 
 class PostgresWorkerOwners:
-    """``owner_email`` of a worker, read from ``pleiades.workers``."""
+    """``owner_email`` of a worker, read from ``pleiades.workers``.
+
+    ``weights.is_local`` compares User_Ids, so an e-mail never matches until task 9.1 stores ``owner_user_id``
+    and this reads it. There is no e-mail fallback: a routed job on the requester's own worker is weighted as
+    shared until then (``minha-gpu/`` requests are still local by name).
+    """
 
     def __init__(self, database_url: str) -> None:
         from sqlalchemy import create_engine  # noqa: PLC0415

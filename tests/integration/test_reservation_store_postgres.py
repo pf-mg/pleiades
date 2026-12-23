@@ -126,3 +126,24 @@ def test_release_sweep_startup_release_and_purge(database_url):
     b, c, released, swept, startup, purged = asyncio.run(scenario())
     assert released == (True, False) and swept == 0 and startup == 2 and purged == 3
     store.dispose()
+
+
+def test_settle_of_an_expired_reservation_writes_the_usage_once(database_url):
+    store = make(database_url)
+
+    async def scenario():
+        rid = (await store.reserve(USER, 5.0, decide, NOW, ttl_seconds=60)).reservation_id
+        await store.sweep_expired(NOW + timedelta(seconds=61))
+        late = await store.settle(rid, usage(weighted=7.0), NOW + timedelta(seconds=90))
+        again = await store.settle(rid, usage(weighted=7.0), NOW + timedelta(seconds=91))
+        return rid, late, again
+
+    rid, late, again = asyncio.run(scenario())
+    assert late is True and again is False
+    engine = create_engine(sqlalchemy_url(database_url))
+    with engine.connect() as conn:
+        row = conn.execute(text("SELECT state, usage_id FROM pleiades.quota_reservations WHERE id = :i"), {"i": rid}).one()
+        assert row.state == "settled" and row.usage_id is not None
+        assert conn.execute(text("SELECT count(*) FROM pleiades.usage")).scalar_one() == 1
+    engine.dispose()
+    store.dispose()

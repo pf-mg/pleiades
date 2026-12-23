@@ -104,6 +104,11 @@ def request_token_estimate(data: Mapping[str, Any], env: Optional[Mapping[str, s
     )
 
 
+def prompt_token_estimate(messages: Any, tools: Any = None) -> int:
+    """Prompt part of the Token_Estimate: UTF-8 bytes of ``messages`` and ``tools`` divided by 3, rounded up."""
+    return estimate_tokens(_json_bytes(messages), _json_bytes(tools), 0)
+
+
 def estimated_weighted_tokens(token_estimate: int, weight: float) -> float:
     """Weighted_Tokens held by a reservation: the estimate times the weight that applies at admission."""
     return token_estimate * weight
@@ -302,7 +307,9 @@ class MemoryReservationStore:
 
     async def settle(self, reservation_id: int, usage: Any, now: datetime, *, partial: bool = False) -> bool:
         row = self._rows.get(reservation_id)
-        if row is None or row.state != HELD:
+        # An expired reservation (a request longer than the TTL) still gets its usage row, once: the state leaves
+        # ``expired`` for ``settled``, so a second call finds nothing to settle. Released or settled ones write nothing.
+        if row is None or row.state not in (HELD, EXPIRED):
             return False
         row.state = PARTIAL_SETTLED if partial else SETTLED
         row.ended_at = now
@@ -441,7 +448,12 @@ class PostgresReservationStore:
         return await asyncio.to_thread(self._settle, reservation_id, usage, now, partial)
 
     def _settle(self, reservation_id: int, usage: Any, now: datetime, partial: bool) -> bool:
-        """State change and usage row in one transaction. Any error rolls both back: the reservation stays ``held``."""
+        """State change and usage row in one transaction. Any error rolls both back: the reservation stays ``held``.
+
+        A reservation the sweep already marked ``expired`` (the request outlived the Reservation_TTL) is settled
+        too, because the usage is real. The state guard still makes it happen once: afterwards the row is
+        ``settled``. ``released`` and already settled reservations return ``False`` and write nothing.
+        """
         from sqlalchemy import text  # noqa: PLC0415
 
         with self._engine.begin() as conn:
@@ -455,7 +467,7 @@ class PostgresReservationStore:
             moved = conn.execute(
                 text(
                     'UPDATE "pleiades"."quota_reservations" SET state = :state, settled_at = :now '
-                    "WHERE id = :id AND state = 'held' RETURNING id"
+                    "WHERE id = :id AND state IN ('held', 'expired') RETURNING id"
                 ),
                 {"state": PARTIAL_SETTLED if partial else SETTLED, "now": now, "id": reservation_id},
             ).scalar_one_or_none()

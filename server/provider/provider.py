@@ -28,9 +28,10 @@ from litellm.utils import ModelResponse
 
 from server.errors import PLEIADES_CODE_FIELD
 from server.provider.auto_router import REQUESTED_MODEL_KEY
-from server.provider.broker import Delta, Finished, JobFailed, active_broker
-from server.quotas.admission import PRIORITY_KEY, RETRY_AFTER_KEY, WAIT_KEY
+from server.provider.broker import Delta, Finished, JobFailed, OnUnfinished, Unfinished, active_broker
+from server.quotas.admission import PRIORITY_KEY, RESERVATION_KEY, RETRY_AFTER_KEY, WAIT_KEY
 from server.quotas.meter import Ticket, active_meter, remember_weighted
+from server.quotas.reservations import canonical_user_id, prompt_token_estimate
 from server.scheduler.queue import real_model
 
 PASSED_PARAMS = (
@@ -48,7 +49,8 @@ PASSED_PARAMS = (
     "reasoning_effort",
 )
 
-_EMAIL_KEYS = ("user_api_key_user_id", "user_api_key_end_user_id", "user_api_key_user_email")
+_USER_ID_KEYS = ("user_api_key_user_id", "user_api_key_end_user_id")
+_EMAIL_KEY = "user_api_key_user_email"
 
 
 class ProviderNotReady(CustomLLMError):
@@ -56,14 +58,41 @@ class ProviderNotReady(CustomLLMError):
         super().__init__(503, "The Pleiades job queue is not available.")
 
 
-def requester_email(litellm_params: Optional[Mapping[str, Any]], optional_params: Mapping[str, Any]) -> str:
+def requester_subject(
+    litellm_params: Optional[Mapping[str, Any]], optional_params: Mapping[str, Any]
+) -> tuple[str, str]:
+    """``(user_id, email)`` of the caller.
+
+    ``user_id`` is the quota subject (canonical UUID, ``""`` when the token has none). ``email`` is a label and the
+    key the queue still uses to match a person's own worker; ``""`` when unknown. The client-supplied ``user``
+    parameter can only fill the label, never the User_Id.
+    """
+    user_id = email = ""
     for source in ("metadata", "litellm_metadata"):
         metadata = (litellm_params or {}).get(source) or {}
-        for key in _EMAIL_KEYS:
-            if isinstance(metadata.get(key), str) and metadata[key]:
-                return metadata[key]
-    user = optional_params.get("user")
-    return user if isinstance(user, str) and user else "unknown"
+        for key in _USER_ID_KEYS:
+            value = metadata.get(key)
+            if not user_id and isinstance(value, str) and value:
+                try:
+                    user_id = canonical_user_id(value)
+                except ValueError:
+                    continue
+        value = metadata.get(_EMAIL_KEY)
+        if not email and isinstance(value, str) and value:
+            email = value
+    if not email:
+        user = optional_params.get("user")
+        email = user if isinstance(user, str) else ""
+    return user_id, email
+
+
+def reservation_id_of(litellm_params: Optional[Mapping[str, Any]]) -> Optional[int]:
+    """The reservation the admission hook wrote to the request metadata, or ``None`` (no quota consumed)."""
+    for source in ("metadata", "litellm_metadata"):
+        value = ((litellm_params or {}).get(source) or {}).get(RESERVATION_KEY)
+        if isinstance(value, int) and not isinstance(value, bool):
+            return value
+    return None
 
 
 def requested_model(litellm_params: Optional[Mapping[str, Any]], model: str) -> str:
@@ -115,16 +144,47 @@ def _usage_block(done: Finished, weighted: Optional[float] = None) -> dict[str, 
     return block
 
 
-async def _open_ticket(requested: str, model: str) -> Optional[Ticket]:
+async def _open_ticket(
+    requested: str, model: str, reservation_id: Optional[int] = None, prompt_estimate: int = 0
+) -> Optional[Ticket]:
     meter = active_meter()
-    return await meter.open(requested, model) if meter is not None else None
+    return await meter.open(requested, model, reservation_id, prompt_estimate) if meter is not None else None
 
 
-async def _weighted(ticket: Optional[Ticket], email: str, done: Finished) -> Optional[float]:
+async def _weighted(ticket: Optional[Ticket], email: str, done: Finished, user_id: str = "") -> Optional[float]:
+    """Settle with the real token counts. The figure returned is the real one, whatever the reservation held."""
     meter = active_meter()
     if meter is None or ticket is None:
         return None
-    return await meter.close(ticket, email, done.worker_id, done.prompt_tokens, done.completion_tokens)
+    return await meter.close(
+        ticket, email, done.worker_id, done.prompt_tokens, done.completion_tokens, user_id=user_id or None
+    )
+
+
+async def _release(ticket: Optional[Ticket]) -> None:
+    meter = active_meter()
+    if meter is not None and ticket is not None:
+        await meter.release(ticket)
+
+
+def _unfinished_handler(ticket: Optional[Ticket], user_id: str, email: str) -> Optional[OnUnfinished]:
+    """What the broker calls when the request ends before ``Finished``.
+
+    Output was produced: charge the Partial_Charge. Nothing was produced: give the reservation back.
+    """
+    if ticket is None:
+        return None
+
+    async def handle(gone: Unfinished) -> None:
+        meter = active_meter()
+        if meter is None:
+            return
+        if gone.chunks > 0:
+            await meter.partial_close(ticket, email, gone.worker_id, gone.text_bytes, user_id=user_id or None)
+        else:
+            await meter.release(ticket)
+
+    return handle
 
 
 class CodedError(CustomLLMError):
@@ -173,13 +233,51 @@ class PleiadesProvider(CustomLLM):
         optional_params: Mapping[str, Any],
         stream: bool,
         email: str,
+        on_unfinished: Optional[OnUnfinished] = None,
     ) -> AsyncIterator[Delta | Finished]:
         broker = active_broker()
         if broker is None:
             raise ProviderNotReady()
         return broker.submit(
-            email, model, build_payload(messages, optional_params), stream=stream, **admission_of(litellm_params)
+            email,
+            model,
+            build_payload(messages, optional_params),
+            stream=stream,
+            on_unfinished=on_unfinished,
+            **admission_of(litellm_params),
         )
+
+    async def _begin(
+        self,
+        model: str,
+        messages: Sequence[Any],
+        litellm_params: Optional[Mapping[str, Any]],
+        optional_params: Mapping[str, Any],
+        stream: bool,
+    ) -> tuple[str, str, Optional[Ticket], AsyncIterator[Delta | Finished]]:
+        """Open the usage ticket (carrying the admission reservation) and start the job."""
+        user_id, email = requester_subject(litellm_params, optional_params)
+        ticket = await _open_ticket(
+            requested_model(litellm_params, model),
+            real_model(model),
+            reservation_id_of(litellm_params),
+            prompt_token_estimate(messages, optional_params.get("tools")),
+        )
+        try:
+            # The queue still matches a person's own worker by e-mail; the quota key is ``user_id``.
+            pieces = self._pieces(
+                model,
+                messages,
+                litellm_params,
+                optional_params,
+                stream,
+                email or user_id or "unknown",
+                on_unfinished=_unfinished_handler(ticket, user_id, email),
+            )
+        except ProviderNotReady:
+            await _release(ticket)
+            raise
+        return user_id, email, ticket, pieces
 
     async def astreaming(  # type: ignore[override]
         self,
@@ -190,13 +288,11 @@ class PleiadesProvider(CustomLLM):
         litellm_params: Optional[Mapping[str, Any]] = None,
         **kwargs: Any,
     ) -> AsyncIterator[GenericStreamingChunk | ModelResponseStream]:
-        email = requester_email(litellm_params, optional_params)
-        ticket = await _open_ticket(requested_model(litellm_params, model), real_model(model))
-        pieces = self._pieces(model, messages, litellm_params, optional_params, True, email)
+        user_id, email, ticket, pieces = await self._begin(model, messages, litellm_params, optional_params, True)
         try:
             async for piece in pieces:
                 if isinstance(piece, Finished):
-                    weighted = await _weighted(ticket, email, piece)
+                    weighted = await _weighted(ticket, email, piece, user_id)
                     if weighted is not None:
                         remember_weighted((litellm_params or {}).get("litellm_call_id"), weighted)
                     yield GenericStreamingChunk(
@@ -237,9 +333,7 @@ class PleiadesProvider(CustomLLM):
         litellm_params: Optional[Mapping[str, Any]] = None,
         **kwargs: Any,
     ) -> ModelResponse:
-        email = requester_email(litellm_params, optional_params)
-        ticket = await _open_ticket(requested_model(litellm_params, model), real_model(model))
-        pieces = self._pieces(model, messages, litellm_params, optional_params, False, email)
+        user_id, email, ticket, pieces = await self._begin(model, messages, litellm_params, optional_params, False)
         text: list[str] = []
         reasoning: list[str] = []
         tool_calls: list[dict[str, Any]] = []
@@ -268,7 +362,7 @@ class PleiadesProvider(CustomLLM):
             ]
         model_response.choices[0].finish_reason = done.finish_reason  # type: ignore[union-attr]
         model_response.model = model
-        setattr(model_response, "usage", Usage(**_usage_block(done, await _weighted(ticket, email, done))))
+        setattr(model_response, "usage", Usage(**_usage_block(done, await _weighted(ticket, email, done, user_id))))
         return model_response
 
     def completion(self, *args: Any, **kwargs: Any) -> Any:

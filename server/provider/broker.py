@@ -32,7 +32,7 @@ import os
 import time
 import uuid
 from dataclasses import dataclass, field
-from typing import Any, AsyncIterator, Mapping, Optional, Protocol
+from typing import Any, AsyncIterator, Awaitable, Callable, Mapping, Optional, Protocol
 
 from server.audit import AuditEvent, AuditSink, log_sink
 from server.scheduler import retry
@@ -134,6 +134,22 @@ class Finished:
     worker_id: Optional[str] = None
 
 
+@dataclass(frozen=True)
+class Unfinished:
+    """What a request had received when it ended without a ``Finished`` (client closed, timeout, failure).
+
+    ``chunks`` and ``text_bytes`` count the output the gateway accepted for the whole request, resumed runs included.
+    The caller releases its quota reservation when ``chunks`` is zero and charges a partial amount otherwise.
+    """
+
+    chunks: int
+    text_bytes: int
+    worker_id: Optional[str] = None
+
+
+OnUnfinished = Callable[[Unfinished], Awaitable[None]]
+
+
 @dataclass
 class _Live:
     job_id: str
@@ -206,8 +222,13 @@ class JobBroker:
         priority: int = 0,
         wait_seconds: Optional[float] = None,
         retry_after: Optional[int] = None,
+        on_unfinished: Optional[OnUnfinished] = None,
     ) -> AsyncIterator[Delta | Finished]:
-        """``wait_seconds`` limits how long an over-quota job may wait for its first worker."""
+        """``wait_seconds`` limits how long an over-quota job may wait for its first worker.
+
+        ``on_unfinished`` runs once, after the job is cancelled, when the request ends for any reason before
+        ``Finished`` (client closed, timeout, failure). It is where the quota reservation is settled or released.
+        """
         own = model.startswith(OWN_GPU_PREFIX)
         if own:
             # No worker of the owner, no answer. The job is never offered to another worker.
@@ -246,15 +267,17 @@ class JobBroker:
                 result = self._consume(live, event)
                 if result is None:
                     continue
+                # Set before the yield: the consumer closes the generator right after the last piece.
+                finished = isinstance(result, Finished)
                 yield result
-                if isinstance(result, Finished):
-                    finished = True
+                if finished:
                     return
         finally:
             del self._live[job_id]
             self._preempting.pop(job_id, None)
             if not finished:
                 await asyncio.shield(self._cancel(job_id))
+                await asyncio.shield(self._unfinished(live, on_unfinished))
             if live.checkpointed:
                 await asyncio.shield(self._purge(job_id))
 
@@ -308,6 +331,16 @@ class JobBroker:
                 return
             live.checkpointed = True
             live.last_flush = time.monotonic()
+
+    @staticmethod
+    async def _unfinished(live: _Live, callback: Optional[OnUnfinished]) -> None:
+        if callback is None:
+            return
+        text_bytes = sum(len(part.encode("utf-8")) for part in (*live.text, *live.reasoning))
+        try:
+            await callback(Unfinished(live.chunks, text_bytes, live.worker_id))
+        except Exception:  # noqa: BLE001 - the request is already ending; the reservation expires by itself
+            logger.exception("job %s unfinished callback failed", live.job_id)
 
     async def _cancel(self, job_id: str) -> None:
         try:
@@ -537,6 +570,7 @@ __all__ = [
     "Finished",
     "JobBroker",
     "JobFailed",
+    "Unfinished",
     "active_broker",
     "job_timeout_seconds",
     "set_active_broker",

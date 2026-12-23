@@ -119,3 +119,31 @@ def test_advisory_lock_key_is_stable_and_per_user():
     assert advisory_lock_key(USER) != advisory_lock_key("22222222-2222-4222-8222-222222222222")
     assert -(2**63) <= advisory_lock_key(USER) < 2**63
     assert isinstance(Admission(NORMAL, 0), Admission)
+
+
+def test_settle_of_an_expired_reservation_writes_the_usage_once():
+    # A request longer than the TTL: the sweep expired the reservation, the usage is still real.
+    store = MemoryReservationStore()
+    usage = SimpleNamespace(weighted_tokens=5.0)
+
+    async def scenario():
+        rid = (await store.reserve(USER, 1.0, decide_with(100.0), NOW, ttl_seconds=60)).reservation_id
+        await store.sweep_expired(NOW + timedelta(seconds=61))
+        late = await store.settle(rid, usage, NOW + timedelta(seconds=90))
+        again = await store.settle(rid, usage, NOW + timedelta(seconds=91))
+        released = await store.release(rid, NOW)
+        return late, again, released
+
+    assert run(scenario()) == (True, False, False)
+    assert [r.state for r in store.rows()] == [SETTLED] and len(store.usage_rows) == 1
+
+
+def test_settle_of_a_released_reservation_writes_nothing():
+    store = MemoryReservationStore()
+
+    async def scenario():
+        rid = (await store.reserve(USER, 1.0, decide_with(100.0), NOW)).reservation_id
+        await store.release(rid, NOW)
+        return await store.settle(rid, SimpleNamespace(weighted_tokens=5.0), NOW)
+
+    assert run(scenario()) is False and store.usage_rows == []
