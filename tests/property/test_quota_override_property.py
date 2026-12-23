@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 
+from urllib.parse import quote
 import httpx
 from fastapi import FastAPI
 from hypothesis import given, settings, strategies as st
@@ -101,6 +102,9 @@ def test_routes_round_trip_and_audit_user_id(user_id, limits, upper):
     )
 )
 def test_a_path_value_that_is_not_a_canonical_uuid_is_refused(raw):
+    # O valor vai como um único segmento percent-encoded. Sem isso, "/" cria outro segmento e "#" vira fragmento
+    # (descartado pelo cliente), e o roteador responde 307 de barra final para um caminho que também é recusado.
+    segment = quote(raw, safe="")
     async def scenario():
         store = MemoryOverrideStore()
         app = FastAPI()
@@ -111,7 +115,7 @@ def test_a_path_value_that_is_not_a_canonical_uuid_is_refused(raw):
 
         app.include_router(build_router(_service(store), store, admin_dependency=admin))
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as client:
-            return await client.put(f"/pleiades/admin/quotas/{raw}", json={"limits": {"5h": 1}}), len(store._rows)
+            return await client.put(f"/pleiades/admin/quotas/{segment}", json={"limits": {"5h": 1}}), len(store._rows)
 
     response, rows = asyncio.run(scenario())
     assert response.status_code in (400, 404, 405, 422) and rows == 0
