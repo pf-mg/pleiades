@@ -5,7 +5,8 @@ Configured as ``general_settings.custom_auth: server.auth.custom_auth.custom_aut
 
 * Client listener, key equal to ``PLEIADES_ROCKET_WEB_SERVICE_KEY`` (constant-time
   comparison): the request must come from an address in ``PLEIADES_ROCKET_WEB_ADDRESSES``
-  and carry the user e-mail header and a canonical-UUID user id header. The user is that e-mail. Otherwise 403 ``forbidden_origin``.
+  and carry the user e-mail header and a canonical-UUID user id header. The user is that User_Id; the e-mail is a
+  label. Otherwise 403 ``forbidden_origin``.
 * Client listener, any other key: personal key, validated at the Rocket Web key-status
   endpoint (``PLEIADES_ROCKET_WEB_URL``) through ``KeyStatusClient``.
 * Admin listener: handed to ``admin_delegate`` (master key and virtual keys, which
@@ -26,6 +27,7 @@ from typing import Any, Awaitable, Callable, Mapping, Optional, Sequence, Union
 
 from server.auth.key_status import (
     FORBIDDEN_ORIGIN,
+    IDENTITY_UNAVAILABLE,
     INVALID_TOKEN,
     AuthError,
     Identity,
@@ -41,7 +43,7 @@ USER_ROLE = "internal_user"
 
 IpNetwork = Union[ipaddress.IPv4Network, ipaddress.IPv6Network]
 AdminDelegate = Callable[[Any, str], Awaitable[Any]]
-TokenFactory = Callable[[str], Any]
+TokenFactory = Callable[[Identity], Any]
 
 
 def _normalize_ip(value: str) -> Optional[Union[ipaddress.IPv4Address, ipaddress.IPv6Address]]:
@@ -161,7 +163,9 @@ class RocketAuthenticator:
         )
         if identity is None:
             identity = await self.key_status.validate(api_key)
-        return self.make_token(identity.email)
+        if canonical_user_id(identity.user_id) is None:
+            raise AuthError(IDENTITY_UNAVAILABLE)
+        return self.make_token(identity)
 
     def _listener(self, request: Any) -> Optional[str]:
         server = request.scope.get("server")
@@ -189,10 +193,17 @@ def _proxy_exception(error: AuthError) -> Any:
     )
 
 
-def _make_token(email: str) -> Any:
+def _make_token(identity: Identity) -> Any:
+    """Token of a validated identity: the User_Id is the subject, the e-mail only a label (Req 1.5)."""
     from litellm.proxy._types import UserAPIKeyAuth  # noqa: PLC0415
 
-    return UserAPIKeyAuth(user_id=email, end_user_id=email, user_email=email, user_role=USER_ROLE, api_key=None)
+    return UserAPIKeyAuth(
+        user_id=identity.user_id,
+        end_user_id=identity.user_id,
+        user_email=identity.email,
+        user_role=USER_ROLE,
+        api_key=None,
+    )
 
 
 async def _default_admin_delegate(request: Any, api_key: str) -> Any:

@@ -18,15 +18,15 @@ from litellm.proxy._types import ProxyException
 from server.provider.auto_router import AUTO_MODEL, AutoUnavailable, active_auto, rewrite_request, routed_headers
 
 _CHAT_CALLS = frozenset({"completion", "acompletion"})
-_EMAIL_FIELDS = ("user_id", "end_user_id", "user_email")
 
 
 def _email_of(user_api_key_dict: Any) -> str:
-    for name in _EMAIL_FIELDS:
-        value = getattr(user_api_key_dict, name, None)
-        if isinstance(value, str) and value:
-            return value
-    return ""
+    """The caller's User_Id. The name is kept from before: ``rewrite_request`` still calls its argument ``email``.
+
+    Only ``user_id`` is read, never the e-mail label, so the Auto decision is keyed by the account.
+    """
+    value = getattr(user_api_key_dict, "user_id", None)
+    return value if isinstance(value, str) else ""
 
 
 class AutoHook(CustomLogger):

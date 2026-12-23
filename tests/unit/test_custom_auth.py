@@ -20,6 +20,7 @@ PERSONAL_KEY = "sk-" + "p" * 32
 EMAIL = "person" + chr(64) + "example.test"
 OTHER_EMAIL = "other" + chr(64) + "example.test"
 USER_ID = "3f2b8c1e-5a4d-4e6f-9b7a-0c1d2e3f4a5b"
+KEY_ID = "0b0c9a52-3f0e-4a57-9d3e-5f5a1c1d2e3f"
 ALLOWED = "192.0.2.10"
 CONFIG = GatewayConfig(client_port=4000, worker_port=4001, admin_port=4443)
 
@@ -51,7 +52,7 @@ def _auth(key_status_handler=None, delegate=None):
         env,
         config=CONFIG,
         admin_delegate=delegate or default_delegate,
-        make_token=lambda email: ("token", email),
+        make_token=lambda identity: ("token", identity.user_id, identity.email),
         key_status=client,
     )
 
@@ -61,11 +62,11 @@ def _run(auth: RocketAuthenticator, request, key):
 
 
 def test_service_key_from_allowed_origin_authenticates_header_email():
-    assert _run(_auth(), _request(), SERVICE_KEY) == ("token", EMAIL)
+    assert _run(_auth(), _request(), SERVICE_KEY) == ("token", USER_ID, EMAIL)
 
 
 def test_service_key_accepts_bearer_prefix_and_trims_email():
-    assert _run(_auth(), _request(email=f"  {EMAIL} "), f"Bearer {SERVICE_KEY}") == ("token", EMAIL)
+    assert _run(_auth(), _request(email=f"  {EMAIL} "), f"Bearer {SERVICE_KEY}") == ("token", USER_ID, EMAIL)
 
 
 @pytest.mark.parametrize("host", ["198.51.100.7", None, "not-an-ip"])
@@ -116,12 +117,12 @@ def test_service_key_never_reaches_the_key_status_endpoint():
         calls.append(request)
         return httpx.Response(200, json={"id": "0b0c9a52-3f0e-4a57-9d3e-5f5a1c1d2e3f", "email": OTHER_EMAIL, "role": "user"})
 
-    assert _run(_auth(handler), _request(), SERVICE_KEY) == ("token", EMAIL)
+    assert _run(_auth(handler), _request(), SERVICE_KEY) == ("token", USER_ID, EMAIL)
     assert calls == []
 
 
 def test_personal_key_uses_key_status_email_and_ignores_header():
-    assert _run(_auth(), _request(host="198.51.100.7", email=OTHER_EMAIL), PERSONAL_KEY) == ("token", EMAIL)
+    assert _run(_auth(), _request(host="198.51.100.7", email=OTHER_EMAIL), PERSONAL_KEY) == ("token", KEY_ID, EMAIL)
 
 
 def test_personal_key_errors_are_mapped():
@@ -227,3 +228,34 @@ def test_owner_role_never_overrides_the_key_role_or_invents_one():
     assert with_owner(_key(user_id="o", user_role=_Role.USER), admin, _Role).user_role is _Role.USER
     assert with_owner(_key(user_id="o"), None, _Role).user_role is None
     assert with_owner(_key(user_id="o"), SimpleNamespace(user_role="superuser"), _Role).user_role is None
+
+
+def test_token_carries_the_user_id_as_subject_and_the_email_only_as_a_label():
+    pytest.importorskip("litellm")
+    from server.auth.custom_auth import _make_token
+    from server.auth.key_status import Identity
+
+    token = _make_token(Identity(email=EMAIL, user_id=USER_ID))
+    assert (token.user_id, token.end_user_id, token.user_email) == (USER_ID, USER_ID, EMAIL)
+
+
+def test_identity_without_a_canonical_user_id_is_identity_unavailable():
+    from server.auth.key_status import Identity
+
+    class _NoId:
+        async def validate(self, key):
+            return Identity(email=EMAIL, user_id=None)
+
+    auth = _auth()
+    auth.key_status = _NoId()
+    with pytest.raises(AuthError) as info:
+        _run(auth, _request(host="198.51.100.7"), PERSONAL_KEY)
+    assert info.value.code == "identity_unavailable"
+
+
+def test_auto_hook_reads_the_user_id_not_the_email():
+    pytest.importorskip("litellm")
+    from server.provider.auto_hook import _email_of
+
+    assert _email_of(SimpleNamespace(user_id=USER_ID, user_email=EMAIL)) == USER_ID
+    assert _email_of(SimpleNamespace(user_id=None, end_user_id=EMAIL, user_email=EMAIL)) == ""

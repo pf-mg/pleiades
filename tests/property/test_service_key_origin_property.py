@@ -92,7 +92,7 @@ def _authenticate(credential, origin, email):
         env,
         config=CONFIG,
         admin_delegate=admin_delegate,
-        make_token=lambda user: ("token", user),
+        make_token=lambda identity: ("token", identity.user_id, identity.email),
         key_status=client,
     )
     key = {
@@ -122,7 +122,7 @@ def test_service_key_is_valid_only_from_the_right_origin_with_an_email(credentia
         assert calls == []  # the service key never reaches key-status
         usable_email = (email or "").strip()
         if _origin_allowed(origin) and usable_email:
-            assert result == ("token", usable_email)
+            assert result == ("token", USER_ID, usable_email)
         else:
             assert isinstance(result, AuthError)
             assert result.code == "forbidden_origin"
@@ -130,4 +130,4 @@ def test_service_key_is_valid_only_from_the_right_origin_with_an_email(credentia
     else:
         # Never the service-key path: identity comes from key-status, header and origin are ignored.
         assert len(calls) == 1
-        assert result == ("token", KEY_STATUS_EMAIL)
+        assert result == ("token", "0b0c9a52-3f0e-4a57-9d3e-5f5a1c1d2e3f", KEY_STATUS_EMAIL)
