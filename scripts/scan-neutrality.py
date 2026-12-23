@@ -332,7 +332,13 @@ def main(argv: list[str]) -> int:
             resolved = inventory_out.resolve()
             if resolved == repo.resolve() or repo.resolve() in resolved.parents:
                 raise ConfigError("inventory must be written outside the repository")
-        paths = list_tree(repo, args.tree) if args.tree else list_tracked(repo)
+        if args.tree:
+            paths = list_tree(repo, args.tree)
+        elif args.commit_message:
+            # Hook de commit-msg: só a mensagem é verificada. Varrer a árvore inteira levava minutos.
+            paths = []
+        else:
+            paths = list_tracked(repo)
         message_data: bytes | None = None
         if args.commit_message:
             try:

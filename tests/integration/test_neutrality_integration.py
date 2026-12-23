@@ -108,6 +108,16 @@ def test_commit_message_scanning(tmp_path):
     assert res_binary[0] == 2
 
 
+def test_commit_message_mode_does_not_scan_the_work_tree(tmp_path):
+    with workspace({"a.txt": f"{TERM}\n"}) as ws:
+        clean = tmp_path / "msg-clean.txt"
+        clean.write_text("subject\n", encoding="utf-8")
+        with_message = scan(ws, "--commit-message", str(clean))
+        whole_tree = scan(ws)
+    assert with_message[0] == 0 and with_message[1] == ""
+    assert whole_tree[0] == 1
+
+
 def test_binary_files_are_skipped_and_counted():
     with workspace({"b.bin": TERM.encode() + b"\x00", "a.txt": "ok\n"}) as ws:
         code, out, err = scan(ws, "--list-binaries")
