@@ -63,9 +63,9 @@ def requester_subject(
 ) -> tuple[str, str]:
     """``(user_id, email)`` of the caller.
 
-    ``user_id`` is the quota subject (canonical UUID, ``""`` when the token has none). ``email`` is a label and the
-    key the queue still uses to match a person's own worker; ``""`` when unknown. The client-supplied ``user``
-    parameter can only fill the label, never the User_Id.
+    ``user_id`` is the quota subject and the key the queue uses to match a person's own worker (canonical UUID,
+    ``""`` when the token has none). ``email`` is a label for reports; ``""`` when unknown. The client-supplied
+    ``user`` parameter can only fill the label, never the User_Id.
     """
     user_id = email = ""
     for source in ("metadata", "litellm_metadata"):
@@ -232,14 +232,14 @@ class PleiadesProvider(CustomLLM):
         litellm_params: Optional[Mapping[str, Any]],
         optional_params: Mapping[str, Any],
         stream: bool,
-        email: str,
+        user_id: str,
         on_unfinished: Optional[OnUnfinished] = None,
     ) -> AsyncIterator[Delta | Finished]:
         broker = active_broker()
         if broker is None:
             raise ProviderNotReady()
         return broker.submit(
-            email,
+            user_id,
             model,
             build_payload(messages, optional_params),
             stream=stream,
@@ -264,14 +264,15 @@ class PleiadesProvider(CustomLLM):
             prompt_token_estimate(messages, optional_params.get("tools")),
         )
         try:
-            # The queue still matches a person's own worker by e-mail; the quota key is ``user_id``.
+            # The queue matches the requester with ``owner_user_id`` of a worker, never by e-mail. A request without
+            # a ``user_id`` matches no worker.
             pieces = self._pieces(
                 model,
                 messages,
                 litellm_params,
                 optional_params,
                 stream,
-                email or user_id or "unknown",
+                user_id or "unknown",
                 on_unfinished=_unfinished_handler(ticket, user_id, email),
             )
         except ProviderNotReady:

@@ -67,7 +67,8 @@ class WorkerOffer:
     runtime: str
     healthy: bool
     secure: bool
-    owner_email: Optional[str] = None
+    # The owner of a personal worker is its User_Id. A worker without one has no owner.
+    owner_user_id: Optional[str] = None
     sharing: str = SHARED
 
     @property
@@ -76,8 +77,8 @@ class WorkerOffer:
 
     @property
     def serves_cluster(self) -> bool:
-        """A private worker serves its owner only."""
-        return self.sharing != PRIVATE or not self.owner_email
+        """A private worker serves its owner only, so a private worker without ``owner_user_id`` serves nobody."""
+        return self.sharing != PRIVATE
 
 
 class WorkerDirectory(Protocol):
@@ -136,7 +137,7 @@ class PostgresWorkerDirectory:
                 return []
             rows = conn.execute(
                 text(
-                    "SELECT w.id::text AS id, w.state, w.last_heartbeat_at, w.security, w.mode, w.owner_email, "
+                    "SELECT w.id::text AS id, w.state, w.last_heartbeat_at, w.security, w.mode, w.owner_user_id::text AS owner_user_id, "
                     "w.sharing, m.model, m.runtime FROM pleiades.workers w "
                     "JOIN pleiades.worker_models m ON m.worker_id = w.id::text"
                 )
@@ -156,7 +157,7 @@ class PostgresWorkerDirectory:
                     runtime=row.runtime,
                     healthy=healthy,
                     secure=_runtime_secure(security, row.runtime, (row.mode or "") == "warn_only"),
-                    owner_email=(row.owner_email or None),
+                    owner_user_id=(row.owner_user_id or None),
                     sharing=row.sharing or SHARED,
                 )
             )
@@ -177,7 +178,7 @@ class CatalogSnapshot:
     """What is offered right now, before the per-user filter."""
 
     cluster: tuple[CatalogItem, ...]
-    # own-GPU model name -> owner e-mails (lower case) with a usable worker that serves it.
+    # own-GPU model name -> owner User_Ids (lower case) with a usable worker that serves it.
     own: tuple[tuple[str, frozenset[str]], ...]
 
     def router_models(self) -> list[dict[str, Any]]:
@@ -201,7 +202,7 @@ CanUse = Callable[[str, str], bool]
 RouterUpdater = Callable[[list[dict[str, Any]]], bool]
 
 
-def _allow_all(email: str, model: str) -> bool:  # noqa: ARG001
+def _allow_all(user_id: str, model: str) -> bool:  # noqa: ARG001
     return True
 
 
@@ -251,8 +252,8 @@ class ModelCatalog:
         own: dict[str, set[str]] = {}
         for offer in offers:
             entry = entries.get(offer.model)
-            if offer.owner_email and entry is not None and entry.state in OWN_GPU_STATES:
-                own.setdefault(offer.model, set()).add(offer.owner_email.strip().lower())
+            if offer.owner_user_id and entry is not None and entry.state in OWN_GPU_STATES:
+                own.setdefault(offer.model, set()).add(offer.owner_user_id.strip().lower())
         return CatalogSnapshot(
             cluster=tuple(items),
             own=tuple((model, frozenset(owners)) for model, owners in sorted(own.items())),
@@ -306,22 +307,25 @@ class ModelCatalog:
 
     # -- /v1/models --
 
-    async def list_for(self, email: str) -> list[dict[str, Any]]:
-        """The items of ``/v1/models`` for one user, in the order of the catalog (Auto first, shared models, then the user's own)."""
+    async def list_for(self, user_id: str) -> list[dict[str, Any]]:
+        """The items of ``/v1/models`` for one user, in the order of the catalog (Auto first, shared models, then the user's own).
+
+        The user's own models are the ones of a worker whose ``owner_user_id`` is ``user_id``.
+        """
         snapshot = await self.sync()
-        who = (email or "").strip().lower()
+        who = (user_id or "").strip().lower()
         created = 0
         items = [_item(AUTO_MODEL, AUTO_MULTIPLIER, created)]
         for item in snapshot.cluster:
-            if item.model is not None and self._can_use(email, item.model):
+            if item.model is not None and self._can_use(user_id, item.model):
                 items.append(_item(item.id, item.multiplier, created))
         for model, owners in snapshot.own:
-            if who and who in owners and self._can_use(email, model):
+            if who and who in owners and self._can_use(user_id, model):
                 items.append(_item(OWN_GPU_PREFIX + model, OWN_GPU_MULTIPLIER, created))
         return items
 
-    async def list_response(self, email: str) -> dict[str, Any]:
-        return {"object": "list", "data": await self.list_for(email)}
+    async def list_response(self, user_id: str) -> dict[str, Any]:
+        return {"object": "list", "data": await self.list_for(user_id)}
 
 
 def _item(model_id: str, multiplier: float, created: int) -> dict[str, Any]:
@@ -387,7 +391,7 @@ class ModelsRouteMiddleware:
 
     The gateway list cannot hold the Auto model first, the ``minha-gpu`` entries of one owner or
     ``pleiades.multiplier``, and it does not know the worker health. Authentication is the one of
-    the client listener (``authenticate(request, api_key)``). The e-mail is read from the token.
+    the client listener (``authenticate(request, api_key)``). The ``user_id`` is read from the token.
     """
 
     PATHS = frozenset({"/v1/models", "/models"})
@@ -410,8 +414,8 @@ class ModelsRouteMiddleware:
         try:
             key = request.headers.get("authorization") or request.headers.get("x-api-key") or ""
             token = await self.authenticate(request, key)
-            email = getattr(token, "user_email", None) or getattr(token, "user_id", None) or ""
-            response = _json(await self.catalog.list_response(email))
+            user_id = getattr(token, "user_id", None) or ""
+            response = _json(await self.catalog.list_response(user_id))
         except AuthError as error:
             response = error_response(error.code, error.message, chat=False)
         except Exception:  # noqa: BLE001

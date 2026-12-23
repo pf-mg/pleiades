@@ -1,8 +1,9 @@
 """Claim eligibility.
 
 *For any* worker (owner, sharing), model row (Fit_Status, Catalog state) and job (model name with or without
-``minha-gpu/``, requester e-mail), ``claim_eligible`` is true only when the model has Fit_Status ``fits``, and a
-``pending_approval`` model is served only as ``minha-gpu/<model>`` requested by the worker's Owner.
+``minha-gpu/``, requester User_Id), ``claim_eligible`` is true only when the model has Fit_Status ``fits``, and a
+``pending_approval`` model is served only as ``minha-gpu/<model>`` requested by the worker's Owner. The Owner is the
+``owner_user_id`` of the worker: a worker without one has no Owner, and when it is private it takes no job.
 
 """
 
@@ -15,9 +16,15 @@ from hypothesis import given, settings, strategies as st
 
 from server.scheduler.queue import OWN_GPU_PREFIX, claim_eligible
 
-_EMAILS = st.sampled_from(["ana@example", "bob@example", "carol@example"])
+_USER_IDS = st.sampled_from(
+    [
+        "0f6f3a52-8d1e-4b6c-9a1a-3f1f6a2b7c01",
+        "0f6f3a52-8d1e-4b6c-9a1a-3f1f6a2b7c02",
+        "0f6f3a52-8d1e-4b6c-9a1a-3f1f6a2b7c03",
+    ]
+)
 _CASE = st.sampled_from([str.lower, str.upper, str.title])
-_OPT_EMAIL = st.one_of(st.none(), st.just(""), _EMAILS)
+_OPT_USER_ID = st.one_of(st.none(), st.just(""), _USER_IDS)
 _NAMES = st.sampled_from(["llama3:8b", "qwen2.5:7b", "mistral", "auto"])
 _FIT = st.sampled_from(["fits", "too_large", "unknown_vram", None])
 _STATE = st.sampled_from(["approved", "pending_approval", "rejected", None])
@@ -27,13 +34,13 @@ _EXTRA = [
     name
     for name, p in inspect.signature(claim_eligible).parameters.items()
     if name
-    not in {"job_model", "job_email", "owner_email", "sharing", "fit_status", "catalog_state"}
+    not in {"job_model", "job_user_id", "owner_user_id", "sharing", "fit_status", "catalog_state"}
     and p.default is not inspect.Parameter.empty
 ]
 
 
-def _norm(email: Any) -> str:
-    return (email or "").strip().lower()
+def _norm(user_id: Any) -> str:
+    return (user_id or "").strip().lower()
 
 
 def _is_owner(owner: Any, requester: Any) -> bool:
@@ -44,14 +51,14 @@ def _is_owner(owner: Any, requester: Any) -> bool:
 def _scenario(draw):
     name = draw(_NAMES)
     own = draw(st.booleans())
-    owner = draw(_OPT_EMAIL)
-    requester = draw(_EMAILS)
+    owner = draw(_OPT_USER_ID)
+    requester = draw(_USER_IDS)
     if owner and draw(st.booleans()):
         requester = draw(_CASE)(owner)
     return {
         "job_model": (OWN_GPU_PREFIX + name) if own else name,
-        "job_email": requester,
-        "owner_email": owner,
+        "job_user_id": requester,
+        "owner_user_id": owner,
         "sharing": draw(_SHARING),
         "fit_status": draw(_FIT),
         "catalog_state": draw(_STATE),
@@ -62,12 +69,12 @@ def _scenario(draw):
 @given(_scenario())
 def test_matches_reference_model(args):
     own = args["job_model"].startswith(OWN_GPU_PREFIX)
-    owner = _is_owner(args["owner_email"], args["job_email"])
+    owner = _is_owner(args["owner_user_id"], args["job_user_id"])
     if args["fit_status"] != "fits":
         expected = False
     elif own:
         expected = owner
-    elif _norm(args["owner_email"]) and args["sharing"] == "private" and not owner:
+    elif args["sharing"] == "private" and not owner:
         expected = False
     else:
         expected = args["catalog_state"] != "pending_approval"

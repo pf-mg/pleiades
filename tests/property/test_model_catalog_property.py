@@ -32,7 +32,7 @@ offers_st = st.lists(
         runtime=st.just("ollama"),
         healthy=st.booleans(),
         secure=st.booleans(),
-        owner_email=st.none() | st.sampled_from(USERS),
+        owner_user_id=st.none() | st.sampled_from(USERS),
         sharing=st.sampled_from(["shared", "private"]),
     ),
     max_size=10,
@@ -41,16 +41,17 @@ states_st = st.fixed_dictionaries({m: st.sampled_from(STATES) for m in MODELS})
 denied_st = st.sets(st.tuples(st.sampled_from(USERS), st.sampled_from(MODELS)))
 
 
-def reference(email, states, offers, denied):
+def reference(user_id, states, offers, denied):
     usable = [o for o in offers if o.healthy and o.secure]
     result = ["auto"]
     for m in sorted(MODELS):
-        serves = any(o.model == m and (o.sharing != "private" or not o.owner_email) for o in usable)
-        if serves and states[m] is ModelState.AVAILABLE and (email, m) not in denied:
+        # A private worker serves its owner only, so one without ``owner_user_id`` serves nobody.
+        serves = any(o.model == m and o.sharing != "private" for o in usable)
+        if serves and states[m] is ModelState.AVAILABLE and (user_id, m) not in denied:
             result.append(m)
     for m in sorted(MODELS):
-        own = any(o.model == m and o.owner_email == email for o in usable)
-        if own and states[m] in (ModelState.AVAILABLE, ModelState.LOCAL_ONLY) and (email, m) not in denied:
+        own = any(o.model == m and o.owner_user_id == user_id for o in usable)
+        if own and states[m] in (ModelState.AVAILABLE, ModelState.LOCAL_ONLY) and (user_id, m) not in denied:
             result.append("minha-gpu/" + m)
     return result
 
@@ -63,7 +64,7 @@ def test_model_list_equals_the_reference(states, offers, denied):
         catalog = ModelCatalog(
             service,
             MemoryWorkerDirectory(offers),
-            can_use=lambda email, model: (email, model) not in denied,
+            can_use=lambda user_id, model: (user_id, model) not in denied,
         )
         for model, state in states.items():
             if state is None:
@@ -71,8 +72,8 @@ def test_model_list_equals_the_reference(states, offers, denied):
             await service.announce(model, "ollama", vram_gb=4.0)
             if state is not ModelState.PENDING_APPROVAL:
                 await service.set_state(model, state, actor="admin", reason="test")
-        for email in USERS:
-            listed = [item["id"] for item in await catalog.list_for(email)]
-            assert listed == reference(email, states, offers, denied)
+        for user_id in USERS:
+            listed = [item["id"] for item in await catalog.list_for(user_id)]
+            assert listed == reference(user_id, states, offers, denied)
 
     asyncio.run(scenario())

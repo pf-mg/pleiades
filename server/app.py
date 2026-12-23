@@ -41,6 +41,7 @@ from server.governance.model_catalog import (
     PostgresWorkerDirectory,
     gateway_router_updater,
 )
+from server.identity.records import IdentityStore, PostgresIdentityStore
 from server.identity.revocation import KeyRevocationMiddleware
 from server.observability.metrics import MetricsSource, PostgresMetricsSource
 from server.observability.metrics import build_router as build_metrics_router
@@ -219,6 +220,7 @@ def install_pleiades(
     audit: AuditSink = log_sink,
     install_router: Optional[Any] = None,
     revocation: Optional[dict[str, Any]] = None,
+    identities: Optional[IdentityStore] = None,
 ) -> Any:
     """Attach the Pleiades middlewares to the gateway app. Call before the app starts.
 
@@ -240,7 +242,9 @@ def install_pleiades(
         app.add_middleware(QuotaRouteMiddleware, quota=quota, authenticate=authenticate)
     if workers is not None and authenticate is not None:
         # A person with a key issues the registration code of their own GPU.
-        app.add_middleware(PersonalCodeMiddleware, registry=workers, authenticate=authenticate, audit=audit)
+        app.add_middleware(
+            PersonalCodeMiddleware, registry=workers, authenticate=authenticate, audit=audit, identities=identities
+        )
     # Panel sign-in is by SSO only: the gateway password routes answer 404.
     app.add_middleware(PasswordLoginBlockMiddleware, sso_enabled=sso is not None)
     if admin_list is not None or worker_ranges:
@@ -398,12 +402,14 @@ def main() -> None:
     audit: AuditSink = log_sink
     background: list[Callable[[], Any]] = []
     revocation: Optional[dict[str, Any]] = None
+    identities: Optional[IdentityStore] = None
     workers = WorkerRegistry.from_env()
     database_url = os.environ.get("DATABASE_URL")
     if database_url:
         from server.auth.custom_auth import build_authenticator  # noqa: PLC0415
 
         audit = PostgresAuditLog(database_url)
+        identities = PostgresIdentityStore(database_url)
         catalog_service = CatalogService(PostgresCatalogStore(database_url), audit)
         models = ModelCatalog(
             catalog_service,
@@ -512,6 +518,7 @@ def main() -> None:
         audit=audit,
         install_router=install_router,
         revocation=revocation,
+        identities=identities,
     )
     install_log_redaction()  # again: the gateway may have added handlers while loading
     if models is not None:

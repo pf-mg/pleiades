@@ -15,6 +15,12 @@ from server.scheduler.queue import PostgresJobQueue  # noqa: E402
 
 T0 = datetime(2030, 1, 1, tzinfo=timezone.utc)
 OWN_GPU = "minha-gpu/"
+# Users are Rocket Web ``user.id`` values. The queue matches them with ``workers.owner_user_id``.
+A = "0a0a0a0a-0000-4000-8000-000000000001"
+B = "0b0b0b0b-0000-4000-8000-000000000002"
+C = "0c0c0c0c-0000-4000-8000-000000000003"
+GUEST = "0e0e0e0e-0000-4000-8000-000000000009"
+A_LABEL = "ana" + chr(64) + "example.test"
 
 
 class Clock:
@@ -233,7 +239,7 @@ def make_personal(engine, worker_id, owner, models, sharing="shared"):
     add_worker(engine, worker_id, models)
     with engine.begin() as conn:
         conn.execute(
-            text('UPDATE "pleiades"."workers" SET owner_email = :o, sharing = :s WHERE id = :id'),
+            text('UPDATE "pleiades"."workers" SET owner_user_id = CAST(:o AS uuid), sharing = :s WHERE id = :id'),
             {"o": owner, "s": sharing, "id": worker_id},
         )
 
@@ -245,9 +251,9 @@ def enqueue_for(queue, job_id, email, model, **kwargs):
 def test_an_own_gpu_job_goes_only_to_the_worker_of_its_owner(env):
     engine, queue, _ = env
     add_worker(engine, "farm", {"m1": 5})
-    make_personal(engine, "other", "b", {"m1": 5})
-    make_personal(engine, "mine", "A", {"m1": 5})
-    enqueue_for(queue, "own", "a", "minha-gpu/m1", priority=-10)
+    make_personal(engine, "other", B, {"m1": 5})
+    make_personal(engine, "mine", A.upper(), {"m1": 5})
+    enqueue_for(queue, "own", A, "minha-gpu/m1", priority=-10)
 
     assert claim(queue, "farm") is None
     assert claim(queue, "other") is None
@@ -257,60 +263,80 @@ def test_an_own_gpu_job_goes_only_to_the_worker_of_its_owner(env):
 
 def test_the_jobs_of_the_owner_go_before_the_others_on_a_shared_worker(env):
     engine, queue, _ = env
-    make_personal(engine, "mine", "a", {"m1": 5})
-    enqueue_for(queue, "guest", "guest", "m1")
-    enqueue_for(queue, "owner-late", "a", "m1", priority=10)
-    enqueue_for(queue, "own-gpu", "a", "minha-gpu/m1", priority=-10)
+    make_personal(engine, "mine", A, {"m1": 5})
+    enqueue_for(queue, "guest", GUEST, "m1")
+    enqueue_for(queue, "owner-late", A, "m1", priority=10)
+    enqueue_for(queue, "own-gpu", A, "minha-gpu/m1", priority=-10)
     assert [claim(queue, "mine").id for _ in range(3)] == ["own-gpu", "owner-late", "guest"]
 
 
 def test_a_private_worker_takes_only_the_jobs_of_its_owner(env):
     engine, queue, _ = env
-    make_personal(engine, "mine", "a", {"m1": 5}, sharing="private")
-    enqueue_for(queue, "guest", "guest", "m1")
+    make_personal(engine, "mine", A, {"m1": 5}, sharing="private")
+    enqueue_for(queue, "guest", GUEST, "m1")
     assert claim(queue, "mine") is None
-    enqueue_for(queue, "owner", "a", "m1")
+    enqueue_for(queue, "owner", A, "m1")
     assert claim(queue, "mine").id == "owner"
+
+
+def test_the_email_label_of_a_worker_matches_nobody_without_owner_user_id(env):
+    """No e-mail fallback: a worker with only ``owner_email`` serves nobody when private and no ``minha-gpu/`` job."""
+    engine, queue, _ = env
+    for worker_id, sharing in (("private", "private"), ("shared", "shared")):
+        add_worker(engine, worker_id, {"m1": 5})
+        with engine.begin() as conn:
+            conn.execute(
+                text('UPDATE "pleiades"."workers" SET owner_email = :e, sharing = :s WHERE id = :id'),
+                {"e": A_LABEL, "s": sharing, "id": worker_id},
+            )
+    enqueue_for(queue, "own", A_LABEL, "minha-gpu/m1", priority=-10)
+    enqueue_for(queue, "by-email", A_LABEL, "m1")
+    assert claim(queue, "private") is None
+    assert claim(queue, "shared").id == "by-email"
+    assert claim(queue, "shared") is None
+    assert asyncio.run(queue.own_worker_available(A_LABEL, "minha-gpu/m1")) is False
+    assert asyncio.run(queue.own_worker_available(A, "minha-gpu/m1")) is False
 
 
 def test_own_jobs_count_against_the_model_limit_of_the_worker(env):
     engine, queue, _ = env
-    make_personal(engine, "mine", "a", {"m1": 1})
-    enqueue_for(queue, "own", "a", "minha-gpu/m1", priority=-10)
-    enqueue_for(queue, "plain", "a", "m1")
+    make_personal(engine, "mine", A, {"m1": 1})
+    enqueue_for(queue, "own", A, "minha-gpu/m1", priority=-10)
+    enqueue_for(queue, "plain", A, "m1")
     assert claim(queue, "mine").id == "own"
     assert claim(queue, "mine") is None
 
 
 def test_own_worker_available_needs_an_online_worker_of_the_person_with_the_model(env):
     engine, queue, _ = env
-    make_personal(engine, "mine", "a", {"m1": 1})
-    make_personal(engine, "off", "c", {"m1": 1})
+    make_personal(engine, "mine", A, {"m1": 1})
+    make_personal(engine, "off", C, {"m1": 1})
     with engine.begin() as conn:
         conn.execute(text('UPDATE "pleiades"."workers" SET state = \'offline\' WHERE id = \'off\''))
 
-    def available(email, model):
-        return asyncio.run(queue.own_worker_available(email, model))
+    def available(user_id, model):
+        return asyncio.run(queue.own_worker_available(user_id, model))
 
-    assert available("A", "minha-gpu/m1")
-    assert not available("a", "minha-gpu/m2")
-    assert not available("c", "minha-gpu/m1")
-    assert not available("guest", "minha-gpu/m1")
+    assert available(A.upper(), "minha-gpu/m1")
+    assert not available(A, "minha-gpu/m2")
+    assert not available(C, "minha-gpu/m1")
+    assert not available(GUEST, "minha-gpu/m1")
     assert not available("", "minha-gpu/m1")
+    assert not available(A_LABEL, "minha-gpu/m1")
 
 
 def test_the_preemption_snapshot_marks_own_jobs_and_the_owner_of_a_worker(env):
     engine, queue, _ = env
-    make_personal(engine, "mine", "a", {"m1": 1})
-    enqueue_for(queue, "guest", "guest", "m1", priority=10)
+    make_personal(engine, "mine", A, {"m1": 1})
+    enqueue_for(queue, "guest", GUEST, "m1", priority=10)
     assert claim(queue, "mine").id == "guest"
     asyncio.run(queue.mark_running("guest", "mine"))
-    enqueue_for(queue, "own", "a", "minha-gpu/m1", priority=-10)
+    enqueue_for(queue, "own", A, "minha-gpu/m1", priority=-10)
 
     snapshot = asyncio.run(queue.preemption_snapshot({"mine": 1}))
     assert [(w.job_id, w.model, w.own) for w in snapshot.waiting] == [("own", "m1", True)]
-    assert snapshot.loads[0].owner == "a" and not snapshot.loads[0].private
-    assert [(r.job_id, r.email) for r in snapshot.running] == [("guest", "guest")]
+    assert snapshot.loads[0].owner == A and not snapshot.loads[0].private
+    assert [(r.job_id, r.email) for r in snapshot.running] == [("guest", GUEST)]
 
 
 # -- Fit_Status and claim_eligible --
@@ -336,18 +362,18 @@ def test_claim_next_matches_claim_eligible_for_every_combination(env):
                     {"m": model, "s": state},
                 )
 
-    owners = [(None, "shared"), ("a", "shared"), ("a", "private")]
+    owners = [(None, "shared"), (None, "private"), (A, "shared"), (A, "private")]
     fits = ["fits", "too_large", "unknown_vram", "offloaded"]
     checked = claimed = 0
     for (owner, sharing), fit, catalog_state, own_gpu, email, excluded in itertools.product(
-        owners, fits, catalog, (False, True), ("a", "guest"), (False, True)
+        owners, fits, catalog, (False, True), (A, GUEST), (False, True)
     ):
         model = catalog[catalog_state]
         job_model = OWN_GPU + model if own_gpu else model
         add_worker(engine, "w", {model: 1})
         with engine.begin() as conn:
             conn.execute(
-                text('UPDATE "pleiades"."workers" SET owner_email = :o, sharing = :s WHERE id = \'w\''),
+                text('UPDATE "pleiades"."workers" SET owner_user_id = CAST(:o AS uuid), sharing = :s WHERE id = \'w\''),
                 {"o": owner, "s": sharing},
             )
             conn.execute(text('UPDATE "pleiades"."worker_models" SET fit_status = :f WHERE worker_id = \'w\''), {"f": fit})
@@ -361,8 +387,8 @@ def test_claim_next_matches_claim_eligible_for_every_combination(env):
 
         expected = claim_eligible(
             job_model=job_model,
-            job_email=email,
-            owner_email=owner,
+            job_user_id=email,
+            owner_user_id=owner,
             sharing=sharing,
             fit_status=fit,
             catalog_state=catalog_state,
@@ -377,7 +403,7 @@ def test_claim_next_matches_claim_eligible_for_every_combination(env):
         with engine.begin() as conn:
             conn.execute(text('DELETE FROM "pleiades"."jobs" WHERE id = \'j\''))
             conn.execute(text('DELETE FROM "pleiades"."workers" WHERE id = \'w\''))
-    assert checked == 288 and 0 < claimed < checked
+    assert checked == 384 and 0 < claimed < checked
 
 
 def test_an_unmanaged_worker_serves_only_the_models_that_fit(env):

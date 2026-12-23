@@ -85,15 +85,47 @@ def test_expired_and_unknown_codes_are_refused():
     run(go())
 
 
-def test_personal_code_makes_a_private_worker_with_an_owner():
+OWNER_ID = "5b0c1f0e-3f5e-4c7e-9d2a-7a1d6f2b9c10"
+
+
+def test_personal_code_makes_a_private_worker_owned_by_the_user_id():
     async def go():
         registry, _ = make()
-        owner = "-".join(["some", "user"]) + chr(64) + "-".join(["mail", "test"])
-        personal = await registry.create_code(owner, owner_email=f" {owner.upper()} ")
+        label = "-".join(["some", "user"]) + chr(64) + "-".join(["mail", "test"])
+        personal = await registry.create_code(
+            OWNER_ID, owner_user_id=OWNER_ID.upper(), owner_email=f" {label.upper()} "
+        )
+        assert (personal.owner_user_id, personal.owner_email) == (OWNER_ID, label)
         worker = (await registry.register(personal.code, "mine")).worker
-        assert (worker.owner_email, worker.sharing) == (owner, "private")
+        # The owner is the User_Id; the e-mail is only a label.
+        assert (worker.owner_user_id, worker.owner_email, worker.sharing) == (OWNER_ID, label, "private")
         shared = (await registry.register((await registry.create_code("admin")).code, "farm")).worker
-        assert (shared.owner_email, shared.sharing) == (None, "shared")
+        assert (shared.owner_user_id, shared.owner_email, shared.sharing) == (None, None, "shared")
+
+    run(go())
+
+
+def test_a_code_without_user_id_has_no_owner_even_with_an_email_label():
+    async def go():
+        registry, store = make()
+        label = "-".join(["some", "user"]) + chr(64) + "-".join(["mail", "test"])
+        code = await registry.create_code("admin", owner_email=label)
+        assert (code.owner_user_id, code.owner_email) == (None, None)
+        worker = (await registry.register(code.code, "farm", sharing="private")).worker
+        assert (worker.owner_user_id, worker.sharing) == (None, "shared")
+        assert await registry.set_sharing(worker, "private") is False
+        with pytest.raises(ValueError):
+            await registry.create_code("admin", owner_user_id=label)
+
+    run(go())
+
+
+def test_sharing_can_change_only_for_a_worker_with_owner_user_id():
+    async def go():
+        registry, _ = make()
+        mine = (await registry.register((await registry.create_code(OWNER_ID, owner_user_id=OWNER_ID)).code, "m")).worker
+        assert mine.owner_email is None
+        assert await registry.set_sharing(mine, "shared") is True
 
     run(go())
 

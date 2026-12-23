@@ -53,13 +53,17 @@ def test_worker_owner_is_read_from_the_workers_table(database_url):
     with engine.begin() as conn:
         conn.execute(
             text(
-                'INSERT INTO "pleiades"."workers" (id, name, token_hash, state, owner_email, sharing, os) '
-                "VALUES ('w1', 'one', 'h1', 'offline', 'user-ana', 'private', 'linux'), "
-                "('w2', 'two', 'h2', 'offline', NULL, 'shared', 'linux')"
-            )
+                'INSERT INTO "pleiades"."workers" (id, name, token_hash, state, owner_user_id, owner_email, sharing, os) '
+                "VALUES ('w1', 'one', 'h1', 'offline', CAST(:ana AS uuid), 'ana-label', 'private', 'linux'), "
+                "('w2', 'two', 'h2', 'offline', NULL, NULL, 'shared', 'linux'), "
+                "('w3', 'three', 'h3', 'offline', NULL, 'label-only', 'shared', 'linux')"
+            ),
+            {"ana": ANA},
         )
     owners = PostgresWorkerOwners(database_url)
-    assert asyncio.run(owners("w1")) == "user-ana"
+    # The owner is the User_Id (canonical lower case); the e-mail label is never returned.
+    assert asyncio.run(owners("w1")) == ANA.lower()
     assert asyncio.run(owners("w2")) is None
+    assert asyncio.run(owners("w3")) is None
     assert asyncio.run(owners("missing")) is None
     engine.dispose()

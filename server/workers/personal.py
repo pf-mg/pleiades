@@ -1,8 +1,9 @@
 """Personal workers: the GPU of one user.
 
 * ``POST /v1/pleiades/workers/registration-code`` (client port): a person with a valid key gets a one-time
-  registration code that makes the worker personal. The code carries the e-mail the key names, so the worker
-  starts ``private`` with that person as its owner. The person is never read from the body.
+  registration code that makes the worker personal. The code carries the ``user_id`` of the token, so the worker
+  starts ``private`` with that account as its owner. The person is never read from the body. The e-mail stored
+  with the owner is only a label, read from the identity store.
 * ``POST /pleiades/worker/sharing`` (worker port, Worker_Token): the owner switches the worker between
   ``private`` (serves only the owner) and ``shared`` (serves the cluster too).
 * ``GET /pleiades/worker/allocation`` and ``POST /pleiades/worker/allocation/accept`` (worker port): the owner
@@ -17,6 +18,7 @@ The module does not import the gateway, so it can be tested alone.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from typing import Any, Awaitable, Callable, Literal, Optional
@@ -36,6 +38,8 @@ from server.governance.allocation import (
     WorkerHardware,
 )
 from server.governance.fit import AllocationItem, FitService
+from server.identity.records import IdentityStore
+from server.quotas.reservations import canonical_user_id
 from server.workers.registry import (
     DEFAULT_CODE_TTL_SECONDS,
     MAX_CODE_TTL_SECONDS,
@@ -55,16 +59,35 @@ class PersonalCodeMiddleware:
     """Answers ``POST /v1/pleiades/workers/registration-code`` for the person the key names.
 
     Authentication is the one of the client listener (``authenticate(request, api_key)``), so a personal key and
-    the service key with the e-mail header both work. The optional JSON body is ``{"ttl_seconds": int}``.
+    the service key with the identity headers both work. The owner is the ``user_id`` of the token, never the
+    e-mail. The optional JSON body is ``{"ttl_seconds": int}``.
     """
 
     def __init__(
-        self, app: Any, registry: WorkerRegistry, authenticate: Authenticate, audit: AuditSink = log_sink
+        self,
+        app: Any,
+        registry: WorkerRegistry,
+        authenticate: Authenticate,
+        audit: AuditSink = log_sink,
+        identities: Optional[IdentityStore] = None,
     ) -> None:
         self.app = app
         self.registry = registry
         self.authenticate = authenticate
         self.audit = audit
+        self.identities = identities
+
+    async def _label(self, user_id: str, token: Any) -> Optional[str]:
+        """E-mail shown with the owner: the identity store record, else the label the token carries."""
+        if self.identities is not None:
+            try:
+                record = await asyncio.to_thread(self.identities.get, user_id)
+            except Exception:  # noqa: BLE001 - a label is not worth failing the request
+                logger.exception("identity record of the owner could not be read")
+                record = None
+            if record is not None and record.email:
+                return record.email
+        return getattr(token, "user_email", None) or None
 
     async def __call__(self, scope: dict, receive: Callable, send: Callable) -> None:
         if scope["type"] != "http" or scope.get("method") != "POST" or scope.get("path") != CODE_PATH:
@@ -80,9 +103,11 @@ class PersonalCodeMiddleware:
         try:
             key = request.headers.get("authorization") or request.headers.get("x-api-key") or ""
             token = await self.authenticate(request, key)
-            email = getattr(token, "user_email", None) or getattr(token, "user_id", None) or ""
-            if not email:
-                raise AuthError("invalid_token")
+            # The owner is the account (``user_id``). A token without a valid one gets no code: no e-mail fallback.
+            try:
+                user_id = canonical_user_id(getattr(token, "user_id", None) or "")
+            except ValueError:
+                raise AuthError("invalid_token") from None
             ttl = await self._ttl(request)
             if ttl is None:
                 response: Any = error_response(
@@ -91,11 +116,13 @@ class PersonalCodeMiddleware:
                     chat=False,
                 )
             else:
-                issued = await self.registry.create_code(email, owner_email=email, ttl_seconds=ttl)
+                issued = await self.registry.create_code(
+                    user_id, owner_user_id=user_id, owner_email=await self._label(user_id, token), ttl_seconds=ttl
+                )
                 origin = request.client.host if request.client else ""
                 await self.audit(
                     AuditEvent(
-                        issued.owner_email or email,
+                        user_id,
                         "registration_code.create_personal",
                         "-",
                         origin,
@@ -107,6 +134,7 @@ class PersonalCodeMiddleware:
                     {
                         "code": issued.code,
                         "expires_at": issued.expires_at.isoformat(),
+                        "owner_user_id": issued.owner_user_id,
                         "owner_email": issued.owner_email,
                     },
                     status_code=201,
@@ -170,9 +198,10 @@ def build_router(
         return request.client.host if request.client else ""
 
     def owner_of(worker: WorkerIdentity) -> str:
-        if not worker.owner_email:
+        """The User_Id of the owner. A worker without ``owner_user_id`` has no owner."""
+        if not worker.owner_user_id:
             raise _forbidden()
-        return worker.owner_email
+        return worker.owner_user_id
 
     @router.post("/pleiades/worker/sharing")
     async def set_sharing(
@@ -227,7 +256,7 @@ def build_router(
                     runtimes.setdefault(row.model, row.runtime)
             items = [AllocationItem(m, runtimes.get(m, DEFAULT_RUNTIME)) for m in names]
             try:
-                policy = await allocations.policy(WorkerHardware(worker.id, owner_email=owner), names, OWNER)
+                policy = await allocations.policy(WorkerHardware(worker.id, owner_email=worker.owner_email or owner), names, OWNER)
                 rows = await allocations.set_allocation(
                     worker.id, items, actor=owner, actor_kind=OWNER, origin_ip=origin(request)
                 )

@@ -21,8 +21,8 @@ from hypothesis import HealthCheck, given, settings, strategies as st
 from server.scheduler.preemption import RunningJob, WaitingJob, WorkerLoad, plan_preemptions, select_victim
 from server.scheduler.queue import LOW_PRIORITY
 
-OWNER = "owner-user"
-OTHERS = ["ana-user", "bob-user"]
+OWNER = "4d4d4d4d-0000-4000-8000-000000000004"
+OTHERS = ["5e5e5e5e-0000-4000-8000-000000000005", "6f6f6f6f-0000-4000-8000-000000000006"]
 MODELS = ["m1", "m2"]
 OWN = "minha-gpu/"
 T0 = datetime(2030, 1, 1, tzinfo=timezone.utc)
@@ -64,9 +64,9 @@ def test_the_owner_jobs_are_delivered_first_on_the_shared_worker(pg_database, ra
             conn.execute(text('TRUNCATE "pleiades"."jobs", "pleiades"."worker_models", "pleiades"."workers" CASCADE'))
             conn.execute(
                 text(
-                    'INSERT INTO "pleiades"."workers" (id, name, state, mode, security, owner_email, sharing) '
+                    'INSERT INTO "pleiades"."workers" (id, name, state, mode, security, owner_user_id, sharing) '
                     "VALUES ('mine', 'mine', 'online', 'strict', CAST('{\"runtimes\": {\"ollama\": {\"ok\": true}}}' AS jsonb), "
-                    ":owner, 'shared')"
+                    "CAST(:owner AS uuid), 'shared')"
                 ),
                 {"owner": OWNER},
             )

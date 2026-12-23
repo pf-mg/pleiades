@@ -168,7 +168,7 @@ def build_router(
         if result.error:
             raise HTTPException(400, detail={"code": "invalid_request", "message": "A failed measurement has no levels to store."})
         stored = await store.add(worker.id, result, datetime.now(timezone.utc))
-        await audit(AuditEvent(worker.owner_email or "worker", "benchmark.record", worker.id, origin(request), "success"))
+        await audit(AuditEvent(worker.owner_user_id or "worker", "benchmark.record", worker.id, origin(request), "success"))
         return {"stored": stored}
 
     @router.post(f"{ADMIN_ROUTE_PREFIX}/{{worker_id}}/benchmarks", status_code=202)

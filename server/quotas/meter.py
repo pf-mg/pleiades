@@ -152,11 +152,10 @@ class UsageMeter:
             logger.exception("usage of %s could not be recorded", ticket.model)
 
 class PostgresWorkerOwners:
-    """``owner_email`` of a worker, read from ``pleiades.workers``.
+    """``owner_user_id`` of a worker, read from ``pleiades.workers``.
 
-    ``weights.is_local`` compares User_Ids, so an e-mail never matches until task 9.1 stores ``owner_user_id``
-    and this reads it. There is no e-mail fallback: a routed job on the requester's own worker is weighted as
-    shared until then (``minha-gpu/`` requests are still local by name).
+    ``weights.is_local`` compares User_Ids. A worker without ``owner_user_id`` (or an unknown worker) has no owner, so
+    a job routed to it is weighted as shared. There is no e-mail fallback; ``minha-gpu/`` requests are local by name.
     """
 
     def __init__(self, database_url: str) -> None:
@@ -174,9 +173,10 @@ class PostgresWorkerOwners:
 
         with self._engine.connect() as conn:
             row = conn.execute(
-                text('SELECT owner_email FROM "pleiades"."workers" WHERE id = :id'), {"id": worker_id}
+                text('SELECT owner_user_id::text AS owner_user_id FROM "pleiades"."workers" WHERE id = :id'),
+                {"id": worker_id},
             ).first()
-        return (row.owner_email or None) if row is not None else None
+        return (row.owner_user_id or None) if row is not None else None
 
 
 MAX_PENDING = 10_000

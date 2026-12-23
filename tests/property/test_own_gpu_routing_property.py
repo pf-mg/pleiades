@@ -2,10 +2,11 @@
 
 *For any* generated state (workers with owner, sharing mode and health, and users), against the real queue:
 
-* a ``minha-gpu/<model>`` job is leased only to a worker owned by its requester (the e-mail compares without case);
+* a ``minha-gpu/<model>`` job is leased only to a worker whose ``owner_user_id`` is its requester (a User_Id; the e-mail label of the worker
+  never counts);
 * such a job that nobody leased has no online worker of its requester that serves the model (no diversion either way:
   the cluster workers that serve the same model never take it);
-* ``own_worker_available`` equals the reference (an online, secure worker of the person that announces the model);
+* ``own_worker_available`` equals the reference (an online, secure worker of the user that announces the model);
 * when no such worker exists, ``JobBroker.submit`` fails with ``own_worker_unavailable`` (503) and creates no job.
 
 The listed ``minha-gpu/...`` models of a user are covered by ``test_model_catalog_property.py``.
@@ -27,7 +28,11 @@ from sqlalchemy import text  # noqa: E402
 from server.provider.broker import JobBroker, JobFailed  # noqa: E402
 from server.scheduler.queue import PostgresJobQueue  # noqa: E402
 
-USERS = ["ana-user", "bob-user", "cid-user"]
+USERS = [
+    "1a1a1a1a-0000-4000-8000-000000000001",
+    "2b2b2b2b-0000-4000-8000-000000000002",
+    "3c3c3c3c-0000-4000-8000-000000000003",
+]
 MODELS = ["m1", "m2"]
 WORKERS = ["w0", "w1", "w2", "w3"]
 OWN = "minha-gpu/"
@@ -44,9 +49,11 @@ def _scenario(draw):
     for w in WORKERS[: draw(st.integers(min_value=1, max_value=4))]:
         owner = draw(st.none() | st.sampled_from(USERS))
         if owner is not None and draw(st.booleans()):
-            owner = owner.upper()  # the comparison ignores case
+            owner = owner.upper()  # a uuid column compares without case
         workers[w] = {
             "owner": owner,
+            # The label is noise: it holds the id of some user and must never make a worker "theirs".
+            "label": draw(st.none() | st.sampled_from(USERS)),
             "sharing": draw(st.sampled_from(["shared", "private"])) if owner else "shared",
             "state": draw(st.sampled_from(["online", "online", "offline", "paused"])),
             "secure": draw(st.sampled_from([True, True, False])),
@@ -62,9 +69,9 @@ def _scenario(draw):
     return workers, jobs
 
 
-def _reference_available(workers, email: str, model: str) -> bool:
+def _reference_available(workers, user_id: str, model: str) -> bool:
     return any(
-        w["state"] == "online" and w["secure"] and (w["owner"] or "").lower() == email and model in w["models"]
+        w["state"] == "online" and w["secure"] and (w["owner"] or "").lower() == user_id and model in w["models"]
         for w in workers.values()
     )
 
@@ -81,14 +88,15 @@ def test_own_gpu_stays_on_the_worker_of_the_owner(pg_database, scenario):
             for w, spec in workers.items():
                 conn.execute(
                     text(
-                        'INSERT INTO "pleiades"."workers" (id, name, state, mode, security, owner_email, sharing) '
-                        "VALUES (:id, :id, :state, 'strict', CAST(:sec AS jsonb), :owner, :sharing)"
+                        'INSERT INTO "pleiades"."workers" (id, name, state, mode, security, owner_user_id, owner_email, sharing) '
+                        "VALUES (:id, :id, :state, 'strict', CAST(:sec AS jsonb), CAST(:owner AS uuid), :label, :sharing)"
                     ),
                     {
                         "id": w,
                         "state": spec["state"],
                         "sec": '{"runtimes": {"ollama": {"ok": %s}}}' % ("true" if spec["secure"] else "false"),
                         "owner": spec["owner"],
+                        "label": spec["label"],
                         "sharing": spec["sharing"],
                     },
                 )

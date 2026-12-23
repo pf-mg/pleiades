@@ -55,6 +55,24 @@ def test_catalog_announce_stores_the_model_request_and_the_provisional_vram(data
         assert conn.execute(text('SELECT count(*) FROM "pleiades"."model_requests"')).scalar_one() == 1
 
 
+def test_model_request_of_a_personal_worker_is_keyed_by_owner_user_id(database_url, engine):
+    owner = "8a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
+    with engine.begin() as conn:
+        conn.execute(text('UPDATE "pleiades"."workers" SET owner_user_id = CAST(:o AS uuid) WHERE id = \'w1\''), {"o": owner})
+
+    async def scenario():
+        service = CatalogService(PostgresCatalogStore(database_url))
+        # The announcer passes only the User_Id; the label is read from the worker row.
+        await service.announce("big:8b", "ollama", vram_gb=6, worker_id="w1", owner_user_id=owner)
+        return await service.list_requests()
+
+    [request] = asyncio.run(scenario())
+    assert (request.model, request.owner_user_id, request.owner_email) == ("big:8b", owner, "ana@example")
+    with engine.connect() as conn:
+        stored = conn.execute(text('SELECT user_id::text FROM "pleiades"."model_requests"')).scalar_one()
+    assert stored == owner
+
+
 def test_fit_service_refreshes_marks_and_clears_offloaded_in_postgres(database_url, engine):
     with engine.begin() as conn:
         conn.execute(

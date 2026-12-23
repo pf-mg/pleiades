@@ -568,7 +568,7 @@ class WorkerHub:
             # No jobs until the worker says how many it accepts (`ready`).
             await self._store.set_paused(worker.id, True)
             await self._announce(hello, worker.id)
-            await self._audit(AuditEvent(worker.owner_email or "worker", "worker.connect", worker.id, _origin(websocket), "success"))
+            await self._audit(AuditEvent(worker.owner_user_id or "worker", "worker.connect", worker.id, _origin(websocket), "success"))
             self._hellos[worker.id] = hello
             await self._send_policy(session)
             await self.send_allocation(worker.id)
@@ -729,7 +729,7 @@ def catalog_announcer(
 ) -> Callable[[Hello], Awaitable[None]]:
     """Register every announced model in the catalog. An unknown model becomes ``pending_approval``.
 
-    ``owner_of(worker_id)`` gives the owner of a Personal_Worker, whose announcements become Model_Requests.
+    ``owner_of(worker_id)`` gives the ``owner_user_id`` of a Personal_Worker, whose announcements become Model_Requests.
     The hub sets ``hello.worker_id`` to the authenticated worker before it calls the announcer.
     """
 
@@ -746,7 +746,7 @@ def catalog_announcer(
                 vram_gb=model.vram_gb,
                 size_bytes=model.size_bytes,
                 worker_id=hello.worker_id,
-                owner_email=await owner_of(hello.worker_id) if owner_of and hello.worker_id else None,
+                owner_user_id=await owner_of(hello.worker_id) if owner_of and hello.worker_id else None,
             )
 
     return announce

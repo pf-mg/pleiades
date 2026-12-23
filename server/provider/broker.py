@@ -83,7 +83,7 @@ class JobQueue(Protocol):
 
     async def claim_next(self, worker_id: str, capacity: int) -> Optional[Job]: ...
 
-    async def own_worker_available(self, email: str, model: str) -> bool: ...
+    async def own_worker_available(self, user_id: str, model: str) -> bool: ...
 
     async def mark_running(self, job_id: str, worker_id: str) -> bool: ...
 
@@ -214,7 +214,7 @@ class JobBroker:
 
     async def submit(
         self,
-        email: str,
+        user_id: str,
         model: str,
         payload: Mapping[str, Any],
         *,
@@ -224,7 +224,9 @@ class JobBroker:
         retry_after: Optional[int] = None,
         on_unfinished: Optional[OnUnfinished] = None,
     ) -> AsyncIterator[Delta | Finished]:
-        """``wait_seconds`` limits how long an over-quota job may wait for its first worker.
+        """``user_id`` is the requester: the queue matches it with the ``owner_user_id`` of a worker.
+
+        ``wait_seconds`` limits how long an over-quota job may wait for its first worker.
 
         ``on_unfinished`` runs once, after the job is cancelled, when the request ends for any reason before
         ``Finished`` (client closed, timeout, failure). It is where the quota reservation is settled or released.
@@ -232,14 +234,14 @@ class JobBroker:
         own = model.startswith(OWN_GPU_PREFIX)
         if own:
             # No worker of the owner, no answer. The job is never offered to another worker.
-            await self._require_own_worker(email, model)
+            await self._require_own_worker(user_id, model)
             priority = min(priority, OWNER_PRIORITY)
         job_id = f"job-{uuid.uuid4().hex}"
         live = _Live(job_id)
         self._live[job_id] = live
         finished = False
         try:
-            await self._queue.enqueue(job_id, email, model, payload, priority=priority, stream=stream)
+            await self._queue.enqueue(job_id, user_id, model, payload, priority=priority, stream=stream)
             self._wake.set()
             started_at = time.monotonic()
             deadline = started_at + self._job_timeout
@@ -262,7 +264,7 @@ class JobBroker:
                     await self._keep_lease(live)
                     await self._check_status(live)
                     if own and not live.started:
-                        await self._require_own_worker(email, model)
+                        await self._require_own_worker(user_id, model)
                     continue
                 result = self._consume(live, event)
                 if result is None:
@@ -281,8 +283,8 @@ class JobBroker:
             if live.checkpointed:
                 await asyncio.shield(self._purge(job_id))
 
-    async def _require_own_worker(self, email: str, model: str) -> None:
-        if not await self._queue.own_worker_available(email, model):
+    async def _require_own_worker(self, user_id: str, model: str) -> None:
+        if not await self._queue.own_worker_available(user_id, model):
             raise JobFailed("own_worker_unavailable", "Your own worker is not available for this model.", 503)
 
     def _consume(self, live: _Live, event: JobEvent) -> Optional[Delta | Finished]:

@@ -97,7 +97,7 @@ Rocket Desktop's `normalizePleiadesModels` reads `data[].id`, so it handles this
 | Item | Value |
 | --- | --- |
 | Auth | Personal key (or service key with the e-mail header) |
-| Response 201 | `{"code", "expires_at", "owner_email"}`: a one-time code that registers a personal worker owned by the caller. The owner is the e-mail of the key, never a field of the body |
+| Response 201 | `{"code", "expires_at", "owner_user_id", "owner_email"}`: a one-time code that registers a personal worker owned by the caller. The owner is the `user_id` of the key, never a field of the body. `owner_email` is only a label |
 
 The worker uses the code with `pleiades-worker register`. After that, its models appear as `minha-gpu/<model>` for the owner.
 

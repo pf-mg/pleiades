@@ -12,6 +12,9 @@ A worker only receives a job when all of these hold:
   (the same rule as ``server.governance.model_catalog``);
 * the model has ``worker_models.fit_status = 'fits'`` on that worker, and a ``pending_approval`` model is
   served only as ``minha-gpu/<model>`` to the worker's Owner (``claim_eligible``);
+* the owner of a worker is the ``owner_user_id`` of its row, compared with the User_Id the job carries in its
+  ``email`` column. A worker without ``owner_user_id`` has no owner: it takes no ``minha-gpu/<model>`` job and, when
+  it is ``private``, no job at all. There is no e-mail match;
 * the worker has fewer active jobs (``leased`` or ``running``) of that model than the sum of the
   ``max_concurrency`` of its secure runtimes for the model;
 * the job is ``queued`` and its ``not_before`` has passed.
@@ -33,6 +36,7 @@ import asyncio
 import json
 import logging
 import os
+import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Collection, Mapping, Optional
@@ -66,8 +70,8 @@ PENDING_APPROVAL = "pending_approval"
 def claim_eligible(
     *,
     job_model: str,
-    job_email: str,
-    owner_email: Optional[str],
+    job_user_id: str,
+    owner_user_id: Optional[str],
     sharing: Optional[str],
     fit_status: Optional[str],
     catalog_state: Optional[str],
@@ -79,7 +83,7 @@ def claim_eligible(
     * the row must have Fit_Status ``fits``;
     * a worker in ``excluded_workers`` of the job (it reported ``model_offloaded`` for it) never takes it (7.5);
     * ``minha-gpu/<model>`` goes only to the worker of its requester (the Owner);
-    * a private worker takes only the jobs of its Owner;
+    * a private worker takes only the jobs of its Owner, so a private worker without ``owner_user_id`` takes none;
     * a ``pending_approval`` model is served only for ``minha-gpu/<model>`` requested by the Owner.
 
     Secure runtime, capacity and concurrency limits are not part of this function.
@@ -88,12 +92,12 @@ def claim_eligible(
         return False
     if worker_id is not None and worker_id in excluded_workers:
         return False
-    owner = (owner_email or "").strip().lower()
-    requester = (job_email or "").strip().lower()
+    owner = (owner_user_id or "").strip().lower()
+    requester = (job_user_id or "").strip().lower()
     is_owner = bool(owner) and requester == owner
     if job_model.startswith(OWN_GPU_PREFIX):
         return is_owner
-    if owner and sharing == "private" and not is_owner:
+    if sharing == "private" and not is_owner:
         return False
     return catalog_state != PENDING_APPROVAL
 
@@ -117,6 +121,7 @@ def lease_seconds(env: Optional[Mapping[str, str]] = None) -> int:
 @dataclass(frozen=True)
 class Job:
     id: str
+    # The requester. The broker stores the User_Id here, which is what the queue matches with ``owner_user_id``.
     email: str
     model: str
     priority: int
@@ -254,7 +259,8 @@ class PostgresJobQueue:
         with self._engine.begin() as conn:
             worker = conn.execute(
                 text(
-                    'SELECT state, security, mode, owner_email, sharing FROM "pleiades"."workers" '
+                    'SELECT state, security, mode, owner_user_id::text AS owner_user_id, sharing '
+                    'FROM "pleiades"."workers" '
                     "WHERE id = :id FOR UPDATE"
                 ),
                 {"id": worker_id},
@@ -295,8 +301,9 @@ class PostgresJobQueue:
             # An own-GPU job (``minha-gpu/<model>``) goes only to the worker of its
             # requester, a private worker takes only the jobs of its owner, and on the worker of a person the jobs
             # of that person go before all others.
-            owner = (worker.owner_email or "").strip().lower()
-            private = bool(owner) and worker.sharing == "private"
+            owner = (worker.owner_user_id or "").strip().lower()
+            # Private without an owner serves nobody: ``(NOT :private OR :owner <> '' ...)`` below.
+            private = worker.sharing == "private"
             job = conn.execute(
                 text(
                     'SELECT id FROM "pleiades"."jobs" '
@@ -372,7 +379,7 @@ class PostgresJobQueue:
                     text(
                         'SELECT id, security, mode FROM "pleiades"."workers" '
                         "WHERE id = ANY(:ids) AND state = 'online' "
-                        "AND (coalesce(owner_email, '') = '' OR sharing <> 'private')"
+                        "AND sharing <> 'private'"
                     ),
                     params,
                 )
@@ -411,22 +418,23 @@ class PostgresJobQueue:
 
     # -- own GPU --
 
-    async def own_worker_available(self, email: str, model: str) -> bool:
-        """The ``minha-gpu/<model>`` request of ``email`` has an online worker of that person that serves the model."""
-        return await asyncio.to_thread(self._own_worker_available, email, real_model(model))
+    async def own_worker_available(self, user_id: str, model: str) -> bool:
+        """The ``minha-gpu/<model>`` request of ``user_id`` has an online worker of that account that serves the model."""
+        return await asyncio.to_thread(self._own_worker_available, user_id, real_model(model))
 
-    def _own_worker_available(self, email: str, model: str) -> bool:
+    def _own_worker_available(self, user_id: str, model: str) -> bool:
         from sqlalchemy import text  # noqa: PLC0415
 
-        who = (email or "").strip().lower()
-        if not who:
+        try:
+            who = str(uuid.UUID(str(user_id)))
+        except ValueError:
             return False
         with self._engine.connect() as conn:
             rows = conn.execute(
                 text(
                     'SELECT w.security, w.mode, m.runtime FROM "pleiades"."workers" w '
                     'JOIN "pleiades"."worker_models" m ON m.worker_id = w.id::text '
-                    "WHERE w.state = 'online' AND lower(w.owner_email) = :owner AND m.model = :model"
+                    "WHERE w.state = 'online' AND w.owner_user_id = CAST(:owner AS uuid) AND m.model = :model"
                 ),
                 {"owner": who, "model": model},
             ).all()
@@ -465,7 +473,8 @@ class PostgresJobQueue:
                 r.id: r
                 for r in conn.execute(
                     text(
-                        'SELECT id, state, security, mode, owner_email, sharing FROM "pleiades"."workers" '
+                        'SELECT id, state, security, mode, owner_user_id::text AS owner_user_id, sharing '
+                        'FROM "pleiades"."workers" '
                         "WHERE id = ANY(:ids) AND state IN ('online', 'paused')"
                     ),
                     params,
@@ -509,8 +518,8 @@ class PostgresJobQueue:
                 capacities[worker_id] if row.state == "online" else sum(running.get(worker_id, {}).values()),
                 limits.get(worker_id, {}),
                 running.get(worker_id, {}),
-                row.owner_email or None,
-                bool(row.owner_email) and row.sharing == "private",
+                row.owner_user_id or None,
+                row.sharing == "private",
             )
             for worker_id, row in workers.items()
         )

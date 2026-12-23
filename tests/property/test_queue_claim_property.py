@@ -107,7 +107,7 @@ def _setup(engine, queue, workers, jobs):
 
     async def enqueue_all():
         for i, (model, priority, _) in enumerate(jobs):
-            await queue.enqueue(f"j{i:02d}", "user@example", model, {"messages": []}, priority=priority)
+            await queue.enqueue(f"j{i:02d}", "user-1", model, {"messages": []}, priority=priority)
 
     asyncio.run(enqueue_all())
     with engine.begin() as conn:
@@ -160,8 +160,8 @@ def test_no_job_is_delivered_to_two_workers(db, scenario):
         assert row.model in spec["models"]
         assert claim_eligible(
             job_model=row.model,
-            job_email="user@example",
-            owner_email=None,
+            job_user_id="user-1",
+            owner_user_id=None,
             sharing=None,
             fit_status=spec["models"][row.model]["fit"],
             catalog_state=None,
@@ -183,8 +183,8 @@ def test_no_job_is_delivered_to_two_workers(db, scenario):
                 continue
             if not claim_eligible(
                 job_model=row.model,
-                job_email="user@example",
-                owner_email=None,
+                job_user_id="user-1",
+                owner_user_id=None,
                 sharing=None,
                 fit_status=info["fit"],
                 catalog_state=None,
