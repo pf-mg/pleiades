@@ -522,6 +522,138 @@ function Invoke-TuningStep {
     return $result
 }
 
+# --- First-chunk probe ------------------------------------------------------------------------------------------
+# The limit (30 s) and the verdict live in the worker CLI (tuning-probe-verdict). The wait of 180 s is the same as
+# FIRST_CHUNK_TIMEOUT_SECONDS in worker/cli/ollama_tuning.py.
+$FirstChunkTimeoutSeconds = 180
+
+function Invoke-OllamaApi {
+    param([Parameter(Mandatory)] [string] $Path, [string] $Method = 'Get', $Body = $null, [int] $TimeoutSec = 30)
+    $uri = $OllamaApi + $Path
+    if ($Method -eq 'Post') {
+        $bytes = [Text.Encoding]::UTF8.GetBytes(($Body | ConvertTo-Json -Compress))
+        return Invoke-RestMethod -UseBasicParsing -TimeoutSec $TimeoutSec -Method Post -Uri $uri -ContentType 'application/json' -Body $bytes
+    }
+    return Invoke-RestMethod -UseBasicParsing -TimeoutSec $TimeoutSec -Uri $uri
+}
+
+# A Cloud_Model runs on a remote service: the name ends in :cloud or -cloud, or /api/tags reports a remote host.
+function Test-CloudTag {
+    param([Parameter(Mandatory)] $Entry)
+    return (([string] $Entry.name) -match '(?i)[:-]cloud$') -or [bool] $Entry.remote_host -or [bool] $Entry.remote_model
+}
+
+# The smallest installed model that is not a Cloud_Model and has the "completion" capability, or $null.
+function Select-ProbeModel {
+    $tags = Invoke-OllamaApi -Path '/api/tags'
+    $candidates = @($tags.models | Where-Object { $_ -and $_.name -and -not (Test-CloudTag -Entry $_) } |
+        Sort-Object -Property { [long] $_.size })
+    foreach ($candidate in $candidates) {
+        try { $show = Invoke-OllamaApi -Path '/api/show' -Method Post -Body @{ model = [string] $candidate.name } }
+        catch { continue }
+        if (@($show.capabilities) -contains 'completion') { return [string] $candidate.name }
+    }
+    return $null
+}
+
+# One streaming generation of one token; the time from the request to the first chunk. Returns
+# @{ Outcome = 'ok' | 'timeout' | 'error'; Seconds; Cause }. Disposing the client at the end cancels a request still running.
+function Measure-FirstChunk {
+    param([Parameter(Mandatory)] [string] $Model)
+    $prompt = ('The quick brown fox jumps over the lazy dog. ' * 30) + 'Answer with one word: which animal jumps?'
+    $limitMs = [int] ($FirstChunkTimeoutSeconds * 1000)
+    $client = $null; $request = $null; $response = $null; $reader = $null
+    try {
+        Add-Type -AssemblyName System.Net.Http
+        $client = New-Object -TypeName System.Net.Http.HttpClient
+        $client.Timeout = [Threading.Timeout]::InfiniteTimeSpan
+        $json = @{ model = $Model; prompt = $prompt; stream = $true; options = @{ num_predict = 1 } } | ConvertTo-Json -Compress
+        $request = New-Object -TypeName System.Net.Http.HttpRequestMessage -ArgumentList ([System.Net.Http.HttpMethod]::Post), "$OllamaApi/api/generate"
+        $request.Content = New-Object -TypeName System.Net.Http.StringContent -ArgumentList $json, ([Text.Encoding]::UTF8), 'application/json'
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        $send = $client.SendAsync($request, [System.Net.Http.HttpCompletionOption]::ResponseHeadersRead)
+        if (-not $send.Wait($limitMs)) { return @{ Outcome = 'timeout'; Seconds = [double] $FirstChunkTimeoutSeconds; Cause = '' } }
+        $response = $send.Result
+        if (-not $response.IsSuccessStatusCode) {
+            return @{ Outcome = 'error'; Seconds = 0.0; Cause = "Ollama answered HTTP $([int] $response.StatusCode)" }
+        }
+        $reader = New-Object -TypeName System.IO.StreamReader -ArgumentList ($response.Content.ReadAsStreamAsync().GetAwaiter().GetResult())
+        $left = [Math]::Max(1, $limitMs - [int] $clock.ElapsedMilliseconds)
+        $read = $reader.ReadLineAsync()
+        if (-not $read.Wait($left)) { return @{ Outcome = 'timeout'; Seconds = [double] $FirstChunkTimeoutSeconds; Cause = '' } }
+        $seconds = $clock.Elapsed.TotalSeconds
+        if ($null -eq $read.Result) { return @{ Outcome = 'error'; Seconds = 0.0; Cause = 'the answer ended without a chunk' } }
+        return @{ Outcome = 'ok'; Seconds = [double] $seconds; Cause = '' }
+    } catch {
+        return @{ Outcome = 'error'; Seconds = 0.0; Cause = $_.Exception.GetBaseException().Message }
+    } finally {
+        if ($reader) { $reader.Dispose() }
+        if ($response) { $response.Dispose() }
+        if ($request) { $request.Dispose() }
+        if ($client) { $client.Dispose() }
+    }
+}
+
+# Runs the First_Chunk_Probe once, only after a clean (re)start of Ollama by this run. Never throws and never
+# changes a variable, a file or an Ollama setting. The probe model is unloaded at the end (keep_alive 0).
+function Invoke-FirstChunkProbe {
+    param([Parameter(Mandatory)] $Tuning)
+    $invariant = [Globalization.CultureInfo]::InvariantCulture
+    try {
+        $loaded = @((Invoke-OllamaApi -Path '/api/ps').models | Where-Object { $_ })
+    } catch {
+        Write-Host "First-chunk check skipped: Ollama did not list its loaded models ($($_.Exception.Message))."
+        return
+    }
+    if ($loaded.Count -gt 0) {
+        Write-Host "First-chunk check skipped: a model is loaded in Ollama ($(($loaded | ForEach-Object { $_.name }) -join ', ')) and the check would unload it."
+        return
+    }
+    try { $model = Select-ProbeModel }
+    catch {
+        Write-Host "First-chunk check could not run: Ollama did not list its models ($($_.Exception.Message))."
+        return
+    }
+    if (-not $model) {
+        Write-Host 'First-chunk check skipped: no chat model is installed yet.'
+        return
+    }
+    Write-Host "Measuring the time to the first answer with $model (one token, at most $FirstChunkTimeoutSeconds seconds) ..."
+    $measure = $null
+    try {
+        $measure = Measure-FirstChunk -Model $model
+    } finally {
+        try { [void] (Invoke-OllamaApi -Path '/api/generate' -Method Post -Body @{ model = $model; keep_alive = 0 }) }
+        catch { Write-Host "The probe model $model could not be unloaded: $($_.Exception.Message)" }
+    }
+    if ($measure.Outcome -eq 'error') {
+        Write-Host "First-chunk check could not run: $($measure.Cause). This is a notice, not a slow-answer warning."
+        return
+    }
+    $seconds = $measure.Seconds.ToString('0.0', $invariant)
+    $verdict = Invoke-WorkerCliCapture -Arguments @('tuning-probe-verdict', '--seconds', $measure.Seconds.ToString('0.###', $invariant))
+    $parsed = $null
+    if ($verdict.Exit -eq 0) { try { $parsed = $verdict.Output | ConvertFrom-Json } catch { $parsed = $null } }
+    if (-not $parsed) {
+        Write-Host 'First-chunk check could not run: the worker CLI gave no verdict. This is a notice, not a slow-answer warning.'
+        return
+    }
+    $limit = ([double] $parsed.limit_seconds).ToString('0.#', $invariant)
+    if ($parsed.verdict -eq 'within') {
+        Write-Host "The first answer took $seconds seconds, within the limit of $limit seconds."
+        return
+    }
+    $shown = $(if ($measure.Outcome -eq 'timeout') { "more than $seconds" } else { $seconds })
+    $backend = 'not set by Pleiades'
+    if ($Tuning.Written.ContainsKey('OLLAMA_LLM_LIBRARY')) { $backend = "OLLAMA_LLM_LIBRARY=$($Tuning.Written['OLLAMA_LLM_LIBRARY']) (set by Pleiades)" }
+    Write-Host "WARNING: the first answer took $shown seconds, above the limit of $limit seconds. Backend: $backend."
+    Write-Host 'Likely cause: Ollama compiles the GPU code of its backend at its first use, and the answer is slow only until the driver cache is warm. Ask again after a few minutes; the second answer should be much faster.'
+    $library = (Get-ExistingTuningValues)['OLLAMA_LLM_LIBRARY']
+    if ($Tuning.CudaV12 -and $library -ne 'cuda_v12') {
+        Write-Host 'The cuda_v12 backend exists in this Ollama. To use it, set the user environment variable OLLAMA_LLM_LIBRARY to cuda_v12 (Windows Settings, Environment Variables) and restart Ollama. The installer changed nothing.'
+    }
+}
+
 # Downloads the Ollama installer from the Gateway into a new %TEMP%\pleiades-ollama-<random> folder and checks
 # its size and SHA-256 against the Runtime_Manifest. Returns @{ Path; Directory; Tag }. On any failure the folder
 # is deleted and the error is thrown. The caller deletes the folder after the installation.
@@ -870,6 +1002,16 @@ try {
             } else {
                 $probeSkipReason = 'Ollama was not started or restarted by this run'
             }
+        }
+    }
+    # The First_Chunk_Probe: only after a clean start or restart by this run, so it never evicts a model the Owner uses.
+    if ($tuning -and $tuning.Applied) {
+        if ($ollamaFresh) {
+            Write-Host ''
+            Invoke-FirstChunkProbe -Tuning $tuning
+        } else {
+            if (-not $probeSkipReason) { $probeSkipReason = 'Ollama was not started or restarted by this run' }
+            Write-Host "First-chunk check skipped: $probeSkipReason."
         }
     }
 } catch {
