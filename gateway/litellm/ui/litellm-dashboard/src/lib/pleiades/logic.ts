@@ -1,4 +1,16 @@
-import type { AllocationWorker, Benchmark, Hardware, Profile, WindowUse } from "./types";
+import type {
+  AllocationWorker,
+  Benchmark,
+  ChartRange,
+  Hardware,
+  Profile,
+  QuotaSort,
+  QuotaUser,
+  SortOrder,
+  UsageDay,
+  WindowName,
+  WindowUse,
+} from "./types";
 
 export const CONCURRENCY_LEVELS = [1, 4, 16] as const;
 
@@ -101,3 +113,106 @@ export const auditQuery = (filters: { actor: string; action: string; since: stri
   params.set("limit", "200");
   return `/pleiades/admin/audit?${params.toString()}`;
 };
+
+// -- Quotas page and User_Detail (usage over time) --
+
+export const CHART_RANGES: readonly ChartRange[] = [7, 30, 90];
+export const DEFAULT_CHART_RANGE: ChartRange = 7;
+export const MIN_DAYS = 1;
+export const MAX_DAYS = 90;
+export const DEFAULT_PAGE_SIZE = 25;
+export const MAX_PAGE_SIZE = 100;
+export const PAGE_SIZES: readonly number[] = [25, 50, 100];
+export const QUOTA_WINDOWS: readonly WindowName[] = ["5h", "week", "month"];
+export const TOP_USERS = 10;
+export const USED_SORT: Record<WindowName, QuotaSort> = { "5h": "used_5h", week: "used_week", month: "used_month" };
+/** The Gateway keeps at most this many audit events in the User_Detail. */
+export const USER_AUDIT_LIMIT = 20;
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const isUserId = (value: string | null | undefined): value is string => !!value && UUID_PATTERN.test(value.trim());
+
+export const clampDays = (days: number): number =>
+  Number.isFinite(days) ? Math.min(MAX_DAYS, Math.max(MIN_DAYS, Math.trunc(days))) : DEFAULT_CHART_RANGE;
+export const clampPageSize = (size: number): number =>
+  Number.isFinite(size) ? Math.min(MAX_PAGE_SIZE, Math.max(1, Math.trunc(size))) : DEFAULT_PAGE_SIZE;
+export const pageCount = (total: number, pageSize: number): number => Math.max(1, Math.ceil(total / clampPageSize(pageSize)));
+
+export interface QuotaListParams {
+  search: string;
+  sort: QuotaSort;
+  order: SortOrder;
+  page: number;
+  pageSize: number;
+}
+export const DEFAULT_LIST_PARAMS: QuotaListParams = {
+  search: "",
+  sort: "name",
+  order: "asc",
+  page: 1,
+  pageSize: DEFAULT_PAGE_SIZE,
+};
+
+export const quotasPath = (params: QuotaListParams): string => {
+  const query = new URLSearchParams();
+  if (params.search.trim()) query.set("search", params.search.trim());
+  query.set("sort", params.sort);
+  query.set("order", params.order);
+  query.set("page", String(Math.max(1, Math.trunc(params.page))));
+  query.set("page_size", String(clampPageSize(params.pageSize)));
+  return `/pleiades/admin/quotas?${query.toString()}`;
+};
+
+export type UsageKind = "summary" | "series" | "by-model" | "top";
+export const usagePath = (kind: UsageKind, days: number, userId?: string | null): string => {
+  const query = new URLSearchParams({ days: String(clampDays(days)) });
+  if (userId) query.set("user_id", userId);
+  return `/pleiades/admin/usage/${kind}?${query.toString()}`;
+};
+
+export const usageExportPath = (days: number, params: Pick<QuotaListParams, "search" | "sort" | "order">): string => {
+  const query = new URLSearchParams({ days: String(clampDays(days)), sort: params.sort, order: params.order });
+  if (params.search.trim()) query.set("search", params.search.trim());
+  return `/pleiades/admin/usage/export?${query.toString()}`;
+};
+export const usageExportFilename = (days: number): string => `usage-${clampDays(days)}d.csv`;
+
+export const userQuotaPath = (userId: string): string => `/pleiades/admin/quotas/${encodeURIComponent(userId)}`;
+export const userDetailHref = (userId: string): string => `?user=${encodeURIComponent(userId)}`;
+
+// A text cell that starts with one of these is read as a formula by a spreadsheet. Same rule as the Gateway export.
+const FORMULA_PREFIXES = ["=", "+", "-", "@", "\t", "\r"];
+export const csvEscape = (cell: string | null | undefined): string => {
+  let text = cell === null || cell === undefined ? "" : String(cell);
+  if (FORMULA_PREFIXES.some((prefix) => text.startsWith(prefix))) text = `'${text}`;
+  if (/[",\r\n]/.test(text)) text = `"${text.replaceAll('"', '""')}"`;
+  return text;
+};
+
+/** The name, else the e-mail label, else ``null`` (an unknown user: usage rows and no identity record). */
+export const userLabel = (user: { name: string | null; email: string | null }): string | null =>
+  user.name?.trim() || user.email?.trim() || null;
+
+export const exceededWindows = (user: Pick<QuotaUser, "windows">): WindowName[] =>
+  QUOTA_WINDOWS.filter((window) => user.windows[window]?.exceeded);
+export const isOverLimit = (user: Pick<QuotaUser, "windows">): boolean => exceededWindows(user).length > 0;
+
+/** A day of the Usage_Series (``YYYY-MM-DD``, a day of the Gateway time zone) shown with ``Intl``, without a time-zone shift. */
+export const formatDay = (day: string, locale: string): string => {
+  const date = new Date(`${day}T00:00:00Z`);
+  return Number.isNaN(date.getTime()) ? day : new Intl.DateTimeFormat(locale, { dateStyle: "short", timeZone: "UTC" }).format(date);
+};
+
+/** Bar heights in percent of the tallest day, for the daily chart. A day with no usage is 0. */
+export const barHeights = (series: readonly UsageDay[]): number[] => {
+  const max = series.reduce((top, day) => Math.max(top, day.weighted_tokens), 0);
+  return series.map((day) => (max <= 0 ? 0 : Math.max(day.weighted_tokens > 0 ? 2 : 0, Math.round((day.weighted_tokens / max) * 100))));
+};
+
+/** Share of ``value`` in ``total`` as a whole percent between 0 and 100. */
+export const sharePercent = (value: number, total: number): number =>
+  total <= 0 ? 0 : Math.min(100, Math.max(0, Math.round((value / total) * 100)));
+
+/** The next sort state when the admin selects a column: a new column starts ascending, the same one flips. */
+export const nextSort = (current: Pick<QuotaListParams, "sort" | "order">, column: QuotaSort): Pick<QuotaListParams, "sort" | "order"> =>
+  current.sort === column ? { sort: column, order: current.order === "asc" ? "desc" : "asc" } : { sort: column, order: "asc" };

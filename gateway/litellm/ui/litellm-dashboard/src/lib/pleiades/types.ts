@@ -172,32 +172,132 @@ export interface Allocations {
 export interface WindowUse {
   used: number;
   limit: number | null;
+  remaining?: number | null;
   exceeded: boolean;
+  window_start?: string;
 }
-
 export type WindowName = "5h" | "week" | "month";
-
-export interface QuotaUser {
+export type WindowLimits = Record<WindowName, number | null>;
+/** Another identity record with the same alias key as the shown user (a possible duplicate account). */
+export interface DuplicateRef {
+  user_id: string;
   email: string;
-  windows: Record<WindowName, WindowUse>;
-  limits: Record<WindowName, number | null>;
 }
-
+export type QuotaSort = "name" | "email" | "last_seen" | "used_5h" | "used_week" | "used_month";
+export type SortOrder = "asc" | "desc";
+export interface QuotaUser {
+  user_id: string;
+  /** The e-mail is a label only. A user with usage and no identity record has none. */
+  email: string | null;
+  name: string | null;
+  first_seen_at: string | null;
+  last_seen_at: string | null;
+  windows: Record<WindowName, WindowUse>;
+  limits: WindowLimits;
+  override: WindowLimits | null;
+  duplicates: DuplicateRef[];
+}
 export interface LocalUsageRow {
   worker_id: string;
   worker_name: string;
-  email: string;
+  user_id: string;
+  email: string | null;
   requests: number;
   input_tokens: number;
   output_tokens: number;
 }
-
 export interface Quotas {
-  defaults: Record<WindowName, number | null>;
+  unit: string;
+  timezone: string;
+  defaults: WindowLimits;
+  page: number;
+  page_size: number;
+  total: number;
+  sort: QuotaSort;
+  order: SortOrder;
   users: QuotaUser[];
   local_usage: LocalUsageRow[];
 }
-
+/** Days of a Chart_Range. The Gateway accepts 1 to 90. */
+export type ChartRange = 7 | 30 | 90;
+export interface UsageTotals {
+  requests: number;
+  input_tokens: number;
+  output_tokens: number;
+  weighted_tokens: number;
+}
+export interface UsageSummary extends UsageTotals {
+  days: number;
+  user_id: string | null;
+  real_tokens: number;
+  active_users: number;
+}
+export interface UsageDay extends UsageTotals {
+  day: string;
+  active_users: number;
+}
+export interface UsageSeries {
+  days: number;
+  user_id: string | null;
+  series: UsageDay[];
+}
+export interface ModelUsage extends UsageTotals {
+  model: string;
+}
+export interface UsageByModel {
+  days: number;
+  user_id: string | null;
+  models: ModelUsage[];
+}
+export interface TopUser extends UsageTotals {
+  user_id: string;
+  email: string | null;
+  name: string | null;
+}
+export interface UsageTop {
+  days: number;
+  user_id: string | null;
+  users: TopUser[];
+}
+export interface UserIdentity {
+  email: string | null;
+  name: string | null;
+  /** The Rocket_Web role, when the Gateway has one. The identity record does not store it today. */
+  role?: string | null;
+  first_seen_at: string | null;
+  last_seen_at: string | null;
+}
+/** Key_Metadata as the Gateway last saw it. The Gateway sees a key only when a request uses it. */
+export interface KeyMetadata {
+  exists: boolean;
+  created_at: string | null;
+  expires_at: string | null;
+  last_used_at: string | null;
+}
+export interface UserAuditEvent {
+  id: number;
+  at: string | null;
+  actor: string;
+  action: string;
+  target: string;
+  result: string;
+  details: Record<string, unknown>;
+}
+export interface UserDetail {
+  user_id: string;
+  override: WindowLimits | null;
+  defaults: WindowLimits;
+  effective: WindowLimits;
+  /** False when the user has usage rows or an override and no identity record ("unknown user"). */
+  known: boolean;
+  identity: UserIdentity | null;
+  key: KeyMetadata | null;
+  windows: Record<WindowName, WindowUse>;
+  limits: WindowLimits;
+  in_flight: { count: number; weighted_tokens: number };
+  duplicates: DuplicateRef[];
+  audit: { available: boolean; records: UserAuditEvent[] };
+}
 export interface AutoChoices {
   days: number;
   total: number;

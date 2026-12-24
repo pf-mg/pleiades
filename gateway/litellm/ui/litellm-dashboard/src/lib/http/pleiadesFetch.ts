@@ -49,3 +49,23 @@ export async function pleiadesFetch<T>(method: Method, path: string, body?: unkn
   }
   return (raw ? JSON.parse(raw) : {}) as T;
 }
+
+export interface PleiadesDownload {
+  blob: Blob;
+  /** The Gateway cut the export at its row limit. */
+  truncated: boolean;
+}
+
+/** GET a file (the CSV export) with the same authentication as ``pleiadesFetch``. */
+export async function pleiadesDownload(path: string): Promise<PleiadesDownload> {
+  const headers: Record<string, string> = { Accept: "text/csv" };
+  const token = getAuthToken();
+  if (token) headers[getAuthHeaderName()] = `Bearer ${token}`;
+  const url = resolveRequestUrl(path, { registeredBase: getRequestBaseUrl(), pageOrigin: globalThis.location?.origin });
+  const response = await fetch(url, { method: "GET", headers, credentials: "same-origin" });
+  if (!response.ok) {
+    const error = parseErrorBody(await response.text());
+    throw new PleiadesApiError(error.message || `HTTP ${response.status}`, response.status, error.code, error.details);
+  }
+  return { blob: await response.blob(), truncated: response.headers.get("x-pleiades-truncated") === "true" };
+}

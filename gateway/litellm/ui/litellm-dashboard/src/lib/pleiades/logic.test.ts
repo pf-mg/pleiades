@@ -2,6 +2,19 @@ import { describe, expect, it } from "vitest";
 import {
   allocationDraft,
   auditQuery,
+  barHeights,
+  clampDays,
+  csvEscape,
+  exceededWindows,
+  formatDay,
+  isUserId,
+  nextSort,
+  pageCount,
+  quotasPath,
+  sharePercent,
+  usageExportPath,
+  usagePath,
+  userLabel,
   fastestWorker,
   groupBenchmarks,
   loadPercent,
@@ -117,5 +130,61 @@ describe("audit query", () => {
     expect(url.searchParams.has("action")).toBe(false);
     expect(url.searchParams.get("since")).toBe(new Date("2026-01-02T03:04").toISOString());
     expect(url.searchParams.has("until")).toBe(false);
+  });
+});
+
+describe("quotas and usage paths", () => {
+  it("builds the list query with the sort, the page and a page size of at most 100", () => {
+    const url = new URL(quotasPath({ search: " ana ", sort: "used_week", order: "desc", page: 3, pageSize: 500 }), "http://x");
+    expect(url.pathname).toBe("/pleiades/admin/quotas");
+    expect(Object.fromEntries(url.searchParams)).toEqual({ search: "ana", sort: "used_week", order: "desc", page: "3", page_size: "100" });
+    expect(new URL(quotasPath({ search: "", sort: "name", order: "asc", page: 1, pageSize: 25 }), "http://x").searchParams.has("search")).toBe(false);
+  });
+  it("keeps the usage range between 1 and 90 days and adds the user only when there is one", () => {
+    expect([0, 7, 90, 400, Number.NaN].map(clampDays)).toEqual([1, 7, 90, 90, 7]);
+    expect(usagePath("series", 30)).toBe("/pleiades/admin/usage/series?days=30");
+    expect(usagePath("by-model", 7, "u-1")).toBe("/pleiades/admin/usage/by-model?days=7&user_id=u-1");
+    const exported = new URL(usageExportPath(90, { search: "a b", sort: "last_seen", order: "desc" }), "http://x");
+    expect(Object.fromEntries(exported.searchParams)).toEqual({ days: "90", sort: "last_seen", order: "desc", search: "a b" });
+  });
+  it("counts pages from the total and the page size", () => {
+    expect([pageCount(0, 25), pageCount(25, 25), pageCount(26, 25), pageCount(60, 1000)]).toEqual([1, 1, 2, 1]);
+  });
+  it("accepts only a UUID as the user in the page address", () => {
+    expect(isUserId("11111111-1111-4111-8111-111111111111")).toBe(true);
+    expect([isUserId("ana@example.com"), isUserId(""), isUserId(null)]).toEqual([false, false, false]);
+  });
+});
+
+describe("quotas display helpers", () => {
+  it("escapes a CSV cell like the Gateway export does", () => {
+    expect(csvEscape("=SUM(A1)")).toBe("'=SUM(A1)");
+    expect(csvEscape('a,"b"')).toBe('"a,""b"""');
+    expect(csvEscape(null)).toBe("");
+    expect(csvEscape("plain")).toBe("plain");
+  });
+  it("labels a user by name, then e-mail, and leaves an unknown user without a label", () => {
+    expect(userLabel({ name: "Ana", email: "a@x" })).toBe("Ana");
+    expect(userLabel({ name: " ", email: "a@x" })).toBe("a@x");
+    expect(userLabel({ name: null, email: null })).toBeNull();
+  });
+  it("lists the exceeded windows in window order", () => {
+    const use = (exceeded: boolean) => ({ used: 0, limit: 1, exceeded });
+    expect(exceededWindows({ windows: { "5h": use(true), week: use(false), month: use(true) } })).toEqual(["5h", "month"]);
+  });
+  it("shows a day without a time zone shift", () => {
+    expect(formatDay("2030-01-02", "en")).toBe("1/2/30");
+    expect(formatDay("not a day", "en")).toBe("not a day");
+  });
+  it("scales the bars to the busiest day and keeps a visible bar for a small non-zero day", () => {
+    const day = (weighted_tokens: number) => ({ day: "d", requests: 0, input_tokens: 0, output_tokens: 0, weighted_tokens, active_users: 0 });
+    expect(barHeights([day(0), day(1), day(1000)])).toEqual([0, 2, 100]);
+    expect(barHeights([day(0)])).toEqual([0]);
+    expect(sharePercent(1, 3)).toBe(33);
+    expect(sharePercent(1, 0)).toBe(0);
+  });
+  it("starts a new sort column ascending and flips the current one", () => {
+    expect(nextSort({ sort: "name", order: "asc" }, "name")).toEqual({ sort: "name", order: "desc" });
+    expect(nextSort({ sort: "name", order: "desc" }, "used_5h")).toEqual({ sort: "used_5h", order: "asc" });
   });
 });

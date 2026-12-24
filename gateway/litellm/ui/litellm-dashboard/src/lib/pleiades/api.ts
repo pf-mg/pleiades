@@ -1,5 +1,7 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { pleiadesFetch, type Method, type PleiadesApiError } from "@/lib/http/pleiadesFetch";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { pleiadesDownload, pleiadesFetch, type Method, type PleiadesApiError, type PleiadesDownload } from "@/lib/http/pleiadesFetch";
+import { quotasPath, usageExportFilename, usageExportPath, usagePath, userQuotaPath, type QuotaListParams } from "./logic";
+import type { Quotas, UsageByModel, UsageSeries, UsageSummary, UsageTop, UserDetail } from "./types";
 
 export { PleiadesApiError, pleiadesFetch } from "@/lib/http/pleiadesFetch";
 
@@ -24,3 +26,35 @@ export const usePleiadesChange = <T = unknown>() => {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["pleiades"] }),
   });
 };
+
+// -- Quotas page and User_Detail --
+
+/** One page of users (`GET /pleiades/admin/quotas`). The previous page stays on screen while the next one loads. */
+export const useQuotasList = (params: QuotaListParams) =>
+  useQuery<Quotas, PleiadesApiError>({
+    queryKey: ["pleiades", quotasPath(params)],
+    queryFn: () => pleiadesFetch<Quotas>("GET", quotasPath(params)),
+    placeholderData: keepPreviousData,
+    refetchInterval: 30_000,
+    retry: false,
+  });
+
+export const useUsageSummary = (days: number, userId?: string | null) =>
+  usePleiadesQuery<UsageSummary>(usagePath("summary", days, userId));
+export const useUsageSeries = (days: number, userId?: string | null) =>
+  usePleiadesQuery<UsageSeries>(usagePath("series", days, userId));
+export const useUsageByModel = (days: number, userId?: string | null) =>
+  usePleiadesQuery<UsageByModel>(usagePath("by-model", days, userId));
+export const useUsageTop = (days: number) => usePleiadesQuery<UsageTop>(usagePath("top", days));
+
+/** `GET /pleiades/admin/quotas/{user_id}`: identity, key metadata, windows, in-flight count, duplicates and audit. */
+export const useUserDetail = (userId: string) => usePleiadesQuery<UserDetail>(userQuotaPath(userId));
+
+/** Download the Usage_Export of the range and search filter. Resolves with the file and its name. */
+export const fetchUsageExport = async (
+  days: number,
+  params: Pick<QuotaListParams, "search" | "sort" | "order">,
+): Promise<PleiadesDownload & { filename: string }> => ({
+  ...(await pleiadesDownload(usageExportPath(days, params))),
+  filename: usageExportFilename(days),
+});

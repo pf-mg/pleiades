@@ -35,4 +35,30 @@ describe("Pleiades screens texts", () => {
       .filter((key) => !key.endsWith(".") && !key.includes("${"));
     expect(used.filter((key) => !known.has(key) && ![...known].some((k) => k.startsWith(`${key}.`)))).toEqual([]);
   });
-});
+  describe("Quotas page and User_Detail", () => {
+    const componentDir = join(__dirname, "../../components/pleiades");
+    const files = ["QuotasScreen.tsx", "UserDetailScreen.tsx", "QuotaParts.tsx"];
+    const source = files.map((file) => readFileSync(join(componentDir, file), "utf8")).join("\n");
+
+    it("keeps its component files under the scanned directory", () => {
+      const scanned = new Set(sourceFiles(componentDir).map((file) => file.split(/[\\/]/).pop()));
+      expect(files.filter((file) => !scanned.has(file))).toEqual([]);
+    });
+
+    it("uses every pleiades.quotas key of English in one of its components", () => {
+      const keys = leaves(en.pleiades.quotas as Tree, "pleiades.quotas.").map(base);
+      const shared = readFileSync(join(componentDir, "PleiadesShared.tsx"), "utf8");
+      expect(keys.filter((key) => !source.includes(`"${key}"`) && !shared.includes(`"${key}"`))).toEqual([]);
+    });
+
+    it("translates the error codes it shows, including too_many_requests, in both languages", () => {
+      expect(en.pleiades.errors.too_many_requests).toBeTruthy();
+      expect(ptBR.pleiades.errors.too_many_requests).toBeTruthy();
+      expect(Object.keys(ptBR.pleiades.errors).sort()).toEqual(Object.keys(en.pleiades.errors).sort());
+    });
+
+    it("keeps the new texts out of zh-CN, which has no pleiades namespace", () => {
+      const zh = JSON.parse(readFileSync(join(__dirname, "zh-CN.json"), "utf8")) as { pleiades?: unknown };
+      expect(zh.pleiades).toBeUndefined();
+    });
+  });});
