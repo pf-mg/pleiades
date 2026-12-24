@@ -10,8 +10,12 @@ The module does not import the gateway, so it can be tested alone.
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Optional, Protocol, Sequence
+from zoneinfo import ZoneInfo
+
+from server.admin import usage_query as uq
+from server.quotas.ledger import timezone_from_env
 
 JOB_STATES = ("queued", "leased", "running", "preempted", "done", "failed", "max_retries_exceeded", "cancelled")
 ACTIVE_JOB_STATES = ("leased", "running")
@@ -34,6 +38,18 @@ class PanelReader(Protocol):
 
     async def auto_choices(self, since: datetime) -> list[dict[str, Any]]: ...
 
+    async def identities_page(self, f: uq.UsageFilter, now: Optional[datetime] = None) -> tuple[list[dict[str, Any]], int]: ...
+
+    async def usage_series(self, f: uq.UsageFilter, now: Optional[datetime] = None) -> list[dict[str, Any]]: ...
+
+    async def usage_by_model(self, f: uq.UsageFilter, now: Optional[datetime] = None) -> list[dict[str, Any]]: ...
+
+    async def usage_top(self, f: uq.UsageFilter, limit: int = uq.DEFAULT_TOP, now: Optional[datetime] = None) -> list[dict[str, Any]]: ...
+
+    async def usage_summary(self, f: uq.UsageFilter, now: Optional[datetime] = None) -> dict[str, Any]: ...
+
+    async def usage_export(self, f: uq.UsageFilter, now: Optional[datetime] = None) -> list[dict[str, Any]]: ...
+
 
 def iso(value: Any) -> Optional[str]:
     return value.isoformat() if isinstance(value, datetime) else None
@@ -46,12 +62,17 @@ def number(value: Any) -> Optional[float]:
 class PostgresPanelReader:
     """Read-only queries on the ``pleiades`` schema, run in a worker thread."""
 
-    def __init__(self, database_url: str) -> None:
+    def __init__(self, database_url: str, zone: Optional[ZoneInfo] = None) -> None:
         from sqlalchemy import create_engine  # noqa: PLC0415
 
         from server.database import sqlalchemy_url  # noqa: PLC0415
 
         self._engine = create_engine(sqlalchemy_url(database_url), pool_pre_ping=True, pool_size=1, max_overflow=2)
+        self._zone = zone or timezone_from_env()
+
+    @property
+    def zone(self) -> ZoneInfo:
+        return self._zone
 
     def dispose(self) -> None:
         self._engine.dispose()
@@ -316,6 +337,102 @@ class PostgresPanelReader:
                 {"since": since},
             ).all()
         return [{"tier": int(r.tier), "model": r.model, "downgraded": r.downgraded, "count": int(r.n)} for r in rows]
+
+    # -- usage over time (Quotas page) --
+
+    def _run(self, query: uq.Query) -> list[Any]:
+        from sqlalchemy import text  # noqa: PLC0415
+
+        with self._engine.connect() as conn:
+            return list(conn.execute(text(query.sql), query.params).all())
+
+    async def identities_page(
+        self, f: uq.UsageFilter, now: Optional[datetime] = None
+    ) -> tuple[list[dict[str, Any]], int]:
+        """One page of users with the used weighted tokens of each window, and the total of matching users.
+
+        One SQL statement. The label (e-mail, name) comes from ``identities``; a user with usage and no identity row has none.
+        """
+        now = now or datetime.now(timezone.utc)
+        rows = await asyncio.to_thread(self._run, uq.build_list_query(f, now, self._zone))
+        total = int(rows[0].total) if rows else 0
+        users = []
+        for r in rows:
+            if r.user_id is None:
+                continue
+            override = (
+                {"5h": number(r.limit_5h), "week": number(r.limit_week), "month": number(r.limit_month)}
+                if r.has_override
+                else None
+            )
+            users.append(
+                {
+                    "user_id": r.user_id,
+                    "email": r.email,
+                    "name": r.name,
+                    "first_seen_at": iso(r.first_seen_at),
+                    "last_seen_at": iso(r.last_seen_at),
+                    "used": {"5h": float(r.used_5h), "week": float(r.used_week), "month": float(r.used_month)},
+                    "override": override,
+                }
+            )
+        return users, total
+
+    async def usage_series(self, f: uq.UsageFilter, now: Optional[datetime] = None) -> list[dict[str, Any]]:
+        """Usage of each local day of the range, zeros included."""
+        now = now or datetime.now(timezone.utc)
+        rows = await asyncio.to_thread(self._run, uq.build_series_query(f, now, self._zone))
+        return uq.fill_series([r._asdict() for r in rows], uq.range_days(now, self._zone, f.days))
+
+    async def usage_by_model(self, f: uq.UsageFilter, now: Optional[datetime] = None) -> list[dict[str, Any]]:
+        now = now or datetime.now(timezone.utc)
+        rows = await asyncio.to_thread(self._run, uq.build_by_model_query(f, now, self._zone))
+        return [
+            {
+                "model": r.model,
+                "requests": int(r.requests),
+                "input_tokens": int(r.input_tokens),
+                "output_tokens": int(r.output_tokens),
+                "weighted_tokens": float(r.weighted_tokens),
+            }
+            for r in rows
+        ]
+
+    async def usage_top(
+        self, f: uq.UsageFilter, limit: int = uq.DEFAULT_TOP, now: Optional[datetime] = None
+    ) -> list[dict[str, Any]]:
+        now = now or datetime.now(timezone.utc)
+        rows = await asyncio.to_thread(self._run, uq.build_top_query(f, now, self._zone, limit))
+        return [
+            {
+                "user_id": r.user_id,
+                "email": r.email,
+                "name": r.name,
+                "requests": int(r.requests),
+                "input_tokens": int(r.input_tokens),
+                "output_tokens": int(r.output_tokens),
+                "weighted_tokens": float(r.weighted_tokens),
+            }
+            for r in rows
+        ]
+
+    async def usage_summary(self, f: uq.UsageFilter, now: Optional[datetime] = None) -> dict[str, Any]:
+        now = now or datetime.now(timezone.utc)
+        (r,) = await asyncio.to_thread(self._run, uq.build_summary_query(f, now, self._zone))
+        return {
+            "requests": int(r.requests),
+            "input_tokens": int(r.input_tokens),
+            "output_tokens": int(r.output_tokens),
+            "real_tokens": int(r.input_tokens) + int(r.output_tokens),
+            "weighted_tokens": float(r.weighted_tokens),
+            "active_users": int(r.active_users),
+        }
+
+    async def usage_export(self, f: uq.UsageFilter, now: Optional[datetime] = None) -> list[dict[str, Any]]:
+        """Rows per user, day and model for the users of the filter, in the order of the list."""
+        now = now or datetime.now(timezone.utc)
+        rows = await asyncio.to_thread(self._run, uq.build_export_query(f, now, self._zone))
+        return [r._asdict() for r in rows]
 
 
 __all__: Sequence[str] = ["PanelReader", "PostgresPanelReader", "JOB_STATES"]
