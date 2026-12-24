@@ -42,7 +42,7 @@ from server.governance.model_catalog import (
     PostgresWorkerDirectory,
     gateway_router_updater,
 )
-from server.identity.records import IdentityStore, PostgresIdentityStore
+from server.identity.records import IdentityRecorder, IdentityStore, PostgresIdentityStore
 from server.identity.revocation import KeyRevocationMiddleware
 from server.observability.metrics import MetricsSource, PostgresMetricsSource
 from server.observability.metrics import build_router as build_metrics_router
@@ -423,7 +423,7 @@ def main() -> None:
     workers = WorkerRegistry.from_env()
     database_url = os.environ.get("DATABASE_URL")
     if database_url:
-        from server.auth.custom_auth import build_authenticator  # noqa: PLC0415
+        from server.auth.custom_auth import build_authenticator, install_authenticator  # noqa: PLC0415
 
         audit = PostgresAuditLog(database_url)
         identities = PostgresIdentityStore(database_url)
@@ -434,6 +434,9 @@ def main() -> None:
             router_updater=gateway_router_updater(),
         )
         authenticator = build_authenticator(config=config)
+        # One authenticator, so the chat routes (custom_auth) and the revocation route share one Key_Cache.
+        install_authenticator(authenticator)
+        authenticator.on_identity = IdentityRecorder(identities)
         authenticate = authenticator.authenticate
         if authenticator.key_cache is not None:
             revocation = {

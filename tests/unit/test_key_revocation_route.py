@@ -118,3 +118,52 @@ def test_signal_clears_only_that_users_entries_in_the_real_key_cache():
     assert _call(cache, json_body={"user_id": USER_ID}).status_code == 204
     assert cache.get("k1") is None and cache.get("k2") is None
     assert cache.get("k3") is not None
+
+
+def test_signal_reaches_the_cache_that_the_gateway_entry_point_reads():
+    """The revocation route and ``custom_auth`` (the chat routes) must share one Key_Cache (Requirement 9.2)."""
+    from types import SimpleNamespace
+
+    from server.auth import custom_auth as module
+    from server.auth.key_status import KeyCache, KeyStatusClient
+    from server.config import GatewayConfig
+
+    calls: list[int] = []
+
+    def key_status(request: httpx.Request) -> httpx.Response:
+        calls.append(1)
+        if len(calls) > 1:  # the key was replaced in Rocket Web after the first validation
+            return httpx.Response(401, json={"detail": "invalid key"})
+        return httpx.Response(200, json={"id": USER_ID, "email": "label-a", "role": "user"})
+
+    cache = KeyCache(30)
+    authenticator = module.build_authenticator(
+        {},
+        config=GatewayConfig(client_port=4000, worker_port=4001, admin_port=4443),
+        make_token=lambda identity: identity.user_id,
+        key_status=KeyStatusClient("http://rocket.invalid", cache=cache, transport=httpx.MockTransport(key_status)),
+    )
+    request = SimpleNamespace(scope={"server": ("127.0.0.1", 4000)}, client=None, headers={})
+    # The gateway loads the entry point from the file next to its config, a second copy of the module.
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(module.__name__, module.__file__)
+    loaded_copy = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(loaded_copy)
+    assert loaded_copy is not module
+    previous = module._authenticator
+    module.install_authenticator(authenticator)
+    try:
+        key = "sk-" + "a" * 32
+        assert asyncio.run(loaded_copy.custom_auth(request, key)) == USER_ID
+        assert asyncio.run(loaded_copy.custom_auth(request, key)) == USER_ID and len(calls) == 1  # from the cache
+        assert _call(authenticator.key_cache, json_body={"user_id": USER_ID}).status_code == 204
+        try:
+            asyncio.run(loaded_copy.custom_auth(request, key))
+        except Exception as error:  # noqa: BLE001 - the gateway exception type carries the 401
+            assert "invalid_token" in str(getattr(error, "message", error)) or getattr(error, "code", None) in (401, "401")
+        else:
+            raise AssertionError("a revoked key was accepted by custom_auth")
+        assert len(calls) == 2
+    finally:
+        module._authenticator = previous

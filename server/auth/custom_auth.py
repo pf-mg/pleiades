@@ -140,6 +140,9 @@ class RocketAuthenticator:
     port_to_listener: Mapping[int, str]
     admin_delegate: AdminDelegate
     make_token: TokenFactory
+    # Called with the identity of each authenticated client request and whether it carries a key snapshot
+    # (personal key) or not (service key). It records the Identity_Record (Requirement 1.7) and must not raise.
+    on_identity: Optional[Callable[[Identity, bool], Awaitable[None]]] = None
 
     @property
     def key_cache(self) -> Optional[KeyCache]:
@@ -161,10 +164,16 @@ class RocketAuthenticator:
             request.headers.get(USER_ID_HEADER),
             self.allowed_addresses,
         )
+        personal = identity is None
+        reported = True  # the service-key headers are a report of Rocket Web for this request
         if identity is None:
-            identity = await self.key_status.validate(api_key)
+            identity, reported = await self.key_status.validate_with_source(api_key)
         if canonical_user_id(identity.user_id) is None:
             raise AuthError(IDENTITY_UNAVAILABLE)
+        # Only what Rocket Web reported now: a Key_Cache hit carries the label of an earlier answer and would
+        # overwrite a newer label from the other path.
+        if self.on_identity is not None and reported:
+            await self.on_identity(identity, personal)
         return self.make_token(identity)
 
     def _listener(self, request: Any) -> Optional[str]:
@@ -286,12 +295,34 @@ def build_authenticator(
 _authenticator: Optional[RocketAuthenticator] = None
 
 
+def install_authenticator(authenticator: RocketAuthenticator) -> None:
+    """Make ``custom_auth`` use ``authenticator``, the one whose Key_Cache the revocation route drops.
+
+    Without it the gateway entry point builds its own authenticator with a second Key_Cache, and a revoked key
+    stays valid on the chat routes until that cache expires.
+    """
+    global _authenticator
+    _authenticator = authenticator
+
+
+def _shared_authenticator() -> RocketAuthenticator:
+    """The authenticator of the canonical module, built on first use when none was installed.
+
+    The gateway loads ``custom_auth`` from the file next to its config (``spec_from_file_location``), which makes
+    a second copy of this module outside ``sys.modules``. Reading the canonical module keeps both on the
+    authenticator installed by ``server.app``.
+    """
+    import importlib  # noqa: PLC0415
+
+    canonical = importlib.import_module(__name__)
+    if canonical._authenticator is None:
+        canonical._authenticator = build_authenticator()
+    return canonical._authenticator
+
+
 async def custom_auth(request: Any, api_key: Optional[str]) -> Any:
     """Entry point called by the gateway."""
-    global _authenticator
-    if _authenticator is None:
-        _authenticator = build_authenticator()
     try:
-        return await _authenticator.authenticate(request, api_key)
+        return await _shared_authenticator().authenticate(request, api_key)
     except AuthError as error:
         raise _proxy_exception(error) from None
