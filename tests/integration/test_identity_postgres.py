@@ -42,3 +42,15 @@ def test_list_page_and_search(database_url):
     assert [r.user_id for r in store.search("ANA")] == [ANA]
     assert [r.user_id for r in store.search("_100%")] == [BIA]
     assert [r.user_id for r in store.search("2222")] == [BIA]
+
+
+def test_service_key_write_keeps_the_key_snapshot_and_the_name(database_url):
+    upgrade(database_url)
+    store = PostgresIdentityStore(database_url)
+    created = NOW - timedelta(days=3)
+    assert store.upsert(ANA, "ana-label", NOW, name="Ana", key_created_at=created, key_last_used_at=NOW)
+    assert store.upsert(ANA, "ana-new-label", NOW + timedelta(seconds=1), key_snapshot=False)
+    record = store.get(ANA)
+    assert record.email == "ana-new-label"
+    assert record.name == "Ana"
+    assert record.key_created_at == created and record.key_last_used_at == NOW

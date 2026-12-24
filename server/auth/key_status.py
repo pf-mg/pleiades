@@ -250,12 +250,17 @@ class KeyStatusClient:
         await self._http.aclose()
 
     async def validate(self, key: str) -> Identity:
+        identity, _ = await self.validate_with_source(key)
+        return identity
+
+    async def validate_with_source(self, key: str) -> tuple[Identity, bool]:
+        """The identity of ``key`` and whether Rocket Web reported it now (``False`` for a Key_Cache hit)."""
         if not key:
             raise AuthError(INVALID_TOKEN)
         if self._cache is not None:
             cached = self._cache.get(key)
             if cached is not None:
-                return cached
+                return cached, False
         try:
             response = await self._http.get(self._url, headers={"Authorization": f"Bearer {key}"})
         except httpx.HTTPError as error:
@@ -265,7 +270,7 @@ class KeyStatusClient:
         if self._cache is not None:
             ttl = effective_ttl(self._cache.ttl_seconds, identity.key_expires_at, datetime.now(timezone.utc))
             self._cache.put(key, identity, ttl_override=ttl)
-        return identity
+        return identity, True
 
 
 def _map_response(response: httpx.Response) -> Identity:

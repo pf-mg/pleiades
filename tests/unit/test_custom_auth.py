@@ -243,8 +243,8 @@ def test_identity_without_a_canonical_user_id_is_identity_unavailable():
     from server.auth.key_status import Identity
 
     class _NoId:
-        async def validate(self, key):
-            return Identity(email=EMAIL, user_id=None)
+        async def validate_with_source(self, key):
+            return Identity(email=EMAIL, user_id=None), True
 
     auth = _auth()
     auth.key_status = _NoId()
@@ -259,3 +259,37 @@ def test_auto_hook_reads_the_user_id_not_the_email():
 
     assert _user_id_of(SimpleNamespace(user_id=USER_ID, user_email=EMAIL)) == USER_ID
     assert _user_id_of(SimpleNamespace(user_id=None, end_user_id=EMAIL, user_email=EMAIL)) == ""
+
+
+def test_each_authenticated_client_request_reports_its_identity_with_the_path():
+    seen = []
+
+    async def on_identity(identity, key_snapshot):
+        seen.append((identity.user_id, identity.email, key_snapshot))
+
+    auth = _auth()
+    auth.on_identity = on_identity
+    _run(auth, _request(), SERVICE_KEY)
+    _run(auth, _request(email=None, user_id=None), PERSONAL_KEY)
+    assert seen == [(USER_ID, EMAIL, False), (KEY_ID, EMAIL, True)]
+
+
+def test_a_key_cache_hit_is_not_reported_as_a_new_identity():
+    from server.auth.key_status import KeyCache
+
+    seen = []
+
+    async def on_identity(identity, key_snapshot):
+        seen.append(identity.email)
+
+    handler = lambda r: httpx.Response(200, json={"id": KEY_ID, "email": EMAIL, "role": "user"})  # noqa: E731
+    auth = build_authenticator(
+        {"PLEIADES_ROCKET_WEB_SERVICE_KEY": SERVICE_KEY, "PLEIADES_ROCKET_WEB_ADDRESSES": "192.0.2.0/28"},
+        config=CONFIG,
+        make_token=lambda identity: identity.user_id,
+        key_status=KeyStatusClient("http://rocket.invalid", cache=KeyCache(30), transport=httpx.MockTransport(handler)),
+    )
+    auth.on_identity = on_identity
+    _run(auth, _request(email=None, user_id=None), PERSONAL_KEY)
+    _run(auth, _request(email=None, user_id=None), PERSONAL_KEY)
+    assert seen == [EMAIL]
