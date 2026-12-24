@@ -37,6 +37,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 
 from server.admin.reader import JOB_STATES, PanelReader, iso
+from server.admin.user_detail import quota_windows
 from server.admin.usage_query import (
     DEFAULT_PAGE_SIZE,
     DEFAULT_TOP,
@@ -65,7 +66,6 @@ from server.governance.catalog import (
     UnknownModel,
     VramRequired,
 )
-from server.quotas.ledger import WINDOWS, window_starts
 from server.quotas.limits import QuotaService
 from server.workers.protocol import SUPPORTED_RUNTIMES
 
@@ -442,24 +442,10 @@ def build_router(
             f = _usage_filter(search=search, sort=sort, order=order, page=page, page_size=page_size)
             now = datetime.now(timezone.utc)
             rows, total = await reader.identities_page(f, now)
-            starts = window_starts(now, quota.zone)
-            defaults = quota.defaults
+            aliases = await reader.alias_groups()
             users = []
             for row in rows:
-                override = row["override"] or {}
-                windows, limits = {}, {}
-                for window in WINDOWS:
-                    limit = override.get(window)
-                    limit = defaults[window] if limit is None else limit
-                    used = row["used"][window]
-                    limits[window] = limit
-                    windows[window] = {
-                        "used": used,
-                        "limit": limit,
-                        "remaining": None if limit is None else max(limit - used, 0.0),
-                        "exceeded": limit is not None and used >= limit,
-                        "window_start": starts[window].astimezone(timezone.utc).isoformat().replace("+00:00", "Z"),
-                    }
+                windows, limits = quota_windows(row, quota.defaults, quota.zone, now)
                 users.append(
                     {
                         "user_id": row["user_id"],
@@ -470,12 +456,13 @@ def build_router(
                         "windows": windows,
                         "limits": limits,
                         "override": row["override"],
+                        "duplicates": aliases.get(row["user_id"], []),
                     }
                 )
             return {
                 "unit": "weighted_tokens",
                 "timezone": str(quota.zone),
-                "defaults": defaults,
+                "defaults": quota.defaults,
                 "page": f.page,
                 "page_size": f.page_size,
                 "total": total,

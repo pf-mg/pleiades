@@ -84,6 +84,9 @@ class FakeReader:
     async def quota_users(self, since):
         return [{"user_id": "11111111-1111-4111-8111-111111111111", "email": "ana@example"}]
 
+    async def alias_groups(self):
+        return {}
+
     async def identities_page(self, f, now=None):
         user = {
             "user_id": "11111111-1111-4111-8111-111111111111",

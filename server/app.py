@@ -21,6 +21,7 @@ from typing import Any, Callable, Iterator, Optional, Sequence
 
 from server.admin.reader import PanelReader, PostgresPanelReader
 from server.admin.routes import build_router as build_panel_router
+from server.admin.user_detail import user_detail
 from server.admin.routes import gateway_upstreams
 from server.audit import AuditSink, PostgresAuditLog, log_sink
 from server.auth.custom_auth import IpNetwork, parse_addresses
@@ -276,7 +277,22 @@ def install_pleiades(
     if workers is not None and benchmarks is not None:
         app.include_router(build_benchmarks_router(workers, benchmarks, hub, audit=audit))
     if quota is not None and overrides is not None:
-        app.include_router(build_quota_admin_router(quota, overrides, audit=audit))
+        detail = None
+        if panel_reader is not None:
+            reader_for_detail = panel_reader
+
+            async def read_detail(user_id: str) -> Optional[dict[str, Any]]:
+                return await user_detail(
+                    user_id,
+                    reader=reader_for_detail,
+                    defaults=quota.defaults,
+                    zone=quota.zone,
+                    audit_log=audit if hasattr(audit, "query") else None,
+                )
+
+            detail = read_detail
+
+        app.include_router(build_quota_admin_router(quota, overrides, audit=audit, detail=detail))
     if metrics is not None:
         app.include_router(build_metrics_router(metrics))
     if panel_reader is not None:

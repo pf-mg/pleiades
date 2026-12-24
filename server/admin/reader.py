@@ -50,6 +50,12 @@ class PanelReader(Protocol):
 
     async def usage_export(self, f: uq.UsageFilter, now: Optional[datetime] = None) -> list[dict[str, Any]]: ...
 
+    async def alias_groups(self) -> dict[str, list[dict[str, str]]]: ...
+
+    async def identity_detail(self, user_id: str) -> Optional[dict[str, Any]]: ...
+
+    async def in_flight(self, user_id: str, now: Optional[datetime] = None) -> dict[str, Any]: ...
+
 
 def iso(value: Any) -> Optional[str]:
     return value.isoformat() if isinstance(value, datetime) else None
@@ -433,6 +439,59 @@ class PostgresPanelReader:
         now = now or datetime.now(timezone.utc)
         rows = await asyncio.to_thread(self._run, uq.build_export_query(f, now, self._zone))
         return [r._asdict() for r in rows]
+
+    # -- one user (User_Detail) --
+
+    async def alias_groups(self) -> dict[str, list[dict[str, str]]]:
+        """Per user id, the other identities with the same Alias_Key (possible duplicate accounts)."""
+        from server.identity.aliasing import duplicate_groups  # noqa: PLC0415
+
+        rows = await asyncio.to_thread(
+            self._run,
+            uq.Query("SELECT user_id::text AS user_id, email FROM \"pleiades\".\"identities\" WHERE email <> ''", {}),
+        )
+        return duplicate_groups((r.user_id, r.email) for r in rows)
+
+    async def identity_detail(self, user_id: str) -> Optional[dict[str, Any]]:
+        """The identity snapshot with the key metadata the Gateway last saw, or ``None`` when there is no record."""
+        rows = await asyncio.to_thread(
+            self._run,
+            uq.Query(
+                "SELECT user_id::text AS user_id, email, name, first_seen_at, last_seen_at, key_created_at, "
+                "key_expires_at, key_last_used_at FROM \"pleiades\".\"identities\" WHERE user_id = CAST(:user_id AS uuid)",
+                {"user_id": user_id},
+            ),
+        )
+        if not rows:
+            return None
+        r = rows[0]
+        return {
+            "user_id": r.user_id,
+            "email": r.email,
+            "name": r.name,
+            "first_seen_at": iso(r.first_seen_at),
+            "last_seen_at": iso(r.last_seen_at),
+            "key": {
+                "exists": r.key_created_at is not None,
+                "created_at": iso(r.key_created_at),
+                "expires_at": iso(r.key_expires_at),
+                "last_used_at": iso(r.key_last_used_at),
+            },
+        }
+
+    async def in_flight(self, user_id: str, now: Optional[datetime] = None) -> dict[str, Any]:
+        """Live ``held`` reservations of the user: how many and their estimated weighted tokens."""
+        now = now or datetime.now(timezone.utc)
+        rows = await asyncio.to_thread(
+            self._run,
+            uq.Query(
+                "SELECT count(*) AS n, COALESCE(sum(estimated_weighted_tokens), 0) AS total "
+                "FROM \"pleiades\".\"quota_reservations\" "
+                "WHERE user_id = CAST(:user_id AS uuid) AND state = 'held' AND expires_at > :now",
+                {"user_id": user_id, "now": now},
+            ),
+        )
+        return {"count": int(rows[0].n), "weighted_tokens": float(rows[0].total)}
 
 
 __all__: Sequence[str] = ["PanelReader", "PostgresPanelReader", "JOB_STATES"]

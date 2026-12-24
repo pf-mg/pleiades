@@ -11,7 +11,7 @@ so it can be tested alone.
 
 from __future__ import annotations
 
-from typing import Any, Callable, Optional
+from typing import Any, Awaitable, Callable, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -42,7 +42,12 @@ def build_router(
     *,
     admin_dependency: Optional[Callable[..., Any]] = None,
     audit: AuditSink = log_sink,
+    detail: Optional[Callable[[str], Awaitable[Optional[dict[str, Any]]]]] = None,
 ) -> APIRouter:
+    """`detail` adds the identity, windows, in-flight count, duplicates and audit events to the GET answer.
+
+    It returns `None` for a user id the Gateway knows nothing about, which the route answers with 404 `not_found`.
+    """
     if admin_dependency is None:
         from server.auth.ip_allowlist import _default_admin_dependency  # noqa: PLC0415
 
@@ -55,12 +60,19 @@ def build_router(
     @router.get("/{user_id}")
     async def show(user_id: str, actor: str = Depends(admin_dependency)) -> dict[str, Any]:
         user_id = _user_id(user_id)
+        extra: dict[str, Any] = {}
+        if detail is not None:
+            found = await detail(user_id)
+            if found is None:
+                raise HTTPException(404, detail={"code": "not_found", "message": "The Gateway does not know this user."})
+            extra = found
         override = await overrides.get(user_id)
         return {
             "user_id": user_id,
             "override": override,
             "defaults": quota.defaults,
             "effective": await quota.limits_for(user_id),
+            **extra,
         }
 
     @router.put("/{user_id}")

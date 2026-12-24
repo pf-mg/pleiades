@@ -162,12 +162,21 @@ class PostgresAuditLog:
         since: Optional[datetime] = None,
         until: Optional[datetime] = None,
         limit: int = 100,
+        target: Optional[str] = None,
+        actions: Optional[Sequence[str]] = None,
     ) -> Sequence[AuditRecord]:
-        """Newest first, filtered by person, action and period."""
-        return await asyncio.to_thread(self._query, actor, action, since, until, limit)
+        """Newest first, filtered by person, action, period, target and a set of actions."""
+        return await asyncio.to_thread(self._query, actor, action, since, until, limit, target, tuple(actions or ()))
 
     def _query(
-        self, actor: Optional[str], action: Optional[str], since: Optional[datetime], until: Optional[datetime], limit: int
+        self,
+        actor: Optional[str],
+        action: Optional[str],
+        since: Optional[datetime],
+        until: Optional[datetime],
+        limit: int,
+        target: Optional[str] = None,
+        actions: Sequence[str] = (),
     ) -> Sequence[AuditRecord]:
         from sqlalchemy import text  # noqa: PLC0415
 
@@ -178,6 +187,12 @@ class PostgresAuditLog:
         if action:
             clauses.append("action = :action")
             params["action"] = action
+        if target:
+            clauses.append("target = :target")
+            params["target"] = target
+        if actions:
+            clauses.append("action = ANY(:actions)")
+            params["actions"] = list(actions)
         if since:
             clauses.append("at >= :since")
             params["since"] = since

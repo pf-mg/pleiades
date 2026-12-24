@@ -35,6 +35,9 @@ class UsageReader:
     async def local_usage(self, since):
         return []
 
+    async def alias_groups(self):
+        return {}
+
     async def identities_page(self, f, now=None):
         self.calls.append(("page", f))
         rows = [
