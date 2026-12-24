@@ -119,7 +119,7 @@ Today Rocket Web, the temporary Keycloak and Pleiades run on the same pilot serv
 | **Temporary Keycloak** | OIDC provider for Rocket Web users and panel administrators until the institutional provider is available. | `rocket-web-keycloak` | `rocket-web` (realm file) |
 | **Institutional OIDC provider** | The organization's identity provider. Switching to it changes only environment variables. | external | — |
 
-Users are identified by e-mail. Quotas, usage and audit records are keyed by e-mail.
+Users are identified by the Rocket Web user id (a UUID). Quotas, usage, overrides, queued jobs, Auto decisions and worker ownership are keyed by that id. The e-mail is a label that can change; see [Identity resolution](#identity-resolution).
 
 ## Ports
 
@@ -172,11 +172,11 @@ sequenceDiagram
     C->>G: POST /v1/chat/completions
     alt personal key (Rocket Desktop)
         G->>R: GET /api/v1/rocket/key-status
-        R-->>G: id, name, e-mail, role
-    else service key + e-mail header (Rocket Web)
+        R-->>G: id, name, e-mail, role, key times
+    else service key + user id and e-mail headers (Rocket Web)
         G->>G: accept only from PLEIADES_ROCKET_WEB_ADDRESSES
     end
-    G->>G: quota (5 h, week, month) · model access · Auto choice
+    G->>G: quota (5 h, week, month) + reservation · model access · Auto choice
     G->>Q: enqueue job (priority by quota)
     W->>G: ready (free slots)
     G->>W: assign job over the WebSocket
@@ -184,14 +184,79 @@ sequenceDiagram
     M-->>W: tokens
     W-->>G: chunks (seq)
     G-->>C: SSE stream
-    G->>Q: usage in weighted tokens, by e-mail
+    G->>Q: settle the reservation and write usage, by user id
 ```
 
 1. The user signs in to Rocket Web through OIDC and can generate a personal key there.
-2. Rocket Desktop sends that key as a Bearer token. Rocket Web chat sends its service key and the user's e-mail header. The gateway keeps only a short-lived hash of a validated personal key (`PLEIADES_KEY_CACHE_SECONDS`).
+2. Rocket Desktop sends that key as a Bearer token. Rocket Web chat sends its service key with the headers `X-OpenWebUI-User-Id` and `X-OpenWebUI-User-Email`. The gateway keeps only a short-lived hash of a validated personal key (`PLEIADES_KEY_CACHE_SECONDS`, at most 30 s and never past the key expiry), and drops it at once when Rocket Web sends a revocation signal.
 3. Quotas apply to the person, in weighted tokens: `(input + output tokens) × model multiplier`. `auto` always weighs 1, and a user's own GPU (`minha-gpu/<model>`) weighs 0.
 4. A user inside quota is served first. A user over quota gets a 429 with `Retry-After`, or waits in a low-priority queue (`PLEIADES_OVER_QUOTA_MODE`). Jobs of users over quota can be preempted and resumed later.
 5. `auto` picks the smallest model whose quality level and capabilities (vision, tools) fit the request, and keeps the same model for a conversation for 30 minutes (`x-pleiades-session-id`).
+
+## Identity and quota
+
+### Identity resolution
+
+Every authenticated request becomes a Subject (user id, e-mail) once, in `server/auth/custom_auth.py`. After that, quota code reads only the user id. The e-mail travels as a label for reports.
+
+```mermaid
+flowchart TD
+    REQ[Request on the client port] --> KIND{Credential}
+    KIND -->|Service key| ORIGIN{Address allowed and<br/>user id header is a UUID<br/>and e-mail header present?}
+    ORIGIN -->|no| F403[403 forbidden_origin]
+    ORIGIN -->|yes| SUBJ[Subject: user id from header, e-mail as label]
+    KIND -->|Personal key sk-...| CACHE{Key_Cache hit<br/>by hash?}
+    CACHE -->|yes| SUBJ
+    CACHE -->|no| KS[GET key-status at Rocket Web]
+    KS -->|401| F401[401 invalid_token]
+    KS -->|pending| F403P[403 account_pending]
+    KS -->|no UUID id or no e-mail, or Rocket Web down| F503[503 identity_unavailable]
+    KS -->|200 id, e-mail, role, key times| STORE[Cache by hash and by user id,<br/>lifetime min of setting and key expiry]
+    STORE --> SUBJ
+    SUBJ --> REC[Identity record upsert,<br/>at most once per 60 s or when the e-mail changes]
+    SUBJ --> QUOTA[Admission, reservation, usage, ownership<br/>all keyed by user id]
+    RWREV[Rocket Web: key regenerated, deleted, expired,<br/>account pending or removed] -->|POST key-revocations| DROP[Drop every cache entry of that user id]
+    DROP --> CACHE
+```
+
+The panel sign-in (OpenID Connect) is not a quota subject, and the OpenID `sub` claim is never read as a user id.
+
+### Reservation lifecycle
+
+A chat request holds an estimate of its weighted tokens from admission to settlement. Inside one transaction under a per-user lock, admission reads the settled usage of each window, the total still held and the number of held reservations, then inserts the new reservation. A request is inside the quota when settled plus held is below the limit in every window, checked before the new estimate is added. A request to the user''s own worker (`minha-gpu/<model>`) creates no reservation.
+
+```mermaid
+stateDiagram-v2
+    [*] --> held: admitted (estimate, expires at creation + TTL)
+    held --> settled: job ended with real token counts
+    held --> partial_settled: client closed or job timed out after output
+    held --> released: ended before any output, refused after admission, or gateway restart
+    held --> expired: sweep after the TTL
+    expired --> settled: request ends after the TTL, usage is real
+    settled --> [*]
+    partial_settled --> [*]
+    released --> [*]
+    expired --> [*]
+```
+
+- Only `held` reservations count in the held total and in the in-flight cap, and an expired one does not.
+- Settlement writes the usage row and changes the state in one transaction, so the estimate leaves the held total at the same instant the usage enters the settled usage. If the write fails, the reservation stays `held` until it expires and the failure is logged.
+- A state leaves `held` (or `expired`, for a late settlement) once: the update is guarded by the current state, so a second settle or release changes nothing.
+- A request that outlives the TTL is marked `expired` by the 60-second sweep, which removes its hold. When the request later ends, its usage is real, so the settlement moves `expired` to `settled` and writes the usage row. Nothing is lost and nothing is charged twice.
+- `released` and `expired` without a later settlement write no usage row. `partial_settled` writes a row flagged `partial`, charged from the prompt and the text received.
+- At start the gateway releases every reservation still `held`, because the process that held them ended. Reservations that ended more than 7 days ago are deleted.
+
+### Tables
+
+| Table | Role |
+|---|---|
+| `identities` (migration `0012`) | One row per user id: latest e-mail and name, first and last seen, and a snapshot of the key creation, expiry and last use. Used for labels, search and the panel list, never for a quota decision. |
+| `quota_reservations` (migration `0012`) | One row per admitted chat request: user id, estimated weighted tokens, state (`held`, `settled`, `partial_settled`, `released`, `expired`), `expires_at`, `settled_at` and the id of the usage row. |
+| `usage`, `quota_overrides`, `jobs`, `auto_decisions`, `model_requests` | Gain `user_id` (`0012`), which is NOT NULL and the key after `0013`. `usage` also has `partial`. The `email` columns that remain are labels and appear in no filter. `quota_overrides` is keyed by `user_id`. |
+| `workers`, `registration_codes` | Gain `owner_user_id` (nullable, since a shared worker has no owner). `owner_email` is dropped by `0013`. |
+| `usage_unresolved`, `jobs_unresolved`, `auto_decisions_unresolved` | Rows of the Cutover whose e-mail had no entry in the Identity_Map. They count for no quota. |
+
+The procedure that moves the existing data is in [operations.md](operations.md#cutover-quota-and-identity-migration).
 
 ## Job lifecycle
 

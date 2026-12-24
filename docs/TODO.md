@@ -23,10 +23,9 @@ Updated on 2026-12-14. Pleiades 1.0.0 runs on the pilot server, Rocket Web uses 
 The gateway side of each item already exists ([rocket-api-contract.md](rocket-api-contract.md)). They belong to the `rocket` repository.
 
 - [ ] Rocket Desktop starts on `auto` and sends a stable `x-pleiades-session-id` per conversation.
-- [ ] The model selector shows `pleiades.multiplier` and the quota (`GET /v1/pleiades/quota`).
 - [ ] A "My GPU" group (`minha-gpu/<model>`) and a guided registration of the user's machine as a worker.
 - [ ] A local direct mode with Ollama, clearly marked as outside Pleiades (no quota, no record).
-- [ ] Own messages for `403 account_pending`, `429 quota_exceeded`/`quota_wait_timeout`, `503 own_worker_unavailable` and `503 identity_unavailable`.
+- [ ] Own message for `503 own_worker_unavailable` (the client now has its own states for `account_pending`, quota, `too_many_requests` and `identity_unavailable`).
 
 ## Later
 
