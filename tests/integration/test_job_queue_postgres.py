@@ -67,7 +67,7 @@ def claim(queue, worker_id, capacity=10):
 
 
 def enqueue(queue, job_id, model="m1", **kwargs):
-    asyncio.run(queue.enqueue(job_id, "user-1", model, {"messages": []}, **kwargs))
+    asyncio.run(queue.enqueue(job_id, GUEST, model, {"messages": []}, **kwargs))
 
 
 def job_state(engine, job_id):
@@ -244,8 +244,8 @@ def make_personal(engine, worker_id, owner, models, sharing="shared"):
         )
 
 
-def enqueue_for(queue, job_id, email, model, **kwargs):
-    asyncio.run(queue.enqueue(job_id, email, model, {"messages": []}, **kwargs))
+def enqueue_for(queue, job_id, user_id, model, **kwargs):
+    asyncio.run(queue.enqueue(job_id, user_id, model, {"messages": []}, **kwargs))
 
 
 def test_an_own_gpu_job_goes_only_to_the_worker_of_its_owner(env):
@@ -279,20 +279,19 @@ def test_a_private_worker_takes_only_the_jobs_of_its_owner(env):
     assert claim(queue, "mine").id == "owner"
 
 
-def test_the_email_label_of_a_worker_matches_nobody_without_owner_user_id(env):
-    """No e-mail fallback: a worker with only ``owner_email`` serves nobody when private and no ``minha-gpu/`` job."""
+def test_a_worker_without_owner_user_id_matches_nobody(env):
+    """A worker without ``owner_user_id`` serves nobody when private and takes no ``minha-gpu/`` job."""
     engine, queue, _ = env
     for worker_id, sharing in (("private", "private"), ("shared", "shared")):
         add_worker(engine, worker_id, {"m1": 5})
         with engine.begin() as conn:
             conn.execute(
-                text('UPDATE "pleiades"."workers" SET owner_email = :e, sharing = :s WHERE id = :id'),
-                {"e": A_LABEL, "s": sharing, "id": worker_id},
+                text('UPDATE "pleiades"."workers" SET sharing = :s WHERE id = :id'), {"s": sharing, "id": worker_id}
             )
-    enqueue_for(queue, "own", A_LABEL, "minha-gpu/m1", priority=-10)
-    enqueue_for(queue, "by-email", A_LABEL, "m1")
+    enqueue_for(queue, "own", A, "minha-gpu/m1", priority=-10)
+    enqueue_for(queue, "plain", A, "m1")
     assert claim(queue, "private") is None
-    assert claim(queue, "shared").id == "by-email"
+    assert claim(queue, "shared").id == "plain"
     assert claim(queue, "shared") is None
     assert asyncio.run(queue.own_worker_available(A_LABEL, "minha-gpu/m1")) is False
     assert asyncio.run(queue.own_worker_available(A, "minha-gpu/m1")) is False
@@ -336,7 +335,7 @@ def test_the_preemption_snapshot_marks_own_jobs_and_the_owner_of_a_worker(env):
     snapshot = asyncio.run(queue.preemption_snapshot({"mine": 1}))
     assert [(w.job_id, w.model, w.own) for w in snapshot.waiting] == [("own", "m1", True)]
     assert snapshot.loads[0].owner == A and not snapshot.loads[0].private
-    assert [(r.job_id, r.email) for r in snapshot.running] == [("guest", GUEST)]
+    assert [(r.job_id, r.user_id) for r in snapshot.running] == [("guest", GUEST)]
 
 
 # -- Fit_Status and claim_eligible --
@@ -380,7 +379,7 @@ def test_claim_next_matches_claim_eligible_for_every_combination(env):
         enqueue(queue, "j", model=job_model, **{})
         with engine.begin() as conn:
             conn.execute(
-                text('UPDATE "pleiades"."jobs" SET email = :e, excluded_workers = :x WHERE id = \'j\''),
+                text('UPDATE "pleiades"."jobs" SET user_id = CAST(:e AS uuid), excluded_workers = :x WHERE id = \'j\''),
                 {"e": email, "x": ["w"] if excluded else []},
             )
             assert conn.execute(text('SELECT count(*) FROM "pleiades"."worker_allocations"')).scalar_one() == 0

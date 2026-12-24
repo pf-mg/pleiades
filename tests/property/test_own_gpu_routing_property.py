@@ -52,8 +52,6 @@ def _scenario(draw):
             owner = owner.upper()  # a uuid column compares without case
         workers[w] = {
             "owner": owner,
-            # The label is noise: it holds the id of some user and must never make a worker "theirs".
-            "label": draw(st.none() | st.sampled_from(USERS)),
             "sharing": draw(st.sampled_from(["shared", "private"])) if owner else "shared",
             "state": draw(st.sampled_from(["online", "online", "offline", "paused"])),
             "secure": draw(st.sampled_from([True, True, False])),
@@ -88,15 +86,14 @@ def test_own_gpu_stays_on_the_worker_of_the_owner(pg_database, scenario):
             for w, spec in workers.items():
                 conn.execute(
                     text(
-                        'INSERT INTO "pleiades"."workers" (id, name, state, mode, security, owner_user_id, owner_email, sharing) '
-                        "VALUES (:id, :id, :state, 'strict', CAST(:sec AS jsonb), CAST(:owner AS uuid), :label, :sharing)"
+                        'INSERT INTO "pleiades"."workers" (id, name, state, mode, security, owner_user_id, sharing) '
+                        "VALUES (:id, :id, :state, 'strict', CAST(:sec AS jsonb), CAST(:owner AS uuid), :sharing)"
                     ),
                     {
                         "id": w,
                         "state": spec["state"],
                         "sec": '{"runtimes": {"ollama": {"ok": %s}}}' % ("true" if spec["secure"] else "false"),
                         "owner": spec["owner"],
-                        "label": spec["label"],
                         "sharing": spec["sharing"],
                     },
                 )

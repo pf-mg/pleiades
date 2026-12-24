@@ -23,6 +23,9 @@ def run(coro):
     return asyncio.run(coro)
 
 
+OWNER = "2e3f5a70-0000-4000-8000-0000000000bb"
+
+
 def make() -> tuple[CatalogService, list[AuditEvent], list[str]]:
     events: list[AuditEvent] = []
     changed: list[str] = []
@@ -224,14 +227,14 @@ def test_owner_announcement_is_a_model_request_with_provisional_vram_from_size()
     size = 4 * 1024**3  # 4 GiB -> 4.4 GB with the 10% margin
 
     async def go():
-        await service.announce("m", "ollama", size_bytes=size, worker_id="w1", owner_email="o@example")
-        await service.announce("m", "ollama", size_bytes=size, worker_id="w1", owner_email="o@example")  # idempotent
+        await service.announce("m", "ollama", size_bytes=size, worker_id="w1", owner_user_id=OWNER)
+        await service.announce("m", "ollama", size_bytes=size, worker_id="w1", owner_user_id=OWNER)  # idempotent
         await service.announce("shared", "ollama", size_bytes=size, worker_id="w2")  # no owner: no request
         return await service.list_requests(), await service.get_profile("m"), await service.get_profile("shared")
 
     requests, profile, shared = run(go())
-    assert [(r.model, r.worker_id, r.owner_email, r.provisional_vram_gb) for r in requests] == [
-        ("m", "w1", "o@example", 4.4)
+    assert [(r.model, r.worker_id, r.owner_user_id, r.provisional_vram_gb) for r in requests] == [
+        ("m", "w1", OWNER, 4.4)
     ]
     assert profile is not None and profile.vram_gb == {"ollama": 4.4}
     assert shared is not None and shared.vram_gb == {}
@@ -241,7 +244,7 @@ def test_approved_model_leaves_the_request_list():
     service, _events, _changed = make()
 
     async def go():
-        await service.announce("m", "ollama", size_bytes=1024**3, worker_id="w1", owner_email="o@example")
+        await service.announce("m", "ollama", size_bytes=1024**3, worker_id="w1", owner_user_id=OWNER)
         await service.set_state("m", ModelState.AVAILABLE, actor="admin")
         return await service.list_requests()
 

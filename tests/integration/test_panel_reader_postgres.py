@@ -22,11 +22,15 @@ def test_reader_returns_workers_jobs_benchmarks_usage_and_auto_choices(database_
     with engine.begin() as conn:
         conn.execute(
             text(
-                'INSERT INTO "pleiades"."workers" (id, name, state, token_hash, hardware, owner_email) '
-                "VALUES ('w1', 'Box', 'online', 'secret-hash', CAST(:hw AS jsonb), 'ana@example'), "
+                'INSERT INTO "pleiades"."workers" (id, name, state, token_hash, hardware, owner_user_id) '
+                "VALUES ('w1', 'Box', 'online', 'secret-hash', CAST(:hw AS jsonb), '00000000-0000-4000-8000-00000000000a'), "
                 "('w2', 'Gone', 'revoked', NULL, '{}'::jsonb, NULL)"
             ),
             {"hw": '{"gpus": [{"name": "RTX", "vram_total_gb": 24, "vram_free_gb": 20}]}'},
+        )
+        conn.execute(
+            text('INSERT INTO "pleiades"."identities" (user_id, email) VALUES (CAST(:u AS uuid), \'ana@example\')'),
+            {"u": "00000000-0000-4000-8000-00000000000a"},
         )
         conn.execute(
             text(
@@ -36,9 +40,9 @@ def test_reader_returns_workers_jobs_benchmarks_usage_and_auto_choices(database_
         )
         conn.execute(
             text(
-                'INSERT INTO "pleiades"."jobs" (id, email, model, state, worker_id, payload) VALUES '
-                "('j1', 'ana@example', 'm1', 'running', 'w1', '{\"messages\": []}'), "
-                "('j2', 'bob@example', 'm1', 'queued', NULL, NULL)"
+                'INSERT INTO "pleiades"."jobs" (id, user_id, model, state, worker_id, payload) VALUES '
+                "('j1', '00000000-0000-4000-8000-00000000000a', 'm1', 'running', 'w1', '{\"messages\": []}'), "
+                "('j2', '00000000-0000-4000-8000-00000000000b', 'm1', 'queued', NULL, NULL)"
             )
         )
         conn.execute(
@@ -56,11 +60,11 @@ def test_reader_returns_workers_jobs_benchmarks_usage_and_auto_choices(database_
                 "('00000000-0000-4000-8000-00000000000b', 'bob@example', 'm1', 'm1', 'w1', 1, 1, 1, 2, false)"
             )
         )
-        conn.execute(text('INSERT INTO "pleiades"."quota_overrides" (email, user_id, limit_5h, updated_by) VALUES (\'carl@example\', \'00000000-0000-4000-8000-00000000000c\', 10, \'a\')'))
+        conn.execute(text('INSERT INTO "pleiades"."quota_overrides" (user_id, limit_5h, updated_by) VALUES (\'00000000-0000-4000-8000-00000000000c\', 10, \'a\')'))
         conn.execute(
             text(
-                'INSERT INTO "pleiades"."auto_decisions" (email, tier, model, downgraded) VALUES '
-                "('a', 1, 'm1', false), ('a', 1, 'm1', false), ('a', 3, 'm1', true)"
+                'INSERT INTO "pleiades"."auto_decisions" (user_id, tier, model, downgraded) VALUES '
+                "('00000000-0000-4000-8000-00000000000a', 1, 'm1', false), ('00000000-0000-4000-8000-00000000000a', 1, 'm1', false), ('00000000-0000-4000-8000-00000000000a', 3, 'm1', true)"
             )
         )
     reader = PostgresPanelReader(database_url)
@@ -72,6 +76,9 @@ def test_reader_returns_workers_jobs_benchmarks_usage_and_auto_choices(database_
         assert "token_hash" not in worker
         assert worker["active_jobs"] == 1 and worker["capacity"] == 3
         assert worker["local_usage"] == {"requests": 1, "input_tokens": 5, "output_tokens": 7}
+        # The owner is the User_Id; the e-mail is the label of the identity store.
+        assert (worker["owner_user_id"], worker["owner_email"]) == ("00000000-0000-4000-8000-00000000000a", "ana@example")
+        assert asyncio.run(reader.owner_labels(["00000000-0000-4000-8000-00000000000a", "00000000-0000-4000-8000-00000000000b"])) == {"00000000-0000-4000-8000-00000000000a": "ana@example"}
         jobs = asyncio.run(reader.jobs("queued", 10))
         assert [j["id"] for j in jobs] == ["j2"] and "payload" not in jobs[0]
         rows = asyncio.run(reader.benchmarks("m1", None))
@@ -83,7 +90,9 @@ def test_reader_returns_workers_jobs_benchmarks_usage_and_auto_choices(database_
             {"user_id": "00000000-0000-4000-8000-00000000000c", "email": None},
         ]
         local = asyncio.run(reader.local_usage(since))
-        assert [(r["worker_name"], r["email"], r["requests"]) for r in local] == [("Box", "ana@example", 1)]
+        assert [(r["worker_name"], r["user_id"], r["email"], r["requests"]) for r in local] == [
+            ("Box", "00000000-0000-4000-8000-00000000000a", "ana@example", 1)
+        ]
         choices = asyncio.run(reader.auto_choices(since))
         assert choices == [
             {"tier": 1, "model": "m1", "downgraded": False, "count": 2},

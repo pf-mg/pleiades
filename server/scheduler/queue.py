@@ -12,8 +12,8 @@ A worker only receives a job when all of these hold:
   (the same rule as ``server.governance.model_catalog``);
 * the model has ``worker_models.fit_status = 'fits'`` on that worker, and a ``pending_approval`` model is
   served only as ``minha-gpu/<model>`` to the worker's Owner (``claim_eligible``);
-* the owner of a worker is the ``owner_user_id`` of its row, compared with the User_Id the job carries in its
-  ``email`` column. A worker without ``owner_user_id`` has no owner: it takes no ``minha-gpu/<model>`` job and, when
+* the owner of a worker is the ``owner_user_id`` of its row, compared with the ``user_id`` column of
+  the job. A worker without ``owner_user_id`` has no owner: it takes no ``minha-gpu/<model>`` job and, when
   it is ``private``, no job at all. There is no e-mail match;
 * the worker has fewer active jobs (``leased`` or ``running``) of that model than the sum of the
   ``max_concurrency`` of its secure runtimes for the model;
@@ -121,8 +121,8 @@ def lease_seconds(env: Optional[Mapping[str, str]] = None) -> int:
 @dataclass(frozen=True)
 class Job:
     id: str
-    # The requester. The broker stores the User_Id here, which is what the queue matches with ``owner_user_id``.
-    email: str
+    # The requester's User_Id, which the queue matches with ``owner_user_id``.
+    user_id: str
     model: str
     priority: int
     attempt: int
@@ -202,7 +202,7 @@ class PostgresJobQueue:
     async def enqueue(
         self,
         job_id: str,
-        email: str,
+        user_id: str,
         model: str,
         payload: Optional[Mapping[str, Any]] = None,
         *,
@@ -210,12 +210,12 @@ class PostgresJobQueue:
         stream: bool = False,
         not_before: Optional[datetime] = None,
     ) -> None:
-        await asyncio.to_thread(self._enqueue, job_id, email, model, payload, priority, stream, not_before)
+        await asyncio.to_thread(self._enqueue, job_id, user_id, model, payload, priority, stream, not_before)
 
     def _enqueue(
         self,
         job_id: str,
-        email: str,
+        user_id: str,
         model: str,
         payload: Optional[Mapping[str, Any]],
         priority: int,
@@ -227,12 +227,12 @@ class PostgresJobQueue:
         with self._engine.begin() as conn:
             conn.execute(
                 text(
-                    'INSERT INTO "pleiades"."jobs" (id, email, model, priority, payload, stream, not_before) '
-                    "VALUES (:id, :email, :model, :priority, CAST(:payload AS jsonb), :stream, COALESCE(:nb, now()))"
+                    'INSERT INTO "pleiades"."jobs" (id, user_id, model, priority, payload, stream, not_before) '
+                    "VALUES (:id, CAST(:user_id AS uuid), :model, :priority, CAST(:payload AS jsonb), :stream, COALESCE(:nb, now()))"
                 ),
                 {
                     "id": job_id,
-                    "email": email,
+                    "user_id": user_id,
                     "model": model,
                     "priority": priority,
                     "payload": None if payload is None else json.dumps(payload),
@@ -308,9 +308,9 @@ class PostgresJobQueue:
                 text(
                     'SELECT id FROM "pleiades"."jobs" '
                     "WHERE state = 'queued' AND not_before <= :now AND NOT (:wid = ANY(excluded_workers)) AND ("
-                    "(model = ANY(CAST(:models AS text[])) AND (NOT :private OR (:owner <> '' AND lower(email) = :owner))) "
-                    "OR (:owner <> '' AND model = ANY(CAST(:own_models AS text[])) AND lower(email) = :owner)) "
-                    "ORDER BY (:owner <> '' AND lower(email) = :owner) DESC, priority, created_at "
+                    "(model = ANY(CAST(:models AS text[])) AND (NOT :private OR (:owner <> '' AND user_id = CAST(NULLIF(:owner, '') AS uuid)))) "
+                    "OR (:owner <> '' AND model = ANY(CAST(:own_models AS text[])) AND user_id = CAST(NULLIF(:owner, '') AS uuid))) "
+                    "ORDER BY (:owner <> '' AND user_id = CAST(NULLIF(:owner, '') AS uuid)) DESC, priority, created_at "
                     "FOR UPDATE SKIP LOCKED LIMIT 1"
                 ),
                 {
@@ -328,13 +328,13 @@ class PostgresJobQueue:
                 text(
                     'UPDATE "pleiades"."jobs" SET state = \'leased\', worker_id = :w, lease_expires_at = :lease '
                     "WHERE id = :id "
-                    "RETURNING id, email, model, priority, attempt, stream, payload, worker_id, lease_expires_at"
+                    "RETURNING id, user_id::text AS user_id, model, priority, attempt, stream, payload, worker_id, lease_expires_at"
                 ),
                 {"w": worker_id, "lease": now + timedelta(seconds=self.lease_seconds), "id": job.id},
             ).one()
         return Job(
             id=row.id,
-            email=row.email,
+            user_id=row.user_id,
             model=row.model,
             priority=row.priority,
             attempt=row.attempt,
@@ -458,10 +458,10 @@ class PostgresJobQueue:
         params = {"low": LOW_PRIORITY, "now": self._clock(), "ids": ids, "states": list(ACTIVE_STATES)}
         with self._engine.connect() as conn:
             waiting = [
-                WaitingJob(r.id, real_model(r.model), r.email, r.model.startswith(OWN_GPU_PREFIX))
+                WaitingJob(r.id, real_model(r.model), r.user_id, r.model.startswith(OWN_GPU_PREFIX))
                 for r in conn.execute(
                     text(
-                        'SELECT id, model, email FROM "pleiades"."jobs" WHERE state = \'queued\' AND priority < :low '
+                        'SELECT id, model, user_id::text AS user_id FROM "pleiades"."jobs" WHERE state = \'queued\' AND priority < :low '
                         "AND not_before <= :now ORDER BY priority, created_at"
                     ),
                     params,
@@ -503,10 +503,10 @@ class PostgresJobQueue:
                     per_model = limits.setdefault(r.worker_id, {})
                     per_model[r.model] = per_model.get(r.model, 0) + max(1, int(r.max_concurrency or 1))
             victims = [
-                RunningJob(r.id, r.worker_id, real_model(r.model), r.priority, r.started_at, r.email)
+                RunningJob(r.id, r.worker_id, real_model(r.model), r.priority, r.started_at, r.user_id)
                 for r in conn.execute(
                     text(
-                        'SELECT id, worker_id, model, priority, started_at, email FROM "pleiades"."jobs" '
+                        'SELECT id, worker_id, model, priority, started_at, user_id::text AS user_id FROM "pleiades"."jobs" '
                         "WHERE worker_id = ANY(:ids) AND state = 'running' AND priority >= :low"
                     ),
                     params,

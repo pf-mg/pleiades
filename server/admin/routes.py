@@ -203,7 +203,7 @@ def build_router(
             entries = await catalog.list_models()
             profiles = {p.model: p for p in await catalog.list_profiles()}
             workers = await reader.workers(_since(30))
-            hardware = [parse_hardware(w["id"], w["hardware"], w["owner_email"]) for w in workers]
+            hardware = [parse_hardware(w["id"], w["hardware"], w["owner_user_id"]) for w in workers]
             names = {w["id"]: w["name"] for w in workers}
             seen: dict[str, list[dict[str, Any]]] = {}
             for w in workers:
@@ -293,17 +293,20 @@ def build_router(
         @router.get("/model-requests")
         async def model_requests(actor: str = Depends(admin_dependency)) -> dict[str, Any]:
             names = {w["id"]: w["name"] for w in await reader.workers(_since(30))}
+            requests = await catalog.list_requests()
+            labels = await reader.owner_labels([r.owner_user_id for r in requests])
             return {
                 "requests": [
                     {
                         "model": r.model,
-                        "owner_email": r.owner_email,
+                        "owner_user_id": r.owner_user_id,
+                        "owner_email": labels.get(r.owner_user_id),
                         "worker_id": r.worker_id,
                         "worker": names.get(r.worker_id, r.worker_id),
                         "provisional_vram_gb": r.provisional_vram_gb,
                         "created_at": iso(r.created_at),
                     }
-                    for r in await catalog.list_requests()
+                    for r in requests
                 ]
             }
 
@@ -323,12 +326,13 @@ def build_router(
             out = []
             for w in workers:
                 rows = await allocations.list_for(w["id"])
-                hardware = parse_hardware(w["id"], w["hardware"], w["owner_email"])
+                hardware = parse_hardware(w["id"], w["hardware"], w["owner_user_id"])
                 out.append(
                     {
                         "worker_id": w["id"],
                         "name": w["name"],
                         "state": w["state"],
+                        "owner_user_id": w["owner_user_id"],
                         "owner_email": w["owner_email"],
                         "vram_total_gb": hardware.total_gb,
                         "vram_free_gb": hardware.free_gb,

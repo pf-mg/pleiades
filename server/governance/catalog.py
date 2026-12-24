@@ -101,11 +101,9 @@ class ModelRequest:
 
     model: str
     worker_id: str
-    owner_email: str
+    owner_user_id: str
     provisional_vram_gb: Optional[float] = None
     created_at: Optional[datetime] = None
-    # The owner is the User_Id. ``owner_email`` is the label shown with it and may be empty.
-    owner_user_id: Optional[str] = None
 
 
 GIB = 1024**3
@@ -464,17 +462,13 @@ class PostgresCatalogStore:
         with self._engine.begin() as conn:
             row = conn.execute(
                 text(
-                    'INSERT INTO "pleiades"."model_requests" (model, worker_id, owner_email, user_id, provisional_vram_gb) '
-                    # The label falls back to the one stored with the worker; ``owner_email`` is NOT NULL until 0013.
-                    "VALUES (:model, :worker, COALESCE(NULLIF(:owner, ''), "
-                    '(SELECT w.owner_email FROM "pleiades"."workers" w WHERE w.id::text = :worker), \'\'), '
-                    "CAST(:uid AS uuid), :vram) ON CONFLICT (model, worker_id) DO NOTHING "
+                    'INSERT INTO "pleiades"."model_requests" (model, worker_id, user_id, provisional_vram_gb) '
+                    "VALUES (:model, :worker, CAST(:uid AS uuid), :vram) ON CONFLICT (model, worker_id) DO NOTHING "
                     "RETURNING model"
                 ),
                 {
                     "model": request.model,
                     "worker": request.worker_id,
-                    "owner": request.owner_email,
                     "uid": request.owner_user_id,
                     "vram": request.provisional_vram_gb,
                 },
@@ -490,7 +484,7 @@ class PostgresCatalogStore:
         with self._engine.connect() as conn:
             rows = conn.execute(
                 text(
-                    "SELECT model, worker_id, owner_email, provisional_vram_gb, created_at, user_id::text AS user_id "
+                    "SELECT model, worker_id, user_id::text AS user_id, provisional_vram_gb, created_at "
                     'FROM "pleiades"."model_requests" ORDER BY created_at, model, worker_id'
                 )
             )
@@ -498,10 +492,9 @@ class PostgresCatalogStore:
                 ModelRequest(
                     r.model,
                     r.worker_id,
-                    r.owner_email,
+                    r.user_id,
                     float(r.provisional_vram_gb) if r.provisional_vram_gb is not None else None,
                     r.created_at,
-                    r.user_id,
                 )
                 for r in rows
             ]
@@ -559,7 +552,6 @@ class CatalogService:
         vram_gb: Optional[float] = None,
         size_bytes: Optional[int] = None,
         worker_id: Optional[str] = None,
-        owner_email: Optional[str] = None,
         owner_user_id: Optional[str] = None,
     ) -> ModelEntry:
         """Register a model announced by a worker. A known model is returned unchanged.
@@ -567,19 +559,18 @@ class CatalogService:
         An unknown model gets the state ``pending_approval`` and a provisional profile with
         the data the runtime reported. ``vram_gb`` is stored under the runtime name.
 
-        When the worker is a Personal_Worker (``worker_id`` and ``owner_user_id``; ``owner_email`` is the label) and the model is
+        When the worker is a Personal_Worker (``worker_id`` and ``owner_user_id``) and the model is
         ``pending_approval``, the announcement is stored as a Model_Request (4.1). A request that
         brings ``size_bytes`` but no ``vram_gb`` gets a provisional ``vram_gb`` from the size (4.3).
         """
         name = _clean_name(model)
-        owner = (owner_email or "").strip()
-        requested = bool((owner_user_id or owner) and worker_id)
+        requested = bool(owner_user_id and worker_id)
         provisional = provisional_vram_gb(size_bytes) if requested and vram_gb is None else None
         figure = vram_gb if vram_gb is not None else provisional
         existing = await self._store.get_model(name)
         if existing is not None:
             if requested and existing.state is ModelState.PENDING_APPROVAL:
-                await self._store.add_request(ModelRequest(name, str(worker_id), owner, figure, owner_user_id=owner_user_id))
+                await self._store.add_request(ModelRequest(name, str(worker_id), str(owner_user_id), figure))
             return existing
         entry = ModelEntry(model=name, state=ModelState.PENDING_APPROVAL, updated_by=SYSTEM_ACTOR)
         created = await self._store.insert_model_if_absent(entry)
@@ -599,7 +590,7 @@ class CatalogService:
             )
             await self._store.insert_profile_if_absent(profile)
             if requested:
-                await self._store.add_request(ModelRequest(name, str(worker_id), owner, figure, owner_user_id=owner_user_id))
+                await self._store.add_request(ModelRequest(name, str(worker_id), str(owner_user_id), figure))
             await self._audit(
                 AuditEvent(SYSTEM_ACTOR, "model.announced", name, "", details={"state": entry.state.value})
             )

@@ -16,6 +16,8 @@ from server.governance.allocation import Gpu, MemoryHardwareDirectory, WorkerHar
 from server.governance.catalog import CatalogService, ModelState, PostgresCatalogStore  # noqa: E402
 from server.governance.fit import FitService, PostgresFitStore  # noqa: E402
 
+OWNER = "8a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
+
 
 @pytest.fixture()
 def engine(database_url):
@@ -24,8 +26,8 @@ def engine(database_url):
     with eng.begin() as conn:
         conn.execute(
             text(
-                'INSERT INTO "pleiades"."workers" (id, name, state, token_hash, hardware, owner_email) '
-                "VALUES ('w1', 'Box', 'online', 'h', '{}'::jsonb, 'ana@example')"
+                'INSERT INTO "pleiades"."workers" (id, name, state, token_hash, hardware, owner_user_id) '
+                f"VALUES ('w1', 'Box', 'online', 'h', '{{}}'::jsonb, '{OWNER}')"
             )
         )
     yield eng
@@ -39,16 +41,16 @@ def test_catalog_announce_stores_the_model_request_and_the_provisional_vram(data
         store = PostgresCatalogStore(database_url)
         service = CatalogService(store)
         entry = await service.announce(
-            "big:8b", "ollama", size_bytes=5 * gib, worker_id="w1", owner_email="ana@example"
+            "big:8b", "ollama", size_bytes=5 * gib, worker_id="w1", owner_user_id=OWNER
         )
-        await service.announce("big:8b", "ollama", size_bytes=5 * gib, worker_id="w1", owner_email="ana@example")
+        await service.announce("big:8b", "ollama", size_bytes=5 * gib, worker_id="w1", owner_user_id=OWNER)
         requests = await service.list_requests()
         profile = await service.get_profile("big:8b")
         return entry, requests, profile
 
     entry, requests, profile = asyncio.run(scenario())
     assert entry.state is ModelState.PENDING_APPROVAL
-    assert [(r.model, r.worker_id, r.owner_email) for r in requests] == [("big:8b", "w1", "ana@example")]
+    assert [(r.model, r.worker_id, r.owner_user_id) for r in requests] == [("big:8b", "w1", OWNER)]
     assert requests[0].provisional_vram_gb is not None and requests[0].provisional_vram_gb > 5
     assert profile.provisional and profile.vram_gb["ollama"] == requests[0].provisional_vram_gb
     with engine.connect() as conn:
@@ -56,18 +58,15 @@ def test_catalog_announce_stores_the_model_request_and_the_provisional_vram(data
 
 
 def test_model_request_of_a_personal_worker_is_keyed_by_owner_user_id(database_url, engine):
-    owner = "8a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
-    with engine.begin() as conn:
-        conn.execute(text('UPDATE "pleiades"."workers" SET owner_user_id = CAST(:o AS uuid) WHERE id = \'w1\''), {"o": owner})
+    owner = OWNER
 
     async def scenario():
         service = CatalogService(PostgresCatalogStore(database_url))
-        # The announcer passes only the User_Id; the label is read from the worker row.
         await service.announce("big:8b", "ollama", vram_gb=6, worker_id="w1", owner_user_id=owner)
         return await service.list_requests()
 
     [request] = asyncio.run(scenario())
-    assert (request.model, request.owner_user_id, request.owner_email) == ("big:8b", owner, "ana@example")
+    assert (request.model, request.owner_user_id) == ("big:8b", owner)
     with engine.connect() as conn:
         stored = conn.execute(text('SELECT user_id::text FROM "pleiades"."model_requests"')).scalar_one()
     assert stored == owner

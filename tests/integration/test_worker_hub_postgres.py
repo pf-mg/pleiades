@@ -33,8 +33,8 @@ HELLO = {
 def _insert_job(conn, job_id: str, worker_id: str, state: str) -> None:
     conn.execute(
         text(
-            'INSERT INTO "pleiades"."jobs" (id, email, model, state, worker_id, lease_expires_at) '
-            "VALUES (:id, 'user-1', 'model-a', :state, :w, now())"
+            'INSERT INTO "pleiades"."jobs" (id, user_id, model, state, worker_id, lease_expires_at) '
+            "VALUES (:id, CAST('00000000-0000-4000-8000-00000000000a' AS uuid), 'model-a', :state, :w, now())"
         ),
         {"id": job_id, "state": state, "w": worker_id},
     )

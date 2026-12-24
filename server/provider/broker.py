@@ -73,7 +73,7 @@ class JobQueue(Protocol):
     async def enqueue(
         self,
         job_id: str,
-        email: str,
+        user_id: str,
         model: str,
         payload: Optional[Mapping[str, Any]] = None,
         *,

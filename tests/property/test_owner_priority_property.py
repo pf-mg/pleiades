@@ -135,9 +135,9 @@ def test_the_victim_is_never_a_job_of_the_owner(scenario):
     load = WorkerLoad("mine", capacity, limits, counts, OWNER, False)
 
     for job in waiting:
-        victim = select_victim(job.model, [load], running, job.email, job.own)
+        victim = select_victim(job.model, [load], running, job.user_id, job.own)
         if victim is not None:
-            assert (victim.email or "").lower() != OWNER, f"the owner was chosen as the victim: {victim}"
+            assert (victim.user_id or "").lower() != OWNER, f"the owner was chosen as the victim: {victim}"
 
     for victim in plan_preemptions(waiting, [load], running):
-        assert (victim.email or "").lower() != OWNER, f"the owner was chosen as the victim: {victim}"
+        assert (victim.user_id or "").lower() != OWNER, f"the owner was chosen as the victim: {victim}"

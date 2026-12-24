@@ -357,7 +357,7 @@ def usage_params(usage: Any, user_id: str, partial: bool) -> dict[str, Any]:
     """Columns of the ``usage`` row of a settlement, read from a ``UsageRecord``-shaped object.
 
     Duck-typed on purpose: only the attributes below are read, so this does not depend on how ``UsageRecord`` is
-    declared in ``ledger.py``. ``email`` is only the label column kept NOT NULL until migration 0013.
+    declared in ``ledger.py``. ``email`` is only the label snapshot column, never used in a filter or join.
     """
     return {
         "user_id": user_id,

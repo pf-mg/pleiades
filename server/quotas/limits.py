@@ -131,34 +131,25 @@ class PostgresOverrideStore:
 
         params = {
             "user_id": _key(user_id),
-            "label": _key(user_id),
             "l5h": limits["5h"],
             "lweek": limits["week"],
             "lmonth": limits["month"],
             "by": updated_by,
         }
         with self._engine.begin() as conn:
-            # One row per user_id. Until migration 0013 moves the primary key, the table still has the e-mail
-            # key, so the row is updated by user_id first and inserted otherwise (the e-mail column holds the
-            # User_Id text as a placeholder label). The advisory lock keeps two writers from inserting twice.
-            conn.execute(text("SELECT pg_advisory_xact_lock(hashtext(:label))"), params)
-            updated = conn.execute(
+            # One row per user_id: the primary key of the table.
+            conn.execute(
                 text(
-                    'UPDATE "pleiades"."quota_overrides" SET limit_5h = :l5h, limit_week = :lweek, '
-                    "limit_month = :lmonth, updated_by = :by, updated_at = now() "
-                    "WHERE user_id = CAST(:user_id AS uuid)"
+                    'INSERT INTO "pleiades"."quota_overrides" '
+                    "(user_id, limit_5h, limit_week, limit_month, updated_by, updated_at) "
+                    "VALUES (CAST(:user_id AS uuid), :l5h, :lweek, :lmonth, :by, now()) "
+                    "ON CONFLICT (user_id) DO UPDATE SET limit_5h = EXCLUDED.limit_5h, "
+                    "limit_week = EXCLUDED.limit_week, limit_month = EXCLUDED.limit_month, "
+                    "updated_by = EXCLUDED.updated_by, updated_at = now()"
                 ),
                 params,
             )
-            if updated.rowcount == 0:
-                conn.execute(
-                    text(
-                        'INSERT INTO "pleiades"."quota_overrides" '
-                        "(email, user_id, limit_5h, limit_week, limit_month, updated_by, updated_at) "
-                        "VALUES (:label, CAST(:user_id AS uuid), :l5h, :lweek, :lmonth, :by, now())"
-                    ),
-                    params,
-                )
+
     async def delete(self, user_id: str) -> bool:
         return await asyncio.to_thread(self._delete, user_id)
 

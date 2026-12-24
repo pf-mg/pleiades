@@ -33,8 +33,8 @@ def test_snapshot_counts_queue_workers_times_and_errors(database_url):
         for job_id, model, state, wait, run, code in rows:
             conn.execute(
                 text(
-                    'INSERT INTO "pleiades"."jobs" (id, email, model, state, created_at, started_at, finished_at, error_code) '
-                    "VALUES (:id, 'ana', :model, :state, now() - interval '1 hour', "
+                    'INSERT INTO "pleiades"."jobs" (id, user_id, model, state, created_at, started_at, finished_at, error_code) '
+                    "VALUES (:id, CAST('00000000-0000-4000-8000-00000000000a' AS uuid), :model, :state, now() - interval '1 hour', "
                     "CASE WHEN CAST(:w AS float) IS NULL THEN NULL ELSE now() - interval '1 hour' + CAST(:w AS float) * interval '1 second' END, "
                     "CASE WHEN CAST(:w AS float) IS NULL OR CAST(:r AS float) IS NULL THEN NULL "
                     "ELSE now() - interval '1 hour' + (CAST(:w AS float) + CAST(:r AS float)) * interval '1 second' END, :code)"

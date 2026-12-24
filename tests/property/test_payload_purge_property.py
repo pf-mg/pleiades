@@ -61,8 +61,8 @@ def test_purge_deletes_exactly_what_passed_the_ttl(pg_database, scenario):
             finished_at = None if job["age"] is None else NOW - timedelta(minutes=job["age"])
             conn.execute(
                 text(
-                    'INSERT INTO "pleiades"."jobs" (id, email, model, state, payload, finished_at) '
-                    "VALUES (:id, 'u@x', 'm1', :state, CAST(:payload AS jsonb), :fin)"
+                    'INSERT INTO "pleiades"."jobs" (id, user_id, model, state, payload, finished_at) '
+                    "VALUES (:id, CAST('1a1a1a1a-0000-4000-8000-000000000001' AS uuid), 'm1', :state, CAST(:payload AS jsonb), :fin)"
                 ),
                 {"id": f"j{i}", "state": job["state"], "payload": json.dumps({"i": i}), "fin": finished_at},
             )

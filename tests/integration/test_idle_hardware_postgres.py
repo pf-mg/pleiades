@@ -55,15 +55,15 @@ def test_hardware_is_idle_only_with_a_free_slot_and_no_inside_quota_job_waiting(
         results.append(await queue.idle_hardware("model-a", {worker_id: 0}))
         results.append(await queue.idle_hardware("model-b", {worker_id: 2}))
         results.append(await queue.idle_hardware("auto", {worker_id: 2}))
-        await queue.enqueue("low", "over-user", "model-a", priority=LOW_PRIORITY)
+        await queue.enqueue("low", OVER, "model-a", priority=LOW_PRIORITY)
         results.append(await queue.idle_hardware("model-a", {worker_id: 2}))
-        await queue.enqueue("normal", "in-user", "model-a", priority=0)
+        await queue.enqueue("normal", INSIDE, "model-a", priority=0)
         results.append(await queue.idle_hardware("model-a", {worker_id: 2}))
         await queue.cancel("normal")
         await queue.cancel("low")
         job = await queue.claim_next(worker_id, 2)
         results.append(job)
-        await queue.enqueue("busy", "x-user", "model-a")
+        await queue.enqueue("busy", "0d0d0d0d-0000-4000-8000-000000000004", "model-a")
         claimed = await queue.claim_next(worker_id, 2)
         results.append(await queue.idle_hardware("model-a", {worker_id: 2}))
         return results, claimed
@@ -77,8 +77,8 @@ def test_an_inside_quota_job_is_delivered_before_an_older_over_quota_job(env):
     queue, worker_id, _ = env
 
     async def scenario():
-        await queue.enqueue("over", "over-user", "model-a", priority=LOW_PRIORITY)
-        await queue.enqueue("inside", "in-user", "model-a", priority=0)
+        await queue.enqueue("over", OVER, "model-a", priority=LOW_PRIORITY)
+        await queue.enqueue("inside", INSIDE, "model-a", priority=0)
         return (await queue.claim_next(worker_id, 2)).id
 
     assert asyncio.run(scenario()) == "inside"
@@ -100,7 +100,7 @@ def test_admission_with_the_real_ledger_and_queue(env):
         now = datetime.now(timezone.utc)
         await ledger.record(UsageRecord(OVER, "over@example", "model-a", "model-a", 200, 0, 1.0, now))
         first = await service.decide(OVER, "model-a")
-        await queue.enqueue("normal", "in-user", "model-a", priority=0)
+        await queue.enqueue("normal", INSIDE, "model-a", priority=0)
         second = await service.decide(OVER, "model-a")
         third = await service.decide(INSIDE, "model-a")
         return first, second, third

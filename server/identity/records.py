@@ -4,9 +4,13 @@ The e-mail here is a label only. Never use it for lookup or quota.
 """
 from __future__ import annotations
 
+import asyncio
+import logging
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Optional, Protocol
+
+logger = logging.getLogger(__name__)
 
 WRITE_INTERVAL = timedelta(seconds=60)
 
@@ -60,6 +64,18 @@ class IdentityStore(Protocol):
 
     def search(self, text: str, limit: int = 50) -> list[IdentityRecord]:
         """Case-insensitive substring match on e-mail, name or user_id."""
+
+
+async def owner_label(identities: Optional["IdentityStore"], user_id: Optional[str]) -> Optional[str]:
+    """The e-mail label stored for ``user_id``, or ``None``. A label is shown to people and never decides anything."""
+    if identities is None or not user_id:
+        return None
+    try:
+        record = await asyncio.to_thread(identities.get, user_id)
+    except Exception:  # noqa: BLE001 - a label is not worth failing the request
+        logger.exception("identity record could not be read")
+        return None
+    return record.email if record is not None and record.email else None
 
 
 class MemoryIdentityStore:

@@ -23,6 +23,7 @@ from server.quotas.ledger import MemoryUsageStore, UsageLedger, UsageRecord
 from server.quotas.limits import MemoryOverrideStore, QuotaService
 
 NOW = datetime.now(timezone.utc)
+OWNER_ID = "2e3f5a70-0000-4000-8000-0000000000aa"
 
 
 def worker_row(worker_id="w1", name="gpu-box", owner=None):
@@ -34,6 +35,7 @@ def worker_row(worker_id="w1", name="gpu-box", owner=None):
         "hardware": {"gpus": [{"name": "RTX 4090", "vram_total_gb": 24, "vram_free_gb": 20}], "cpu_threads": 16},
         "security": {},
         "mode": "strict",
+        "owner_user_id": OWNER_ID if owner else None,
         "owner_email": owner,
         "sharing": "shared",
         "os": "windows",
@@ -75,6 +77,9 @@ class FakeReader:
 
     async def benchmarks(self, model, worker_id):
         return [{"worker_id": worker_id or "w1", "model": model or "m", "concurrency": 1}]
+
+    async def owner_labels(self, user_ids):
+        return {OWNER_ID: "o@example"} if OWNER_ID in user_ids else {}
 
     async def quota_users(self, since):
         return [{"user_id": "11111111-1111-4111-8111-111111111111", "email": "ana@example"}]
@@ -301,7 +306,7 @@ def test_admin_allocation_of_a_model_the_catalog_does_not_allow_returns_409_with
 
 
 def test_admin_allocation_on_a_personal_worker_is_pending_owner_and_audits_actor_kind():
-    personal = WorkerHardware("p1", (Gpu("RTX 4090", 24, 24),), "owner@example")
+    personal = WorkerHardware("p1", (Gpu("RTX 4090", 24, 24),), OWNER_ID)
     client, catalog, usage, events, *_ = make_client(extra_workers=(personal,))
     run(seed(catalog, usage))  # llama3:8b is pending_approval, still allowed for an admin on a personal worker
     resp = client.put(
@@ -324,12 +329,12 @@ def test_allocations_listing_carries_fit_fields_for_each_announced_model():
 
 def test_model_requests_list_only_pending_ones_and_are_admin_only():
     client, catalog, *_ = make_client()
-    run(catalog.announce("req-a", "ollama", size_bytes=4_000_000_000, worker_id="w1", owner_email="o@example"))
-    run(catalog.announce("req-b", "ollama", vram_gb=5, worker_id="w1", owner_email="o@example"))
+    run(catalog.announce("req-a", "ollama", size_bytes=4_000_000_000, worker_id="w1", owner_user_id=OWNER_ID))
+    run(catalog.announce("req-b", "ollama", vram_gb=5, worker_id="w1", owner_user_id=OWNER_ID))
     listed = client.get("/pleiades/admin/model-requests").json()["requests"]
     assert {r["model"] for r in listed} == {"req-a", "req-b"}
     first = next(r for r in listed if r["model"] == "req-a")
-    assert first["owner_email"] == "o@example" and first["worker"] == "gpu-box" and first["provisional_vram_gb"] > 0
+    assert first["owner_user_id"] == OWNER_ID and first["owner_email"] == "o@example" and first["worker"] == "gpu-box" and first["provisional_vram_gb"] > 0
     run(catalog.set_state("req-b", ModelState.BLOCKED, actor="admin", reason="no"))
     assert [r["model"] for r in client.get("/pleiades/admin/model-requests").json()["requests"]] == ["req-a"]
 

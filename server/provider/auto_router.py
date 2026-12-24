@@ -85,8 +85,8 @@ class AffinityCache:
         self._max = max_entries
         self._entries: dict[tuple[str, str], tuple[str, float]] = {}
 
-    def get(self, email: str, session_id: str) -> Optional[str]:
-        key = (email.strip().lower(), session_id)
+    def get(self, user_id: str, session_id: str) -> Optional[str]:
+        key = (user_id.strip().lower(), session_id)
         entry = self._entries.get(key)
         if entry is None:
             return None
@@ -95,18 +95,18 @@ class AffinityCache:
             return None
         return entry[0]
 
-    def put(self, email: str, session_id: str, model: str) -> None:
+    def put(self, user_id: str, session_id: str, model: str) -> None:
         now = self._clock()
         if len(self._entries) >= self._max:
             self._entries = {k: v for k, v in self._entries.items() if v[1] > now}
         while len(self._entries) >= self._max:
             del self._entries[next(iter(self._entries))]
-        self._entries[(email.strip().lower(), session_id)] = (model, now + self._ttl)
+        self._entries[(user_id.strip().lower(), session_id)] = (model, now + self._ttl)
 
 
 @dataclass(frozen=True)
 class Decision:
-    email: str
+    user_id: str
     tier: int
     model: str
     downgraded: bool
@@ -141,11 +141,11 @@ class PostgresDecisionStore:
         with self._engine.begin() as conn:
             conn.execute(
                 text(
-                    'INSERT INTO "pleiades"."auto_decisions" (email, tier, model, downgraded) '
-                    "VALUES (:email, :tier, :model, :downgraded)"
+                    'INSERT INTO "pleiades"."auto_decisions" (user_id, tier, model, downgraded) '
+                    "VALUES (CAST(:user_id AS uuid), :tier, :model, :downgraded)"
                 ),
                 {
-                    "email": decision.email.strip().lower(),
+                    "user_id": decision.user_id.strip().lower(),
                     "tier": decision.tier,
                     "model": decision.model,
                     "downgraded": decision.downgraded,
@@ -244,30 +244,30 @@ class AutoRouter:
 
     async def resolve(
         self,
-        email: str,
+        user_id: str,
         session_id: Optional[str],
         messages: Sequence[Any],
         params: Optional[Mapping[str, Any]] = None,
     ) -> Optional[Resolution]:
         classification = await classify(messages, params, self._settings)
         candidates = await self.candidates()
-        choice = self._pinned(email, session_id, classification.tier, classification.needs, candidates)
+        choice = self._pinned(user_id, session_id, classification.tier, classification.needs, candidates)
         choice = choice or choose(classification.tier, classification.needs, candidates)
         if choice is None:
             return None
         if session_id:
-            self._affinity.put(email, session_id, choice.candidate.model)
+            self._affinity.put(user_id, session_id, choice.candidate.model)
         picked = choice.candidate
         try:
-            await self._decisions.add(Decision(email, classification.tier, picked.model, choice.downgraded))
+            await self._decisions.add(Decision(user_id, classification.tier, picked.model, choice.downgraded))
         except Exception:  # noqa: BLE001 - the choice is made, the log is only for the panel
             logger.exception("auto decision could not be recorded")
         return Resolution(picked.model, picked.public, classification.tier, choice.downgraded)
 
     def _pinned(
-        self, email: str, session_id: Optional[str], tier: int, needs: Needs, candidates: Sequence[Candidate]
+        self, user_id: str, session_id: Optional[str], tier: int, needs: Needs, candidates: Sequence[Candidate]
     ) -> Optional[Choice]:
-        pinned = self._affinity.get(email, session_id) if session_id else None
+        pinned = self._affinity.get(user_id, session_id) if session_id else None
         if pinned is None:
             return None
         required = frozenset(needs.capabilities())
@@ -298,10 +298,10 @@ def session_of(data: Mapping[str, Any]) -> Optional[str]:
     return None
 
 
-async def rewrite_request(router: AutoRouter, email: str, data: dict[str, Any]) -> dict[str, Any]:
+async def rewrite_request(router: AutoRouter, user_id: str, data: dict[str, Any]) -> dict[str, Any]:
     """Replace ``auto`` in a chat request by the model chosen for it. Raises ``AutoUnavailable``."""
     try:
-        resolution = await router.resolve(email, session_of(data), data.get("messages") or [], data)
+        resolution = await router.resolve(user_id, session_of(data), data.get("messages") or [], data)
     except Exception:  # noqa: BLE001
         logger.exception("auto model could not be resolved")
         raise AutoUnavailable("The Auto model could not choose a model.", 503, "service_unavailable") from None

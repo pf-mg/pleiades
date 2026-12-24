@@ -26,6 +26,8 @@ class PanelReader(Protocol):
 
     async def benchmarks(self, model: Optional[str], worker_id: Optional[str]) -> list[dict[str, Any]]: ...
 
+    async def owner_labels(self, user_ids: Sequence[str]) -> dict[str, str]: ...
+
     async def quota_users(self, since: datetime) -> list[dict[str, Any]]: ...
 
     async def local_usage(self, since: datetime) -> list[dict[str, Any]]: ...
@@ -65,8 +67,10 @@ class PostgresPanelReader:
         with self._engine.connect() as conn:
             rows = conn.execute(
                 text(
-                    'SELECT id, name, state, last_heartbeat_at, hardware, security, mode, owner_email, sharing, os, '
-                    'created_at FROM "pleiades"."workers" WHERE state <> \'revoked\' ORDER BY lower(name), id'
+                    'SELECT w.id, w.name, w.state, w.last_heartbeat_at, w.hardware, w.security, w.mode, '
+                    'w.owner_user_id::text AS owner_user_id, i.email AS owner_email, w.sharing, w.os, w.created_at '
+                    'FROM "pleiades"."workers" w LEFT JOIN "pleiades"."identities" i ON i.user_id = w.owner_user_id '
+                    "WHERE w.state <> 'revoked' ORDER BY lower(w.name), w.id"
                 )
             ).all()
             models: dict[str, list[dict[str, Any]]] = {}
@@ -127,6 +131,7 @@ class PostgresPanelReader:
                     "hardware": r.hardware or {},
                     "security": r.security or {},
                     "mode": r.mode,
+                    "owner_user_id": r.owner_user_id,
                     "owner_email": r.owner_email,
                     "sharing": r.sharing,
                     "os": r.os,
@@ -147,19 +152,21 @@ class PostgresPanelReader:
     def _jobs(self, state: Optional[str], limit: int) -> list[dict[str, Any]]:
         from sqlalchemy import text  # noqa: PLC0415
 
-        where = "WHERE state = :state" if state else ""
+        where = "WHERE j.state = :state" if state else ""
         with self._engine.connect() as conn:
             rows = conn.execute(
                 text(
-                    "SELECT id, email, model, state, priority, attempt, worker_id, stream, created_at, started_at, "
-                    'finished_at, error_code FROM "pleiades"."jobs" '
-                    f"{where} ORDER BY created_at DESC, id LIMIT :limit"
+                    "SELECT j.id, j.user_id::text AS user_id, i.email, j.model, j.state, j.priority, j.attempt, "
+                    "j.worker_id, j.stream, j.created_at, j.started_at, j.finished_at, j.error_code "
+                    'FROM "pleiades"."jobs" j LEFT JOIN "pleiades"."identities" i ON i.user_id = j.user_id '
+                    f"{where} ORDER BY j.created_at DESC, j.id LIMIT :limit"
                 ),
                 {"state": state, "limit": limit},
             ).all()
         return [
             {
                 "id": r.id,
+                "user_id": r.user_id,
                 "email": r.email,
                 "model": r.model,
                 "state": r.state,
@@ -220,6 +227,26 @@ class PostgresPanelReader:
             for r in rows
         ]
 
+    # -- labels --
+
+    async def owner_labels(self, user_ids: Sequence[str]) -> dict[str, str]:
+        """The e-mail label of each User_Id the identity store knows. A label is only shown, it decides nothing."""
+        ids = sorted({u for u in user_ids if u})
+        return await asyncio.to_thread(self._owner_labels, ids) if ids else {}
+
+    def _owner_labels(self, ids: list[str]) -> dict[str, str]:
+        from sqlalchemy import text  # noqa: PLC0415
+
+        with self._engine.connect() as conn:
+            rows = conn.execute(
+                text(
+                    'SELECT user_id::text AS user_id, email FROM "pleiades"."identities" '
+                    "WHERE user_id = ANY(CAST(:ids AS uuid[]))"
+                ),
+                {"ids": ids},
+            )
+            return {r.user_id: r.email for r in rows}
+
     # -- quotas --
 
     async def quota_users(self, since: datetime) -> list[dict[str, Any]]:
@@ -250,12 +277,12 @@ class PostgresPanelReader:
         with self._engine.connect() as conn:
             rows = conn.execute(
                 text(
-                    "SELECT u.worker_id, COALESCE(w.name, u.worker_id) AS worker_name, lower(u.email) AS email, "
-                    "count(*) AS requests, COALESCE(sum(u.input_tokens), 0) AS input_tokens, "
+                    "SELECT u.worker_id, COALESCE(w.name, u.worker_id) AS worker_name, u.user_id::text AS user_id, "
+                    "(array_agg(lower(u.email) ORDER BY u.at DESC))[1] AS email, count(*) AS requests, COALESCE(sum(u.input_tokens), 0) AS input_tokens, "
                     'COALESCE(sum(u.output_tokens), 0) AS output_tokens FROM "pleiades"."usage" u '
                     'LEFT JOIN "pleiades"."workers" w ON w.id = u.worker_id '
                     "WHERE u.local AND u.worker_id IS NOT NULL AND u.at >= :since "
-                    "GROUP BY u.worker_id, w.name, lower(u.email) ORDER BY worker_name, email"
+                    "GROUP BY u.worker_id, w.name, u.user_id ORDER BY worker_name, email, user_id"
                 ),
                 {"since": since},
             ).all()
@@ -263,6 +290,7 @@ class PostgresPanelReader:
             {
                 "worker_id": r.worker_id,
                 "worker_name": r.worker_name,
+                "user_id": r.user_id,
                 "email": r.email,
                 "requests": int(r.requests),
                 "input_tokens": int(r.input_tokens),

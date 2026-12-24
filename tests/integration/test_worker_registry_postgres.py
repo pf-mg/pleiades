@@ -86,24 +86,18 @@ def test_personal_worker_sharing_and_pending_allocation(database_url):
     engine = create_engine(sqlalchemy_url(database_url))
     registry = WorkerRegistry(PostgresWorkerStore(database_url))
     owner = "6f1e2d3c-4b5a-4968-8776-5544332211ff"
-    label = "owner" + chr(64) + "example.test"
 
     async def scenario():
-        issued = await registry.create_code(owner, owner_user_id=owner, owner_email=label)
+        issued = await registry.create_code(owner, owner_user_id=owner)
         mine = await registry.register(issued.code, "mine", "windows", "shared")
-        assert (mine.worker.owner_user_id, mine.worker.owner_email, mine.worker.sharing) == (owner, label, "shared")
+        assert (mine.worker.owner_user_id, mine.worker.sharing) == (owner, "shared")
         assert (await registry.authenticate(mine.token)).owner_user_id == owner
         default = await registry.register(
-            (await registry.create_code(owner, owner_user_id=owner, owner_email=label)).code, "default"
+            (await registry.create_code(owner, owner_user_id=owner)).code, "default"
         )
         assert default.worker.sharing == "private"
         farm = await registry.register((await registry.create_code("admin")).code, "farm", None, "private")
         assert (farm.worker.owner_user_id, farm.worker.sharing) == (None, "shared")
-        # A code with an e-mail label but no owner_user_id makes no personal worker.
-        labelled = await registry.create_code("admin", owner_email=label)
-        assert labelled.owner_user_id is None
-        legacy = await registry.register(labelled.code, "labelled", None, "private")
-        assert (legacy.worker.owner_user_id, legacy.worker.owner_email, legacy.worker.sharing) == (None, None, "shared")
 
         assert await registry.set_sharing(mine.worker, "private") is True
         assert (await registry.authenticate(mine.token)).sharing == "private"

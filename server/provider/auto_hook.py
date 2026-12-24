@@ -20,8 +20,8 @@ from server.provider.auto_router import AUTO_MODEL, AutoUnavailable, active_auto
 _CHAT_CALLS = frozenset({"completion", "acompletion"})
 
 
-def _email_of(user_api_key_dict: Any) -> str:
-    """The caller's User_Id. The name is kept from before: ``rewrite_request`` still calls its argument ``email``.
+def _user_id_of(user_api_key_dict: Any) -> str:
+    """The caller's User_Id.
 
     Only ``user_id`` is read, never the e-mail label, so the Auto decision is keyed by the account.
     """
@@ -37,7 +37,7 @@ class AutoHook(CustomLogger):
         if router is None or call_type not in _CHAT_CALLS or data.get("model") != AUTO_MODEL:
             return data
         try:
-            rewritten = await rewrite_request(router, _email_of(user_api_key_dict), data)
+            rewritten = await rewrite_request(router, _user_id_of(user_api_key_dict), data)
             rewritten["metadata"][RETURN_RAW_MODEL_NAME_METADATA_KEY] = True
             return rewritten
         except AutoUnavailable as error:

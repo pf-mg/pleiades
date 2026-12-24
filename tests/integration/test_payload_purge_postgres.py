@@ -19,8 +19,8 @@ NOW = datetime(2030, 1, 10, tzinfo=timezone.utc)
 def add_job(conn, job_id, finished_at, state="done"):
     conn.execute(
         text(
-            'INSERT INTO "pleiades"."jobs" (id, email, model, state, payload, finished_at) '
-            "VALUES (:id, 'user-ana', 'm', :state, CAST(:p AS jsonb), :fin)"
+            'INSERT INTO "pleiades"."jobs" (id, user_id, model, state, payload, finished_at) '
+            "VALUES (:id, CAST('00000000-0000-4000-8000-00000000000a' AS uuid), 'm', :state, CAST(:p AS jsonb), :fin)"
         ),
         {"id": job_id, "state": state, "p": '{"messages": [{"content": "secret"}]}', "fin": finished_at},
     )

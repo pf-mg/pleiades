@@ -262,7 +262,7 @@ def install_pleiades(
     if sso is not None:
         app.include_router(build_sso_router(sso))
     if workers is not None:
-        app.include_router(build_workers_router(workers, audit=audit))
+        app.include_router(build_workers_router(workers, audit=audit, identities=identities))
     if workers is not None:
         app.include_router(
             build_personal_router(

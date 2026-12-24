@@ -64,7 +64,7 @@ class Env:
             return "admin"
 
         app = FastAPI()
-        app.include_router(build_registry_router(self.registry, admin_dependency=admin, audit=sink))
+        app.include_router(build_registry_router(self.registry, admin_dependency=admin, audit=sink, identities=identities))
         app.include_router(build_router(self.registry, self.allocations, audit=sink, on_change=synced))
         install_error_handlers(app)
         app.add_middleware(
@@ -94,7 +94,9 @@ class Env:
 
 def test_personal_code_belongs_to_the_user_id_the_key_names():
     async def go():
-        env = await Env().seed()
+        identities = MemoryIdentityStore()
+        identities.upsert(OWNER_ID, OWNER, NOW)
+        env = await Env(identities).seed()
         async with env.client:
             made = await env.client.post(CODE_PATH, headers={"Authorization": "Bearer sk-owner"})
             assert made.status_code == 201 and made.headers["cache-control"] == "no-store"

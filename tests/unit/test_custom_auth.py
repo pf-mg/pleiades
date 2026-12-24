@@ -255,7 +255,7 @@ def test_identity_without_a_canonical_user_id_is_identity_unavailable():
 
 def test_auto_hook_reads_the_user_id_not_the_email():
     pytest.importorskip("litellm")
-    from server.provider.auto_hook import _email_of
+    from server.provider.auto_hook import _user_id_of
 
-    assert _email_of(SimpleNamespace(user_id=USER_ID, user_email=EMAIL)) == USER_ID
-    assert _email_of(SimpleNamespace(user_id=None, end_user_id=EMAIL, user_email=EMAIL)) == ""
+    assert _user_id_of(SimpleNamespace(user_id=USER_ID, user_email=EMAIL)) == USER_ID
+    assert _user_id_of(SimpleNamespace(user_id=None, end_user_id=EMAIL, user_email=EMAIL)) == ""

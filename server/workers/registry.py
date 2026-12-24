@@ -2,7 +2,7 @@
 
 * An administrator creates a one-time *registration code* in the panel
   (``POST /pleiades/admin/workers/registration-codes``). A personal code, for the GPU of one
-  user, is created with ``owner_user_id`` by the client-port route in ``server/workers/personal.py``. ``owner_email`` is only the label.
+  user, is created with ``owner_user_id`` by the client-port route in ``server/workers/personal.py``.
 * The worker exchanges the code for a Worker_Token with ``POST /pleiades/worker/register``.
   The token is shown once. Only its SHA-256 hash is stored, and so is the hash of the code.
 * ``POST /pleiades/worker/unregister`` revokes the token and takes the worker out of the
@@ -30,6 +30,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from server.audit import AuditEvent, AuditSink, log_sink
+from server.identity.records import IdentityStore, owner_label
 from server.quotas.reservations import canonical_user_id
 
 logger = logging.getLogger(__name__)
@@ -68,10 +69,9 @@ class WorkerIdentity:
 
     id: str
     name: str
-    owner_email: Optional[str] = None
     sharing: str = SHARED
     state: str = "offline"
-    # The owner is the User_Id. ``owner_email`` is a label and never decides who owns the worker.
+    # The owner is the User_Id. A worker without one has no owner.
     owner_user_id: Optional[str] = None
 
 
@@ -79,7 +79,6 @@ class WorkerIdentity:
 class IssuedCode:
     code: str
     expires_at: datetime
-    owner_email: Optional[str] = None
     owner_user_id: Optional[str] = None
 
 
@@ -116,7 +115,6 @@ class WorkerStore(Protocol):
         code_hash: str,
         created_by: str,
         owner_user_id: Optional[str],
-        owner_email: Optional[str],
         expires_at: datetime,
     ) -> None: ...
 
@@ -133,8 +131,7 @@ class WorkerStore(Protocol):
         """Consume the code and create the worker in one step. ``None`` when the code is not usable.
 
         ``sharing`` only applies to a personal code (one with ``owner_user_id``) and defaults to ``private``.
-        A worker without an owner is always ``shared``. A code without ``owner_user_id`` has no owner, whatever
-        its e-mail label says.
+        A worker without an owner is always ``shared``.
         """
         ...
 
@@ -151,7 +148,6 @@ class WorkerStore(Protocol):
 class _Code:
     created_by: str
     owner_user_id: Optional[str]
-    owner_email: Optional[str]
     expires_at: datetime
     used_at: Optional[datetime] = None
 
@@ -169,10 +165,9 @@ class MemoryWorkerStore:
         code_hash: str,
         created_by: str,
         owner_user_id: Optional[str],
-        owner_email: Optional[str],
         expires_at: datetime,
     ) -> None:
-        self._codes[code_hash] = _Code(created_by, owner_user_id, owner_email, expires_at)
+        self._codes[code_hash] = _Code(created_by, owner_user_id, expires_at)
 
     async def register(
         self,
@@ -195,7 +190,6 @@ class MemoryWorkerStore:
                 "token_hash": token_hash,
                 "state": "offline",
                 "owner_user_id": owner,
-                "owner_email": code.owner_email,
                 "sharing": (sharing or PRIVATE) if owner else SHARED,
                 "os": os_name,
             }
@@ -204,7 +198,7 @@ class MemoryWorkerStore:
     def _identity(self, worker_id: str) -> WorkerIdentity:
         row = self._workers[worker_id]
         return WorkerIdentity(
-            worker_id, row["name"], row["owner_email"], row["sharing"], row["state"], row["owner_user_id"]
+            worker_id, row["name"], row["sharing"], row["state"], row["owner_user_id"]
         )
 
     async def find_by_token_hash(self, token_hash: str) -> Optional[WorkerIdentity]:
@@ -244,17 +238,15 @@ class PostgresWorkerStore:
         code_hash: str,
         created_by: str,
         owner_user_id: Optional[str],
-        owner_email: Optional[str],
         expires_at: datetime,
     ) -> None:
-        await asyncio.to_thread(self._add_code, code_hash, created_by, owner_user_id, owner_email, expires_at)
+        await asyncio.to_thread(self._add_code, code_hash, created_by, owner_user_id, expires_at)
 
     def _add_code(
         self,
         code_hash: str,
         created_by: str,
         owner_user_id: Optional[str],
-        owner_email: Optional[str],
         expires_at: datetime,
     ) -> None:
         from sqlalchemy import text  # noqa: PLC0415
@@ -262,10 +254,10 @@ class PostgresWorkerStore:
         with self._engine.begin() as conn:
             conn.execute(
                 text(
-                    'INSERT INTO "pleiades"."registration_codes" (code_hash, created_by, owner_user_id, owner_email, expires_at) '
-                    "VALUES (:h, :by, CAST(:uid AS uuid), :owner, :exp)"
+                    'INSERT INTO "pleiades"."registration_codes" (code_hash, created_by, owner_user_id, expires_at) '
+                    "VALUES (:h, :by, CAST(:uid AS uuid), :exp)"
                 ),
-                {"h": code_hash, "by": created_by, "uid": owner_user_id, "owner": owner_email, "exp": expires_at},
+                {"h": code_hash, "by": created_by, "uid": owner_user_id, "exp": expires_at},
             )
 
     async def register(
@@ -299,26 +291,24 @@ class PostgresWorkerStore:
                 text(
                     'UPDATE "pleiades"."registration_codes" SET used_at = :now '
                     "WHERE code_hash = :h AND used_at IS NULL AND expires_at > :now "
-                    "RETURNING owner_user_id::text AS owner_user_id, owner_email"
+                    "RETURNING owner_user_id::text AS owner_user_id"
                 ),
                 {"h": code_hash, "now": now},
             ).first()
             if code is None:
                 return None
             owner = code.owner_user_id or None
-            label = code.owner_email or None
             sharing = (requested_sharing or PRIVATE) if owner else SHARED
             conn.execute(
                 text(
-                    'INSERT INTO "pleiades"."workers" (id, name, token_hash, state, owner_user_id, owner_email, sharing, os) '
-                    "VALUES (:id, :name, :th, 'offline', CAST(:uid AS uuid), :owner, :sharing, :os)"
+                    'INSERT INTO "pleiades"."workers" (id, name, token_hash, state, owner_user_id, sharing, os) '
+                    "VALUES (:id, :name, :th, 'offline', CAST(:uid AS uuid), :sharing, :os)"
                 ),
                 {
                     "id": worker_id,
                     "name": name,
                     "th": token_hash,
                     "uid": owner,
-                    "owner": label,
                     "sharing": sharing,
                     "os": os_name,
                 },
@@ -327,7 +317,7 @@ class PostgresWorkerStore:
                 text('UPDATE "pleiades"."registration_codes" SET worker_id = :id WHERE code_hash = :h'),
                 {"id": worker_id, "h": code_hash},
             )
-        return WorkerIdentity(worker_id, name, label, sharing, "offline", owner)
+        return WorkerIdentity(worker_id, name, sharing, "offline", owner)
 
     async def find_by_token_hash(self, token_hash: str) -> Optional[WorkerIdentity]:
         return await asyncio.to_thread(self._find, token_hash)
@@ -338,7 +328,7 @@ class PostgresWorkerStore:
         with self._engine.connect() as conn:
             row = conn.execute(
                 text(
-                    'SELECT id, name, owner_email, sharing, state, owner_user_id::text AS owner_user_id '
+                    'SELECT id, name, sharing, state, owner_user_id::text AS owner_user_id '
                     'FROM "pleiades"."workers" '
                     "WHERE token_hash = :h AND state <> 'revoked'"
                 ),
@@ -347,7 +337,7 @@ class PostgresWorkerStore:
         if row is None:
             return None
         return WorkerIdentity(
-            row.id, row.name, row.owner_email or None, row.sharing, row.state, row.owner_user_id or None
+            row.id, row.name, row.sharing, row.state, row.owner_user_id or None
         )
 
     async def set_sharing(self, worker_id: str, sharing: str) -> bool:
@@ -423,20 +413,15 @@ class WorkerRegistry:
         created_by: str,
         *,
         owner_user_id: Optional[str] = None,
-        owner_email: Optional[str] = None,
         ttl_seconds: int = DEFAULT_CODE_TTL_SECONDS,
     ) -> IssuedCode:
-        """A personal code names its owner by ``owner_user_id`` (a UUID, else ``ValueError``).
-
-        ``owner_email`` is only the label shown with the owner. A code without ``owner_user_id`` has no owner.
-        """
+        """A personal code names its owner by ``owner_user_id`` (a UUID, else ``ValueError``). A code without it has no owner."""
         ttl = max(MIN_CODE_TTL_SECONDS, min(int(ttl_seconds), MAX_CODE_TTL_SECONDS))
         owner = canonical_user_id(owner_user_id) if owner_user_id else None
-        label = owner_email.strip().lower() if owner and owner_email and owner_email.strip() else None
         code = new_code()
         expires_at = self._clock() + timedelta(seconds=ttl)
-        await self._store.add_code(hash_secret(code), created_by, owner, label, expires_at)
-        return IssuedCode(code, expires_at, label, owner)
+        await self._store.add_code(hash_secret(code), created_by, owner, expires_at)
+        return IssuedCode(code, expires_at, owner)
 
     async def register(
         self, code: str, name: str, os_name: Optional[str] = None, sharing: Optional[str] = None
@@ -519,6 +504,7 @@ def build_router(
     *,
     admin_dependency: Optional[AdminDependency] = None,
     audit: AuditSink = log_sink,
+    identities: Optional[IdentityStore] = None,
 ) -> APIRouter:
     """Worker routes (port 4001) and the administrator route that issues registration codes (port 4443)."""
     if admin_dependency is None:
@@ -551,7 +537,8 @@ def build_router(
             "token": result.token,
             "sharing": worker.sharing,
             "owner_user_id": worker.owner_user_id,
-            "owner_email": worker.owner_email,
+            # A label read from the identity store for the worker CLI; it decides nothing.
+            "owner_email": await owner_label(identities, worker.owner_user_id),
         }
 
     @router.post(f"{WORKER_ROUTE_PREFIX}/unregister")

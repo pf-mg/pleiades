@@ -71,7 +71,7 @@ class RunningJob:
     model: str
     priority: int
     started_at: Optional[datetime] = None
-    email: Optional[str] = None
+    user_id: Optional[str] = None
 
     @property
     def interruptible(self) -> bool:
@@ -80,11 +80,11 @@ class RunningJob:
 
 @dataclass(frozen=True)
 class WaitingJob:
-    """``own`` marks a ``minha-gpu/<model>`` job: ``model`` is the real model name and only the worker of ``email`` runs it."""
+    """``own`` marks a ``minha-gpu/<model>`` job: ``model`` is the real model name and only the worker of ``user_id`` runs it."""
 
     job_id: str
     model: str
-    email: Optional[str] = None
+    user_id: Optional[str] = None
     own: bool = False
 
 
@@ -107,7 +107,7 @@ def select_victim(
         for job in running
         if job.interruptible
         and job.worker_id in by_worker
-        and not _same(by_worker[job.worker_id].owner, job.email)
+        and not _same(by_worker[job.worker_id].owner, job.user_id)
         and by_worker[job.worker_id].release(job.model).can_run(model)
     ]
     if not candidates:
@@ -130,12 +130,12 @@ def plan_preemptions(
     victims: list[RunningJob] = []
     for job in waiting:
         free = next(
-            (w for w, load in state.items() if load.accepts(job.email, job.own) and load.can_run(job.model)), None
+            (w for w, load in state.items() if load.accepts(job.user_id, job.own) and load.can_run(job.model)), None
         )
         if free is not None:
             state[free] = state[free].occupy(job.model)
             continue
-        victim = select_victim(job.model, list(state.values()), candidates, job.email, job.own)
+        victim = select_victim(job.model, list(state.values()), candidates, job.user_id, job.own)
         if victim is None:
             continue
         candidates.remove(victim)

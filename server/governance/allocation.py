@@ -82,7 +82,8 @@ class Gpu:
 class WorkerHardware:
     worker_id: str
     gpus: tuple[Gpu, ...] = ()
-    owner_email: Optional[str] = None
+    # The User_Id of the owner of a Personal_Worker; ``None`` for a worker without an owner.
+    owner_user_id: Optional[str] = None
 
     @property
     def total_gb(self) -> float:
@@ -205,7 +206,7 @@ class MemoryHardwareDirectory:
         return list(self._workers)
 
 
-def parse_hardware(worker_id: str, hardware: Any, owner_email: Optional[str] = None) -> WorkerHardware:
+def parse_hardware(worker_id: str, hardware: Any, owner_user_id: Optional[str] = None) -> WorkerHardware:
     """Build a ``WorkerHardware`` from the heartbeat JSON ``{"gpus": [{name, vram_total_gb, vram_free_gb}]}``."""
     if isinstance(hardware, (str, bytes)):
         hardware = json.loads(hardware or "{}")
@@ -219,7 +220,7 @@ def parse_hardware(worker_id: str, hardware: Any, owner_email: Optional[str] = N
         except (TypeError, ValueError):
             continue
         gpus.append(Gpu(str(raw.get("name") or ""), max(0.0, total), max(0.0, min(free, total))))
-    return WorkerHardware(worker_id, tuple(gpus), (owner_email or None))
+    return WorkerHardware(worker_id, tuple(gpus), (owner_user_id or None))
 
 
 class PostgresHardwareDirectory:
@@ -242,9 +243,9 @@ class PostgresHardwareDirectory:
             if conn.execute(text("SELECT to_regclass('pleiades.workers')")).scalar() is None:
                 return []
             rows = conn.execute(
-                text("SELECT id::text AS id, hardware, owner_email FROM pleiades.workers WHERE state <> 'revoked'")
+                text("SELECT id::text AS id, hardware, owner_user_id::text AS owner_user_id FROM pleiades.workers WHERE state <> 'revoked'")
             ).all()
-        return [parse_hardware(row.id, row.hardware, row.owner_email) for row in rows]
+        return [parse_hardware(row.id, row.hardware, row.owner_user_id) for row in rows]
 
 
 # --- allocation storage ------------------------------------------------------------------
@@ -381,7 +382,7 @@ class AllocationService:
         entries = {e.model: e for e in await self._catalog.list_models()}
         states = {m: entries[m].state for m in models if m in entries}
         reasons = {m: entries[m].reason or "" for m in models if m in entries}
-        return allocation_policy(actor_kind, bool(worker.owner_email), models, states, reasons)
+        return allocation_policy(actor_kind, bool(worker.owner_user_id), models, states, reasons)
 
     async def check(self, worker_id: str, items: Iterable[AllocationItem]) -> AllocationCheck:
         worker = await self._worker(worker_id)
@@ -410,7 +411,7 @@ class AllocationService:
         result = check_allocation(items, await self._profiles(), worker, reserve_gb=self._reserve_gb)
         if not result.fits:
             raise AllocationRefused(result)
-        state = PENDING_OWNER if actor_kind == ADMIN and worker.owner_email else ACTIVE
+        state = PENDING_OWNER if actor_kind == ADMIN and worker.owner_user_id else ACTIVE
         rows = [Allocation(worker_id, model, actor, state) for model in models]
         await self._store.replace(worker_id, rows)
         await self._audit(

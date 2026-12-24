@@ -107,7 +107,7 @@ def _setup(engine, queue, workers, jobs):
 
     async def enqueue_all():
         for i, (model, priority, _) in enumerate(jobs):
-            await queue.enqueue(f"j{i:02d}", "user-1", model, {"messages": []}, priority=priority)
+            await queue.enqueue(f"j{i:02d}", "1a1a1a1a-0000-4000-8000-000000000001", model, {"messages": []}, priority=priority)
 
     asyncio.run(enqueue_all())
     with engine.begin() as conn:

@@ -38,7 +38,7 @@ from server.governance.allocation import (
     WorkerHardware,
 )
 from server.governance.fit import AllocationItem, FitService
-from server.identity.records import IdentityStore
+from server.identity.records import IdentityStore, owner_label
 from server.quotas.reservations import canonical_user_id
 from server.workers.registry import (
     DEFAULT_CODE_TTL_SECONDS,
@@ -79,15 +79,7 @@ class PersonalCodeMiddleware:
 
     async def _label(self, user_id: str, token: Any) -> Optional[str]:
         """E-mail shown with the owner: the identity store record, else the label the token carries."""
-        if self.identities is not None:
-            try:
-                record = await asyncio.to_thread(self.identities.get, user_id)
-            except Exception:  # noqa: BLE001 - a label is not worth failing the request
-                logger.exception("identity record of the owner could not be read")
-                record = None
-            if record is not None and record.email:
-                return record.email
-        return getattr(token, "user_email", None) or None
+        return await owner_label(self.identities, user_id) or getattr(token, "user_email", None) or None
 
     async def __call__(self, scope: dict, receive: Callable, send: Callable) -> None:
         if scope["type"] != "http" or scope.get("method") != "POST" or scope.get("path") != CODE_PATH:
@@ -116,9 +108,8 @@ class PersonalCodeMiddleware:
                     chat=False,
                 )
             else:
-                issued = await self.registry.create_code(
-                    user_id, owner_user_id=user_id, owner_email=await self._label(user_id, token), ttl_seconds=ttl
-                )
+                issued = await self.registry.create_code(user_id, owner_user_id=user_id, ttl_seconds=ttl)
+                label = await self._label(user_id, token)
                 origin = request.client.host if request.client else ""
                 await self.audit(
                     AuditEvent(
@@ -135,7 +126,7 @@ class PersonalCodeMiddleware:
                         "code": issued.code,
                         "expires_at": issued.expires_at.isoformat(),
                         "owner_user_id": issued.owner_user_id,
-                        "owner_email": issued.owner_email,
+                        "owner_email": label,
                     },
                     status_code=201,
                     headers={"cache-control": "no-store"},
@@ -256,7 +247,7 @@ def build_router(
                     runtimes.setdefault(row.model, row.runtime)
             items = [AllocationItem(m, runtimes.get(m, DEFAULT_RUNTIME)) for m in names]
             try:
-                policy = await allocations.policy(WorkerHardware(worker.id, owner_email=worker.owner_email or owner), names, OWNER)
+                policy = await allocations.policy(WorkerHardware(worker.id, owner_user_id=owner), names, OWNER)
                 rows = await allocations.set_allocation(
                     worker.id, items, actor=owner, actor_kind=OWNER, origin_ip=origin(request)
                 )

@@ -90,7 +90,7 @@ class Env:
 
         async def consume():
             try:
-                return [p async for p in self.broker.submit("user-1", "model-a", PAYLOAD, stream=stream, priority=priority)]
+                return [p async for p in self.broker.submit("0a0a0a0a-0000-4000-8000-000000000001", "model-a", PAYLOAD, stream=stream, priority=priority)]
             except JobFailed as exc:
                 return exc
 
