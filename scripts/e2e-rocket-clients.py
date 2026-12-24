@@ -9,7 +9,19 @@ end. It does not touch the containers of the regular Rocket Web (``rocket-web``,
 * a chat message sent in Rocket Web as a Keycloak user is answered and counted against the e-mail of that user;
 * a personal key generated in Rocket Web, used the way Rocket Desktop does (``Authorization: Bearer sk-...``),
   lists ``auto`` first, is answered, and adds to the usage of the same e-mail;
-* both credentials read the same quota for that e-mail, and bad credentials are refused.
+* both credentials read the same quota for that user id, and bad credentials are refused;
+* the identity is the Rocket Web ``user.id``, not the e-mail (Requirement 17.3): the quota override of that user is
+  reached by real inference (the usage of the key and of Rocket Web add up to the limit) and the next request is
+  answered ``429 quota_exceeded`` while the only worker slot is busy;
+* the key is regenerated and two requests go out in parallel: the old key is refused (``401 invalid_token``, by the
+  revocation signal and not by the cache lifetime), the new key is accepted and meets the same 429;
+* the e-mail is changed in Rocket Web (its database) in the middle of the test: usage, override and the 429 stay with
+  the same user id, and the identity label follows the new e-mail.
+The Rocket Web image must come from the branch that stores the key hash and sends the revocation signal. Build it
+locally and name it with ``ROCKET_WEB_IMAGE``::
+
+    docker build -t rocket-web:e2e-key-hashing ../rocket-web      # with the branch feat/key-hashing checked out
+
 
 Prerequisites: Docker, the image ``rocket-web`` built locally, the compose project running, ``scripts/e2e-stack.py up``
 done (it gives the gateway the service key, the address and the URL of the throwaway Rocket Web). The passwords and the
@@ -21,7 +33,8 @@ removed at the end.
     uv run --no-project python scripts/e2e-rocket-clients.py
     uv run --no-project python scripts/e2e-stack.py down
 
-Settings (environment): ``ROCKET_WEB_REPO`` (default: ``rocket-web`` next to this repository), ``ROCKET_WEB_E2E_PORT``
+Settings (environment): ``ROCKET_WEB_REPO`` (default: ``rocket-web`` next to this repository), ``ROCKET_WEB_IMAGE``
+(overrides the image named in the ``.env`` of ``rocket-web``), ``ROCKET_WEB_E2E_PORT``
 (default 17190), ``PLEIADES_E2E_KEYCLOAK_URL`` (default: ``KEYCLOAK_PUBLIC_URL`` of the Rocket Web ``.env``) and
 ``ROCKET_WEB_E2E_USER`` (default ``usuario1``).
 """
@@ -38,6 +51,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import uuid
 from pathlib import Path
 from urllib.parse import quote
 
@@ -73,6 +87,17 @@ KEYCLOAK_REALM = "rocket"
 KEYCLOAK_CLIENT = "rocket-web"
 
 
+def bearer(key: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {key}", "Accept": "application/json"}
+def chat_body(content: str) -> dict:
+    return {"model": "auto", "messages": [{"role": "user", "content": content}]}
+def error_code(reply: httpx.Response) -> str:
+    """The error code of a gateway answer, whether ``error`` is the code or an object that holds it."""
+    try:
+        error = reply.json().get("error")
+    except ValueError:
+        return ""
+    return str(error.get("code", "")) if isinstance(error, dict) else str(error or "")
 def check(condition: bool, label: str) -> None:
     print(("ok   " if condition else "FAIL ") + label, flush=True)
     if not condition:
@@ -88,22 +113,25 @@ def docker(*args: str, check_result: bool = True, capture: bool = True) -> subpr
 
 
 class FakeWorker:
+    """One slot. A job whose last message is ``hold`` stays open until ``release`` is set."""
     def __init__(self, url: str, token: str) -> None:
         self.url, self.token = url, token
+        self.release = asyncio.Event()
+        self.holding = asyncio.Event()
 
     async def run(self) -> None:
         hello = {
             "type": "hello",
             "version": "e2e",
             "runtimes": ["ollama"],
-            "models": [{"name": MODEL, "runtime": "ollama", "loaded": True, "max_concurrency": 4}],
+            "models": [{"name": MODEL, "runtime": "ollama", "loaded": True, "max_concurrency": 1}],
             "security": {"runtimes": {"ollama": {"ok": True, "issues": []}}},
             "mode": "strict",
             "hardware": {"gpus": [{"name": "Fake GPU", "vram_total_gb": 8, "vram_free_gb": 8}]},
         }
         async with websockets.connect(self.url, additional_headers={"Authorization": f"Bearer {self.token}"}) as ws:
             await ws.send(json.dumps(hello))
-            await ws.send(json.dumps({"type": "ready", "capacity": 4}))
+            await ws.send(json.dumps({"type": "ready", "capacity": 1}))
             beat = asyncio.create_task(self._heartbeat(ws))
             try:
                 async for raw in ws:
@@ -119,6 +147,9 @@ class FakeWorker:
             await ws.send(json.dumps({"type": "heartbeat"}))
 
     async def _answer(self, ws, job: dict) -> None:
+        if job["messages"][-1]["content"] == "hold":
+            self.holding.set()
+            await self.release.wait()
         await ws.send(json.dumps({"type": "chunk", "job_id": job["job_id"], "seq": 0, "delta": f"answered by {job['model']}"}))
         usage = {"prompt_tokens": PROMPT_TOKENS, "completion_tokens": COMPLETION_TOKENS}
         await ws.send(json.dumps({"type": "done", "job_id": job["job_id"], "finish_reason": "stop", "usage": usage}))
@@ -238,7 +269,7 @@ def start_web(settings: dict[str, str], stack_env: dict[str, str], service_key: 
         env_file.write_text("".join(f"{k}={v}\n" for k, v in environment.items()), encoding="utf-8")
         docker(
             "run", "-d", "--name", WEB_NAME, "--network", NETWORK_NAME, "--env-file", str(env_file),
-            "-p", f"127.0.0.1:{port}:8080", settings.get("ROCKET_WEB_IMAGE", "rocket-web:1.0.0"),
+            "-p", f"127.0.0.1:{port}:8080", os.environ.get("ROCKET_WEB_IMAGE") or settings.get("ROCKET_WEB_IMAGE", "rocket-web:1.0.0"),
         )
     # Second network: the gateway proxy sees this fixed address as the origin of the service key, and the gateway
     # reaches this container by name to validate personal keys.
@@ -281,7 +312,10 @@ async def main() -> None:
         if name not in stack_env:
             raise SystemExit("run scripts/e2e-stack.py up first")
     username = os.environ.get("ROCKET_WEB_E2E_USER", "usuario1")
-    password = settings.get(f"ROCKET_PASSWORD_{username.upper()}", "")
+    # The .env names the passwords ROCKET_PASSWORD_USER1..4 for the realm users usuario1..4.
+    password = settings.get(f"ROCKET_PASSWORD_{username.upper()}", "") or settings.get(
+        f"ROCKET_PASSWORD_{username.upper().replace('USUARIO', 'USER')}", ""
+    )
     keycloak_url = (os.environ.get("PLEIADES_E2E_KEYCLOAK_URL") or settings.get("KEYCLOAK_PUBLIC_URL", "")).rstrip("/")
     if not password or not keycloak_url or not settings.get("KEYCLOAK_ADMIN_PASSWORD"):
         raise SystemExit("the .env of rocket-web needs the user password, KEYCLOAK_PUBLIC_URL and the Keycloak admin credentials")
@@ -298,6 +332,8 @@ async def main() -> None:
     gateway = f"http://localhost:{env.get('PLEIADES_PORT', '4000')}"
     kc = Keycloak(keycloak_url, settings.get("KEYCLOAK_ADMIN_USER", "keycloak-admin"), settings["KEYCLOAK_ADMIN_PASSWORD"], f"{web}/oauth/oidc/callback")
     task: asyncio.Task | None = None
+    holder_id = str(uuid.uuid4())
+    known: list[str] = [holder_id]  # the user ids this run creates in the gateway database, removed at the end
 
     def clean() -> None:
         with engine.begin() as conn:
@@ -307,17 +343,23 @@ async def main() -> None:
             conn.execute(text('DELETE FROM "pleiades"."auto_decisions" WHERE model = :m'), {"m": MODEL})
             conn.execute(text('DELETE FROM "pleiades"."model_profiles" WHERE model = :m'), {"m": MODEL})
             conn.execute(text('DELETE FROM "pleiades"."models" WHERE model = :m'), {"m": MODEL})
+            for known_id in known:
+                for table in ("quota_overrides", "quota_reservations", "identities", "usage", "jobs"):
+                    conn.execute(text(f'DELETE FROM "pleiades"."{table}" WHERE user_id = CAST(:u AS uuid)'), {"u": known_id})
 
-    def usage(email: str) -> list[tuple]:
+    def usage(user_id: str) -> list[tuple]:
         with engine.connect() as conn:
             rows = conn.execute(
                 text(
                     'SELECT requested_model, model, input_tokens, output_tokens, weighted_tokens FROM "pleiades"."usage" '
-                    "WHERE lower(email) = lower(:e) AND model = :m ORDER BY id"
+                    "WHERE user_id = CAST(:u AS uuid) AND model = :m ORDER BY id"
                 ),
-                {"e": email, "m": MODEL},
+                {"u": user_id, "m": MODEL},
             )
             return [(r[0], r[1], int(r[2]), int(r[3]), float(r[4])) for r in rows]
+    def scalar(sql: str, **params) -> object:
+        with engine.connect() as conn:
+            return conn.execute(text(sql), params).scalar_one_or_none()
 
     clean()
     remove_web_containers()
@@ -351,8 +393,12 @@ async def main() -> None:
                 )
                 conn.execute(text('UPDATE "pleiades"."models" SET state = \'available\' WHERE model = :m'), {"m": MODEL})
 
-            def service_headers(email: str) -> dict[str, str]:
-                return {"Authorization": f"Bearer {service_key}", "x-openwebui-user-email": email}
+            def service_headers(user_id: str, email: str) -> dict[str, str]:
+                return {
+                    "Authorization": f"Bearer {service_key}",
+                    "x-openwebui-user-id": user_id,
+                    "x-openwebui-user-email": email,
+                }
 
             # The service key as Rocket Web sends it, from the address of the throwaway container only.
             check(
@@ -364,6 +410,8 @@ async def main() -> None:
             web_headers = {"Authorization": f"Bearer {session}"}
             me = (await http.get(f"{web}/api/v1/auths/", headers=web_headers)).json()
             email = me["email"]
+            user_id = me["id"]
+            known.append(user_id)
             check(me.get("role") in ("user", "admin"), f"{username} signed in through Keycloak (role {me.get('role')})")
 
             deadline = time.monotonic() + 90
@@ -380,7 +428,7 @@ async def main() -> None:
                 probe = (
                     "import os,urllib.request as u,urllib.error as e\n"
                     "r=u.Request('http://pleiades-proxy:4000/v1/models',headers={'Authorization':'Bearer '+os.environ['OPENAI_API_KEY'],"
-                    f"'X-OpenWebUI-User-Email':'{email}'}})\n"
+                    f"'X-OpenWebUI-User-Id':'{user_id}','X-OpenWebUI-User-Email':'{email}'}})\n"
                     "try:\n print(u.urlopen(r,timeout=10).status)\n"
                     "except e.HTTPError as x:\n print(x.code,x.read()[:200])\n"
                     "except Exception as x:\n print(repr(x))\n"
@@ -391,7 +439,7 @@ async def main() -> None:
             config = (await http.get(f"{web}/api/config", headers=web_headers)).json()
             check("auto" in str(config.get("default_models")), f"Rocket Web defaults to auto ({config.get('default_models')})")
 
-            before = usage(email)
+            before = usage(user_id)
             check(before == [], "no usage yet for the test model")
             reply = await http.post(
                 f"{web}/api/chat/completions",
@@ -401,10 +449,10 @@ async def main() -> None:
             body = reply.json() if reply.status_code == 200 else {}
             check(reply.status_code == 200, f"a chat in Rocket Web is answered (got {reply.status_code} {reply.text[:200]})")
             check(MODEL in body["choices"][0]["message"]["content"], "the fake worker answered the Rocket Web chat")
-            rows = usage(email)
+            rows = usage(user_id)
             check(
                 rows == [("auto", MODEL, PROMPT_TOKENS, COMPLETION_TOKENS, float(PER_REQUEST))],
-                f"the Rocket Web chat is counted against {email} with Auto weight 1 ({rows})",
+                f"the Rocket Web chat is counted against the user id {user_id} with Auto weight 1 ({rows})",
             )
 
             made = await http.post(f"{web}/api/v1/auths/api_key", headers=web_headers)
@@ -423,22 +471,141 @@ async def main() -> None:
             )
             check(reply.status_code == 200, f"a call with the personal key is answered (got {reply.status_code} {reply.text[:200]})")
             check(reply.headers.get(ROUTED_HEADER) == MODEL, f"the personal key call is routed to the model ({reply.headers.get(ROUTED_HEADER)})")
-            rows = usage(email)
+            rows = usage(user_id)
             check(
                 len(rows) == 2 and sum(r[4] for r in rows) == 2 * PER_REQUEST,
-                f"the personal key adds to the same e-mail, {email} ({rows})",
+                f"the personal key adds to the same user id, {user_id} ({rows})",
             )
 
             by_personal = (await http.get(f"{gateway}/v1/pleiades/quota", headers=desktop)).json()
-            by_service = (await http.get(f"{gateway}/v1/pleiades/quota", headers=service_headers(email))).json()
+            by_service = (await http.get(f"{gateway}/v1/pleiades/quota", headers=service_headers(user_id, email))).json()
             check(
-                by_personal["email"].lower() == email.lower() == by_service["email"].lower()
+                by_personal["user_id"] == user_id == by_service["user_id"]
                 and by_personal["windows"]["5h"]["used"] == by_service["windows"]["5h"]["used"] >= 2 * PER_REQUEST,
                 f"both credentials read the same quota ({by_personal['windows']['5h']['used']})",
             )
 
             invalid = await http.get(f"{gateway}/v1/models", headers={"Authorization": "Bearer sk-not-a-real-key"})
             check(invalid.status_code == 401 and invalid.json().get("error") == "invalid_token", "an unknown personal key is refused")
+
+            # Quota limit: an override of this user id that the next real request reaches exactly.
+            limit = float(by_personal["windows"]["5h"]["used"]) + PER_REQUEST
+            with engine.begin() as conn:
+                conn.execute(
+                    text(
+                        'INSERT INTO "pleiades"."quota_overrides" (user_id, limit_5h, updated_by) '
+                        "VALUES (CAST(:u AS uuid), :l, 'e2e')"
+                    ),
+                    {"u": user_id, "l": limit},
+                )
+            reply = await http.post(f"{gateway}/v1/chat/completions", headers=desktop, json=chat_body("fill the quota"))
+            check(reply.status_code == 200, f"the request that reaches the limit is still answered (got {reply.status_code} {reply.text[:200]})")
+            window = (await http.get(f"{gateway}/v1/pleiades/quota", headers=desktop)).json()["windows"]["5h"]
+            check(window["limit"] == limit and window["used"] == limit and window["exceeded"], f"the 5h window is at the override limit ({window})")
+            # The only worker slot is taken by another user id, so an over-quota request has no idle hardware: 429.
+            holder = asyncio.create_task(
+                http.post(
+                    f"{gateway}/v1/chat/completions",
+                    headers=service_headers(holder_id, "e2e-holder@example"),
+                    json={"model": MODEL, "messages": [{"role": "user", "content": "hold"}]},
+                    timeout=300,
+                )
+            )
+            await asyncio.wait_for(worker.holding.wait(), 30)
+            reply = await http.post(f"{gateway}/v1/chat/completions", headers=desktop, json=chat_body("over the limit"))
+            check(
+                reply.status_code == 429 and error_code(reply) == "quota_exceeded" and reply.headers.get("retry-after", "").isdigit(),
+                f"over the limit with the slot busy the personal key gets 429 quota_exceeded with Retry-After (got {reply.status_code} {reply.text[:200]})",
+            )
+            usage_rows = len(usage(user_id))
+            check(usage_rows == 3, f"the rejected request added no usage ({usage_rows} rows)")
+
+            # Regenerate the key: the old key was just used, so the gateway still holds a validation of it. The
+            # revocation signal of Rocket Web is what must drop it, with both keys used at the same time.
+            old_key = personal
+            warm = await http.get(f"{gateway}/v1/pleiades/quota", headers=desktop)
+            check(warm.status_code == 200, "the old key is valid and cached just before the regeneration")
+            made = await http.post(f"{web}/api/v1/auths/api_key", headers=web_headers)
+            new_key = made.json().get("api_key") if made.status_code == 200 else None
+            check(bool(new_key) and new_key.startswith("sk-") and new_key != old_key, f"the key is regenerated in Rocket Web (status {made.status_code})")
+            old_reply, new_reply = await asyncio.gather(
+                http.post(f"{gateway}/v1/chat/completions", headers=bearer(old_key), json=chat_body("parallel, old key")),
+                http.post(f"{gateway}/v1/chat/completions", headers=bearer(new_key), json=chat_body("parallel, new key")),
+            )
+            started = time.monotonic()
+            while old_reply.status_code != 401 and time.monotonic() - started < 5:
+                await asyncio.sleep(0.25)
+                old_reply = await http.post(f"{gateway}/v1/chat/completions", headers=bearer(old_key), json=chat_body("old key again"))
+            check(
+                old_reply.status_code == 401 and error_code(old_reply) == "invalid_token",
+                f"the old key is refused after the revocation signal (got {old_reply.status_code} {old_reply.text[:200]})",
+            )
+            check(
+                new_reply.status_code == 429 and error_code(new_reply) == "quota_exceeded",
+                f"the new key is accepted and meets the same 429 (same user id, got {new_reply.status_code} {new_reply.text[:200]})",
+            )
+            personal = new_key
+            desktop = bearer(new_key)
+            used_before = (await http.get(f"{gateway}/v1/pleiades/quota", headers=desktop)).json()["windows"]["5h"]["used"]
+            check(used_before == limit, f"the regenerated key keeps the usage ({used_before})")
+
+            # Change the e-mail in Rocket Web (its database, the table that holds the login and the profile).
+            new_email = f"e2e-renamed-{secrets.token_hex(3)}@example"
+            uuid.UUID(user_id)
+            for table in ('"user"', "auth"):
+                docker(
+                    "exec", POSTGRES_NAME, "psql", "-U", "rocket", "-d", "rocket", "-c",
+                    f"UPDATE {table} SET email = '{new_email}' WHERE id = '{user_id}'",
+                )
+            renamed = await http.get(f"{web}/api/v1/auths/", headers=web_headers)
+            check(renamed.json().get("email") == new_email and renamed.json().get("id") == user_id, "Rocket Web shows the new e-mail for the same user id")
+            reply = await http.post(f"{web}/api/chat/completions", headers=web_headers, json=chat_body("after the e-mail change"))
+            check(reply.status_code != 200, f"a Rocket Web chat after the change meets the same limit (got {reply.status_code})")
+            reply = await http.post(
+                f"{gateway}/v1/chat/completions", headers=service_headers(user_id, new_email), json=chat_body("service key, new e-mail")
+            )
+            check(
+                reply.status_code == 429 and error_code(reply) == "quota_exceeded",
+                f"the service key with the new e-mail gets the same 429 (got {reply.status_code} {reply.text[:200]})",
+            )
+            reply = await http.post(f"{gateway}/v1/chat/completions", headers=desktop, json=chat_body("new key, new e-mail"))
+            check(reply.status_code == 429 and error_code(reply) == "quota_exceeded", f"the new key still gets 429 (got {reply.status_code})")
+            label = scalar('SELECT email FROM "pleiades"."identities" WHERE user_id = CAST(:u AS uuid)', u=user_id)
+            check(label == new_email, "the identity label of the same user id follows the new e-mail")
+            check(
+                scalar('SELECT count(*) FROM "pleiades"."identities" WHERE user_id = CAST(:u AS uuid)', u=user_id) == 1
+                and scalar('SELECT count(*) FROM "pleiades"."identities" WHERE lower(email) = lower(:e)', e=email) == 0,
+                "the e-mail change created no second identity",
+            )
+            check(
+                scalar('SELECT limit_5h FROM "pleiades"."quota_overrides" WHERE user_id = CAST(:u AS uuid)', u=user_id) == limit,
+                "the override stays with the same user id",
+            )
+            quota = (await http.get(f"{gateway}/v1/pleiades/quota", headers=desktop)).json()
+            check(
+                quota["user_id"] == user_id and quota["email"] == new_email and quota["windows"]["5h"]["used"] == limit,
+                f"the usage stays with the same user id after the change ({quota['windows']['5h']['used']})",
+            )
+            others = scalar(
+                'SELECT count(DISTINCT user_id) FROM "pleiades"."usage" WHERE model = :m AND user_id <> CAST(:h AS uuid)',
+                m=MODEL, h=holder_id,
+            )
+            check(others == 1 and len(usage(user_id)) == 3, f"all usage of the test model belongs to one user id ({others})")
+
+            worker.release.set()
+            held = await holder
+            check(held.status_code == 200, f"the held request of the other user finishes (got {held.status_code})")
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline:
+                open_reservations = scalar(
+                    'SELECT count(*) FROM "pleiades"."quota_reservations" WHERE state = \'held\' AND user_id IN '
+                    "(CAST(:a AS uuid), CAST(:b AS uuid))",
+                    a=user_id, b=holder_id,
+                )
+                if open_reservations == 0:
+                    break
+                await asyncio.sleep(0.5)
+            check(open_reservations == 0, f"no reservation stays held at the end ({open_reservations})")
     finally:
         if task is not None:
             task.cancel()
