@@ -25,7 +25,7 @@ from e2e_common import (
     KEY_VARIABLE,
     ROOT,
     WEB_ADDRESS_VARIABLE,
-    WEB_NAME,
+    WEB_FORWARD_URL,
     WEB_URL_VARIABLE,
     read_env_file,
 )
@@ -65,7 +65,7 @@ def up() -> None:
     key = secrets.token_urlsafe(32)
     web = web_address()
     addresses = f"{network_gateway()},{web}"
-    web_url = f"http://{WEB_NAME}:8080"
+    web_url = WEB_FORWARD_URL
     E2E_ENV_FILE.write_text(
         f"{KEY_VARIABLE}={key}\n{ADDRESSES_VARIABLE}={addresses}\n{WEB_URL_VARIABLE}={web_url}\n{WEB_ADDRESS_VARIABLE}={web}\n",
         encoding="utf-8",

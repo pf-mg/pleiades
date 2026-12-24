@@ -34,7 +34,9 @@ removed at the end.
     uv run --no-project python scripts/e2e-stack.py down
 
 Settings (environment): ``ROCKET_WEB_REPO`` (default: ``rocket-web`` next to this repository), ``ROCKET_WEB_IMAGE``
-(overrides the image named in the ``.env`` of ``rocket-web``), ``ROCKET_WEB_E2E_PORT``
+(overrides the image named in the ``.env`` of ``rocket-web``), ``PLEIADES_E2E_KEYCLOAK_CONTAINER`` (a Keycloak
+container that joins the throwaway network as ``keycloak``, needed when its public URL is clear text off loopback for
+Rocket Web), ``ROCKET_WEB_E2E_PORT``
 (default 17190), ``PLEIADES_E2E_KEYCLOAK_URL`` (default: ``KEYCLOAK_PUBLIC_URL`` of the Rocket Web ``.env``) and
 ``ROCKET_WEB_E2E_USER`` (default ``usuario1``).
 """
@@ -65,6 +67,7 @@ sys.path.insert(0, str(ROOT))
 from e2e_common import (  # noqa: E402
     E2E_ENV_FILE,
     WEB_ADDRESS_VARIABLE,
+    WEB_FORWARD_PORT,
     WEB_NAME,
     WEB_URL_VARIABLE,
     read_env_file,
@@ -109,7 +112,9 @@ def docker(*args: str, check_result: bool = True, capture: bool = True) -> subpr
     for name in args:
         if name in PROTECTED:
             raise SystemExit(f"refusing to run docker {args[0]} on {name}")
-    return subprocess.run(["docker", *args], check=check_result, capture_output=capture, text=True)
+    return subprocess.run(
+        ["docker", *args], check=check_result, capture_output=capture, text=True, encoding="utf-8", errors="replace"
+    )
 
 
 class FakeWorker:
@@ -200,8 +205,45 @@ class Keycloak:
             self.added = False
 
 
+FORWARDER_NAME = f"{WEB_NAME}-forward"
+# Runs inside the network namespace of the gateway container and listens on its loopback, because the gateway starts
+# only with a loopback clear-text PLEIADES_ROCKET_WEB_URL. It forwards to the throwaway Rocket Web by name.
+FORWARDER = f"""
+import asyncio
+async def pipe(reader, writer):
+    try:
+        while data := await reader.read(65536):
+            writer.write(data)
+            await writer.drain()
+    except OSError:
+        pass
+    finally:
+        writer.close()
+async def handle(reader, writer):
+    try:
+        upstream_reader, upstream_writer = await asyncio.open_connection({WEB_NAME!r}, 8080)
+    except OSError:
+        writer.close()
+        return
+    await asyncio.gather(pipe(reader, upstream_writer), pipe(upstream_reader, writer))
+async def main():
+    server = await asyncio.start_server(handle, '127.0.0.1', {WEB_FORWARD_PORT})
+    async with server:
+        await server.serve_forever()
+asyncio.run(main())
+"""
+def start_forwarder() -> None:
+    image = docker("inspect", "--format", "{{.Config.Image}}", "pleiades-gateway").stdout.strip()
+    docker(
+        "run", "-d", "--name", FORWARDER_NAME, "--network", "container:pleiades-gateway", "--entrypoint", "python",
+        image, "-c", FORWARDER,
+    )
 def remove_web_containers() -> None:
+    docker("rm", "-f", FORWARDER_NAME, check_result=False)
     docker("rm", "-f", "-v", WEB_NAME, POSTGRES_NAME, check_result=False)
+    keycloak_container = os.environ.get("PLEIADES_E2E_KEYCLOAK_CONTAINER", "").strip()
+    if keycloak_container:
+        docker("network", "disconnect", "-f", NETWORK_NAME, keycloak_container, check_result=False)
     docker("network", "rm", NETWORK_NAME, check_result=False)
 
 
@@ -210,6 +252,14 @@ def start_web(settings: dict[str, str], stack_env: dict[str, str], service_key: 
     web_url = f"http://localhost:{port}"
     database_password = secrets.token_urlsafe(24).replace("-", "a").replace("_", "b")
     docker("network", "create", NETWORK_NAME)
+    # Rocket Web refuses a clear-text OPENID_PROVIDER_URL that is not loopback or a service of its own network. With
+    # a Keycloak container named in PLEIADES_E2E_KEYCLOAK_CONTAINER, it joins the throwaway network as ``keycloak``
+    # and Rocket Web reads the provider there (the browser still uses ``keycloak``, the public URL).
+    keycloak_container = os.environ.get("PLEIADES_E2E_KEYCLOAK_CONTAINER", "").strip()
+    provider = keycloak
+    if keycloak_container:
+        docker("network", "connect", "--alias", "keycloak", NETWORK_NAME, keycloak_container)
+        provider = "http://keycloak:8080"
     docker(
         "run", "-d", "--name", POSTGRES_NAME, "--network", NETWORK_NAME,
         "-e", "POSTGRES_USER=rocket", "-e", "POSTGRES_DB=rocket", "-e", f"POSTGRES_PASSWORD={database_password}",
@@ -221,7 +271,17 @@ def start_web(settings: dict[str, str], stack_env: dict[str, str], service_key: 
         time.sleep(1)
     else:
         raise SystemExit("throwaway Postgres did not become ready")
-    docker("exec", POSTGRES_NAME, "psql", "-U", "rocket", "-d", "rocket", "-c", "CREATE EXTENSION IF NOT EXISTS vector")
+    # The image restarts its server once after the first start, so the first answer of pg_isready can be premature.
+    for _ in range(30):
+        created = docker(
+            "exec", POSTGRES_NAME, "psql", "-U", "rocket", "-d", "rocket", "-c", "CREATE EXTENSION IF NOT EXISTS vector",
+            check_result=False,
+        )
+        if created.returncode == 0:
+            break
+        time.sleep(1)
+    else:
+        raise SystemExit(f"could not create the vector extension: {created.stderr[-300:]}")
     environment = {
         "WEBUI_URL": web_url,
         "CORS_ALLOW_ORIGIN": web_url,
@@ -238,7 +298,9 @@ def start_web(settings: dict[str, str], stack_env: dict[str, str], service_key: 
         "OAUTH_PROVIDER_NAME": "SSO",
         "OAUTH_CLIENT_ID": settings["OAUTH_CLIENT_ID"],
         "OAUTH_CLIENT_SECRET": settings["OAUTH_CLIENT_SECRET"],
-        "OPENID_PROVIDER_URL": f"{keycloak}/realms/{KEYCLOAK_REALM}/.well-known/openid-configuration",
+        "OPENID_PROVIDER_URL": f"{provider}/realms/{KEYCLOAK_REALM}/.well-known/openid-configuration",
+        # The clear-text hosts of this network that the TLS policy of Rocket Web must accept.
+        "ROCKET_WEB_SERVICE_NAMES": f"keycloak,pleiades-proxy,{POSTGRES_NAME}",
         "OPENID_REDIRECT_URI": f"{web_url}/oauth/oidc/callback",
         "OAUTH_SCOPES": "openid email profile",
         "OAUTH_CODE_CHALLENGE_METHOD": "S256",
@@ -297,9 +359,17 @@ async def sso_login(base: str, username: str, password: str) -> str:
         form = re.search(r'<form[^>]*action="([^"]+)"', page.text)
         if not form:
             raise SystemExit(f"no Keycloak login form (status {page.status_code}, url host {page.url.host})")
-        await http.post(html.unescape(form.group(1)), data={"username": username, "password": password, "credentialId": ""})
+        # Keycloak marks its login cookies Secure. A browser sends them to http://127.0.0.1 and http://localhost (a
+        # secure context), the Python cookie jar does not, so do what the browser does for loopback only.
+        for cookie in http.cookies.jar:
+            if cookie.secure and cookie.domain.split(".local")[0] in ("127.0.0.1", "localhost", "[::1]"):
+                cookie.secure = False
+        done = await http.post(html.unescape(form.group(1)), data={"username": username, "password": password, "credentialId": ""})
         token = http.cookies.get("token")
     if not token:
+        hops = " -> ".join(f"{r.status_code} {r.url.host}:{r.url.port}{r.url.path}" for r in [*done.history, done])
+        logs = docker("logs", "--tail", "15", WEB_NAME, check_result=False)
+        print(f"login hops: {hops}\n{(logs.stdout + logs.stderr)[-1500:]}")
         raise SystemExit("Rocket Web did not start a session after the Keycloak login")
     return token
 
@@ -366,9 +436,28 @@ async def main() -> None:
     try:
         await kc.ensure_redirect()
         start_web(settings, stack_env, service_key, port, keycloak_url)
+        start_forwarder()
         async with httpx.AsyncClient(timeout=60) as http:
             await wait_for_web(http, web)
 
+            # The model is available with a VRAM figure that fits the fake GPU before the worker connects: the gateway
+            # computes the fit of a worker when it connects and routes only to a worker the model fits.
+            with engine.begin() as conn:
+                conn.execute(
+                    text(
+                        'INSERT INTO "pleiades"."models" (model, state, updated_by) VALUES (:m, \'available\', \'e2e\') '
+                        "ON CONFLICT (model) DO UPDATE SET state = 'available'"
+                    ),
+                    {"m": MODEL},
+                )
+                conn.execute(
+                    text(
+                        'INSERT INTO "pleiades"."model_profiles" (model, tier, capabilities, provisional, vram_gb, updated_by) '
+                        "VALUES (:m, 1, '{}'::jsonb, false, CAST(:v AS jsonb), 'e2e') "
+                        "ON CONFLICT (model) DO UPDATE SET tier = 1, provisional = false, vram_gb = EXCLUDED.vram_gb"
+                    ),
+                    {"m": MODEL, "v": json.dumps({"ollama": 4})},
+                )
             registry = WorkerRegistry(PostgresWorkerStore(database_url))
             registration = await registry.register((await registry.create_code("e2e")).code, WORKER_NAME)
             worker = FakeWorker(f"ws://localhost:{env.get('PLEIADES_WORKER_PORT', '4001')}/pleiades/worker/ws", registration.token)
@@ -376,22 +465,6 @@ async def main() -> None:
             task.add_done_callback(
                 lambda t: print(f"fake worker stopped: {t.exception()!r}") if not t.cancelled() and t.exception() else None
             )
-            deadline = time.monotonic() + 30
-            while time.monotonic() < deadline:
-                with engine.begin() as conn:
-                    found = conn.execute(text('SELECT count(*) FROM "pleiades"."models" WHERE model = :m'), {"m": MODEL}).scalar_one()
-                if found:
-                    break
-                await asyncio.sleep(1)
-            with engine.begin() as conn:
-                conn.execute(
-                    text(
-                        'INSERT INTO "pleiades"."model_profiles" (model, tier, capabilities, provisional, updated_by) '
-                        "VALUES (:m, 1, '{}'::jsonb, false, 'e2e') ON CONFLICT (model) DO UPDATE SET tier = 1, provisional = false"
-                    ),
-                    {"m": MODEL},
-                )
-                conn.execute(text('UPDATE "pleiades"."models" SET state = \'available\' WHERE model = :m'), {"m": MODEL})
 
             def service_headers(user_id: str, email: str) -> dict[str, str]:
                 return {
@@ -536,6 +609,9 @@ async def main() -> None:
             while old_reply.status_code != 401 and time.monotonic() - started < 5:
                 await asyncio.sleep(0.25)
                 old_reply = await http.post(f"{gateway}/v1/chat/completions", headers=bearer(old_key), json=chat_body("old key again"))
+            if old_reply.status_code != 401:
+                logs = docker("logs", "--tail", "200", WEB_NAME, check_result=False)
+                print("\n".join(line for line in (logs.stdout + logs.stderr).splitlines() if "revocation" in line)[-1500:])
             check(
                 old_reply.status_code == 401 and error_code(old_reply) == "invalid_token",
                 f"the old key is refused after the revocation signal (got {old_reply.status_code} {old_reply.text[:200]})",
@@ -581,10 +657,15 @@ async def main() -> None:
                 scalar('SELECT limit_5h FROM "pleiades"."quota_overrides" WHERE user_id = CAST(:u AS uuid)', u=user_id) == limit,
                 "the override stays with the same user id",
             )
-            quota = (await http.get(f"{gateway}/v1/pleiades/quota", headers=desktop)).json()
+            # The personal key may still carry the earlier label for up to PLEIADES_KEY_CACHE_SECONDS; the subject and
+            # the usage do not depend on it.
+            by_key = (await http.get(f"{gateway}/v1/pleiades/quota", headers=desktop)).json()
+            by_web = (await http.get(f"{gateway}/v1/pleiades/quota", headers=service_headers(user_id, new_email))).json()
             check(
-                quota["user_id"] == user_id and quota["email"] == new_email and quota["windows"]["5h"]["used"] == limit,
-                f"the usage stays with the same user id after the change ({quota['windows']['5h']['used']})",
+                by_key["user_id"] == by_web["user_id"] == user_id
+                and by_web["email"] == new_email
+                and by_key["windows"]["5h"]["used"] == by_web["windows"]["5h"]["used"] == limit,
+                f"the usage stays with the same user id after the change ({by_web['windows']['5h']['used']})",
             )
             others = scalar(
                 'SELECT count(DISTINCT user_id) FROM "pleiades"."usage" WHERE model = :m AND user_id <> CAST(:h AS uuid)',

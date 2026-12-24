@@ -11,6 +11,10 @@ KEY_VARIABLE = "PLEIADES_E2E_SERVICE_KEY"
 WEB_URL_VARIABLE = "PLEIADES_E2E_ROCKET_WEB_URL"
 WEB_ADDRESS_VARIABLE = "PLEIADES_E2E_ROCKET_WEB_ADDRESS"
 WEB_NAME = "rocket-web-e2e"
+# The gateway refuses a clear-text PLEIADES_ROCKET_WEB_URL that is not loopback (server/boot.py), so it reaches the
+# throwaway Rocket Web through a forwarder that listens on its own loopback (see scripts/e2e-rocket-clients.py).
+WEB_FORWARD_PORT = 18080
+WEB_FORWARD_URL = f"http://127.0.0.1:{WEB_FORWARD_PORT}"
 
 
 def read_env_file(path: Path) -> dict[str, str]:
