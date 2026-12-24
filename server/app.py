@@ -289,6 +289,7 @@ def install_pleiades(
                 audit_log=audit if hasattr(audit, "query") else None,
                 hub=hub,
                 upstreams=gateway_upstreams,
+                audit_sink=audit,
             )
         )
     return app

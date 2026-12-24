@@ -195,6 +195,11 @@ class QuotaService:
     def defaults(self) -> Limits:
         return dict(self._defaults)
 
+    @property
+    def zone(self) -> Any:
+        """Time zone of the calendar windows (``PLEIADES_TIMEZONE``)."""
+        return self._ledger.zone
+
     async def limits_for(self, user_id: str) -> Limits:
         """Limit of each window for a user: the override where it has a value, else the default."""
         override = await self._overrides.get(user_id)

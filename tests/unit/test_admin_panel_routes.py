@@ -84,6 +84,18 @@ class FakeReader:
     async def quota_users(self, since):
         return [{"user_id": "11111111-1111-4111-8111-111111111111", "email": "ana@example"}]
 
+    async def identities_page(self, f, now=None):
+        user = {
+            "user_id": "11111111-1111-4111-8111-111111111111",
+            "email": "ana@example",
+            "name": "Ana",
+            "first_seen_at": None,
+            "last_seen_at": None,
+            "used": {"5h": 30.0, "week": 30.0, "month": 30.0},
+            "override": None,
+        }
+        return [user], 1
+
     async def local_usage(self, since):
         return [{"worker_id": "w1", "worker_name": "gpu-box", "email": "ana@example", "requests": 2}]
 

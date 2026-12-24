@@ -9,7 +9,11 @@ Reads (the panel never writes through them):
   can hold it.
 * ``GET /pleiades/admin/benchmarks``: the latest measurement of each model on each worker.
 * ``GET /pleiades/admin/allocations``: what each worker serves, and what waits for its owner.
-* ``GET /pleiades/admin/quotas``: the use of each person in each window, and the local use apart.
+* ``GET /pleiades/admin/quotas``: one page of users with the use in each window, and the local use apart. It takes
+  ``search`` (e-mail, name or User_Id), ``sort``, ``order``, ``page`` and ``page_size``.
+* ``GET /pleiades/admin/usage/summary``, ``/series``, ``/by-model``, ``/top`` and ``/export`` (CSV): usage for the last
+  ``days`` days (1 to 90) and an optional ``user_id``. Days are days of ``PLEIADES_TIMEZONE``. Each export is
+  written to the audit log as ``usage.export``.
 * ``GET /pleiades/admin/auto``: how the Auto model chose, by tier and by model.
 * ``GET /pleiades/admin/audit``: the audit log, filtered by person, action and period.
 
@@ -29,10 +33,20 @@ from dataclasses import asdict
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Mapping, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 
 from server.admin.reader import JOB_STATES, PanelReader, iso
+from server.admin.usage_query import (
+    DEFAULT_PAGE_SIZE,
+    DEFAULT_TOP,
+    MAX_EXPORT_ROWS,
+    MAX_PAGE_SIZE,
+    MAX_TOP,
+    UsageFilter,
+    build_export_rows,
+)
+from server.audit import AuditEvent, AuditSink, log_sink
 from server.governance.allocation import (
     AllocationItem,
     AllocationNotAllowed,
@@ -51,6 +65,7 @@ from server.governance.catalog import (
     UnknownModel,
     VramRequired,
 )
+from server.quotas.ledger import WINDOWS, window_starts
 from server.quotas.limits import QuotaService
 from server.workers.protocol import SUPPORTED_RUNTIMES
 
@@ -92,6 +107,14 @@ class AllocationIn(BaseModel):
 
 def _bad_request(message: str) -> HTTPException:
     return HTTPException(400, detail={"code": "invalid_request", "message": message})
+
+
+def _usage_filter(**values: Any) -> UsageFilter:
+    """The validated filter of a usage route, or a 400 ``invalid_request`` for a value the contract refuses."""
+    try:
+        return UsageFilter(**values)
+    except ValueError as exc:
+        raise _bad_request(str(exc)) from None
 
 
 def _profile_json(profile: Optional[ModelProfile]) -> Optional[dict[str, Any]]:
@@ -161,6 +184,7 @@ def build_router(
     hub: Optional[Any] = None,
     upstreams: Optional[Upstreams] = None,
     admin_dependency: Optional[Callable[..., Any]] = None,
+    audit_sink: AuditSink = log_sink,
 ) -> APIRouter:
     if admin_dependency is None:
         from server.auth.ip_allowlist import _default_admin_dependency  # noqa: PLC0415
@@ -407,21 +431,128 @@ def build_router(
     if quota is not None:
 
         @router.get("/quotas")
-        async def quotas(actor: str = Depends(admin_dependency)) -> dict[str, Any]:
-            since = _since(35)
+        async def quotas(
+            search: str = Query("", max_length=200),
+            sort: str = "email",
+            order: str = "asc",
+            page: int = Query(1, ge=1),
+            page_size: int = Query(DEFAULT_PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE),
+            actor: str = Depends(admin_dependency),
+        ) -> dict[str, Any]:
+            f = _usage_filter(search=search, sort=sort, order=order, page=page, page_size=page_size)
+            now = datetime.now(timezone.utc)
+            rows, total = await reader.identities_page(f, now)
+            starts = window_starts(now, quota.zone)
+            defaults = quota.defaults
             users = []
-            for entry in await reader.quota_users(since):
-                body = await quota.response(entry["user_id"], email=entry["email"])
-                limits = await quota.limits_for(entry["user_id"])
+            for row in rows:
+                override = row["override"] or {}
+                windows, limits = {}, {}
+                for window in WINDOWS:
+                    limit = override.get(window)
+                    limit = defaults[window] if limit is None else limit
+                    used = row["used"][window]
+                    limits[window] = limit
+                    windows[window] = {
+                        "used": used,
+                        "limit": limit,
+                        "remaining": None if limit is None else max(limit - used, 0.0),
+                        "exceeded": limit is not None and used >= limit,
+                        "window_start": starts[window].astimezone(timezone.utc).isoformat().replace("+00:00", "Z"),
+                    }
                 users.append(
-                    {"user_id": entry["user_id"], "email": entry["email"], "windows": body["windows"], "limits": limits}
+                    {
+                        "user_id": row["user_id"],
+                        "email": row["email"],
+                        "name": row["name"],
+                        "first_seen_at": row["first_seen_at"],
+                        "last_seen_at": row["last_seen_at"],
+                        "windows": windows,
+                        "limits": limits,
+                        "override": row["override"],
+                    }
                 )
             return {
                 "unit": "weighted_tokens",
-                "defaults": quota.defaults,
+                "timezone": str(quota.zone),
+                "defaults": defaults,
+                "page": f.page,
+                "page_size": f.page_size,
+                "total": total,
+                "sort": f.sort,
+                "order": f.order,
                 "users": users,
                 "local_usage": await reader.local_usage(_since(30)),
             }
+
+    # -- usage over time --
+
+    @router.get("/usage/summary")
+    async def usage_summary(
+        days: int = Query(DEFAULT_DAYS, ge=1, le=MAX_DAYS),
+        user_id: Optional[str] = Query(None, max_length=64),
+        actor: str = Depends(admin_dependency),
+    ) -> dict[str, Any]:
+        f = _usage_filter(days=days, user_id=user_id)
+        return {"days": days, "user_id": f.user_id, **await reader.usage_summary(f)}
+
+    @router.get("/usage/series")
+    async def usage_series(
+        days: int = Query(DEFAULT_DAYS, ge=1, le=MAX_DAYS),
+        user_id: Optional[str] = Query(None, max_length=64),
+        actor: str = Depends(admin_dependency),
+    ) -> dict[str, Any]:
+        f = _usage_filter(days=days, user_id=user_id)
+        return {"days": days, "user_id": f.user_id, "series": await reader.usage_series(f)}
+
+    @router.get("/usage/by-model")
+    async def usage_by_model(
+        days: int = Query(DEFAULT_DAYS, ge=1, le=MAX_DAYS),
+        user_id: Optional[str] = Query(None, max_length=64),
+        actor: str = Depends(admin_dependency),
+    ) -> dict[str, Any]:
+        f = _usage_filter(days=days, user_id=user_id)
+        return {"days": days, "user_id": f.user_id, "models": await reader.usage_by_model(f)}
+
+    @router.get("/usage/top")
+    async def usage_top(
+        days: int = Query(DEFAULT_DAYS, ge=1, le=MAX_DAYS),
+        user_id: Optional[str] = Query(None, max_length=64),
+        limit: int = Query(DEFAULT_TOP, ge=1, le=MAX_TOP),
+        actor: str = Depends(admin_dependency),
+    ) -> dict[str, Any]:
+        f = _usage_filter(days=days, user_id=user_id)
+        return {"days": days, "user_id": f.user_id, "users": await reader.usage_top(f, limit)}
+
+    @router.get("/usage/export")
+    async def usage_export(
+        request: Request,
+        days: int = Query(DEFAULT_DAYS, ge=1, le=MAX_DAYS),
+        user_id: Optional[str] = Query(None, max_length=64),
+        search: str = Query("", max_length=200),
+        sort: str = "email",
+        order: str = "asc",
+        actor: str = Depends(admin_dependency),
+    ) -> Response:
+        f = _usage_filter(days=days, user_id=user_id, search=search, sort=sort, order=order)
+        rows = await reader.usage_export(f)
+        lines = build_export_rows(rows)
+        await audit_sink(
+            AuditEvent(
+                actor,
+                "usage.export",
+                f.user_id or "all",
+                origin(request),
+                "success",
+                {"days": f.days, "search": f.search, "user_id": f.user_id, "sort": f.sort, "order": f.order, "rows": len(rows)},
+            )
+        )
+        headers = {
+            "content-disposition": f'attachment; filename="usage-{f.days}d.csv"',
+            "cache-control": "no-store",
+            "x-pleiades-truncated": "true" if len(rows) >= MAX_EXPORT_ROWS else "false",
+        }
+        return Response("".join(lines), media_type="text/csv; charset=utf-8", headers=headers)
 
     # -- Auto --
 
