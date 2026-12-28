@@ -1,6 +1,15 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { cachedFormat, localTimestampParts, formatDateWithEnglishPattern } from "./formats";
+import {
+  cachedFormat,
+  formatDateWithEnglishPattern,
+  formatDuration,
+  formatPercent,
+  formatRelativeTime,
+  formatSeconds,
+  localTimestampParts,
+  relativeTimeParts,
+} from "./formats";
 import i18n from "./i18n";
 import en from "./locales/en.json";
 
@@ -139,5 +148,64 @@ describe("format keys in another UI language", () => {
     expect(shown).not.toBe(
       new Intl.NumberFormat(language, { style: "currency", currency: localCurrency }).format(1234.5),
     );
+  });
+});
+
+describe("duration format", () => {
+  it.each([
+    ["en", 5400, "1 hr, 30 min"],
+    ["pt-BR", 5400, "1 h e 30 min"],
+    ["en", 1800, "30 min"],
+    ["pt-BR", 28800, "8 h"],
+    ["en", 28800, "8 hr"],
+  ])("writes %s %i seconds as hours and minutes", (language, seconds, expected) => {
+    expect(formatDuration(seconds, language)).toBe(expected);
+  });
+
+  it("rounds a partial minute up and shows zero as minutes", () => {
+    expect(formatDuration(61, "en")).toBe("2 min");
+    expect(formatDuration(1, "pt-BR")).toBe("1 min");
+    expect(formatDuration(0, "en")).toBe("0 min");
+    expect(formatDuration(-30, "en")).toBe("0 min");
+  });
+
+  it("follows the unit display of each language", () => {
+    expect(formatDuration(5400, "en", { unitDisplay: "narrow" })).toBe("1h 30m");
+    expect(formatDuration(5400, "pt-BR", { unitDisplay: "long" })).toBe("1 hora e 30 minutos");
+    expect(formatDuration(3600, "en", { unitDisplay: "long" })).toBe("1 hour");
+  });
+
+  it("returns an empty text for a value that is not a number", () => {
+    expect(formatDuration(Number.NaN, "en")).toBe("");
+  });
+
+  it("is available to translations as the duration format", async () => {
+    expect(i18n.services.formatter?.format(7200, "duration", "en", {})).toBe("2 hr");
+    expect(i18n.services.formatter?.format(5400, "duration", "pt-BR", { unitDisplay: "narrow" })).toBe("1 h 30 min");
+  });
+});
+
+describe("seconds, percent and relative time formats", () => {
+  it("writes seconds with the decimal separator of the language", () => {
+    expect(formatSeconds(3.25, "en")).toBe("3.3 sec");
+    expect(formatSeconds(3.25, "pt-BR")).toBe("3,3 s");
+  });
+
+  it("writes a fraction as a percentage with one decimal", () => {
+    expect(formatPercent(0.0625, "en")).toBe("6.3%");
+    expect(formatPercent(0.0625, "pt-BR")).toBe("6,3%");
+  });
+
+  it("picks the largest whole unit for a relative time", () => {
+    expect(relativeTimeParts(-45)).toEqual({ value: -45, range: "second" });
+    expect(relativeTimeParts(-300)).toEqual({ value: -5, range: "minute" });
+    expect(relativeTimeParts(-7300)).toEqual({ value: -2, range: "hour" });
+    expect(relativeTimeParts(-200000)).toEqual({ value: -2, range: "day" });
+  });
+
+  it("writes a relative time in each language", () => {
+    const now = Date.parse("2030-01-01T12:00:00Z");
+    expect(formatRelativeTime("2030-01-01T11:55:00Z", now, "en")).toBe("5 minutes ago");
+    expect(formatRelativeTime("2030-01-01T11:55:00Z", now, "pt-BR")).toBe("há 5 minutos");
   });
 });

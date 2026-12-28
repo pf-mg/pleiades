@@ -90,6 +90,39 @@ const NUMERIC_DATE_TIME = {
   second: "2-digit",
 } as const;
 
+type UnitDisplay = "short" | "long" | "narrow";
+export interface DurationOptions {
+  unitDisplay?: UnitDisplay;
+}
+const unitFormat = (language: string, unit: string, unitDisplay: UnitDisplay, digits = 0) =>
+  new Intl.NumberFormat(language, { style: "unit", unit, unitDisplay, maximumFractionDigits: digits });
+const durationFormat = (language: string, { unitDisplay = "short" }: DurationOptions) => {
+  const hours = unitFormat(language, "hour", unitDisplay);
+  const minutes = unitFormat(language, "minute", unitDisplay);
+  const list = new Intl.ListFormat(language, { type: "unit", style: unitDisplay });
+  return (totalSeconds: number): string => {
+    if (!Number.isFinite(totalSeconds)) return "";
+    const wholeMinutes = Math.ceil(Math.max(0, totalSeconds) / 60);
+    const hourPart = Math.floor(wholeMinutes / 60);
+    const minutePart = wholeMinutes % 60;
+    const parts = [
+      ...(hourPart > 0 ? [hours.format(hourPart)] : []),
+      ...(minutePart > 0 || hourPart === 0 ? [minutes.format(minutePart)] : []),
+    ];
+    return list.format(parts);
+  };
+};
+const RELATIVE_STEPS: readonly (readonly [Intl.RelativeTimeFormatUnit, number])[] = [
+  ["second", 1],
+  ["minute", 60],
+  ["hour", 3600],
+  ["day", 86400],
+];
+export const relativeTimeParts = (deltaSeconds: number): { value: number; range: Intl.RelativeTimeFormatUnit } => {
+  const magnitude = Math.abs(deltaSeconds);
+  const [range, size] = [...RELATIVE_STEPS].reverse().find(([, step]) => magnitude >= step) ?? RELATIVE_STEPS[0];
+  return { value: Math.trunc(deltaSeconds / size), range };
+};
 const FORMATS = {
   number: cachedFormat((lng, options: Intl.NumberFormatOptions) => {
     const format = new Intl.NumberFormat(lng, { ...options, currency: USD.currency });
@@ -109,6 +142,19 @@ const FORMATS = {
       return (value: number) => format.format(value, options.range ?? "day");
     },
   ),
+  duration: cachedFormat(durationFormat),
+  seconds: cachedFormat((lng, options: Intl.NumberFormatOptions & { unitDisplay?: UnitDisplay }) => {
+    const format = unitFormat(lng, "second", options.unitDisplay ?? "short", options.maximumFractionDigits ?? 1);
+    return (value: number) => format.format(value);
+  }),
+  gigabytes: cachedFormat((lng, options: Intl.NumberFormatOptions) => {
+    const format = unitFormat(lng, "gigabyte", "short", options.maximumFractionDigits ?? 1);
+    return (value: number) => format.format(value);
+  }),
+  percent: cachedFormat((lng, options: Intl.NumberFormatOptions) => {
+    const format = new Intl.NumberFormat(lng, { maximumFractionDigits: 1, ...options, style: "percent" });
+    return (value: number) => format.format(value);
+  }),
   date: dateFormat(DATE),
   monthday: dateFormat(MONTH_DAY),
   monthdaytime: dateFormat({ ...MONTH_DAY, ...CLOCK }),
@@ -116,5 +162,17 @@ const FORMATS = {
   numericdatetime: dateFormat(NUMERIC_DATE_TIME),
 };
 
+export const formatDuration = (totalSeconds: number, language: string, options: DurationOptions = {}): string =>
+  FORMATS.duration(totalSeconds, language, options);
+export const formatSeconds = (value: number, language: string, options: Intl.NumberFormatOptions = {}): string =>
+  FORMATS.seconds(value, language, options);
+export const formatGigabytes = (value: number, language: string, options: Intl.NumberFormatOptions = {}): string =>
+  FORMATS.gigabytes(value, language, options);
+export const formatPercent = (fraction: number, language: string, options: Intl.NumberFormatOptions = {}): string =>
+  FORMATS.percent(fraction, language, options);
+export const formatRelativeTime = (timestamp: string | number | Date, now: number, language: string): string => {
+  const { value, range } = relativeTimeParts((new Date(timestamp).getTime() - now) / 1000);
+  return FORMATS.relativetime(value, language, { numeric: "auto", range });
+};
 export const registerFormats = (formatter: Formatter): void =>
   Object.entries(FORMATS).forEach(([name, format]) => formatter.add(name, format));
