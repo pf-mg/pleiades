@@ -1,5 +1,5 @@
 "use client";
-import { CircleAlert, Download, RefreshCw, RotateCcw, TriangleAlert } from "lucide-react";
+import { CircleAlert, CircleOff, Download, RefreshCw, RotateCcw, TriangleAlert } from "lucide-react";
 import type { ParseKeys } from "i18next";
 import { useTranslation } from "react-i18next";
 import { Badge } from "@/components/ui/badge";
@@ -35,6 +35,7 @@ const UPDATE_ICON: Partial<Record<UpdateState, typeof RefreshCw>> = {
   updating: RefreshCw,
   failed: CircleAlert,
   rolled_back: RotateCcw,
+  disabled: CircleOff,
 };
 
 export function VersionBadge({ worker }: { worker: Pick<Worker, "agent_version" | "update_state"> }) {
