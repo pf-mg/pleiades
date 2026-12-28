@@ -39,6 +39,7 @@ from .allocation import (
     pull_ollama_model,
     refuse_cloud_model,
 )
+from .model_push import ModelOperations, find_installed, installed_inventory, valid_mirror
 from .gpu_planner import effective_usable_gb, plan_load, reported_free_gb, residency
 from .benchmark import BenchmarkError, run_benchmark
 from .proxy import server_proxy_url
@@ -71,6 +72,8 @@ logger = logging.getLogger("pleiades.worker")
 
 WS_PATH = "/pleiades/worker/ws"
 VERSION = "1.0.0"
+# What this build supports. The Gateway refuses a ``hello`` that lacks any of the three (``agent_too_old``).
+CAPABILITIES = ("model_push", "auto_update", "timed_pause")
 HEARTBEAT_SECONDS = 15
 CONTROL_POLL_SECONDS = 1.0
 MIN_BACKOFF, MAX_BACKOFF = 1.0, 30.0
@@ -269,6 +272,21 @@ class Agent:
         self._security: dict[str, Any] = {"runtimes": {}}
         self._model_fit: dict[str, Any] = {}  # latest ``model_fit`` message from the gateway
         self._load_lock = asyncio.Lock()  # one load plan at a time
+        self._pull_lock = asyncio.Lock()  # one download at a time: a Model_Push and the pull of an Allocation share it
+        self.registry_mirror: Optional[str] = None  # the Registry_Mirror host of the latest ``policy``, if any
+        self.auto_update_enabled = True
+        self._hardware_dirty = False  # a push or a removal changed the disk: the next heartbeat carries the hardware report
+        self._model_ops = ModelOperations(
+            ollama_url=settings.ollama_url,
+            send=self._send,
+            pull_lock=self._pull_lock,
+            is_busy=self._model_in_use,
+            is_allocated=self._in_allocation,
+            registry_mirror=lambda: self.registry_mirror,
+            on_change=self._models_changed,
+            unload=self._unload_model,
+            is_loaded=self._model_loaded,
+        )
         # Owner-use rule (spec worker-ollama-runtime-tuning, Requirements 9 to 12). The clock is injectable for tests.
         self._clock = time.monotonic
         self._activity: Optional[ActivityState] = None
@@ -309,6 +327,7 @@ class Agent:
                         logger.warning("connection lost (%s)", type(exc).__name__)
                 finally:
                     await self._cancel_benchmark()
+                    await self._model_ops.stop()  # the partial download stays in Ollama for the Gateway's retry
                     await self._cancel_allocation()
                     await self._cancel_jobs()
                     self._connected_since = None
@@ -346,12 +365,16 @@ class Agent:
         hello: dict[str, Any] = {
             "type": "hello",
             "version": VERSION,
+            "capabilities": list(CAPABILITIES),
             "runtimes": [a.name for a in registry.active_runtimes()],
             "models": models,
             "security": security,
             "mode": settings.mode,
             "hardware": await self._hardware(),
         }
+        installed = self._installed_inventory(registry)
+        if installed is not None:
+            hello["installed"] = installed  # the Installed_Inventory: what Ollama holds, not only what is allocated
         if self.worker_id:
             hello["worker_id"] = self.worker_id
         try:
@@ -428,6 +451,15 @@ class Agent:
                 self._model_fit = message
             elif kind == "policy":
                 self.policy = {m["model"]: m for m in message.get("models", []) if isinstance(m, dict) and "model" in m}
+                mirror = message.get("registry_mirror")
+                self.registry_mirror = mirror if valid_mirror(mirror) else None  # a host name, never a credential
+                self.auto_update_enabled = message.get("auto_update_enabled") is not False
+            elif kind == "model_push":
+                await self._model_ops.start_push(ws, message)
+            elif kind == "model_push_cancel":
+                await self._model_ops.cancel_push(message)
+            elif kind == "model_remove":
+                await self._model_ops.start_remove(ws, message)
 
     async def _heartbeats(self, ws) -> None:
         while True:
@@ -440,6 +472,9 @@ class Agent:
             if security is not None:
                 beat["security"] = security
                 self._security = security
+            if self._hardware_dirty:  # the disk changed (push or removal): the Gateway sizes the next push against it
+                self._hardware_dirty = False
+                beat["hardware"] = await self._hardware()
             await self._send(ws, beat)
             await self._refresh_models(ws)
             self._status(True)
@@ -489,6 +524,9 @@ class Agent:
             await self._send(ws, _error(job_id, "model_not_available", "The model is not available on this worker.", False))
             return
         running = sum(1 for m in self._job_model.values() if m == model)
+        if self._model_ops.removing(model):  # being deleted right now
+            await self._send(ws, _error(job_id, "worker_busy", "The model is being removed.", True))
+            return
         if self._owner_use or self._swapping:  # a race with ``ready``: refuse before touching Ollama
             await self._send(ws, _error(job_id, "worker_busy", "The worker is not available right now.", True))
             return
@@ -812,6 +850,43 @@ class Agent:
         self._last_capacity = None
         return True
 
+    # -- model push and removal ---------------------------------------------------------
+    def _installed_inventory(self, registry: RuntimeRegistry) -> Optional[list[dict[str, Any]]]:
+        """The Installed_Inventory from the Ollama adapter's last listing, or ``None`` when Ollama did not answer."""
+        adapter = next((a for a in registry.active_runtimes() if _is_ollama(a)), None)
+        if adapter is None:
+            return None
+        sizes: dict[str, int] = getattr(adapter, "model_sizes", {}) or {}
+        remote = getattr(adapter, "cloud_models", None) or frozenset()
+        names = registry.models_for(adapter.name)
+        return installed_inventory([{"name": n, "size": sizes.get(n), **({"remote_host": "cloud"} if n in remote else {})} for n in names])
+
+    def _model_in_use(self, model: str) -> bool:
+        """A job uses ``model`` right now (the name may be written with or without ``:latest``)."""
+        return any(find_installed(model, [m]) or find_installed(m, [model]) for m in self._job_model.values())
+
+    def _in_allocation(self, model: str) -> bool:
+        allocation = self._allocation
+        if allocation is None:
+            return False
+        return _allocated(model, allocation) or find_installed(model, allocation) is not None
+
+    async def _models_changed(self, ws) -> None:
+        """A push or a removal ended: read the runtime again, announce the models and report the disk at the next heartbeat."""
+        self._hardware_dirty = True
+        if self._registry is not None:
+            await asyncio.to_thread(self._registry.refresh)
+            await self._send_models(ws)
+
+    async def _unload_model(self, model: str) -> None:
+        adapter = self._ollama_adapter()
+        if adapter is not None:
+            await asyncio.to_thread(adapter.unload, model)
+
+    async def _model_loaded(self, model: str) -> bool:
+        loaded = await self._ollama_loaded()
+        return any(m["name"] == model for m in loaded or [])
+
     # -- allocation --------------------------------------------------------------------
     async def _apply_allocation(self, ws, message: dict[str, Any]) -> None:
         """Make the runtime serve the allocated models, then tell the server what is announced and what failed."""
@@ -853,10 +928,12 @@ class Agent:
             if registry.resolve(model) is None and registry.resolve(f"{model}:latest") is None:
                 runtime = self._runtime_for(model, arguments)
                 check_source(model, runtime, settings.model_sources)
-                if runtime == "ollama":
-                    await pull_ollama_model(settings.ollama_url, model)
-                else:
-                    await self._vllm.start(model, arguments)
+                async with self._pull_lock:  # a Model_Push and an Allocation pull never download together
+                    if runtime == "ollama":
+                        await pull_ollama_model(settings.ollama_url, model)
+                    else:
+                        await self._vllm.start(model, arguments)
+                self._hardware_dirty = True
                 await asyncio.to_thread(registry.refresh)
             if registry.resolve(model) is None and registry.resolve(f"{model}:latest") is None:
                 return {"model": model, "status": FAILED, "code": "model_not_available"}

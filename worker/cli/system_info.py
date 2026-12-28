@@ -1,8 +1,10 @@
 """Hardware report for ``hello`` and ``heartbeat`` (the shape ``clean_hardware`` in the server accepts)."""
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
+from pathlib import Path
 from typing import Any, Optional
 
 import psutil
@@ -94,9 +96,40 @@ def gpu_utilization() -> Optional[tuple[float, ...]]:
     return tuple(values) if values else None
 
 
+def ollama_models_dir() -> Path:
+    """The folder Ollama keeps its models in: ``OLLAMA_MODELS``, else the per-user default, else the Linux service one."""
+    configured = os.environ.get("OLLAMA_MODELS", "").strip()
+    if configured:
+        return Path(configured).expanduser()
+    per_user = Path.home() / ".ollama" / "models"
+    service = Path("/usr/share/ollama/.ollama/models")
+    if not per_user.exists() and service.exists():
+        return service
+    return per_user
+
+
+def disk_free_bytes(folder: Optional[Path] = None) -> Optional[int]:
+    """Free bytes of the volume that holds the Ollama models (Disk_Free), or ``None`` when it cannot be read.
+
+    The folder may not exist yet, so the nearest existing parent decides which volume is measured.
+    """
+    path = folder if folder is not None else ollama_models_dir()
+    try:
+        path = path.absolute()
+        while not path.exists() and path != path.parent:
+            path = path.parent
+        return int(shutil.disk_usage(path).free)
+    except (OSError, ValueError):
+        return None
+
+
 def collect_hardware() -> dict[str, Any]:
-    return {
+    hardware: dict[str, Any] = {
         "gpus": _gpus(),
         "cpu_threads": psutil.cpu_count(logical=True) or 1,
         "ram_total_gb": round(psutil.virtual_memory().total / 1024**3, 1),
     }
+    free = disk_free_bytes()
+    if free is not None:
+        hardware["disk_free_bytes"] = free  # the Gateway refuses a push it cannot size against the disk
+    return hardware
