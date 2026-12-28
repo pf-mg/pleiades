@@ -125,15 +125,15 @@ def test_model_lookup_flags_a_manifest_with_nothing_to_download_as_cloud():
 
 def test_model_lookup_refuses_an_invalid_reference_before_any_registry_call():
     response = make_app().get("/pleiades/admin/model-lookup", params={"model": "http://x/y"})
-    assert response.status_code == 400 and response.json()["details"]["reason"] == "invalid_model_reference"
+    assert response.status_code == 400 and response.json()["error"] == "invalid_model_reference"
 
 
 def test_model_lookup_unknown_model_and_unreachable_registry():
     client = make_app()
     missing = client.get("/pleiades/admin/model-lookup", params={"model": "x:missing"})
-    assert missing.status_code == 404 and missing.json()["details"]["reason"] == "model_not_found"
+    assert missing.status_code == 404 and missing.json()["error"] == "model_not_found"
     down = client.get("/pleiades/admin/model-lookup", params={"model": "x:down"})
-    assert down.status_code == 503 and down.json()["details"]["reason"] == "registry_unreachable"
+    assert down.status_code == 503 and down.json()["error"] == "registry_unreachable"
 
 
 def test_model_lookup_with_the_reader_disabled_reports_unknown_figures():

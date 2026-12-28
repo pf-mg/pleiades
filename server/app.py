@@ -73,6 +73,7 @@ from server.scheduler.queue import PostgresJobQueue, lease_seconds
 from server.workers.hub import (
     PostgresWorkerStateStore,
     WorkerHub,
+    auto_update_enabled_from_env,
     catalog_announcer,
     catalog_policy_provider,
     heartbeat_seconds,
@@ -82,6 +83,8 @@ from server.workers.benchmarks import BenchmarkStore, PostgresBenchmarkStore, be
 from server.workers.benchmarks import build_router as build_benchmarks_router
 from server.workers.install import build_router as build_install_router
 from server.workers.model_push_routes import build_router as build_model_push_router
+from server.workers.model_operations import PostgresModelOperationStore
+from server.workers.model_push import ModelPushService, PushSettings
 from server.workers.model_registry import OverheadConfig, RegistryReader, RegistrySettings
 from server.workers.runtime_installers import ReleaseChecker
 from server.workers.personal import PersonalCodeMiddleware
@@ -226,6 +229,7 @@ def install_pleiades(
     identities: Optional[IdentityStore] = None,
     model_registry: Optional[RegistryReader] = None,
     registry_overhead: Optional[OverheadConfig] = None,
+    push_service: Optional[ModelPushService] = None,
 ) -> Any:
     """Attach the Pleiades middlewares to the gateway app. Call before the app starts.
 
@@ -313,7 +317,7 @@ def install_pleiades(
             )
         )
     if model_registry is not None and panel_reader is not None:
-        app.include_router(build_model_push_router(model_registry, registry_overhead))
+        app.include_router(build_model_push_router(model_registry, registry_overhead, service=push_service))
     return app
 
 
@@ -428,6 +432,8 @@ def main() -> None:
     identities: Optional[IdentityStore] = None
     workers = WorkerRegistry.from_env()
     registry_settings = RegistrySettings.from_env()  # refuses to start with an invalid mirror host
+    registry_reader = RegistryReader.from_settings(registry_settings)
+    push_service: Optional[ModelPushService] = None
     database_url = os.environ.get("DATABASE_URL")
     if database_url:
         from server.auth.custom_auth import build_authenticator, install_authenticator  # noqa: PLC0415
@@ -460,11 +466,16 @@ def main() -> None:
         async def allocation_body(worker: Any) -> dict[str, Any]:
             return await allocations.worker_body(worker.id)
 
+        worker_store = PostgresWorkerStateStore(database_url)
         hub = WorkerHub(
             workers,
-            PostgresWorkerStateStore(database_url),
+            worker_store,
             heartbeat_interval=interval,
-            policy_provider=catalog_policy_provider(catalog_service),
+            policy_provider=catalog_policy_provider(
+                catalog_service,
+                registry_mirror=registry_settings.mirror,
+                auto_update_enabled=auto_update_enabled_from_env(),
+            ),
             on_announce=catalog_announcer(catalog_service, PostgresWorkerOwners(database_url)),
             on_change=models.sync,
             on_benchmark=benchmark_recorder(benchmarks),
@@ -472,6 +483,18 @@ def main() -> None:
             audit=audit,
             fit=FitService(PostgresFitStore(database_url), catalog_service, PostgresHardwareDirectory(database_url)),
         )
+        push_service = ModelPushService(
+            worker_store,
+            PostgresModelOperationStore(database_url),
+            hub,
+            registry_reader,
+            catalog_service,
+            allocations,
+            overhead=registry_settings.overhead,
+            settings=PushSettings.from_env(),
+            audit=audit,
+        )
+        hub.attach_model_operations(push_service)
         allocations.add_listener(hub.send_allocation)
         catalog_service.add_listener(lambda _model: hub.broadcast_policy())
         fit_service = FitService(PostgresFitStore(database_url), catalog_service, PostgresHardwareDirectory(database_url))
@@ -546,8 +569,9 @@ def main() -> None:
         install_router=install_router,
         revocation=revocation,
         identities=identities,
-        model_registry=RegistryReader.from_settings(registry_settings),
+        model_registry=registry_reader,
         registry_overhead=registry_settings.overhead,
+        push_service=push_service,
     )
     install_log_redaction()  # again: the gateway may have added handlers while loading
     if models is not None:

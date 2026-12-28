@@ -66,6 +66,7 @@ def _run(hello_names: list[str], later_names: list[str]) -> None:
     reg = asyncio.run(register())
     hello = {
         "type": "hello",
+        "capabilities": ["model_push", "auto_update", "timed_pause"],
         "version": "1.0",
         "runtimes": ["ollama"],
         "models": [_entry(n) for n in hello_names],

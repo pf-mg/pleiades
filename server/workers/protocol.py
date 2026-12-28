@@ -4,7 +4,13 @@ Every message is one JSON object with a ``type``. This module only validates and
 what a worker sends. It does not touch the network or the database.
 
 worker -> server: ``hello``, ``heartbeat``, ``ready``, ``chunk``, ``done``, ``error``, ``preempted``.
-server -> worker: ``assign``, ``cancel``, ``preempt``, ``policy``, ``model_fit``.
+server -> worker: ``assign``, ``cancel``, ``preempt``, ``policy``, ``model_fit``, ``model_push``, ``model_push_cancel``,
+``model_remove``.
+
+Also worker -> server: ``model_push_progress``, ``model_push_result``, ``model_remove_result``, ``agent_update_status``.
+
+``hello`` carries ``capabilities``. A worker that lacks ``model_push``, ``auto_update`` or ``timed_pause`` is refused
+with ``agent_too_old`` (see ``missing_capabilities``): there is no other provision for an older build.
 
 ``assign`` of a job that already produced output carries ``resume``: ``{"text", "reasoning", "next_seq", "chunks"}``.
 The worker continues the answer after ``text`` and numbers its ``chunk`` messages from ``next_seq``
@@ -61,6 +67,27 @@ MODELS = "models"  # worker -> server: the models the worker announces now (afte
 ALLOCATION_RESULT = "allocation_result"  # worker -> server: what happened to each allocated model
 MAX_ALLOCATION_MODELS = 64
 ALLOCATION_STATUSES = ("ready", "refused", "failed")
+
+
+MODEL_PUSH = "model_push"  # server -> worker: ``{model, mirror?}``
+MODEL_PUSH_PROGRESS = "model_push_progress"  # worker -> server: ``{model, bytes_done, bytes_total}``
+MODEL_PUSH_RESULT = "model_push_result"  # worker -> server: ``{model, status, code?, size_bytes?}``
+MODEL_PUSH_CANCEL = "model_push_cancel"  # server -> worker: ``{model}``
+MODEL_REMOVE = "model_remove"  # server -> worker: ``{model}``
+MODEL_REMOVE_RESULT = "model_remove_result"  # worker -> server: ``{model, status, code?}``
+AGENT_UPDATE_STATUS = "agent_update_status"  # worker -> server: ``{state, target_version?, result?, code?}``
+PUSH_RESULT_STATUSES = ("completed", "failed", "cancelled")
+REMOVE_RESULT_STATUSES = ("completed", "failed")
+UPDATE_STATES = ("updating", "current", "failed", "rolled_back")
+
+CAPABILITY_MODEL_PUSH = "model_push"
+CAPABILITY_AUTO_UPDATE = "auto_update"
+CAPABILITY_TIMED_PAUSE = "timed_pause"
+REQUIRED_CAPABILITIES = (CAPABILITY_MODEL_PUSH, CAPABILITY_AUTO_UPDATE, CAPABILITY_TIMED_PAUSE)
+MAX_CAPABILITIES = 20
+MAX_CAPABILITY_LENGTH = 50
+MAX_VERSION_LENGTH = 50
+ERROR_AGENT_TOO_OLD = "agent_too_old"
 
 
 class ProtocolError(ValueError):
@@ -123,6 +150,14 @@ class AnnouncedModel:
 
 
 @dataclass(frozen=True)
+class InstalledModel:
+    """One model of the Installed_Inventory (``GET /api/tags`` of the local Ollama)."""
+
+    name: str
+    size_bytes: Optional[int] = None
+
+
+@dataclass(frozen=True)
 class LoadedModel:
     """A model resident in the runtime: ``size_vram_bytes < size_bytes`` means part of it sits in RAM."""
 
@@ -140,6 +175,34 @@ class Hello:
     security: dict[str, Any]
     mode: str
     hardware: dict[str, Any]
+    capabilities: frozenset[str] = frozenset()
+    installed: Optional[tuple["InstalledModel", ...]] = None  # Installed_Inventory; None when the worker sent none
+
+
+def missing_capabilities(hello: "Hello") -> tuple[str, ...]:
+    """The required capabilities the worker did not report, in the documented order."""
+    return tuple(c for c in REQUIRED_CAPABILITIES if c not in hello.capabilities)
+
+
+def agent_too_old_reason(hello: "Hello") -> str:
+    """Close reason of a refused ``hello``: the Error_Code and the Agent_Version (``unknown`` when it sent none)."""
+    return f"{ERROR_AGENT_TOO_OLD} version={hello.version or 'unknown'}"
+
+
+def parse_capabilities(raw: Any) -> frozenset[str]:
+    """``capabilities`` of ``hello``: at most 20 entries of at most 50 characters. A missing field is empty."""
+    if raw is None:
+        return frozenset()
+    if not isinstance(raw, list):
+        raise ProtocolError("capabilities must be a list")
+    names: list[str] = []
+    for item in raw[:MAX_CAPABILITIES]:
+        if not isinstance(item, str):
+            raise ProtocolError("each capability must be a string")
+        name = item.strip()[:MAX_CAPABILITY_LENGTH]
+        if name:
+            names.append(name)
+    return frozenset(names)
 
 
 @dataclass(frozen=True)
@@ -285,6 +348,10 @@ def clean_hardware(raw: Any) -> dict[str, Any]:
         value = _number(raw.get(key), key)
         if value is not None:
             result[key] = value
+    # Free space of the volume that holds the Ollama models (Disk_Free). Absent when the worker cannot tell.
+    disk_free = _optional_bytes(raw.get("disk_free_bytes"), "disk_free_bytes")
+    if disk_free is not None:
+        result["disk_free_bytes"] = disk_free
     return result
 
 
@@ -373,6 +440,127 @@ def model_fit_message(usable_gb: float, models: list[Mapping[str, Any]]) -> dict
     return {"type": MODEL_FIT, "usable_gb": usable_gb, "models": [dict(m) for m in models]}
 
 
+def policy_body(
+    models: list[Mapping[str, Any]], *, registry_mirror: Optional[str] = None, auto_update_enabled: bool = True
+) -> dict[str, Any]:
+    """Body of the ``policy`` message. ``registry_mirror`` is a host name only, never a credential."""
+    body: dict[str, Any] = {"models": [dict(m) for m in models], "auto_update_enabled": bool(auto_update_enabled)}
+    if registry_mirror:
+        body["registry_mirror"] = registry_mirror
+    return body
+
+
+def model_push_message(model: str, mirror: Optional[str] = None) -> dict[str, Any]:
+    """Server -> worker ``model_push``. The registry host is the Gateway's Registry_Mirror, never a request value."""
+    message: dict[str, Any] = {"type": MODEL_PUSH, "model": model}
+    if mirror:
+        message["mirror"] = mirror
+    return message
+
+
+def model_push_cancel_message(model: str) -> dict[str, Any]:
+    return {"type": MODEL_PUSH_CANCEL, "model": model}
+
+
+def model_remove_message(model: str) -> dict[str, Any]:
+    return {"type": MODEL_REMOVE, "model": model}
+
+
+@dataclass(frozen=True)
+class ModelPushProgress:
+    model: str
+    bytes_done: int
+    bytes_total: int
+
+
+@dataclass(frozen=True)
+class ModelPushResult:
+    model: str
+    status: str  # completed, failed or cancelled
+    code: Optional[str] = None
+    size_bytes: Optional[int] = None
+    installed: Optional[tuple[InstalledModel, ...]] = None  # the updated Installed_Inventory, when sent
+
+
+@dataclass(frozen=True)
+class ModelRemoveResult:
+    model: str
+    status: str  # completed or failed
+    code: Optional[str] = None
+    installed: Optional[tuple[InstalledModel, ...]] = None
+
+
+@dataclass(frozen=True)
+class AgentUpdateStatus:
+    state: str
+    target_version: Optional[str] = None
+    result: Optional[str] = None
+    code: Optional[str] = None
+
+
+def _status(message: Mapping[str, Any], allowed: tuple[str, ...]) -> str:
+    status = message.get("status")
+    if status not in allowed:
+        raise ProtocolError("status must be one of: " + ", ".join(allowed))
+    return status
+
+
+def parse_model_push_progress(message: Mapping[str, Any]) -> ModelPushProgress:
+    done = _integer(message.get("bytes_done"), "bytes_done", minimum=0, maximum=MAX_BYTES)
+    total = _integer(message.get("bytes_total"), "bytes_total", minimum=0, maximum=MAX_BYTES)
+    return ModelPushProgress(
+        _text(message.get("model"), "model", limit=MAX_NAME, required=True) or "", min(done, total) if total else done, total
+    )
+
+
+def parse_model_push_result(message: Mapping[str, Any]) -> ModelPushResult:
+    return ModelPushResult(
+        _text(message.get("model"), "model", limit=MAX_NAME, required=True) or "",
+        _status(message, PUSH_RESULT_STATUSES),
+        _text(message.get("code"), "code", limit=100),
+        _optional_bytes(message.get("size_bytes"), "size_bytes"),
+        parse_installed(message.get("installed")),
+    )
+
+
+def parse_model_remove_result(message: Mapping[str, Any]) -> ModelRemoveResult:
+    return ModelRemoveResult(
+        _text(message.get("model"), "model", limit=MAX_NAME, required=True) or "",
+        _status(message, REMOVE_RESULT_STATUSES),
+        _text(message.get("code"), "code", limit=100),
+        parse_installed(message.get("installed")),
+    )
+
+
+def parse_installed(raw: Any) -> Optional[tuple[InstalledModel, ...]]:
+    """The Installed_Inventory: ``[{"name", "size_bytes"?}]`` (a bare name is accepted too). ``None`` when absent."""
+    if raw is None:
+        return None
+    if not isinstance(raw, list) or len(raw) > MAX_MODELS:
+        raise ProtocolError("installed must be a list of at most %d items" % MAX_MODELS)
+    models: dict[str, InstalledModel] = {}
+    for item in raw:
+        if isinstance(item, str):
+            item = {"name": item}
+        if not isinstance(item, Mapping):
+            raise ProtocolError("each installed model must be an object")
+        name = _text(item.get("name"), "installed model name", limit=MAX_NAME, required=True) or ""
+        models[name] = InstalledModel(name, _optional_bytes(item.get("size_bytes"), "size_bytes"))
+    return tuple(models.values())
+
+
+def parse_agent_update_status(message: Mapping[str, Any]) -> AgentUpdateStatus:
+    state = message.get("state")
+    if state not in UPDATE_STATES:
+        raise ProtocolError("state must be one of: " + ", ".join(UPDATE_STATES))
+    return AgentUpdateStatus(
+        state,
+        _text(message.get("target_version"), "target_version", limit=MAX_VERSION_LENGTH),
+        _text(message.get("result"), "result", limit=100),
+        _text(message.get("code"), "code", limit=100),
+    )
+
+
 def parse_hello(message: Mapping[str, Any]) -> Hello:
     models_raw = message.get("models") or []
     if not isinstance(models_raw, list) or len(models_raw) > MAX_MODELS:
@@ -395,6 +583,8 @@ def parse_hello(message: Mapping[str, Any]) -> Hello:
         security=clean_security(message.get("security")),
         mode=mode,
         hardware=clean_hardware(message.get("hardware")),
+        capabilities=parse_capabilities(message.get("capabilities")),
+        installed=parse_installed(message.get("installed")),
     )
 
 

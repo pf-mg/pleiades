@@ -20,6 +20,7 @@ from server.workers.registry import PostgresWorkerStore, WorkerRegistry  # noqa:
 
 HELLO = {
     "type": "hello",
+    "capabilities": ["model_push", "auto_update", "timed_pause"],
     "models": [
         {"name": "model-a", "runtime": "ollama", "loaded": True, "max_concurrency": 2},
         {"name": "model-b", "runtime": "vllm"},

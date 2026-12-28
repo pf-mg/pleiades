@@ -36,6 +36,7 @@ from server.audit import AuditEvent, AuditSink, log_sink
 from server.scheduler import retry
 from server.workers import protocol as proto
 from server.workers.cloud import drop_cloud_models
+from server.workers.model_push import WorkerSnapshot, is_cloud_reference
 from server.workers.protocol import BenchmarkResult, Heartbeat, Hello, JobEvent, ProtocolError
 from server.workers.registry import WORKER_ROUTE_PREFIX, WorkerIdentity, WorkerRegistry, bearer_token
 
@@ -83,6 +84,10 @@ class WorkerStateStore(Protocol):
 
     async def set_paused(self, worker_id: str, paused: bool) -> None: ...
 
+    async def snapshot(self, worker_id: str) -> Optional[WorkerSnapshot]:
+        """What the store knows about one worker (state, Agent_Version, capabilities, hardware, security)."""
+        ...
+
     async def set_models(self, worker_id: str, models: tuple[proto.AnnouncedModel, ...]) -> None:
         """Replace the models of an online worker (it applied a new allocation)."""
         ...
@@ -104,6 +109,8 @@ class _Row:
     security: dict[str, Any] = field(default_factory=dict)
     mode: str = "strict"
     models: dict[tuple[str, str], dict[str, Any]] = field(default_factory=dict)
+    agent_version: Optional[str] = None
+    capabilities: frozenset[str] = frozenset()
 
 
 class MemoryWorkerStateStore:
@@ -113,6 +120,7 @@ class MemoryWorkerStateStore:
         self.rows: dict[str, _Row] = {w: _Row() for w in worker_ids or []}
         self.jobs: dict[str, dict[str, Any]] = {}
         self.revoked: set[str] = set()
+        self.owners: dict[str, str] = {}  # worker id -> owner_user_id, for ``snapshot``
 
     def _requeue(self, worker_id: str) -> int:
         now = datetime.now(timezone.utc)
@@ -133,6 +141,8 @@ class MemoryWorkerStateStore:
         row = self.rows.setdefault(worker_id, _Row())
         row.state, row.last_heartbeat_at = ONLINE, now
         row.hardware, row.security, row.mode = hello.hardware, hello.security, hello.mode
+        # What ``hello`` says replaces what was stored. ``disconnect`` leaves both alone (Requirement 1.2).
+        row.agent_version, row.capabilities = hello.version or None, hello.capabilities
         row.models = {
             (m.name, m.runtime): {"loaded": m.loaded, "max_concurrency": m.max_concurrency} for m in hello.models
         }
@@ -151,6 +161,17 @@ class MemoryWorkerStateStore:
             for (name, _), info in row.models.items():
                 info["loaded"] = name in beat.loaded_models
         return True
+
+    async def snapshot(self, worker_id: str) -> Optional[WorkerSnapshot]:
+        row = self.rows.get(worker_id)
+        if row is None:
+            return None
+        state = "revoked" if worker_id in self.revoked else row.state
+        return WorkerSnapshot(
+            id=worker_id, name=worker_id, state=state, owner_user_id=self.owners.get(worker_id),
+            agent_version=row.agent_version, capabilities=row.capabilities, hardware=dict(row.hardware),
+            security=dict(row.security),
+        )  # fmt: skip
 
     async def set_paused(self, worker_id: str, paused: bool) -> None:
         row = self.rows.get(worker_id)
@@ -204,7 +225,8 @@ class PostgresWorkerStateStore:
             row = conn.execute(
                 text(
                     'UPDATE "pleiades"."workers" SET state = \'online\', last_heartbeat_at = :now, '
-                    "hardware = CAST(:hw AS jsonb), security = CAST(:sec AS jsonb), mode = :mode "
+                    "hardware = CAST(:hw AS jsonb), security = CAST(:sec AS jsonb), mode = :mode, "
+                    "agent_version = :version, capabilities = CAST(:caps AS jsonb) "
                     "WHERE id = :id AND state <> 'revoked' RETURNING id"
                 ),
                 {
@@ -212,6 +234,8 @@ class PostgresWorkerStateStore:
                     "hw": json.dumps(hello.hardware),
                     "sec": json.dumps(hello.security),
                     "mode": hello.mode,
+                    "version": hello.version or None,
+                    "caps": json.dumps(sorted(hello.capabilities)),
                     "id": worker_id,
                 },
             ).first()
@@ -262,6 +286,34 @@ class PostgresWorkerStateStore:
                     {"names": sorted(beat.loaded_models), "id": worker_id},
                 )
         return True
+
+    async def snapshot(self, worker_id: str) -> Optional[WorkerSnapshot]:
+        return await asyncio.to_thread(self._snapshot, worker_id)
+
+    def _snapshot(self, worker_id: str) -> Optional[WorkerSnapshot]:
+        from sqlalchemy import text  # noqa: PLC0415
+
+        with self._engine.connect() as conn:
+            row = conn.execute(
+                text(
+                    "SELECT id, name, state, owner_user_id::text AS owner_user_id, agent_version, capabilities, "
+                    'hardware, security FROM "pleiades"."workers" WHERE id = :id'
+                ),
+                {"id": worker_id},
+            ).first()
+        if row is None:
+            return None
+
+        def document(value: Any) -> dict[str, Any]:
+            parsed = json.loads(value) if isinstance(value, (str, bytes)) else value
+            return dict(parsed) if isinstance(parsed, dict) else {}
+
+        caps = json.loads(row.capabilities) if isinstance(row.capabilities, (str, bytes)) else row.capabilities
+        return WorkerSnapshot(
+            id=row.id, name=row.name, state=row.state, owner_user_id=row.owner_user_id or None,
+            agent_version=row.agent_version, capabilities=frozenset(str(c) for c in (caps or [])),
+            hardware=document(row.hardware), security=document(row.security),
+        )  # fmt: skip
 
     async def set_paused(self, worker_id: str, paused: bool) -> None:
         await asyncio.to_thread(self._set_paused, worker_id, paused)
@@ -349,6 +401,24 @@ class PostgresWorkerStateStore:
 # --- hub ---------------------------------------------------------------------------------
 
 
+class ModelOperationHandler(Protocol):
+    """What the hub calls for Model_Operations. ``ModelPushService`` implements it."""
+
+    async def on_progress(self, worker_id: str, progress: proto.ModelPushProgress) -> None: ...
+
+    async def on_push_result(self, worker_id: str, result: proto.ModelPushResult) -> None: ...
+
+    async def on_remove_result(self, worker_id: str, result: proto.ModelRemoveResult) -> None: ...
+
+    async def on_worker_connected(self, worker_id: str) -> None: ...
+
+    async def on_worker_disconnected(self, worker_id: str) -> None: ...
+
+    async def on_boot(self) -> None: ...
+
+    async def sweep(self, now: datetime) -> None: ...
+
+
 class _Session:
     """One open connection. Sends are serialized, because a WebSocket accepts one send at a time."""
 
@@ -404,6 +474,71 @@ class WorkerHub:
         self._hello_timeout = hello_timeout
         self._sessions: dict[str, _Session] = {}
         self._listeners: list[JobListener] = []
+        self._model_ops: Optional[ModelOperationHandler] = None
+        self._installed: dict[str, dict[str, Optional[int]]] = {}  # worker id -> Installed_Inventory (name -> size)
+
+    # -- model operations --
+
+    def attach_model_operations(self, handler: "ModelOperationHandler") -> None:
+        """Give the hub the object that owns Model_Operations (it receives progress, results and connection changes)."""
+        self._model_ops = handler
+
+    async def _model_call(self, name: str, *args: Any) -> None:
+        """Call a handler method. A failure is logged and never drops the worker connection."""
+        if self._model_ops is None:
+            return
+        try:
+            await getattr(self._model_ops, name)(*args)
+        except Exception:  # noqa: BLE001
+            logger.exception("model operation handler %s failed", name)
+
+    def is_connected(self, worker_id: str) -> bool:
+        return worker_id in self._sessions
+
+    def runtimes_of(self, worker_id: str) -> frozenset[str]:
+        """Runtimes the connected worker announced in ``hello`` (empty when it is not connected)."""
+        hello = self._hellos.get(worker_id)
+        return frozenset(hello.runtimes) if hello is not None else frozenset()
+
+    def installed_models(self, worker_id: str) -> Optional[frozenset[str]]:
+        """The Installed_Inventory of a connected worker, or ``None`` when it is unknown.
+
+        It is what the worker reported (``hello.installed`` or the ``installed`` of an operation result). A
+        worker that reported none is taken to hold the Ollama models it announced.
+        """
+        known = self._installed.get(worker_id)
+        if known is not None:
+            return frozenset(known)
+        hello = self._hellos.get(worker_id)
+        if hello is None:
+            return None
+        return frozenset(m.name for m in hello.models if m.runtime == "ollama")
+
+    def _remember_inventory(self, worker_id: str, installed: Optional[tuple[proto.InstalledModel, ...]]) -> None:
+        if installed is None:
+            return
+        self._installed[worker_id] = {m.name: m.size_bytes for m in installed if not is_cloud_reference(m.name)}
+
+    def _change_inventory(self, worker_id: str, model: str, *, present: bool, size_bytes: Optional[int] = None) -> None:
+        """A result without an inventory: apply its one change to what is known."""
+        known = self._installed.get(worker_id)
+        if known is None:
+            names = self.installed_models(worker_id) or frozenset()
+            known = self._installed[worker_id] = {name: None for name in names}
+        if present:
+            known[model] = size_bytes
+        else:
+            known.pop(model, None)
+
+    async def send_model_push(self, worker_id: str, model: str, mirror: Optional[str] = None) -> bool:
+        """Tell a worker to download ``model``. ``mirror`` is the Gateway's Registry_Mirror host, never a request value."""
+        return await self.send(worker_id, proto.model_push_message(model, mirror))
+
+    async def send_model_push_cancel(self, worker_id: str, model: str) -> bool:
+        return await self.send(worker_id, proto.model_push_cancel_message(model))
+
+    async def send_model_remove(self, worker_id: str, model: str) -> bool:
+        return await self.send(worker_id, proto.model_remove_message(model))
 
     # -- state --
 
@@ -518,12 +653,16 @@ class WorkerHub:
             session = self._sessions.get(worker_id)
             if session is not None:
                 await session.close(CLOSE_STALE, "heartbeat timeout")
+            else:
+                await self._model_call("on_worker_disconnected", worker_id)
         if expired:
             await self._changed()
+        await self._model_call("sweep", self._clock())
         return expired
 
     async def run(self) -> None:
-        """Sweep every heartbeat interval until cancelled."""
+        """Sweep every heartbeat interval until cancelled. The first thing it does is the boot sweep of Model_Operations."""
+        await self._model_call("on_boot")
         while True:
             try:
                 await self.sweep()
@@ -554,17 +693,35 @@ class WorkerHub:
             if hello is None:
                 return
             hello = self._without_cloud(hello, session.worker.id)
+            missing = proto.missing_capabilities(hello)
+            if missing:
+                # The only provision for an older build: refuse it, name the Agent_Version, store nothing.
+                logger.warning(
+                    "worker %s refused: %s", worker.id, proto.agent_too_old_reason(hello)
+                    + " missing=" + ",".join(missing),
+                )  # fmt: skip
+                await self._audit(
+                    AuditEvent(
+                        worker.owner_user_id or "worker", "worker.connect", worker.id, _origin(websocket), "refused",
+                        {"code": proto.ERROR_AGENT_TOO_OLD, "agent_version": hello.version or "unknown"},
+                    )  # fmt: skip
+                )
+                await session.close(CLOSE_POLICY, proto.agent_too_old_reason(hello))
+                return
             previous = self._sessions.get(worker.id)
             if previous is not None:
                 # A new connection means the worker restarted: it knows nothing about its old jobs.
                 del self._sessions[worker.id]
                 await previous.close(CLOSE_REPLACED, "replaced by a new connection")
                 await self._store.disconnect(worker.id)
+                await self._model_call("on_worker_disconnected", worker.id)
             if not await self._store.connect(worker.id, hello, self._clock()):
                 await session.close(CLOSE_POLICY, "worker revoked")
                 return
             self._sessions[worker.id] = session
             registered = True
+            self._installed.pop(worker.id, None)
+            self._remember_inventory(worker.id, hello.installed)
             # No jobs until the worker says how many it accepts (`ready`).
             await self._store.set_paused(worker.id, True)
             await self._announce(hello, worker.id)
@@ -574,6 +731,7 @@ class WorkerHub:
             await self.send_allocation(worker.id)
             await self.send_model_fit(worker.id)
             await self._changed()
+            await self._model_call("on_worker_connected", worker.id)
             await self._loop(session)
         except WebSocketDisconnect:
             pass
@@ -587,8 +745,10 @@ class WorkerHub:
             if registered and self._sessions.get(worker.id) is session:
                 del self._sessions[worker.id]
                 self._hellos.pop(worker.id, None)
+                self._installed.pop(worker.id, None)
                 requeued = await self._store.disconnect(worker.id)
                 logger.info("worker %s disconnected, %d jobs requeued", worker.id, requeued)
+                await self._model_call("on_worker_disconnected", worker.id)
                 await self._changed()
 
     async def _receive_hello(self, session: _Session) -> Optional[Hello]:
@@ -653,6 +813,20 @@ class WorkerHub:
                 await self._models_changed(worker_id, proto.parse_models(message))
             elif kind == proto.ALLOCATION_RESULT:
                 await self._allocation_result(worker_id, proto.parse_allocation_result(message))
+            elif kind == proto.MODEL_PUSH_PROGRESS:
+                await self._model_call("on_progress", worker_id, proto.parse_model_push_progress(message))
+            elif kind == proto.MODEL_PUSH_RESULT:
+                result = proto.parse_model_push_result(message)
+                self._remember_inventory(worker_id, result.installed)
+                if result.status == "completed" and result.installed is None:
+                    self._change_inventory(worker_id, result.model, present=True, size_bytes=result.size_bytes)
+                await self._model_call("on_push_result", worker_id, result)
+            elif kind == proto.MODEL_REMOVE_RESULT:
+                removed = proto.parse_model_remove_result(message)
+                self._remember_inventory(worker_id, removed.installed)
+                if removed.status == "completed" and removed.installed is None:
+                    self._change_inventory(worker_id, removed.model, present=False)
+                await self._model_call("on_remove_result", worker_id, removed)
             elif kind == proto.HELLO:
                 raise ProtocolError("hello was already received")
             else:
@@ -704,12 +878,23 @@ def _origin(websocket: WebSocket) -> str:
 # --- wiring ------------------------------------------------------------------------------
 
 
-def catalog_policy_provider(catalog: Any) -> PolicyProvider:
-    """``policy`` body from a ``CatalogService``: the state and limits of every model."""
+def auto_update_enabled_from_env(env: Optional[Mapping[str, str]] = None) -> bool:
+    """Fleet switch of the Auto_Update (``PLEIADES_AUTO_UPDATE``, default on)."""
+    env = os.environ if env is None else env
+    return (env.get("PLEIADES_AUTO_UPDATE") or "").strip().lower() not in ("0", "false", "no", "off")
+
+
+def catalog_policy_provider(
+    catalog: Any, *, registry_mirror: Optional[str] = None, auto_update_enabled: bool = True
+) -> PolicyProvider:
+    """``policy`` body from a ``CatalogService``: the state and limits of every model.
+
+    ``registry_mirror`` (a host name, never a credential) and ``auto_update_enabled`` are sent to every worker.
+    """
 
     async def provide(worker: WorkerIdentity) -> dict[str, Any]:  # noqa: ARG001
-        return {
-            "models": [
+        return proto.policy_body(
+            [
                 {
                     "model": e.model,
                     "state": e.state.value,
@@ -718,8 +903,10 @@ def catalog_policy_provider(catalog: Any) -> PolicyProvider:
                     "timeout_seconds": e.timeout_seconds,
                 }
                 for e in await catalog.list_models()
-            ]
-        }
+            ],
+            registry_mirror=registry_mirror,
+            auto_update_enabled=auto_update_enabled,
+        )
 
     return provide
 
@@ -769,6 +956,7 @@ __all__ = [
     "WorkerHub",
     "build_router",
     "catalog_announcer",
+    "auto_update_enabled_from_env",
     "catalog_policy_provider",
     "heartbeat_seconds",
 ]

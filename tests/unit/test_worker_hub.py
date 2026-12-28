@@ -19,6 +19,7 @@ from server.workers.registry import MemoryWorkerStore, WorkerRegistry
 GPU = {"name": "Test GPU", "vram_total_gb": 24, "vram_free_gb": 20}
 HELLO = {
     "type": "hello",
+    "capabilities": ["model_push", "auto_update", "timed_pause"],
     "version": "1.0",
     "runtimes": ["ollama"],
     "models": [{"name": "model-a", "runtime": "ollama", "loaded": True, "max_concurrency": 2}],

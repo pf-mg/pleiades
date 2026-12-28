@@ -18,6 +18,7 @@ from server.workers.registry import MemoryWorkerStore, WorkerRegistry
 
 HELLO = {
     "type": "hello",
+    "capabilities": ["model_push", "auto_update", "timed_pause"],
     "version": "1.0",
     "runtimes": ["ollama"],
     "models": [

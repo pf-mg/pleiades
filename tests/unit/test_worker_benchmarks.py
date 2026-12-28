@@ -20,7 +20,7 @@ LEVELS = [
     {"concurrency": 4, "fits": False, "tokens_per_second": None, "ttft_p50_ms": None, "ttft_p95_ms": None, "peak_vram_gb": 3.25},
 ]
 RESULT = {"type": "benchmark_result", "model": "m", "runtime": "ollama", "levels": LEVELS}
-HELLO = {"type": "hello", "version": "1", "runtimes": ["ollama"], "models": [{"name": "m", "runtime": "ollama"}], "mode": "strict"}
+HELLO = {"type": "hello", "version": "1", "capabilities": ["model_push", "auto_update", "timed_pause"], "runtimes": ["ollama"], "models": [{"name": "m", "runtime": "ollama"}], "mode": "strict"}
 
 
 def test_parse_result_keeps_levels_sorted():
