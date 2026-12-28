@@ -18,7 +18,33 @@ Um administrador instala e remove modelos de um worker na página Workers do Pai
 
 ## Pausa
 
-A aba Configurações inicia uma pausa com uma das cinco durações fixas (30 minutos, 1, 2, 4 ou 8 horas) e encerra qualquer pausa antes do prazo, com confirmação. As rotas `POST /pleiades/admin/workers/<id>/pause` e `/resume` chegam com as tarefas de pausa desta funcionalidade. Até lá o Painel mostra "O Gateway não encontrou o que foi pedido." quando o administrador as usa. O escopo de uso (`somente o dono` ou `todo o cluster`) de um worker com dono aparece só para leitura: apenas o dono o altera.
+A aba Configurações inicia uma pausa com uma das cinco durações fixas (30 minutos, 1, 2, 4 ou 8 horas) com `POST /pleiades/admin/workers/<id>/pause` e encerra qualquer pausa antes do prazo, com confirmação, com `POST /pleiades/admin/workers/<id>/resume`. A aba mostra quem pausou, o início, a duração escolhida e o prazo. Veja [Pausar um worker](#pausar-um-worker). O escopo de uso (`somente o dono` ou `todo o cluster`) de um worker com dono aparece só para leitura: apenas o dono o altera.
+
+## Pausar um worker
+
+Quem está na máquina do worker pausa o fornecimento da GPU para o cluster por um tempo fixo, e a pausa termina sozinha. Um administrador pausa a utilização de um worker pelas mesmas regras. Texto em inglês: [operations.md](../operations.md#pausing-a-worker).
+
+```sh
+python -m cli pause --for 30m     # 30m, 1h, 2h, 4h ou 8h
+python -m cli status              # mostra "Paused: yes, until <hora>, <restante> left"
+python -m cli resume              # encerra agora uma pausa do dono
+```
+
+- **Cinco durações, no máximo 8 horas.** `pause --for` aceita exatamente `30m`, `1h`, `2h`, `4h` e `8h`. O Gateway recusa qualquer outro valor (`invalid_pause_duration`) e um pedido sem duração (`pause_duration_required`). Nenhuma configuração aumenta o máximo de 8 horas, e nenhuma rota prolonga uma pausa ativa.
+- **`pause` sem `--for` é recusado.** O comando mostra os cinco valores, não muda nada e termina com status 2. Um valor fora da lista é recusado do mesmo jeito.
+- **O Gateway guarda o prazo.** Ele calcula o prazo com o próprio relógio ao aceitar o pedido e encerra a pausa sozinho em até 10 segundos depois do prazo (evento `worker.pause_expired`), mesmo com o worker desligado ou com o Gateway reiniciado. Só vale o relógio do Gateway: um relógio errado no worker ou no navegador não prolonga, encurta nem encerra a pausa. Se o Gateway não responde, `pause --for` falha e não cria pausa local.
+- **Enquanto a pausa está ativa**, o Gateway não envia job ao worker, deixa terminar os jobs em andamento, mantém a alocação e não conta os modelos do worker como capacidade (eles saem de `GET /v1/models`, dos números "cabe em", do cartão de VRAM e dos candidatos de `auto`). O próprio worker também recusa um job com `worker_paused`. A pausa fica gravada no worker e sobrevive a reinício do agente ou da máquina; a cada conexão vale o estado do Gateway, nos dois sentidos.
+- **O dono continua usando o Pleiades como cliente.** Com a mesma chave, cota e modelos, `auto` e os modelos do cluster seguem funcionando. Um pedido a `minha-gpu/<modelo>` responde 503 com `own_worker_paused` até a pausa acabar.
+- **Um administrador pausa qualquer worker**, com dono ou sem dono, na aba Configurações do detalhe do worker. O Painel oferece as mesmas cinco durações e o Gateway aplica o mesmo limite de 8 horas. O administrador também encerra qualquer pausa, com uma confirmação que nomeia o worker e o tempo restante. O dono não encerra uma pausa do administrador: `resume` responde `pause_set_by_admin`.
+- **Uma pausa por vez.** Uma segunda pausa com outra ativa é recusada com `already_paused` e o tempo restante. Encerre a primeira ou espere o fim, e então pause de novo.
+- **Envio, remoção e atualização continuam.** Um envio de modelo, uma remoção e uma atualização automática são aceitos com o worker pausado (a atualização começa quando o worker está ocioso).
+- **Auditoria.** `worker.pause_started` (ator, duração, prazo), `worker.pause_ended` (ator `owner` ou `admin`, tempo restante) e `worker.pause_expired` (ator `system`).
+- **Depois da atualização não existe pausa.** A migração cria as colunas da pausa vazias e o agente descarta uma pausa local sem prazo (o `paused` sem limite de uma versão anterior). Cada dono pausa de novo, agora com limite.
+- **Escopo de uso é outra configuração.** `use-scope owner|cluster` diz quem pode usar um worker com dono. Não tem prazo e uma pausa nunca o altera.
+
+## Escopo de uso
+
+O comando `use-scope owner|cluster` (e `register --use-scope`, e `-UseScope` no instalador) diz quem pode usar um worker com dono: `owner`, só o dono; `cluster`, todo o cluster, com o dono em primeiro lugar. O Painel mostra "Escopo de uso: somente o dono" ou "Escopo de uso: todo o cluster" só para leitura, e um worker sem dono aparece com a etiqueta "Cluster". O comando antigo e a opção antiga não existem mais.
 
 ## Remover um worker
 
@@ -40,11 +66,11 @@ Variáveis de ambiente, todas opcionais.
 
 ## Dados da página Cluster
 
-`GET /pleiades/admin/overview?range=24h|7d|30d` alimenta os cartões, os quatro gráficos e os alertas. Usa agregação SQL sobre `usage` e `jobs` (nunca a coluna `payload`), o índice `usage (at)` da migração `0012` e um cache de 30 segundos por período, compartilhado por todos os Painéis abertos. Não há configuração. Um gráfico cuja consulta falha aparece como indisponível, e as outras seções continuam carregando.
+`GET /pleiades/admin/overview?range=24h|7d|30d` alimenta os cartões, os quatro gráficos e os alertas. Usa agregação SQL sobre `usage` e `jobs` (nunca a coluna `payload`), o índice `usage (at)` das migrações `0013` e `0014` e um cache de 30 segundos por período, compartilhado por todos os Painéis abertos. Não há configuração. Um gráfico cuja consulta falha aparece como indisponível, e as outras seções continuam carregando.
 
 ## Ordem de implantação
 
-1. Implante o Gateway primeiro. Ele recusa um worker que não informa as capacidades `model_push`, `auto_update` e `timed_pause` (erro `agent_too_old`) e não tem alternativa para um agente antigo, então um worker de uma versão anterior desconecta até ser instalado de novo. A migração `0012` roda na inicialização e só adiciona colunas, tabelas e um índice, sem reescrever dados. Nenhuma pausa existe depois dela.
+1. Implante o Gateway primeiro. Ele recusa um worker que não informa as capacidades `model_push`, `auto_update` e `timed_pause` (erro `agent_too_old`) e não tem alternativa para um agente antigo, então um worker de uma versão anterior desconecta até ser instalado de novo. As migrações `0014` a `0016` rodam na inicialização e só adicionam colunas, tabelas e índices, sem reescrever dados (a `0013` é a migração de identidade, descrita no Cutover, e já deve ter sido aplicada). Nenhuma pausa existe depois delas.
 2. Gere os Worker_Bundles com o agente novo e instale nos dois workers piloto com o Instalador. Cancele o registro de cada worker piloto e registre de novo com um código de registro novo, que o dono aceita, para que nada da versão anterior seja lido. Esta é a última atualização manual. As versões seguintes chegam pela atualização automática.
 3. O Painel vai na mesma imagem do Gateway (`deploy/Dockerfile.gateway`). Nada mais é implantado para ele.
 

@@ -43,9 +43,9 @@ Each feature below has four points: what it does, why LiteLLM does not cover it,
 
 #### 3.1 Worker agent and worker hub
 
-- **What it does.** A small program on a GPU machine opens one outbound connection to the gateway, announces its hardware and models, receives chat jobs, runs them on the local model runtime and streams the answer back token by token. It reconnects by itself, can be paused and resumed, and reports a heartbeat. The gateway side is the hub that accepts these connections, tracks which workers are online, and hands jobs out.
+- **What it does.** A small program on a GPU machine opens one outbound connection to the gateway, announces its hardware and models, receives chat jobs, runs them on the local model runtime and streams the answer back token by token. It reconnects by itself and reports a heartbeat. The person at the machine can pause the supply of the GPU to the cluster for 30 minutes, 1, 2, 4 or 8 hours (`pause --for`), and the pause ends by itself because the gateway keeps the deadline on its own clock; an administrator can pause the use of any worker under the same rules from the Panel. While paused the worker gets no job, and its Owner still uses Pleiades as a client. The gateway side is the hub that accepts these connections, tracks which workers are online, and hands jobs out.
 - **Why upstream does not cover it.** LiteLLM forwards to endpoints that someone already runs and exposes. It has no agent for user machines, no reverse connection through firewalls and NAT, and no notion of a worker fleet.
-- **Where.** `worker/cli/` (agent, commands `register`, `run`, `pause`, `resume`, `status`, `sharing`, `allocation`, `benchmark`, `unregister`, `uninstall`), `worker/runtimes/` (Ollama and vLLM adapters), `server/workers/hub.py`, `server/workers/protocol.py`.
+- **Where.** `worker/cli/` (agent, commands `register`, `run`, `pause --for`, `resume`, `status`, `use-scope`, `allocation`, `benchmark`, `unregister`, `uninstall`), `worker/cli/pause.py`, `worker/runtimes/` (Ollama and vLLM adapters), `server/workers/hub.py`, `server/workers/protocol.py`, `server/workers/pause.py` and `server/workers/pause_routes.py` (the pause).
 - **Status.** Implemented (spec `pleiades-gateway`). The first Windows worker with Ollama is connected on the pilot server.
 
 #### 3.2 Secure worker connection
@@ -136,9 +136,9 @@ Each feature below has four points: what it does, why LiteLLM does not cover it,
 
 #### 3.14 Personal and shared workers, and Owners
 
-- **What it does.** A person asks for a registration code with their personal key and registers their own GPU computer. That worker has an Owner and starts private, serving only the Owner as `minha-gpu/<model>`. The Owner can switch it to shared so the cluster may use it too, with the Owner's own jobs first. A shared worker without an Owner is administered by administrators only. Usage on the Owner's own worker weighs zero in the quota.
+- **What it does.** A person asks for a registration code with their personal key and registers their own GPU computer. That worker has an Owner and starts with the use scope "Owner only", serving only the Owner as `minha-gpu/<model>`. The Owner can switch it to "Whole cluster" (`use-scope cluster`) so the cluster may use it too, with the Owner's own jobs first. A worker without an Owner is administered by administrators only. Usage on the Owner's own worker weighs zero in the quota.
 - **Why upstream does not cover it.** LiteLLM has no concept of a machine that belongs to one user.
-- **Where.** `server/workers/personal.py`, `worker/cli/commands.py` (`sharing`, `allocation`), `server/quotas/weights.py`.
+- **Where.** `server/workers/personal.py`, `worker/cli/commands.py` (`use-scope`, `allocation`), `server/quotas/weights.py`.
 - **Status.** Implemented (specs `pleiades-gateway`, `worker-model-management`). The Rocket Desktop "My GPU" screen belongs to the `rocket` repository and is not done (see `docs/TODO.md`).
 
 #### 3.15 The Auto model
@@ -273,7 +273,7 @@ Each feature below has four points: what it does, why LiteLLM does not cover it,
 - **What it does.** The Cluster page answers "is the fleet healthy and is there capacity": summary cards, an alert list, four charts (requests and tokens, job time, VRAM per worker, jobs by model) with a range of 24 hours, 7 days or 30 days, and a collapsible topology. The Workers page lists every worker with search, filters, sort and quick actions, and an Add worker button. One worker opens in the same page (`?worker=<id>`) with the tabs Models, Measurements, Activity and Settings. The pages follow the light and dark themes, and show every text, number and date in the language of the panel.
 - **Why upstream does not cover it.** The data behind the pages (workers, models on workers, operations, measurements) does not exist upstream.
 - **Where.** Panel source `src/components/pleiades/` (`ClusterScreen.tsx`, `WorkersScreen.tsx`, `FleetScreen.tsx`, `WorkerDetailScreen.tsx` and the tab files), `src/lib/pleiades/`, and on the server `server/admin/overview*.py`, `server/admin/worker_detail.py`, `server/admin/worker_rows.py` and `server/workers/worker_settings.py`.
-- **Status.** Implemented (spec `worker-model-push-and-panel`). The pause buttons need the pause routes, which are listed in section 5.
+- **Status.** Implemented (spec `worker-model-push-and-panel`). The Settings tab starts and ends a pause through the routes of section 3.1.
 
 ## 4. What Pleiades changed or removed inside the LiteLLM code
 
@@ -320,13 +320,9 @@ The router, the provider adapters, the Rust extension, the Prisma schema and the
 
 ## 5. Planned, not implemented yet
 
-These items come from the spec [worker-model-push-and-panel](../.kiro/specs/worker-model-push-and-panel/requirements.md). The rest of that spec is implemented and is described in sections 3.30 to 3.32. Other open items are in [TODO.md](TODO.md).
+Nothing from the spec [worker-model-push-and-panel](../.kiro/specs/worker-model-push-and-panel/requirements.md) is planned any more: it is implemented and described in sections 3.1 and 3.30 to 3.32. Other open items are in [TODO.md](TODO.md).
 
-| Planned feature | What it will do |
-| --- | --- |
-| Worker pause with a time limit | The person at a worker machine pauses the supply of the GPU to the cluster for 30 minutes, 1, 2, 4 or 8 hours, and it ends by itself. An administrator pauses or resumes the use of any worker from the Worker detail under the same list. The deadline is decided only by the gateway clock and survives restarts. |
-
-Other items not done: embeddings and audio transcription through workers, pinning vLLM processes to chosen GPUs, a "My GPU" screen in Rocket Desktop, and the institutional identity provider.
+Items not done: embeddings and audio transcription through workers, pinning vLLM processes to chosen GPUs, a "My GPU" screen in Rocket Desktop, and the institutional identity provider.
 
 ## 6. How to keep this document accurate
 

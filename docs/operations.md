@@ -265,12 +265,13 @@ The worker takes the GPU back (a *swap*) when all of this holds: the Owner has b
 ```powershell
 uv sync --project worker          # once, creates the repository .venv
 .\worker\install\pleiades-worker-start.ps1 -Server http://<SERVER_HOST>:4001 `
-  -Code pld_rc_<CODE> -Models <MODEL_NAME>[,<MODEL_NAME>] [-Sharing shared]
+  -Code pld_rc_<CODE> -Models <MODEL_NAME>[,<MODEL_NAME>] [-UseScope cluster]
 ```
 
 - Creates the scheduled task `pleiades-worker`, which runs one `pleiades-worker.exe`. Run it again without `-Code` to change the models; `-Remove` deletes the task (the registration stays).
 - The Ollama variables (`OLLAMA_MAX_LOADED_MODELS=1` and the others) are set by the Installer, not by hand; see [Ollama tuning on Windows](#ollama-tuning-on-windows). This script does not set them.
-- Only models in `-Models` are shared. Never list cloud models (`*:cloud`): they send the prompt outside the network.
+- `-UseScope owner|cluster` applies only to a personal code: `owner` (the default) lets only the Owner use the worker, `cluster` lets every user of the cluster use it with the Owner first in line.
+- Only models in `-Models` are served. Never list cloud models (`*:cloud`): they send the prompt outside the network.
 
 ### Linux from a repository copy (Ollama or vLLM)
 
@@ -295,7 +296,33 @@ Managed vLLM processes see every GPU, so two models share the GPUs through `gpu_
 
 ### Worker commands
 
-Run from `worker/` with the repository Python: `python -m cli status | pause | resume | sharing <private|shared> | allocation [show|accept|set <model>[,<model>]] | benchmark <model> | unregister`.
+Run from `worker/` with the repository Python: `python -m cli status | pause --for 30m|1h|2h|4h|8h | resume | use-scope <owner|cluster> | allocation [show|accept|set <model>[,<model>]] | benchmark <model> | unregister`. `register --use-scope owner|cluster` sets the use scope of a personal worker at registration.
+
+`status` prints the name, the worker id, the server, the Owner with the use scope (a worker with an Owner), the state (`connected, accepting jobs`, `connected, paused`, `running, not connected` or `not running`), the jobs, the models, the CUDA backend and, while a pause is active, `Paused:    yes, until <local time>, <remaining> left`. The line says `(last known: the worker is not connected)` when the agent is not connected, because the figures then come from the last Pause_State received.
+
+`use-scope owner` lets only the Owner use the worker, and `use-scope cluster` lets every user of the cluster use it, with the Owner first in line. Only the Owner of a personal worker can change it, it has no deadline and a pause never changes it. The command sends `private` or `shared` to the Gateway, whose route, field and column keep those internal names. The earlier command `sharing` and the option `--sharing` no longer exist and the parser answers them with its own error.
+
+### Pausing a worker
+
+The person at a worker machine pauses the supply of their GPU to the cluster for a fixed time, and the pause ends by itself. An administrator pauses the use of a worker under the same rules. Português: [worker-model-push-and-panel.pt-BR.md](pt-BR/worker-model-push-and-panel.pt-BR.md#pausar-um-worker).
+
+```sh
+python -m cli pause --for 30m     # 30m, 1h, 2h, 4h or 8h
+python -m cli status              # shows "Paused: yes, until <time>, <remaining> left"
+python -m cli resume              # ends an Owner pause now
+```
+
+- **Five durations, 8 hours at most.** `pause --for` accepts exactly `30m`, `1h`, `2h`, `4h` and `8h`. The Gateway refuses any other value (`invalid_pause_duration`) and a request without one (`pause_duration_required`). No setting raises the 8-hour maximum, and no route lengthens a pause that is active.
+- **Bare `pause` is refused.** Without `--for` the command prints the five values, changes nothing and exits with status 2. A value outside the list is refused the same way.
+- **The Gateway keeps the deadline.** It computes the deadline from its own clock when it accepts the request, and it ends the pause by itself within 10 seconds of the deadline (event `worker.pause_expired`), even when the worker is off or the Gateway restarted. Only the Gateway clock counts: a wrong clock on the worker or in a browser cannot lengthen, shorten or end a pause. If the Gateway cannot be reached, `pause --for` fails and creates no local pause.
+- **While a pause is active** the Gateway sends no job to the worker, lets the jobs that already run finish, keeps the allocation, and does not count the worker's models as capacity (they leave `GET /v1/models`, the "fits on" figures, the VRAM card and the candidates for `auto`). The worker itself also refuses a job with `worker_paused`. The pause is stored on the worker, so it survives a restart of the agent or of the machine, and at each connection the Gateway state wins in both directions.
+- **The Owner still uses Pleiades as a client.** With the same key, quota and models, `auto` and the cluster models keep working. A request for `minha-gpu/<model>` answers 503 with `own_worker_paused` until the pause ends.
+- **An administrator can pause any worker**, with an Owner or without one, from the Settings tab of the Worker detail. The Panel offers the same five durations and the Gateway applies the same 8-hour cap. An administrator can also end any pause, with a confirmation that names the worker and the remaining time. The Owner cannot end an administrator pause: `resume` answers `pause_set_by_admin`.
+- **One pause at a time.** A second pause while one is active is refused with `already_paused` and the remaining time. End the first one or wait for it to finish, then pause again.
+- **Pushes, removals and updates still work.** A Model_Push, a Model_Removal and an Auto_Update are accepted while the worker is paused (an update starts when the worker is idle).
+- **Audit.** `worker.pause_started` (actor, duration, deadline), `worker.pause_ended` (actor `owner` or `admin`, remaining time) and `worker.pause_expired` (actor `system`).
+- **After the upgrade no pause exists.** The migration adds the pause columns empty and the agent discards a local pause without a deadline (the unlimited `paused` flag of an earlier build). Each Owner pauses again, now with a limit.
+- **Use scope is a different setting.** `use-scope owner|cluster` says who may use a worker with an Owner. It has no deadline and a pause never changes it.
 
 ### Owner allocation and model requests
 
@@ -371,7 +398,7 @@ An administrator installs and removes models on a worker from the Workers page o
 
 **Admin allocation.** `PUT /pleiades/admin/workers/<id>/allocation` replaces the whole allocation. On a worker with an Owner the models are active at once and no `pending_owner` row is left (the Owner still uses `allocation set` from the worker). The Models tab sends the whole set when the administrator saves.
 
-**Pause.** The Settings tab starts a pause for one of the five fixed durations (30 minutes, 1, 2, 4 or 8 hours) and ends any pause early with a confirmation. The routes `POST /pleiades/admin/workers/<id>/pause` and `/resume` come with the pause tasks of this feature. Until they are deployed the Panel shows "The Gateway did not find what you asked for." when the administrator uses them. The Use scope (`Owner only` or `Whole cluster`) of a worker with an Owner is shown read-only: only the Owner changes it.
+**Pause.** The Settings tab starts a pause for one of the five fixed durations (30 minutes, 1, 2, 4 or 8 hours) with `POST /pleiades/admin/workers/<id>/pause` and ends any pause early, after a confirmation, with `POST /pleiades/admin/workers/<id>/resume`. The tab shows who paused, the start, the chosen duration and the deadline. See [Pausing a worker](#pausing-a-worker). The Use scope (`Owner only` or `Whole cluster`) of a worker with an Owner is shown read-only: only the Owner changes it.
 
 **Removing a worker.** The Settings tab asks for the worker name, revokes the token, sets the state `revoked` and keeps the history. An Active_Push is cancelled first and both events are audited.
 
@@ -387,11 +414,11 @@ An administrator installs and removes models on a worker from the Workers page o
 | `PLEIADES_VRAM_CONTEXT_TOKENS`, `PLEIADES_VRAM_KV_GIB_PER_BILLION` | see `server/workers/model_registry.py` | Context size and KV-cache overhead of the VRAM estimate. |
 | `PLEIADES_AUTO_UPDATE`, `PLEIADES_AUTO_UPDATE_CHECK_SECONDS`, `PLEIADES_AUTO_UPDATE_BOUND_SECONDS` | see "Worker auto-update" | Auto_Update of the Worker_Agent. |
 
-**Cluster page data.** `GET /pleiades/admin/overview?range=24h|7d|30d` feeds the cards, the four charts and the alerts. It uses SQL aggregation over `usage` and `jobs` (never the `payload` column), the index `usage (at)` from migration `0012`, and a 30-second cache for each range that is shared by every open Panel. There is no setting for it. A chart whose query fails is marked unavailable and the other sections still load.
+**Cluster page data.** `GET /pleiades/admin/overview?range=24h|7d|30d` feeds the cards, the four charts and the alerts. It uses SQL aggregation over `usage` and `jobs` (never the `payload` column), the index `usage (at)` from migrations `0013` and `0014`, and a 30-second cache for each range that is shared by every open Panel. There is no setting for it. A chart whose query fails is marked unavailable and the other sections still load.
 
 **Deployment order.**
 
-1. Deploy the Gateway first. It refuses a worker that does not report the capabilities `model_push`, `auto_update` and `timed_pause` (error `agent_too_old`) and has no fallback for an older agent, so a worker on an earlier build disconnects until it is installed again. Migration `0012` runs at start and adds columns, tables and one index, with no data rewrite. No pause exists afterwards.
+1. Deploy the Gateway first. It refuses a worker that does not report the capabilities `model_push`, `auto_update` and `timed_pause` (error `agent_too_old`) and has no fallback for an older agent, so a worker on an earlier build disconnects until it is installed again. Migrations `0014` to `0016` run at start and add columns, tables and indexes, with no data rewrite (`0013` is the identity Cutover below and must already be applied). No pause exists afterwards.
 2. Build the Worker_Bundles with the new agent and install them on the two pilot workers with the Installer. Unregister each pilot worker and register it again with a new registration code that its owner accepts, so that nothing of the earlier build is read. This is the last manual update. Later versions arrive through Auto_Update.
 3. The Panel ships in the same gateway image (`deploy/Dockerfile.gateway`). Nothing else is deployed for it.
 
