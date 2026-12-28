@@ -24,7 +24,7 @@ from runtimes.ollama import OllamaRuntime
 from runtimes.registry import RuntimeRegistry
 from runtimes.vllm import VllmRuntime
 
-from . import state
+from . import auto_update, state
 from .allocation import (
     DEFAULT_SOURCES,
     DEFAULT_VLLM_START_TIMEOUT,
@@ -71,7 +71,10 @@ from .tls import (
 logger = logging.getLogger("pleiades.worker")
 
 WS_PATH = "/pleiades/worker/ws"
-VERSION = "1.0.0"
+# The Agent_Version. It equals ``version`` in worker/pyproject.toml, which is the version of the Worker_Bundle in
+# the Bundle_Manifest (scripts/build-worker-bundle.py refuses to build when they differ). A change that must reach the
+# fleet raises this number: an agent updates itself only to a version higher than its own.
+VERSION = "1.1.0"
 # What this build supports. The Gateway refuses a ``hello`` that lacks any of the three (``agent_too_old``).
 CAPABILITIES = ("model_push", "auto_update", "timed_pause")
 HEARTBEAT_SECONDS = 15
@@ -275,6 +278,16 @@ class Agent:
         self._pull_lock = asyncio.Lock()  # one download at a time: a Model_Push and the pull of an Allocation share it
         self.registry_mirror: Optional[str] = None  # the Registry_Mirror host of the latest ``policy``, if any
         self.auto_update_enabled = True
+        self._draining = False  # an update is ready: no new job, the running ones finish (capacity 0, not paused)
+        self._updater = auto_update.default_updater(
+            version=VERSION,
+            server_url=server_url,
+            send=self._send,
+            blocked=self._update_blocked,
+            running_jobs=lambda: len(self._jobs),
+            set_draining=self._set_draining,
+            request_stop=self.stop.set,
+        )
         self._hardware_dirty = False  # a push or a removal changed the disk: the next heartbeat carries the hardware report
         self._model_ops = ModelOperations(
             ollama_url=settings.ollama_url,
@@ -303,6 +316,7 @@ class Agent:
     async def run(self) -> None:
         """Connect and serve until ``stop`` is set. Reconnects with backoff after any failure."""
         backoff = MIN_BACKOFF
+        self._updater.startup()  # markers of an earlier update: confirmed or reported after the first ``policy``
         try:
             while not self.stop.is_set():
                 started = time.monotonic()
@@ -398,10 +412,12 @@ class Agent:
             self._activity = None  # a new connection starts the idle clock again
             logger.info("connected with %d models", len(models))
             self._status(True)
+            self._updater.new_session()
             background = [
                 asyncio.create_task(self._heartbeats(ws)),
                 asyncio.create_task(self._control(ws)),
                 asyncio.create_task(self._owner_use_loop()),
+                asyncio.create_task(self._updater.run(ws)),
             ]
             try:
                 await self._receive(ws)
@@ -454,8 +470,12 @@ class Agent:
                 mirror = message.get("registry_mirror")
                 self.registry_mirror = mirror if valid_mirror(mirror) else None  # a host name, never a credential
                 self.auto_update_enabled = message.get("auto_update_enabled") is not False
+                await self._updater.on_policy(ws, message)
             elif kind == "model_push":
-                await self._model_ops.start_push(ws, message)
+                if self._draining:  # an update is about to start: the Gateway may try again later
+                    await self._model_ops.refuse_push(ws, message, "worker_updating")
+                else:
+                    await self._model_ops.start_push(ws, message)
             elif kind == "model_push_cancel":
                 await self._model_ops.cancel_push(message)
             elif kind == "model_remove":
@@ -502,7 +522,9 @@ class Agent:
         while True:
             paused = bool(state.load_config().get("paused")) or self._measuring()
             # Owner use and a swap report capacity 0 with ``paused`` false: the server reads "busy", not "paused".
-            capacity = ready_capacity(paused, self._owner_use, self._swapping, self._capacity(), len(self._jobs))
+            capacity = ready_capacity(
+                paused, self._owner_use, self._swapping or self._draining, self._capacity(), len(self._jobs)
+            )
             if (capacity, paused) != self._last_capacity:
                 self._last_capacity = (capacity, paused)
                 await self._send(ws, {"type": "ready", "capacity": capacity, "paused": paused})
@@ -527,7 +549,7 @@ class Agent:
         if self._model_ops.removing(model):  # being deleted right now
             await self._send(ws, _error(job_id, "worker_busy", "The model is being removed.", True))
             return
-        if self._owner_use or self._swapping:  # a race with ``ready``: refuse before touching Ollama
+        if self._owner_use or self._swapping or self._draining:  # a race with ``ready``: refuse before touching Ollama
             await self._send(ws, _error(job_id, "worker_busy", "The worker is not available right now.", True))
             return
         if self._measuring() or len(self._jobs) >= self._capacity() or running >= self.settings.limit_for(model):
@@ -860,6 +882,15 @@ class Agent:
         remote = getattr(adapter, "cloud_models", None) or frozenset()
         names = registry.models_for(adapter.name)
         return installed_inventory([{"name": n, "size": sizes.get(n), **({"remote_host": "cloud"} if n in remote else {})} for n in names])
+
+    def _update_blocked(self) -> bool:
+        """An Active_Push, an allocation download or a measurement runs: an update waits for it."""
+        allocating = self._allocation_task is not None and not self._allocation_task.done()
+        return self._model_ops.pushing() is not None or allocating or self._measuring()
+
+    def _set_draining(self, draining: bool) -> None:
+        self._draining = draining
+        self._last_capacity = None  # tell the Gateway on the next control tick
 
     def _model_in_use(self, model: str) -> bool:
         """A job uses ``model`` right now (the name may be written with or without ``:latest``)."""

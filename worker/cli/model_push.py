@@ -179,6 +179,11 @@ class ModelOperations:
         self._push = (str(model), task)
         self._track(task)
 
+    async def refuse_push(self, ws, message: Mapping[str, Any], code: str) -> None:
+        """Answer a ``model_push`` with a failed result and ``code``, without starting anything."""
+        model = message.get("model")
+        await self._push_result(ws, (str(model) if isinstance(model, str) else "")[:MAX_NAME], "failed", code)
+
     async def cancel_push(self, message: Mapping[str, Any]) -> None:
         """``model_push_cancel``: stop the download. The cancelled result is sent by the push itself."""
         model = message.get("model")

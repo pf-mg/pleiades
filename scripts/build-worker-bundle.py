@@ -158,6 +158,32 @@ def worker_version() -> str:
     return match.group(1)
 
 
+def agent_version() -> str:
+    """``VERSION`` of ``worker/cli/agent.py``: what a running agent reports as its Agent_Version."""
+    text = (WORKER_DIR / "cli" / "agent.py").read_text("utf-8")
+    match = re.search(r'^VERSION\s*=\s*"([^"]+)"', text, re.MULTILINE)
+    if not match:
+        raise SystemExit("worker/cli/agent.py has no VERSION")
+    return match.group(1)
+
+
+def stamped_version() -> str:
+    """The version of the bundles and of the manifest. It must be the one the agent inside reports.
+
+    An agent updates itself to a manifest version higher than its own, so the number in
+    ``worker/pyproject.toml`` and the ``VERSION`` of ``worker/cli/agent.py`` are raised together whenever a
+    change has to reach the workers. Building with two different numbers would give a bundle that updates
+    itself again and again (manifest higher than the agent) or never (equal).
+    """
+    declared, running = worker_version(), agent_version()
+    if declared != running:
+        raise SystemExit(
+            f"worker/pyproject.toml says {declared} but worker/cli/agent.py VERSION says {running}: "
+            "raise both to the same number before building"
+        )
+    return declared
+
+
 # -------------------------------------------------------------------- download
 
 
@@ -320,7 +346,7 @@ def build_platform(platform: str, version: str, cache: Path) -> tuple[str, bytes
 
 
 def build_all(platforms: list[str], out: Path, cache: Path) -> dict:
-    version = worker_version()
+    version = stamped_version()
     out.mkdir(parents=True, exist_ok=True)
     bundles: dict[str, bytes] = {}
     for platform in platforms:
