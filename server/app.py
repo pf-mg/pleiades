@@ -20,6 +20,7 @@ import signal
 from typing import Any, Callable, Iterator, Optional, Sequence
 
 from server.admin.reader import PanelReader, PostgresPanelReader
+from server.admin.overview_routes import build_router as build_overview_router
 from server.admin.routes import build_router as build_panel_router
 from server.admin.user_detail import user_detail
 from server.admin.routes import gateway_upstreams
@@ -316,6 +317,8 @@ def install_pleiades(
                 audit_sink=audit,
             )
         )
+    if panel_reader is not None and hasattr(panel_reader, "overview_workers"):
+        app.include_router(build_overview_router(panel_reader))
     if model_registry is not None and panel_reader is not None:
         app.include_router(build_model_push_router(model_registry, registry_overhead, service=push_service))
     return app

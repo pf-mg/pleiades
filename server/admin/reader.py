@@ -15,6 +15,7 @@ from typing import Any, Optional, Protocol, Sequence
 from zoneinfo import ZoneInfo
 
 from server.admin import usage_query as uq
+from server.admin.overview_queries import OverviewQueries
 from server.quotas.ledger import timezone_from_env
 
 JOB_STATES = ("queued", "leased", "running", "preempted", "done", "failed", "max_retries_exceeded", "cancelled")
@@ -65,8 +66,11 @@ def number(value: Any) -> Optional[float]:
     return None if value is None else float(value)
 
 
-class PostgresPanelReader:
-    """Read-only queries on the ``pleiades`` schema, run in a worker thread."""
+class PostgresPanelReader(OverviewQueries):
+    """Read-only queries on the ``pleiades`` schema, run in a worker thread.
+
+    The Cluster page queries (``overview_*`` and ``chart_*``) are in ``server.admin.overview_queries``.
+    """
 
     def __init__(self, database_url: str, zone: Optional[ZoneInfo] = None) -> None:
         from sqlalchemy import create_engine  # noqa: PLC0415
