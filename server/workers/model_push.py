@@ -1025,3 +1025,9 @@ class ModelPushService:
     async def operations(self, worker_id: str, limit: int = 50) -> list[ModelOperation]:
         return await self._ops.list_for(worker_id, limit)
 
+    async def active_push(self, worker_id: str) -> Optional[ModelOperation]:
+        return await self._ops.active_push(worker_id)
+
+    async def active_pushes(self) -> list[ModelOperation]:
+        return await self._ops.active_pushes()
+

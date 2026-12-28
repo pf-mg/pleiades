@@ -457,6 +457,10 @@ class WorkerRegistry:
     async def unregister(self, worker: WorkerIdentity) -> bool:
         return await self._store.revoke(worker.id)
 
+    async def revoke(self, worker_id: str) -> bool:
+        """Revoke the token of a worker by id (the Admin removes it). ``False`` when it is unknown or already revoked."""
+        return await self._store.revoke(worker_id)
+
     async def set_sharing(self, worker: WorkerIdentity, sharing: str) -> bool:
         """Change the sharing mode of a personal worker. ``False`` for a worker without an owner."""
         if sharing not in (PRIVATE, SHARED):

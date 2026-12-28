@@ -22,6 +22,8 @@ from typing import Any, Callable, Iterator, Optional, Sequence
 from server.admin.reader import PanelReader, PostgresPanelReader
 from server.admin.overview_routes import build_router as build_overview_router
 from server.admin.routes import build_router as build_panel_router
+from server.admin.worker_detail import WorkerDetailService
+from server.admin.worker_detail import build_router as build_worker_detail_router
 from server.admin.user_detail import user_detail
 from server.admin.routes import gateway_upstreams
 from server.audit import AuditSink, PostgresAuditLog, log_sink
@@ -97,6 +99,8 @@ from server.workers.personal import PersonalCodeMiddleware
 from server.workers.personal import build_router as build_personal_router
 from server.workers.registry import WorkerRegistry
 from server.workers.registry import build_router as build_workers_router
+from server.workers.worker_settings import WorkerSettingsService
+from server.workers.worker_settings import build_router as build_worker_settings_router
 
 logger = logging.getLogger(__name__)
 
@@ -237,6 +241,8 @@ def install_pleiades(
     registry_overhead: Optional[OverheadConfig] = None,
     push_service: Optional[ModelPushService] = None,
     agent_updates: Optional[AgentUpdateService] = None,
+    worker_detail: Optional[WorkerDetailService] = None,
+    worker_settings: Optional[WorkerSettingsService] = None,
 ) -> Any:
     """Attach the Pleiades middlewares to the gateway app. Call before the app starts.
 
@@ -321,6 +327,8 @@ def install_pleiades(
                 hub=hub,
                 upstreams=gateway_upstreams,
                 audit_sink=audit,
+                agent_updates=agent_updates,
+                active_pushes=push_service.active_pushes if push_service is not None else None,
             )
         )
     if panel_reader is not None and hasattr(panel_reader, "overview_workers"):
@@ -329,6 +337,10 @@ def install_pleiades(
         app.include_router(build_model_push_router(model_registry, registry_overhead, service=push_service))
     if agent_updates is not None and panel_reader is not None:
         app.include_router(build_agent_update_router(agent_updates))
+    if worker_detail is not None:
+        app.include_router(build_worker_detail_router(worker_detail))
+    if worker_settings is not None:
+        app.include_router(build_worker_settings_router(worker_settings))
     return app
 
 
@@ -446,6 +458,8 @@ def main() -> None:
     registry_reader = RegistryReader.from_settings(registry_settings)
     push_service: Optional[ModelPushService] = None
     agent_updates: Optional[AgentUpdateService] = None
+    worker_detail: Optional[WorkerDetailService] = None
+    worker_settings: Optional[WorkerSettingsService] = None
     database_url = os.environ.get("DATABASE_URL")
     if database_url:
         from server.auth.custom_auth import build_authenticator, install_authenticator  # noqa: PLC0415
@@ -516,6 +530,7 @@ def main() -> None:
             audit=audit,
         )
         hub.attach_agent_updates(agent_updates)
+        worker_settings = WorkerSettingsService(worker_store, push_service, workers.revoke, hub.drop_worker, audit=audit)
         allocations.add_listener(hub.send_allocation)
         catalog_service.add_listener(lambda _model: hub.broadcast_policy())
         fit_service = FitService(PostgresFitStore(database_url), catalog_service, PostgresHardwareDirectory(database_url))
@@ -561,6 +576,7 @@ def main() -> None:
         )
         metrics = PostgresMetricsSource(database_url)
         panel_reader = PostgresPanelReader(database_url)
+        worker_detail = WorkerDetailService(panel_reader, allocations, push_service, hub, agent_updates)
         purger = PayloadPurger(database_url, payload_ttl_hours())
         background.extend((broker.run, queue.run, purger.run, ReservationSweeper(reservations).run))
     install_router = build_install_router()
@@ -594,6 +610,8 @@ def main() -> None:
         registry_overhead=registry_settings.overhead,
         push_service=push_service,
         agent_updates=agent_updates,
+        worker_detail=worker_detail,
+        worker_settings=worker_settings,
     )
     install_log_redaction()  # again: the gateway may have added handlers while loading
     if models is not None:

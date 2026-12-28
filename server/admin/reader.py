@@ -27,6 +27,10 @@ MAX_BENCHMARK_ROWS = 2000
 class PanelReader(Protocol):
     async def workers(self, local_since: datetime) -> list[dict[str, Any]]: ...
 
+    async def worker(self, worker_id: str, local_since: datetime) -> Optional[dict[str, Any]]: ...
+
+    async def worker_jobs(self, worker_id: str, limit: int) -> list[dict[str, Any]]: ...
+
     async def jobs(self, state: Optional[str], limit: int) -> list[dict[str, Any]]: ...
 
     async def benchmarks(self, model: Optional[str], worker_id: Optional[str]) -> list[dict[str, Any]]: ...
@@ -90,27 +94,39 @@ class PostgresPanelReader(OverviewQueries):
     # -- workers --
 
     async def workers(self, local_since: datetime) -> list[dict[str, Any]]:
-        return await asyncio.to_thread(self._workers, local_since)
+        return await asyncio.to_thread(self._workers, local_since, None)
 
-    def _workers(self, local_since: datetime) -> list[dict[str, Any]]:
+    async def worker(self, worker_id: str, local_since: datetime) -> Optional[dict[str, Any]]:
+        """One worker row, revoked or not, or ``None`` for an unknown id."""
+        rows = await asyncio.to_thread(self._workers, local_since, worker_id)
+        return rows[0] if rows else None
+
+    def _workers(self, local_since: datetime, worker_id: Optional[str]) -> list[dict[str, Any]]:
         from sqlalchemy import text  # noqa: PLC0415
 
+        where = "WHERE w.id = :worker_id" if worker_id is not None else "WHERE w.state <> 'revoked'"
+        own = {"worker_id": worker_id} if worker_id is not None else {}
+        scoped = "WHERE worker_id = :worker_id " if worker_id is not None else ""
         with self._engine.connect() as conn:
             rows = conn.execute(
                 text(
                     'SELECT w.id, w.name, w.state, w.last_heartbeat_at, w.hardware, w.security, w.mode, '
-                    'w.owner_user_id::text AS owner_user_id, i.email AS owner_email, w.sharing, w.os, w.created_at '
+                    'w.owner_user_id::text AS owner_user_id, i.email AS owner_email, w.sharing, w.os, w.created_at, '
+                    'w.agent_version, w.update_state, w.pause_started_at, w.pause_duration_seconds, w.paused_until, '
+                    'w.paused_by '
                     'FROM "pleiades"."workers" w LEFT JOIN "pleiades"."identities" i ON i.user_id = w.owner_user_id '
-                    "WHERE w.state <> 'revoked' ORDER BY lower(w.name), w.id"
-                )
+                    f"{where} ORDER BY lower(w.name), w.id"
+                ),
+                own,
             ).all()
             models: dict[str, list[dict[str, Any]]] = {}
             for r in conn.execute(
                 text(
                     "SELECT worker_id, model, runtime, loaded, max_concurrency, fit_status, fit_reason, "
                     "required_vram_gb, usable_vram_gb, gpu_residency, fit_checked_at "
-                    'FROM "pleiades"."worker_models" ORDER BY model, runtime'
-                )
+                    f'FROM "pleiades"."worker_models" {scoped}ORDER BY model, runtime'
+                ),
+                own,
             ):
                 models.setdefault(r.worker_id, []).append(
                     {
@@ -131,8 +147,11 @@ class PostgresPanelReader(OverviewQueries):
                 for r in conn.execute(
                     text(
                         'SELECT worker_id, count(*) AS n FROM "pleiades"."jobs" '
-                        "WHERE state IN ('leased', 'running') AND worker_id IS NOT NULL GROUP BY worker_id"
-                    )
+                        "WHERE state IN ('leased', 'running') AND worker_id IS NOT NULL "
+                        + ("AND worker_id = :worker_id " if worker_id is not None else "")
+                        + "GROUP BY worker_id"
+                    ),
+                    own,
                 )
             }
             local = {
@@ -145,9 +164,11 @@ class PostgresPanelReader(OverviewQueries):
                     text(
                         'SELECT worker_id, count(*) AS requests, COALESCE(sum(input_tokens), 0) AS input_tokens, '
                         'COALESCE(sum(output_tokens), 0) AS output_tokens FROM "pleiades"."usage" '
-                        "WHERE local AND worker_id IS NOT NULL AND at >= :since GROUP BY worker_id"
+                        "WHERE local AND worker_id IS NOT NULL AND at >= :since "
+                        + ("AND worker_id = :worker_id " if worker_id is not None else "")
+                        + "GROUP BY worker_id"
                     ),
-                    {"since": local_since},
+                    {"since": local_since, **own},
                 )
             }
         out = []
@@ -167,6 +188,12 @@ class PostgresPanelReader(OverviewQueries):
                     "sharing": r.sharing,
                     "os": r.os,
                     "created_at": iso(r.created_at),
+                    "agent_version": r.agent_version,
+                    "update_state": r.update_state,
+                    "pause_started_at": iso(r.pause_started_at),
+                    "pause_duration_seconds": r.pause_duration_seconds,
+                    "paused_until": iso(r.paused_until),
+                    "paused_by": r.paused_by,
                     "models": worker_models,
                     "active_jobs": active.get(r.id, 0),
                     "capacity": sum(m["max_concurrency"] for m in worker_models if m["loaded"]),
@@ -178,12 +205,17 @@ class PostgresPanelReader(OverviewQueries):
     # -- jobs --
 
     async def jobs(self, state: Optional[str], limit: int) -> list[dict[str, Any]]:
-        return await asyncio.to_thread(self._jobs, state, max(1, min(int(limit), MAX_JOBS)))
+        return await asyncio.to_thread(self._jobs, state, max(1, min(int(limit), MAX_JOBS)), None)
 
-    def _jobs(self, state: Optional[str], limit: int) -> list[dict[str, Any]]:
+    async def worker_jobs(self, worker_id: str, limit: int) -> list[dict[str, Any]]:
+        """The latest jobs of one worker, newest first."""
+        return await asyncio.to_thread(self._jobs, None, max(1, min(int(limit), MAX_JOBS)), worker_id)
+
+    def _jobs(self, state: Optional[str], limit: int, worker_id: Optional[str]) -> list[dict[str, Any]]:
         from sqlalchemy import text  # noqa: PLC0415
 
-        where = "WHERE j.state = :state" if state else ""
+        clauses = (["j.state = :state"] if state else []) + (["j.worker_id = :worker_id"] if worker_id else [])
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
         with self._engine.connect() as conn:
             rows = conn.execute(
                 text(
@@ -192,7 +224,7 @@ class PostgresPanelReader(OverviewQueries):
                     'FROM "pleiades"."jobs" j LEFT JOIN "pleiades"."identities" i ON i.user_id = j.user_id '
                     f"{where} ORDER BY j.created_at DESC, j.id LIMIT :limit"
                 ),
-                {"state": state, "limit": limit},
+                {"state": state, "worker_id": worker_id, "limit": limit},
             ).all()
         return [
             {

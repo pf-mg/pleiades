@@ -543,6 +543,19 @@ class WorkerHub:
             return None
         return frozenset(m.name for m in hello.models if m.runtime == "ollama")
 
+    def installed_inventory(self, worker_id: str) -> Optional[dict[str, Optional[int]]]:
+        """Installed model names with their sizes in bytes, or ``None`` when the worker reported no inventory."""
+        known = self._installed.get(worker_id)
+        return None if known is None else dict(known)
+
+    async def drop_worker(self, worker_id: str) -> bool:
+        """Close the connection of a worker whose token was revoked. ``False`` when it was not connected."""
+        session = self._sessions.get(worker_id)
+        if session is None:
+            return False
+        await session.close(CLOSE_POLICY, "worker revoked")
+        return True
+
     def _remember_inventory(self, worker_id: str, installed: Optional[tuple[proto.InstalledModel, ...]]) -> None:
         if installed is None:
             return

@@ -31,13 +31,14 @@ from __future__ import annotations
 
 from dataclasses import asdict
 from datetime import datetime, timedelta, timezone
-from typing import Any, Callable, Mapping, Optional
+from typing import Any, Awaitable, Callable, Mapping, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 
 from server.admin.reader import JOB_STATES, PanelReader, iso
 from server.admin.user_detail import quota_windows
+from server.admin.worker_rows import enrich_cluster_row
 from server.admin.usage_query import (
     DEFAULT_PAGE_SIZE,
     DEFAULT_TOP,
@@ -67,6 +68,7 @@ from server.governance.catalog import (
     VramRequired,
 )
 from server.quotas.limits import QuotaService
+from server.workers.model_operations import ModelOperation
 from server.workers.protocol import SUPPORTED_RUNTIMES
 
 ROUTE_PREFIX = "/pleiades/admin"
@@ -185,7 +187,12 @@ def build_router(
     upstreams: Optional[Upstreams] = None,
     admin_dependency: Optional[Callable[..., Any]] = None,
     audit_sink: AuditSink = log_sink,
+    agent_updates: Optional[Any] = None,
+    active_pushes: Optional[Callable[[], Awaitable[list[ModelOperation]]]] = None,
+    clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
 ) -> APIRouter:
+    """``agent_updates`` (an ``AgentUpdateService``) and ``active_pushes`` add the update and push fields to the
+    workers of ``/cluster`` (Requirement 16.10). The hub gives the number of installed models."""
     if admin_dependency is None:
         from server.auth.ip_allowlist import _default_admin_dependency  # noqa: PLC0415
 
@@ -202,8 +209,23 @@ def build_router(
     async def cluster(actor: str = Depends(admin_dependency)) -> dict[str, Any]:
         workers = await reader.workers(_since(30))
         connected = set(hub.connected()) if hub is not None else set()
+        now = clock()
+        summaries = (
+            await agent_updates.summaries([(w["id"], w.get("agent_version")) for w in workers])
+            if agent_updates is not None
+            else {}
+        )
+        pushes = {op.worker_id: op for op in await active_pushes()} if active_pushes is not None else {}
         for worker in workers:
             worker["connected"] = worker["id"] in connected
+            installed = hub.installed_models(worker["id"]) if hub is not None and hasattr(hub, "installed_models") else None
+            enrich_cluster_row(
+                worker,
+                summary=summaries.get(worker["id"]),
+                installed_count=None if installed is None else len(installed),
+                active_push=pushes.get(worker["id"]),
+                now=now,
+            )
         try:
             external = get_upstreams()
         except Exception:  # noqa: BLE001 - the gateway router may not be ready; the cluster page still loads
