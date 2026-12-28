@@ -472,8 +472,25 @@ class FakeRegistry(ThreadingHTTPServer):
             self.wfile.write(raw)
 
 
+class FakeClock:
+    """The clock of the Pause_State store. It starts at the real time and moves only when a scenario advances it."""
+
+    def __init__(self) -> None:
+        from datetime import datetime, timezone
+
+        self.now = datetime.now(timezone.utc)
+
+    def __call__(self):
+        return self.now
+
+    def advance(self, **delta: float) -> None:
+        from datetime import timedelta
+
+        self.now += timedelta(**delta)
+
+
 class LocalGateway:
-    """The Gateway pieces of the push, on a loopback port in a thread with its own event loop."""
+    """The Gateway pieces of the push and of the timed pause, on a loopback port in a thread with its own event loop."""
 
     def __init__(self, registry_port: int) -> None:
         import httpx as _httpx
@@ -489,6 +506,9 @@ class LocalGateway:
         from server.workers.model_push import ModelPushService, PushSettings
         from server.workers.model_push_routes import build_router as build_push_router
         from server.workers.model_registry import MetadataCache, RegistryReader
+        from server.workers.pause_routes import PauseService
+        from server.workers.pause_routes import build_admin_router as build_pause_admin_router
+        from server.workers.pause_routes import build_worker_router as build_pause_worker_router
         from server.workers.registry import MemoryWorkerStore, WorkerRegistry
 
         class ToFakeRegistry(_httpx.AsyncBaseTransport):
@@ -503,7 +523,8 @@ class LocalGateway:
 
         self.audit = MemoryAuditLog()
         self.registry = WorkerRegistry(MemoryWorkerStore())
-        self.store = MemoryWorkerStateStore()
+        self.clock = FakeClock()
+        self.store = MemoryWorkerStateStore(clock=self.clock)
         self.ops = MemoryModelOperationStore()
         self.catalog_store = MemoryCatalogStore()
         self.catalog = CatalogService(self.catalog_store, self.audit)
@@ -518,8 +539,11 @@ class LocalGateway:
             settings=PushSettings(storage_reserve_bytes=10 * GIB), audit=self.audit,
         )  # fmt: skip
         self.hub.attach_model_operations(self.service)
+        self.pause = PauseService(self.store, self.hub.pause_changed, audit=self.audit)
         app = FastAPI()
         app.include_router(build_router(self.hub))
+        app.include_router(build_pause_worker_router(self.registry, self.pause))
+        app.include_router(build_pause_admin_router(self.pause, admin_dependency=lambda: "e2e-admin"))
         app.include_router(build_push_router(reader, curated=lambda: [], admin_dependency=lambda: "e2e-admin", service=self.service))
         install_error_handlers(app)
         self.server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning"))
@@ -632,13 +656,14 @@ def local_main() -> None:
         wait_until(lambda: worker.agent.registry_mirror == MIRROR, "the policy gave the agent the Registry_Mirror")
         with httpx.Client(base_url=f"http://127.0.0.1:{gateway.port}/pleiades/admin/workers/{worker_id}", timeout=30) as admin:
             push_scenarios(gateway, ollama, registry, worker, worker_id, admin)
+            worker = pause_scenarios(gateway, ollama, worker, worker_id, registration.token, admin)
     finally:
         if worker is not None:
             worker.stop()
         gateway.stop()
         ollama.shutdown()
         registry.shutdown()
-    print("all local push checks passed")
+    print("all local push and pause checks passed")
 
 
 async def _register(gateway: LocalGateway):
@@ -754,6 +779,98 @@ def push_scenarios(gateway, ollama, registry, worker, worker_id, admin) -> None:
         check(reply.status_code in (400, 409, 422) and reply.json().get("error") == code, f"{model} is refused with {code} even with an override ({reply.status_code} {reply.text[:120]})")
     check(len(ollama.pulls) == pulls, "the refused pushes reached no download")
     check(sum(o.state == "preflight_refused" for o in operations()) >= 2, "the refusals are kept as preflight_refused operations")
+
+
+PAUSED_PUSH = "e2e-push-during-pause"
+
+
+def pause_scenarios(gateway, ollama, worker, worker_id, token, admin):
+    """Requirement 24 with the real agent: a 30-minute pause on a fake clock, expiry while the agent is off, restart
+    persistence, early end by an Admin, an Admin pause on a worker with an Owner, and push, removal and update while paused.
+    Returns the agent that is running at the end, so the caller can stop it.
+    """
+    from cli import state as worker_state
+
+    owner = httpx.Client(base_url=f"http://127.0.0.1:{gateway.port}/pleiades/worker", headers={"Authorization": f"Bearer {token}"}, timeout=30)
+
+    def capacity() -> int:
+        return gateway.hub.capacity(worker_id)
+
+    def restart() -> object:
+        fresh = LocalWorker(gateway, ollama, token, worker_id)
+        fresh.start()
+        wait_until(lambda: gateway.hub.is_connected(worker_id), "the restarted agent connects")
+        return fresh
+
+    wait_until(lambda: capacity() > 0, "the agent takes jobs before any pause")
+    # 1. a 30-minute pause: the Gateway sets the deadline, the agent stores it and reports capacity 0
+    reply = owner.post("/pause", json={"duration_seconds": 1800})
+    check(reply.status_code == 200 and reply.json()["remaining_seconds"] == 1800, f"the Owner pauses for 30 minutes ({reply.status_code} {reply.text[:120]})")
+    wait_until(lambda: worker.agent._pause_active() and capacity() == 0, "the agent pauses by the pause_state and reports capacity 0")
+    check(worker_state.load_pause().duration_seconds == 1800, "the agent stored the deadline of the Gateway")
+    gateway.call(gateway.hub.send(worker_id, {"type": "assign", "job_id": "e2e-paused-job", "model": f"{SMALL}:latest", "messages": [], "params": {}}))
+    wait_until(lambda: "e2e-paused-job" not in worker.agent._jobs and not worker.agent._jobs, "an assignment during the pause is refused with worker_paused")
+    again = admin.post("/pause", json={"duration_seconds": 3600})
+    check(again.status_code == 409 and again.json()["error"] == "already_paused", f"a second pause is refused ({again.status_code})")
+    # 2. push, removal and update still work while paused
+    started = admin.post("/model-push", json={"model": PAUSED_PUSH, "override": []})
+    check(started.status_code == 200 and started.json()["status"] == "started", f"a Model_Push is accepted while paused ({started.status_code})")
+    op_id = started.json()["operation"]["id"]
+    wait_until(lambda: next(o for o in gateway.call(gateway.service.operations(worker_id)) if o.id == op_id).state == "completed", "the push completes while paused")
+    check(f"{PAUSED_PUSH}:latest" in ollama.models, "the model was installed while paused")
+    wait_until(lambda: not worker.agent._pull_lock.locked(), "the agent released its download lock")
+    removal = admin.delete(f"/models/{PAUSED_PUSH}")
+    check(removal.status_code in (200, 202), f"a Model_Removal is accepted while paused ({removal.status_code})")
+    removal_id = removal.json()["operation"]["id"]
+    wait_until(lambda: next(o for o in gateway.call(gateway.service.operations(worker_id)) if o.id == removal_id).state == "completed", "the removal completes while paused")
+    check(f"{PAUSED_PUSH}:latest" not in ollama.models, "the model was removed while paused")
+    check(worker.agent._update_blocked() is False, "an Auto_Update is not blocked by the pause")
+    # 3. an Admin ends the pause early
+    ended = admin.post("/resume")
+    check(ended.status_code == 200 and ended.json()["ended"] is True, f"the Admin ends the pause early ({ended.status_code})")
+    wait_until(lambda: not worker.agent._pause_active() and capacity() > 0 and worker_state.load_pause() is None, "the agent resumes without any action at the machine")
+    # 4. an Admin pause: the Owner cannot end it
+    reply = admin.post("/pause", json={"duration_seconds": 3600})
+    check(reply.status_code == 200 and reply.json()["paused_by"] == "admin", f"the Admin pauses the worker ({reply.status_code})")
+    refused = owner.post("/resume")
+    check(refused.status_code == 409 and refused.json()["error"] == "pause_set_by_admin", f"the Owner cannot end an Admin pause ({refused.status_code})")
+    check(admin.post("/resume").status_code == 200, "the Admin ends it")
+    wait_until(lambda: capacity() > 0, "the worker takes jobs again")
+    # 5. restart persistence: a pause survives a restart of the agent
+    check(owner.post("/pause", json={"duration_seconds": 3600}).status_code == 200, "the Owner pauses for one hour")
+    wait_until(lambda: worker.agent._pause_active() and capacity() == 0, "the agent is paused")
+    worker.stop()
+    wait_until(lambda: not gateway.hub.is_connected(worker_id), "the agent left")
+    check(worker_state.load_pause() is not None, "the pause record stayed in the local state file")
+    worker = restart()
+    check(worker.agent._pause_active(), "the restarted agent is still paused")
+    wait_until(lambda: capacity() == 0 and gateway.hub.is_connected(worker_id), "the restarted agent reports capacity 0")
+    # 6. expiry while the agent is off: the sweep ends the pause on the Gateway and the agent follows it at the next connect
+    worker.stop()
+    wait_until(lambda: not gateway.hub.is_connected(worker_id), "the agent is off again")
+    gateway.clock.advance(hours=2)
+    wait_until(lambda: worker_id not in gateway.store.pauses, "the sweep ends the pause while the agent is off", timeout=20)
+    expired = [e for e in gateway.audit.events if e.action == "worker.pause_expired"]
+    check(bool(expired) and expired[-1].actor == "system" and expired[-1].target == worker_id, "worker.pause_expired is audited with the actor system")
+    worker = restart()
+    wait_until(lambda: not worker.agent._pause_active() and worker_state.load_pause() is None, "the agent drops its stored pause at the connect: the Gateway wins")
+    wait_until(lambda: capacity() > 0, "the worker takes jobs again after the connect")
+    # 7. an Admin pause on a worker with an Owner
+    owned = gateway.call(_register_owned(gateway))
+    from server.workers.hub import _Row
+
+    gateway.store.rows.setdefault(owned.worker.id, _Row())
+    reply = httpx.post(f"http://127.0.0.1:{gateway.port}/pleiades/admin/workers/{owned.worker.id}/pause", json={"duration_seconds": 28800}, timeout=30)
+    check(reply.status_code == 200 and reply.json()["paused_by"] == "admin" and reply.json()["remaining_seconds"] == 28800, f"the Admin pauses a worker with an Owner ({reply.status_code})")
+    over = httpx.post(f"http://127.0.0.1:{gateway.port}/pleiades/admin/workers/{owned.worker.id}/pause", json={"duration_seconds": 32400}, timeout=30)
+    check(over.status_code == 400 and over.json()["error"] == "invalid_pause_duration", f"nine hours is refused ({over.status_code})")
+    owner.close()
+    return worker
+
+
+async def _register_owned(gateway):
+    code = await gateway.registry.create_code("e2e", owner_user_id="2e3f5a70-0000-4000-8000-0000000000aa")
+    return await gateway.registry.register(code.code, "e2e-owned-worker")
 
 
 async def main() -> None:

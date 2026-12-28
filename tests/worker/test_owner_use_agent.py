@@ -8,6 +8,7 @@ import asyncio
 import json
 import logging
 import threading
+from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
@@ -16,6 +17,7 @@ from cli import agent as agent_module
 from cli import state
 from cli.agent import Agent, RuntimeSettings
 from cli.owner_use import OWNER_IDLE_SECONDS, POLL_SECONDS
+from cli.pause import PauseRecord
 from runtimes.ollama import OllamaRuntime
 from runtimes.registry import RuntimeRegistry
 
@@ -213,7 +215,8 @@ def test_gpu_activity_without_a_pleiades_job_counts_as_owner_activity(monkeypatc
 
 def test_pause_never_unloads_even_after_the_limit():
     clock = Clock()
-    state.update_config(paused=True)
+    now = datetime.now(timezone.utc)
+    state.store_pause(PauseRecord(now + timedelta(hours=1), 3600, 0.0))
     with FakeOllama(loaded=["chat"]) as server:
         agent = make_agent(server, clock)
         poll(agent, clock)

@@ -13,12 +13,22 @@ import socket
 import subprocess
 import sys
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
 import httpx
 
 from . import ollama_tuning, state
+from .pause import (
+    DURATION_TOKENS,
+    format_remaining,
+    local_end_time,
+    parse_duration_token,
+    pause_active,
+    record_from_gateway,
+    remaining_seconds,
+)
 from .agent import Agent, FatalError, RuntimeSettings, build_registry, security_reports
 from .benchmark import BenchmarkError, BenchmarkReport, run_benchmark
 from .logsetup import configure_logging
@@ -29,6 +39,8 @@ from .tls import InsecureServerUrlError, check_server_url, context_for
 REGISTER_PATH = "/pleiades/worker/register"
 UNREGISTER_PATH = "/pleiades/worker/unregister"
 SHARING_PATH = "/pleiades/worker/sharing"
+PAUSE_PATH = "/pleiades/worker/pause"
+RESUME_PATH = "/pleiades/worker/resume"
 ALLOCATION_PATH = "/pleiades/worker/allocation"
 PERSONAL_CODE_PATH = "/v1/pleiades/workers/registration-code"
 
@@ -83,7 +95,7 @@ def cmd_register(args: argparse.Namespace) -> int:
         return _fail(f"registration refused ({_server_error(res)}).")
     data = res.json()
     state.save_token(data["token"])
-    config = {"server_url": server, "worker_id": data["worker_id"], "name": data["name"], "paused": False}
+    config = {"server_url": server, "worker_id": data["worker_id"], "name": data["name"]}
     if data.get("owner_email"):
         config["owner_email"] = data["owner_email"]
         config["sharing"] = data.get("sharing")
@@ -262,12 +274,63 @@ def cmd_run(args: argparse.Namespace) -> int:
     return 0
 
 
-def _set_paused(paused: bool) -> int:
-    if not state.load_token():
-        return _fail("this machine is not registered.")
-    state.update_config(paused=paused)
-    print("Paused. Jobs in progress finish; no new job is accepted." if paused else "Resumed.")
-    return 0
+def _local_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _flat_error(res: httpx.Response) -> tuple[str, dict]:
+    """``(code, details)`` of the flat error body of the worker port, or ``("", {})`` for anything else."""
+    try:
+        body = res.json()
+    except ValueError:
+        return "", {}
+    if not isinstance(body, dict):
+        return "", {}
+    details = body.get("details")
+    return str(body.get("error") or ""), details if isinstance(details, dict) else {}
+
+
+def cmd_pause(args: argparse.Namespace) -> int:
+    seconds = parse_duration_token(args.duration)
+    if seconds is None:
+        print("error: 'pause' needs --for with one of: " + ", ".join(DURATION_TOKENS) + ".", file=sys.stderr)
+        return 2
+    res = _authorized("POST", PAUSE_PATH, json={"duration_seconds": seconds})
+    if isinstance(res, int):
+        return res  # the Gateway could not be reached: only it can set a deadline, so nothing is stored
+    if res.status_code == 200:
+        body = res.json()
+        record = record_from_gateway(
+            str(body.get("paused_until") or ""), body.get("duration_seconds"), str(body.get("server_time") or ""), _local_now()
+        )
+        if record is None:
+            return _fail("the server answered with a pause that has no valid deadline; nothing was stored.")
+        state.store_pause(record)
+        left = remaining_seconds(record, _local_now())
+        print(f"Paused until {local_end_time(record):%Y-%m-%d %H:%M} ({format_remaining(left)} left). Jobs in progress finish; no new job is accepted.")
+        return 0
+    code, details = _flat_error(res)
+    if code == "already_paused":
+        left = details.get("remaining_seconds")
+        when = f" for {format_remaining(left)} more" if isinstance(left, int) else ""
+        return _fail(f"this worker is already paused{when}. Run 'resume' first, or wait for it to end.")
+    if code in ("invalid_pause_duration", "pause_duration_required"):
+        return _fail("the server refused the duration. Use one of: " + ", ".join(DURATION_TOKENS) + ".", 2)
+    return _fail(f"the server refused ({_server_error_flat(res)}).")
+
+
+def cmd_resume(args: argparse.Namespace) -> int:
+    res = _authorized("POST", RESUME_PATH)
+    if isinstance(res, int):
+        return res
+    if res.status_code == 200:
+        state.clear_pause()
+        print("Resumed." if res.json().get("ended") else "No pause was active.")
+        return 0
+    code, _details = _flat_error(res)
+    if code == "pause_set_by_admin":
+        return _fail("an administrator paused this worker. Only an administrator can end the pause.")
+    return _fail(f"the server refused ({_server_error_flat(res)}).")
 
 
 def _user_env(name: str) -> str:
@@ -316,7 +379,8 @@ def cmd_status(args: argparse.Namespace) -> int:
         print("Not registered.")
         return 1
     status = state.read_status()
-    paused = bool(config.get("paused"))
+    record = state.load_pause()
+    paused = pause_active(record, _local_now())
     print(f"Name:      {config.get('name')}")
     print(f"Worker id: {config.get('worker_id')}")
     print(f"Server:    {config.get('server_url')}")
@@ -335,8 +399,10 @@ def cmd_status(args: argparse.Namespace) -> int:
         if owner_line:
             print(owner_line)
     print(cuda_backend_line(_user_env(ollama_tuning.VAR_LLM_LIBRARY), ollama_tuning.read_record(ollama_tuning.record_path())))
-    if not status and paused:
-        print("Paused:    yes (applies when the worker runs)")
+    if paused and record is not None:
+        last_known = "" if status.get("connected") else " (last known: the worker is not connected)"
+        left = format_remaining(remaining_seconds(record, _local_now()))
+        print(f"Paused:    yes, until {local_end_time(record):%Y-%m-%d %H:%M}, {left} left{last_known}")
     return 0
 
 
@@ -626,8 +692,10 @@ def build_parser() -> argparse.ArgumentParser:
     default_runtime.add_argument("runtime", choices=("auto", "ollama", "vllm"))
     default_runtime.set_defaults(func=cmd_default_runtime)
     sub.add_parser("run", help="connect to the server and run jobs").set_defaults(func=cmd_run)
-    sub.add_parser("pause", help="stop accepting new jobs").set_defaults(func=lambda a: _set_paused(True))
-    sub.add_parser("resume", help="accept jobs again").set_defaults(func=lambda a: _set_paused(False))
+    pause = sub.add_parser("pause", help="pause the supply of this GPU to the cluster for a fixed time")
+    pause.add_argument("--for", dest="duration", metavar="|".join(DURATION_TOKENS), help="how long: " + ", ".join(DURATION_TOKENS))
+    pause.set_defaults(func=cmd_pause)
+    sub.add_parser("resume", help="end the pause now").set_defaults(func=cmd_resume)
     sub.add_parser("status", help="show the local state").set_defaults(func=cmd_status)
     unreg = sub.add_parser("unregister", help="revoke the token and forget this registration")
     unreg.add_argument("--local-only", action="store_true", help="only delete the local token")

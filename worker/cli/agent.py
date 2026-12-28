@@ -13,6 +13,7 @@ import os
 import random
 import time
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from typing import Any, Optional
 from urllib.parse import urlsplit, urlunsplit
 
@@ -25,6 +26,7 @@ from runtimes.registry import RuntimeRegistry
 from runtimes.vllm import VllmRuntime
 
 from . import auto_update, state
+from .pause import pause_active, record_from_gateway
 from .allocation import (
     DEFAULT_SOURCES,
     DEFAULT_VLLM_START_TIMEOUT,
@@ -302,6 +304,7 @@ class Agent:
         )
         # Owner-use rule (spec worker-ollama-runtime-tuning, Requirements 9 to 12). The clock is injectable for tests.
         self._clock = time.monotonic
+        self._wall_clock = lambda: datetime.now(timezone.utc)  # only estimates the Pause_Deadline: the Gateway sets it
         self._activity: Optional[ActivityState] = None
         self._last_swap: Optional[float] = None
         self._owner_use = False  # a Foreign_Model is loaded: capacity 0, jobs refused with worker_busy
@@ -316,6 +319,7 @@ class Agent:
     async def run(self) -> None:
         """Connect and serve until ``stop`` is set. Reconnects with backoff after any failure."""
         backoff = MIN_BACKOFF
+        state.discard_invalid_pause()  # an unlimited pause of an earlier build has no deadline: the Gateway state decides
         self._updater.startup()  # markers of an earlier update: confirmed or reported after the first ``policy``
         try:
             while not self.stop.is_set():
@@ -465,6 +469,8 @@ class Agent:
                 self._allocation_task = asyncio.create_task(self._apply_allocation(ws, message))
             elif kind == "model_fit":
                 self._model_fit = message
+            elif kind == "pause_state":
+                self._apply_pause_state(message)
             elif kind == "policy":
                 self.policy = {m["model"]: m for m in message.get("models", []) if isinstance(m, dict) and "model" in m}
                 mirror = message.get("registry_mirror")
@@ -480,6 +486,24 @@ class Agent:
                 await self._model_ops.cancel_push(message)
             elif kind == "model_remove":
                 await self._model_ops.start_remove(ws, message)
+
+    def _pause_active(self) -> bool:
+        return pause_active(state.load_pause(), self._wall_clock())
+
+    def _apply_pause_state(self, message: dict[str, Any]) -> None:
+        """The Gateway state replaces the stored one, in both directions: a pause is stored, an end removes it."""
+        if message.get("paused") is not True:
+            state.clear_pause()
+        else:
+            record = record_from_gateway(
+                str(message.get("paused_until") or ""), message.get("duration_seconds"),
+                str(message.get("server_time") or ""), self._wall_clock(),
+            )  # fmt: skip
+            if record is None:
+                logger.warning("a pause_state message without a valid deadline was ignored")
+                return
+            state.store_pause(record)
+        self._last_capacity = None  # tell the Gateway the new capacity on the next control tick
 
     async def _heartbeats(self, ws) -> None:
         while True:
@@ -520,7 +544,7 @@ class Agent:
         (every slot in use), which stays online and keeps its models listed.
         """
         while True:
-            paused = bool(state.load_config().get("paused")) or self._measuring()
+            paused = self._pause_active() or self._measuring()
             # Owner use and a swap report capacity 0 with ``paused`` false: the server reads "busy", not "paused".
             capacity = ready_capacity(
                 paused, self._owner_use, self._swapping or self._draining, self._capacity(), len(self._jobs)
@@ -539,6 +563,9 @@ class Agent:
         model = str(message.get("model") or "")
         if not self.policy:
             await self._send(ws, _error(job_id, "no_policy", "The worker has no model policy yet.", True))
+            return
+        if self._pause_active():  # second line behind the Gateway, which dispatches nothing to a paused worker
+            await self._send(ws, _error(job_id, "worker_paused", "The worker is paused.", True))
             return
         runtime_name = self._announced.get(model)
         entry = self.policy.get(model)
@@ -791,7 +818,7 @@ class Agent:
         self._set_owner_use(bool(foreign), foreign, max(0.0, OWNER_IDLE_SECONDS - idle))
         decision = decide_swap(
             names, allocated, set(self._job_model.values()), self._activity.restore_set, self._activity.last_activity,
-            now, OWNER_IDLE_SECONDS, self._last_swap, MIN_SWAP_INTERVAL_SECONDS, bool(state.load_config().get("paused")),
+            now, OWNER_IDLE_SECONDS, self._last_swap, MIN_SWAP_INTERVAL_SECONDS, self._pause_active(),
         )
         if decision.action is Action.UNLOAD_AND_RESTORE:
             await self._swap(adapter, decision)
@@ -1070,7 +1097,7 @@ class Agent:
             models=sorted(self._announced),
             connected_since=self._connected_since,
             last_error=self._last_error,
-            paused=bool(state.load_config().get("paused")),
+            paused=self._pause_active(),
             owner_use=self._owner_status,  # {"models": [...], "idle_remaining_seconds": N} or None; read by `status`
         )
 

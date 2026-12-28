@@ -2,6 +2,7 @@
 import asyncio
 import json
 import os
+from datetime import datetime, timedelta, timezone
 import stat
 import sys
 
@@ -50,14 +51,19 @@ def test_register_status_pause_unregister(monkeypatch, capsys):
             body = json.loads(request.content)
             assert body["name"] == "box" and body["code"] == "pld_rc_abc"
             return httpx.Response(201, json={"worker_id": "w1", "name": "box", "token": TOKEN})
+        if request.url.path.endswith("/pause"):
+            now = datetime.now(timezone.utc)
+            return httpx.Response(200, json={"paused_until": (now + timedelta(hours=1)).isoformat(), "duration_seconds": 3600, "server_time": now.isoformat()})
+        if request.url.path.endswith("/resume"):
+            return httpx.Response(200, json={"ended": True})
         return httpx.Response(200, json={"revoked": True})
 
     monkeypatch.setattr(commands, "_http", lambda server_url, timeout=20: httpx.Client(transport=httpx.MockTransport(handler)))
     assert commands.main(["register", "--server", "http://s:4001", "--code", "pld_rc_abc", "--name", "box"]) == 0
     assert state.load_token() == TOKEN and state.load_config()["worker_id"] == "w1"
     assert commands.main(["register", "--server", "http://s:4001", "--code", "pld_rc_abc"]) == 1  # already registered
-    assert commands.main(["pause"]) == 0 and state.load_config()["paused"] is True
-    assert commands.main(["resume"]) == 0 and state.load_config()["paused"] is False
+    assert commands.main(["pause", "--for", "1h"]) == 0 and state.load_pause().duration_seconds == 3600
+    assert commands.main(["resume"]) == 0 and state.load_pause() is None
     assert commands.main(["status"]) == 0
     assert "not running" in capsys.readouterr().out
     assert commands.main(["unregister"]) == 0

@@ -213,9 +213,10 @@ async def main() -> None:
             slow.clear()
             check(dropped.is_set(), "closing the client drops the runtime connection")
 
-            check(cli(home, "pause").returncode == 0, "pause")
+            check(cli(home, "pause").returncode == 2, "pause without --for is refused")
+            check(cli(home, "pause", "--for", "30m").returncode == 0, "pause --for 30m")
             await asyncio.sleep(3)
-            check("paused" in cli(home, "status").stdout, "status shows the worker paused")
+            check("Paused:" in cli(home, "status").stdout, "status shows the worker paused")
             check(cli(home, "resume").returncode == 0, "resume")
             await asyncio.sleep(3)
             reply = await client.post("/v1/chat/completions", headers=headers, json=body)

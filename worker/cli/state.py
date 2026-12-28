@@ -15,6 +15,7 @@ import time
 from pathlib import Path
 from typing import Any, Iterator, Optional
 
+from .pause import PauseRecord, parse_pause_record, serialize_pause_record
 from .procflags import NO_WINDOW
 
 CONFIG_FILE = "worker.json"
@@ -22,6 +23,7 @@ TOKEN_FILE = "worker.token"
 STATUS_FILE = "status.json"
 TOKEN_PREFIX = "pld_wk_"
 STATUS_FRESH_SECONDS = 45
+PAUSE_KEY = "pause"
 BENCHMARK_LOCK = "benchmark.lock"
 BENCHMARK_LOCK_MAX_SECONDS = 3600
 
@@ -97,6 +99,39 @@ def update_config(**changes: Any) -> dict[str, Any]:
     config.update(changes)
     save_config(config)
     return config
+
+
+def load_pause() -> Optional[PauseRecord]:
+    """The stored pause record, or ``None`` when there is none or it is not a whole valid one."""
+    return parse_pause_record(load_config().get(PAUSE_KEY))
+
+
+def store_pause(record: PauseRecord) -> None:
+    update_config(**{PAUSE_KEY: serialize_pause_record(record)})
+
+
+def clear_pause() -> None:
+    config = load_config()
+    if PAUSE_KEY in config:
+        del config[PAUSE_KEY]
+        save_config(config)
+
+
+def discard_invalid_pause() -> bool:
+    """Drop a pause record that has no valid deadline, and the unlimited ``paused`` flag of an earlier build.
+
+    Nothing is converted and nothing is sent to the Gateway: the worker then follows the Gateway Pause_State.
+    Returns True when the file was changed.
+    """
+    config = load_config()
+    stale = "paused" in config or (PAUSE_KEY in config and parse_pause_record(config[PAUSE_KEY]) is None)
+    if not stale:
+        return False
+    config.pop("paused", None)
+    if parse_pause_record(config.get(PAUSE_KEY)) is None:
+        config.pop(PAUSE_KEY, None)
+    save_config(config)
+    return True
 
 
 def set_default_runtime(runtime: str) -> bool:

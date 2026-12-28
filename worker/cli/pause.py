@@ -95,6 +95,16 @@ def pause_active(record: Optional[PauseRecord], local_now: datetime) -> bool:
     return record is not None and remaining_seconds(record, local_now) > 0
 
 
+def format_remaining(seconds: int) -> str:
+    """``1 h 30 min``, ``45 min`` or ``30 s``: the time left, for the command line."""
+    seconds = max(0, int(seconds))
+    hours, rest = divmod(seconds, 3600)
+    minutes = rest // 60
+    if hours:
+        return f"{hours} h {minutes} min" if minutes else f"{hours} h"
+    return f"{minutes} min" if minutes else f"{rest} s"
+
+
 def local_end_time(record: PauseRecord) -> datetime:
     """The deadline on the local clock, for display: the Gateway deadline minus the stored offset."""
     return record.until - timedelta(seconds=record.clock_offset_seconds)
