@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render } from "@testing-library/react";
+import { NuqsTestingAdapter, type OnUrlUpdateFunction } from "nuqs/adapters/testing";
 import type { ReactElement } from "react";
 import { vi } from "vitest";
 import "@/i18n/i18n";
@@ -33,7 +34,16 @@ export function stubFetch(responder: Responder): RecordedCall[] {
   return calls;
 }
 
-export function renderWithClient(ui: ReactElement) {
+export interface RenderOptions {
+  searchParams?: string | Record<string, string>;
+  onUrlUpdate?: OnUrlUpdateFunction;
+}
+
+export function renderWithClient(ui: ReactElement, options: RenderOptions = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
-  return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
+  return render(
+    <NuqsTestingAdapter searchParams={options.searchParams} onUrlUpdate={options.onUrlUpdate} hasMemory>
+      <QueryClientProvider client={client}>{ui}</QueryClientProvider>
+    </NuqsTestingAdapter>,
+  );
 }

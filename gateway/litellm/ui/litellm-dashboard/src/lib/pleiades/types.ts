@@ -23,6 +23,28 @@ export interface LocalUsage {
   output_tokens: number;
 }
 
+export type PauseOrigin = "owner" | "admin";
+export interface PauseInfo {
+  paused_by: PauseOrigin | null;
+  started_at: string | null;
+  paused_until: string;
+  duration_seconds: number | null;
+  remaining_seconds: number;
+}
+export interface ActivePush {
+  operation_id: number;
+  model: string;
+  state: string;
+  bytes_done: number | null;
+  bytes_total: number | null;
+  percent: number | null;
+}
+export interface WorkerVram {
+  total_gb: number;
+  used_gb: number;
+  usable_gb: number;
+}
+export type UpdateState = "current" | "outdated" | "updating" | "failed" | "rolled_back" | "disabled";
 export interface Worker {
   id: string;
   name: string;
@@ -31,6 +53,7 @@ export interface Worker {
   last_heartbeat_at: string | null;
   hardware: Hardware;
   mode: string;
+  owner_user_id: string | null;
   owner_email: string | null;
   sharing: string;
   os: string | null;
@@ -38,6 +61,13 @@ export interface Worker {
   active_jobs: number;
   capacity: number;
   local_usage: LocalUsage;
+  agent_version: string | null;
+  update_state: UpdateState;
+  outdated: boolean;
+  installed_models: number | null;
+  active_push: ActivePush | null;
+  vram: WorkerVram;
+  pause: PauseInfo | null;
 }
 
 export interface Upstream {
@@ -336,4 +366,69 @@ export interface AuditRecord {
 export interface AuditPage {
   available: boolean;
   records: AuditRecord[];
+}
+
+export type OverviewRange = "24h" | "7d" | "30d";
+export type AlertKind = "worker_offline" | "too_large" | "operation_failed" | "job_queued" | "outdated_agent" | "cert_expiry";
+export type AlertSeverity = "critical" | "warning" | "info";
+export interface OverviewAlert {
+  kind: AlertKind;
+  severity: AlertSeverity;
+  at: string;
+  worker_id: string | null;
+  worker_name: string | null;
+  model: string | null;
+  detail: Record<string, unknown>;
+}
+export interface Unavailable {
+  available: false;
+}
+export type Available<T> = ({ available: true } & T) | Unavailable;
+export interface OverviewCards {
+  workers: Available<{ online: number; total: number; offline: number; timed_paused: number }>;
+  vram: Available<{ used_gb: number; usable_gb: number; percent: number | null }>;
+  jobs: Available<{ running: number; queued: number }>;
+  outdated: Available<{ count: number }>;
+  error_rate: Available<{ done: number; failed: number; rate: number | null }>;
+}
+export interface RequestsPoint {
+  t: string;
+  local: number;
+  upstream: number;
+  real_tokens: number;
+  weighted_tokens: number;
+}
+export interface JobTimePoint {
+  t: string;
+  jobs: number;
+  p50_seconds: number | null;
+  p95_seconds: number | null;
+  queue_p95_seconds: number | null;
+}
+export interface VramWorkerEntry {
+  worker_id: string;
+  name: string;
+  used_gb: number;
+  usable_gb: number;
+}
+export interface ModelJobCount {
+  model: string;
+  count: number;
+}
+export interface OverviewCharts {
+  requests_tokens: Available<{
+    points: RequestsPoint[];
+    totals: { local: number; upstream: number; real_tokens: number; weighted_tokens: number; requests: number };
+  }>;
+  job_time: Available<{ points: JobTimePoint[]; total_jobs: number }>;
+  vram_per_worker: Available<{ workers: VramWorkerEntry[] }>;
+  jobs_by_model: Available<{ models: ModelJobCount[]; others: number; total: number }>;
+}
+export interface Overview {
+  range: OverviewRange;
+  generated_at: string;
+  bucket_seconds: number;
+  cards: OverviewCards;
+  charts: OverviewCharts;
+  alerts: OverviewAlert[];
 }

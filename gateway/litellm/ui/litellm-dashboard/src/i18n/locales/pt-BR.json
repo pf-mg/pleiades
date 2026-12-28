@@ -474,7 +474,8 @@
       "auto": "Escolhas do Auto",
       "access": "Lista de IPs",
       "workers": "Códigos de worker",
-      "audit": "Auditoria"
+      "audit": "Auditoria",
+      "fleet": "Workers"
     },
     "pages": {
       "cluster": "Workers, hardware, GPUs, modelos, carga e os upstreams que não têm GPU.",
@@ -485,7 +486,8 @@
       "auto": "Como o modelo Auto escolheu, por nível e por modelo.",
       "access": "Endereços que podem acessar este painel e as rotas de administração.",
       "workers": "Códigos de uso único que registram um worker.",
-      "audit": "Quem fez o quê, com filtros por pessoa, ação e período."
+      "audit": "Quem fez o quê, com filtros por pessoa, ação e período.",
+      "fleet": "Todos os workers com estado, hardware, modelos e ações rápidas."
     },
     "common": {
       "loading": "Carregando...",
@@ -560,42 +562,123 @@
       "month": "Mês"
     },
     "cluster": {
-      "summary": {
-        "workers": "Workers online",
-        "freeVram": "VRAM livre",
-        "jobs": "Jobs em execução / capacidade"
-      },
-      "diagram": "Diagrama do cluster",
-      "diagramLabel": "Diagrama: o gateway, os workers e os modelos de cada worker",
+      "diagram": "Topologia",
+      "diagramLabel": "Diagrama: o gateway, seus workers e os modelos de cada worker",
       "gateway": "Gateway Pleiades",
-      "noModels": "Sem modelos",
-      "noGpu": "Upstream sem GPU",
-      "workers": "Workers",
-      "noWorkers": "Nenhum worker registrado.",
-      "hardware": "Máquina",
-      "gpus": "GPUs",
-      "models": "Modelos",
-      "load": "Carga",
-      "heartbeat": "Último heartbeat",
-      "personal": "Worker pessoal de {{owner}} ({{sharing}})",
-      "shared": "Worker do cluster",
-      "cpuRam": "{{cpu}} threads, {{ram}} GB de RAM",
-      "vram": "{{free}} de {{total}} GB livres",
-      "vramTotal": "Total: {{free}} de {{total}} GB livres",
-      "loaded": "(carregado)",
-      "jobs": "{{active}} de {{capacity}} jobs",
-      "free_one": "{{count}} vaga livre",
-      "free_many": "{{count}} vagas livres",
-      "free_other": "{{count}} vagas livres",
-      "upstreams": "Upstreams sem GPU",
-      "noUpstreams": "Nenhum provedor externo configurado.",
-      "provider": "Provedor",
-      "host": "Host",
-      "concurrencyLimit": "Limite de concorrência",
-      "noLimit": "não definido",
+      "noModels": "Nenhum modelo",
+      "noGpu": "Provedor externo sem GPU",
+      "heartbeat": "Último sinal de vida",
       "latestJobs": "Últimos jobs",
       "noJobs": "Ainda não há jobs.",
-      "attempt": "Tentativa"
+      "attempt": "Tentativa",
+      "range": {
+        "label": "Período",
+        "24h": "24 horas",
+        "7d": "7 dias",
+        "30d": "30 dias"
+      },
+      "empty": {
+        "title": "Ainda não há workers",
+        "text": "Registre um worker para ver aqui a capacidade, os gráficos e os alertas."
+      },
+      "cards": {
+        "workers": "Workers online",
+        "workersValue": "{{online}} de {{total}}",
+        "workersSub": "{{offline}} offline, {{paused}} pausados",
+        "vram": "VRAM em uso",
+        "vramValue": "{{used}} de {{usable}}",
+        "vramPercent": "{{percent}} da VRAM utilizável em uso",
+        "vramNone": "Nenhuma capacidade de GPU online",
+        "jobs": "Jobs",
+        "jobsRunning": "{{count}} em execução",
+        "jobsQueued": "{{count}} na fila",
+        "outdated": "Agentes desatualizados",
+        "outdatedLink": "Ver workers desatualizados",
+        "errorRate": "Erros de jobs, últimas 24 horas",
+        "noJobs": "Sem jobs",
+        "errorRateSub_one": "{{failed}} de {{count}} job falhou",
+        "errorRateSub_other": "{{failed}} de {{count}} jobs falharam",
+        "unavailable": "Não foi possível carregar"
+      },
+      "alerts": {
+        "title": "Alertas",
+        "none": "Nenhum alerta",
+        "open": "Abrir",
+        "openLabel": "Abrir: {{title}}",
+        "severity": {
+          "critical": "Crítico",
+          "warning": "Atenção",
+          "info": "Informação"
+        },
+        "kind": {
+          "worker_offline": "{{worker}} está offline há mais de 5 minutos",
+          "too_large": "{{model}} não cabe na VRAM de {{worker}}",
+          "offloaded": "{{model}} roda em parte na RAM de {{worker}}",
+          "operation_failed": "A operação em {{model}} falhou em {{worker}}",
+          "update_failed": "A atualização do agente de {{worker}} falhou",
+          "update_rolled_back": "A atualização do agente de {{worker}} foi desfeita",
+          "job_queued_one": "{{count}} job de {{model}} está na fila, esperando {{wait}}",
+          "job_queued_other": "{{count}} jobs de {{model}} estão na fila, o mais antigo esperando {{wait}}",
+          "outdated_agent": "{{worker}} usa um agente desatualizado",
+          "cert_expiry_one": "O certificado do Gateway vence em {{count}} dia",
+          "cert_expiry_other": "O certificado do Gateway vence em {{count}} dias",
+          "cert_expired": "O certificado do Gateway venceu"
+        }
+      },
+      "charts": {
+        "title": "Gráficos",
+        "empty": "Sem dados neste período",
+        "error": "Não foi possível carregar",
+        "retryLabel": "Tentar de novo: {{chart}}",
+        "rangeText": {
+          "24h": "nas últimas 24 horas",
+          "7d": "nos últimos 7 dias",
+          "30d": "nos últimos 30 dias"
+        },
+        "bucket": {
+          "24h": "hora",
+          "7d": "6 horas",
+          "30d": "dia"
+        },
+        "requests": {
+          "title": "Requisições e tokens",
+          "subtitle": "Requisições de chat concluídas (barras) e tokens (linhas) por {{bucket}}, {{range}}",
+          "local": "Atendidas por workers",
+          "upstream": "Atendidas por provedores externos",
+          "realTokens": "Tokens reais (entrada mais saída)",
+          "weightedTokens": "Tokens ponderados",
+          "axisRequests": "Requisições",
+          "axisTokens": "Tokens",
+          "alt": "Gráfico. {{requests}} requisições no total, {{local}} atendidas por workers e {{upstream}} por provedores externos. {{real}} tokens reais e {{weighted}} tokens ponderados."
+        },
+        "jobTime": {
+          "title": "Tempo dos jobs",
+          "subtitle": "Duração dos jobs e espera na fila, em segundos, por {{bucket}}, {{range}}",
+          "p50": "Duração, mediana (p50)",
+          "p95": "Duração, p95",
+          "queue": "Espera na fila, p95",
+          "axis": "Segundos",
+          "alt": "Gráfico. {{jobs}} jobs concluídos. A maior duração p95 de um intervalo é {{slowest}}."
+        },
+        "vram": {
+          "title": "VRAM por worker",
+          "subtitle": "VRAM em uso e utilizável, em GB, dos workers online que não estão pausados, no último sinal de vida",
+          "used": "Em uso",
+          "free": "Livre do utilizável",
+          "usable": "Utilizável",
+          "empty": "Nenhum worker online oferece VRAM agora.",
+          "alt_one": "Gráfico. {{count}} worker, {{used}} em uso de {{usable}} de VRAM utilizável.",
+          "alt_other": "Gráfico. {{count}} workers, {{used}} em uso de {{usable}} de VRAM utilizável."
+        },
+        "jobsByModel": {
+          "title": "Jobs por modelo",
+          "subtitle": "Número de jobs dos oito modelos mais usados e dos demais, {{range}}",
+          "series": "Jobs",
+          "others": "Outros",
+          "alt": "Gráfico. {{total}} jobs no período. O modelo mais usado é {{model}}, com {{count}} jobs."
+        }
+      },
+      "noWorkers": "Nenhum worker está registrado."
     },
     "health": {
       "certificateExpiring_one": "O certificado do servidor expira em {{count}} dia ({{date}}). Renove-o e reinicie o proxy.",
@@ -815,7 +898,10 @@
         "ollamaChecked": "última verificação {{when}} · OK",
         "ollamaFailed": "última verificação falhou: {{cause}}",
         "ollamaCheckOff": "verificação semanal desativada"
-      }
+      },
+      "addAction": "Adicionar worker",
+      "addTitle": "Adicionar um worker",
+      "addDescription": "Instale o programa do worker na máquina e registre-o com um código de uso único."
     },
     "audit": {
       "filters": "Filtros",
@@ -840,7 +926,82 @@
       "unauthorized": "Entre de novo para continuar.",
       "too_many_requests": "Há requisições demais em andamento. Aguarde alguns segundos e tente de novo.",
       "internal_error": "O Gateway falhou. Tente de novo em instantes.",
-      "service_unavailable": "O Gateway não está disponível agora."
+      "service_unavailable": "O Gateway não está disponível agora.",
+      "already_paused": "Este worker já está pausado. Encerre a pausa ou espere que ela termine.",
+      "worker_not_found": "O Gateway não conhece este worker.",
+      "invalid_pause_duration": "Escolha uma pausa de 30 minutos, 1, 2, 4 ou 8 horas.",
+      "pause_duration_required": "Escolha por quanto tempo a pausa dura.",
+      "worker_revoked": "Este worker foi removido e não pode ser alterado."
+    },
+    "fleet": {
+      "intro": "Todos os workers do cluster, o estado de cada um e as ações rápidas.",
+      "search": "Buscar",
+      "searchPlaceholder": "Nome, dono ou modelo",
+      "filterState": "Estado",
+      "filterOwnership": "Propriedade",
+      "outdatedOnly": "Somente desatualizados",
+      "stateFilter": {
+        "all": "Todos os estados",
+        "online": "Online",
+        "offline": "Offline",
+        "paused": "Pausado",
+        "revoked": "Revogado"
+      },
+      "ownershipFilter": {
+        "all": "Todos os workers",
+        "shared": "Workers do cluster",
+        "personal": "Workers pessoais"
+      },
+      "colOwner": "Dono",
+      "colGpu": "GPU e VRAM",
+      "colModels": "Modelos carregados",
+      "colAgent": "Agente",
+      "clusterBadge": "Cluster",
+      "ownerUnknown": "Dono",
+      "noVersion": "Versão desconhecida",
+      "never": "Nunca",
+      "noGpu": "Sem GPU",
+      "gpuMore": "{{name}} e mais {{count}}",
+      "noVram": "Sem VRAM informada",
+      "vramUsed": "{{used}} de {{total}}",
+      "vramLabel": "VRAM em uso em {{worker}}",
+      "moreModels": "+{{count}}",
+      "pushStarting": "Baixando {{model}}",
+      "pushProgress": "Baixando {{model}}, {{percent}}%",
+      "pushLabel": "Progresso do download de {{model}}",
+      "sortBy": "Ordenar por {{column}}",
+      "actionsFor": "Ações de {{worker}}",
+      "actions": {
+        "open": "Abrir detalhes",
+        "addModel": "Adicionar modelo",
+        "pause": "Pausar a utilização",
+        "pauseFor": "Pausar por {{time}}",
+        "endPause": "Encerrar a pausa agora"
+      },
+      "endPause": {
+        "title": "Encerrar a pausa de {{worker}}?",
+        "text": "{{worker}} ainda tem {{time}} de pausa. Ao encerrar, o cluster volta a enviar jobs para ele.",
+        "confirm": "Encerrar pausa"
+      },
+      "noMatch": "Nenhum worker corresponde",
+      "clearFilters": "Limpar filtros",
+      "empty": {
+        "title": "Ainda não há workers",
+        "text": "Adicione um worker para vê-lo aqui."
+      }
+    },
+    "pause": {
+      "byOwner": "Fornecimento da GPU pausado pelo dono",
+      "byAdmin": "Utilização pausada pelo administrador",
+      "remaining": "faltam {{time}}"
+    },
+    "updateState": {
+      "current": "Atualizado",
+      "outdated": "Desatualizado",
+      "updating": "Atualizando",
+      "failed": "Falha na atualização",
+      "rolled_back": "Atualização desfeita",
+      "disabled": "Atualização desligada"
     }
   }
 }

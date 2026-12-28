@@ -21852,7 +21852,8 @@
       "auto": "Auto choices",
       "access": "IP allowlist",
       "workers": "Worker codes",
-      "audit": "Audit log"
+      "audit": "Audit log",
+      "fleet": "Workers"
     },
     "pages": {
       "cluster": "Workers, hardware, GPUs, models, load and the upstreams that have no GPU.",
@@ -21863,7 +21864,8 @@
       "auto": "How the Auto model chose, by level and by model.",
       "access": "Addresses allowed to reach this panel and the administration routes.",
       "workers": "Single-use codes that register a worker.",
-      "audit": "Who did what, filtered by person, action and period."
+      "audit": "Who did what, filtered by person, action and period.",
+      "fleet": "Every worker with its state, hardware, models and quick actions."
     },
     "common": {
       "loading": "Loading...",
@@ -21938,41 +21940,123 @@
       "month": "Month"
     },
     "cluster": {
-      "summary": {
-        "workers": "Workers online",
-        "freeVram": "Free VRAM",
-        "jobs": "Jobs running / capacity"
-      },
-      "diagram": "Cluster diagram",
+      "diagram": "Topology",
       "diagramLabel": "Diagram: the gateway, its workers and the models of each worker",
       "gateway": "Pleiades gateway",
       "noModels": "No models",
       "noGpu": "Upstream without GPU",
-      "workers": "Workers",
-      "noWorkers": "No worker is registered.",
-      "hardware": "Machine",
-      "gpus": "GPUs",
-      "models": "Models",
-      "load": "Load",
       "heartbeat": "Last heartbeat",
-      "personal": "Personal worker of {{owner}} ({{sharing}})",
-      "shared": "Cluster worker",
-      "cpuRam": "{{cpu}} threads, {{ram}} GB RAM",
-      "vram": "{{free}} of {{total}} GB free",
-      "vramTotal": "Total: {{free}} of {{total}} GB free",
-      "loaded": "(loaded)",
-      "jobs": "{{active}} of {{capacity}} jobs",
-      "free_one": "{{count}} free slot",
-      "free_other": "{{count}} free slots",
-      "upstreams": "Upstreams without GPU",
-      "noUpstreams": "No external provider is configured.",
-      "provider": "Provider",
-      "host": "Host",
-      "concurrencyLimit": "Concurrency limit",
-      "noLimit": "not set",
       "latestJobs": "Latest jobs",
       "noJobs": "No jobs yet.",
-      "attempt": "Attempt"
+      "attempt": "Attempt",
+      "range": {
+        "label": "Time range",
+        "24h": "24 hours",
+        "7d": "7 days",
+        "30d": "30 days"
+      },
+      "empty": {
+        "title": "No workers yet",
+        "text": "Register a worker to see capacity, charts and alerts here."
+      },
+      "cards": {
+        "workers": "Workers online",
+        "workersValue": "{{online}} of {{total}}",
+        "workersSub": "{{offline}} offline, {{paused}} paused",
+        "vram": "VRAM used",
+        "vramValue": "{{used}} of {{usable}}",
+        "vramPercent": "{{percent}} of the usable VRAM in use",
+        "vramNone": "No GPU capacity online",
+        "jobs": "Jobs",
+        "jobsRunning": "{{count}} running",
+        "jobsQueued": "{{count}} queued",
+        "outdated": "Outdated agents",
+        "outdatedLink": "Show outdated workers",
+        "errorRate": "Job errors, last 24 hours",
+        "noJobs": "No jobs",
+        "errorRateSub_one": "{{failed}} of {{count}} job failed",
+        "errorRateSub_other": "{{failed}} of {{count}} jobs failed",
+        "unavailable": "Could not load"
+      },
+      "alerts": {
+        "title": "Alerts",
+        "none": "No alerts",
+        "open": "Open",
+        "openLabel": "Open: {{title}}",
+        "severity": {
+          "critical": "Critical",
+          "warning": "Warning",
+          "info": "Info"
+        },
+        "kind": {
+          "worker_offline": "{{worker}} has been offline for more than 5 minutes",
+          "too_large": "{{model}} does not fit in the VRAM of {{worker}}",
+          "offloaded": "{{model}} runs partly in RAM on {{worker}}",
+          "operation_failed": "The operation on {{model}} failed on {{worker}}",
+          "update_failed": "The agent update of {{worker}} failed",
+          "update_rolled_back": "The agent update of {{worker}} was rolled back",
+          "job_queued_one": "{{count}} job for {{model}} is queued, waiting {{wait}}",
+          "job_queued_other": "{{count}} jobs for {{model}} are queued, the oldest waiting {{wait}}",
+          "outdated_agent": "{{worker}} runs an outdated agent",
+          "cert_expiry_one": "The Gateway certificate expires in {{count}} day",
+          "cert_expiry_other": "The Gateway certificate expires in {{count}} days",
+          "cert_expired": "The Gateway certificate has expired"
+        }
+      },
+      "charts": {
+        "title": "Charts",
+        "empty": "No data in this period",
+        "error": "Could not load",
+        "retryLabel": "Try again: {{chart}}",
+        "rangeText": {
+          "24h": "the last 24 hours",
+          "7d": "the last 7 days",
+          "30d": "the last 30 days"
+        },
+        "bucket": {
+          "24h": "hour",
+          "7d": "6 hours",
+          "30d": "day"
+        },
+        "requests": {
+          "title": "Requests and tokens",
+          "subtitle": "Finished chat requests (bars) and tokens (lines) per {{bucket}}, {{range}}",
+          "local": "Served by workers",
+          "upstream": "Served by upstream providers",
+          "realTokens": "Real tokens (input plus output)",
+          "weightedTokens": "Weighted tokens",
+          "axisRequests": "Requests",
+          "axisTokens": "Tokens",
+          "alt": "Chart. {{requests}} requests in total, {{local}} served by workers and {{upstream}} by upstream providers. {{real}} real tokens and {{weighted}} weighted tokens."
+        },
+        "jobTime": {
+          "title": "Job time",
+          "subtitle": "Job duration and queue wait in seconds per {{bucket}}, {{range}}",
+          "p50": "Duration, median (p50)",
+          "p95": "Duration, p95",
+          "queue": "Queue wait, p95",
+          "axis": "Seconds",
+          "alt": "Chart. {{jobs}} finished jobs. The slowest p95 duration of a period is {{slowest}}."
+        },
+        "vram": {
+          "title": "VRAM per worker",
+          "subtitle": "Used and usable VRAM in GB of the online workers that are not paused, at the latest heartbeat",
+          "used": "Used",
+          "free": "Free of usable",
+          "usable": "Usable",
+          "empty": "No online worker offers VRAM right now.",
+          "alt_one": "Chart. {{count}} worker, {{used}} used of {{usable}} usable VRAM.",
+          "alt_other": "Chart. {{count}} workers, {{used}} used of {{usable}} usable VRAM."
+        },
+        "jobsByModel": {
+          "title": "Jobs by model",
+          "subtitle": "Number of jobs of the eight most used models and the rest, {{range}}",
+          "series": "Jobs",
+          "others": "Others",
+          "alt": "Chart. {{total}} jobs in the period. The most used model is {{model}} with {{count}} jobs."
+        }
+      },
+      "noWorkers": "No worker is registered."
     },
     "health": {
       "certificateExpiring_one": "The server certificate expires in {{count}} day ({{date}}). Renew it and restart the proxy.",
@@ -22189,7 +22273,10 @@
         "ollamaChecked": "last check {{when}} · OK",
         "ollamaFailed": "last check failed: {{cause}}",
         "ollamaCheckOff": "weekly check off"
-      }
+      },
+      "addAction": "Add worker",
+      "addTitle": "Add a worker",
+      "addDescription": "Install the worker program on the machine, then register it with a one-time code."
     },
     "audit": {
       "filters": "Filters",
@@ -22214,7 +22301,82 @@
       "unauthorized": "Sign in again to continue.",
       "too_many_requests": "Too many requests are in flight. Wait a few seconds and try again.",
       "internal_error": "The Gateway failed. Try again in a moment.",
-      "service_unavailable": "The Gateway is not available right now."
+      "service_unavailable": "The Gateway is not available right now.",
+      "already_paused": "This worker is already paused. End the pause or wait for it to finish.",
+      "worker_not_found": "The Gateway does not know this worker.",
+      "invalid_pause_duration": "Choose a pause of 30 minutes, 1, 2, 4 or 8 hours.",
+      "pause_duration_required": "Choose how long the pause lasts.",
+      "worker_revoked": "This worker was removed and cannot be changed."
+    },
+    "fleet": {
+      "intro": "Every worker of the cluster, its state and its quick actions.",
+      "search": "Search",
+      "searchPlaceholder": "Name, owner or model",
+      "filterState": "State",
+      "filterOwnership": "Ownership",
+      "outdatedOnly": "Outdated only",
+      "stateFilter": {
+        "all": "All states",
+        "online": "Online",
+        "offline": "Offline",
+        "paused": "Paused",
+        "revoked": "Revoked"
+      },
+      "ownershipFilter": {
+        "all": "All workers",
+        "shared": "Cluster workers",
+        "personal": "Personal workers"
+      },
+      "colOwner": "Owner",
+      "colGpu": "GPU and VRAM",
+      "colModels": "Loaded models",
+      "colAgent": "Agent",
+      "clusterBadge": "Cluster",
+      "ownerUnknown": "Owner",
+      "noVersion": "Unknown version",
+      "never": "Never",
+      "noGpu": "No GPU",
+      "gpuMore": "{{name}} and {{count}} more",
+      "noVram": "No VRAM reported",
+      "vramUsed": "{{used}} of {{total}}",
+      "vramLabel": "VRAM in use on {{worker}}",
+      "moreModels": "+{{count}}",
+      "pushStarting": "Downloading {{model}}",
+      "pushProgress": "Downloading {{model}}, {{percent}}%",
+      "pushLabel": "Download progress of {{model}}",
+      "sortBy": "Sort by {{column}}",
+      "actionsFor": "Actions for {{worker}}",
+      "actions": {
+        "open": "Open details",
+        "addModel": "Add model",
+        "pause": "Pause use",
+        "pauseFor": "Pause for {{time}}",
+        "endPause": "End pause now"
+      },
+      "endPause": {
+        "title": "End the pause of {{worker}}?",
+        "text": "{{worker}} has {{time}} of pause left. Ending it lets the cluster send jobs to it again.",
+        "confirm": "End pause"
+      },
+      "noMatch": "No workers match",
+      "clearFilters": "Clear filters",
+      "empty": {
+        "title": "No workers yet",
+        "text": "Add a worker to see it here."
+      }
+    },
+    "pause": {
+      "byOwner": "GPU supply paused by the owner",
+      "byAdmin": "Use paused by the administrator",
+      "remaining": "{{time}} left"
+    },
+    "updateState": {
+      "current": "Up to date",
+      "outdated": "Outdated",
+      "updating": "Updating",
+      "failed": "Update failed",
+      "rolled_back": "Update rolled back",
+      "disabled": "Updates off"
     }
   }
 }

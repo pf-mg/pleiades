@@ -1,7 +1,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { pleiadesDownload, pleiadesFetch, type Method, type PleiadesApiError, type PleiadesDownload } from "@/lib/http/pleiadesFetch";
-import { quotasPath, usageExportFilename, usageExportPath, usagePath, userQuotaPath, type QuotaListParams } from "./logic";
-import type { Quotas, UsageByModel, UsageSeries, UsageSummary, UsageTop, UserDetail } from "./types";
+import { overviewPath, quotasPath, usageExportFilename, usageExportPath, usagePath, userQuotaPath, type QuotaListParams } from "./logic";
+import type { Overview, OverviewRange, Quotas, UsageByModel, UsageSeries, UsageSummary, UsageTop, UserDetail } from "./types";
 
 export { PleiadesApiError, pleiadesFetch } from "@/lib/http/pleiadesFetch";
 
@@ -58,3 +58,14 @@ export const fetchUsageExport = async (
   ...(await pleiadesDownload(usageExportPath(days, params))),
   filename: usageExportFilename(days),
 });
+
+const overviewQuery = (range: OverviewRange, kind: "live" | "charts", refetchSeconds: number) => ({
+  queryKey: ["pleiades", overviewPath(range), kind],
+  queryFn: () => pleiadesFetch<Overview>("GET", overviewPath(range)),
+  refetchInterval: refetchSeconds * 1000,
+  retry: false,
+});
+
+export const useOverviewLive = (range: OverviewRange) => useQuery<Overview, PleiadesApiError>(overviewQuery(range, "live", 15));
+
+export const useOverviewCharts = (range: OverviewRange) => useQuery<Overview, PleiadesApiError>(overviewQuery(range, "charts", 60));

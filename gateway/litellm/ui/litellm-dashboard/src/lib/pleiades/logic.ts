@@ -1,14 +1,20 @@
+import { uiHref } from "@/utils/uiHref";
+import type { WorkerListRow } from "@/components/pleiades/workerListSelectors";
 import type {
   AllocationWorker,
   Benchmark,
   ChartRange,
   Hardware,
+  ModelJobCount,
+  OverviewAlert,
+  OverviewRange,
   Profile,
   QuotaSort,
   QuotaUser,
   SortOrder,
   UsageDay,
   WindowName,
+  Worker,
   WindowUse,
 } from "./types";
 
@@ -216,3 +222,132 @@ export const sharePercent = (value: number, total: number): number =>
 /** The next sort state when the admin selects a column: a new column starts ascending, the same one flips. */
 export const nextSort = (current: Pick<QuotaListParams, "sort" | "order">, column: QuotaSort): Pick<QuotaListParams, "sort" | "order"> =>
   current.sort === column ? { sort: column, order: current.order === "asc" ? "desc" : "asc" } : { sort: column, order: "asc" };
+export const OVERVIEW_RANGES: readonly OverviewRange[] = ["24h", "7d", "30d"];
+export const DEFAULT_OVERVIEW_RANGE: OverviewRange = "24h";
+export const overviewPath = (range: OverviewRange): string => `/pleiades/admin/overview?range=${range}`;
+export const MAX_ALERTS = 10;
+export const PAUSE_DURATIONS = [1800, 3600, 7200, 14400, 28800] as const;
+export const WORKER_TABS = ["models", "measurements", "activity", "settings"] as const;
+export type WorkerTab = (typeof WORKER_TABS)[number];
+
+export const FLEET_PAGE = "pleiades-fleet";
+export const CLUSTER_PAGE = "pleiades-cluster";
+
+export interface WorkerLinkOptions {
+  tab?: WorkerTab;
+  add?: boolean;
+}
+
+export const workerHref = (workerId: string, options: WorkerLinkOptions = {}): string => {
+  const params = new URLSearchParams({ worker: workerId });
+  if (options.tab) params.set("tab", options.tab);
+  if (options.add) params.set("add", "1");
+  return `${uiHref(FLEET_PAGE)}?${params.toString()}`;
+};
+
+export const fleetHref = (params: Record<string, string> = {}): string => {
+  const query = new URLSearchParams(params).toString();
+  return query ? `${uiHref(FLEET_PAGE)}?${query}` : uiHref(FLEET_PAGE);
+};
+
+export const clusterJobsHref = (): string => `${uiHref(CLUSTER_PAGE)}?jobs=true#cluster-jobs`;
+
+export const alertHref = (alert: OverviewAlert): string | null => {
+  if (!alert.worker_id) return alert.kind === "job_queued" ? clusterJobsHref() : null;
+  switch (alert.kind) {
+    case "too_large":
+      return workerHref(alert.worker_id, { tab: "models" });
+    case "operation_failed":
+      return workerHref(alert.worker_id, { tab: "activity" });
+    default:
+      return workerHref(alert.worker_id);
+  }
+};
+
+export const SEVERITY_ORDER: Record<string, number> = { critical: 0, warning: 1, info: 2 };
+
+export const visibleAlerts = (alerts: readonly OverviewAlert[]): OverviewAlert[] =>
+  [...alerts]
+    .sort((a, b) => (SEVERITY_ORDER[a.severity] ?? 3) - (SEVERITY_ORDER[b.severity] ?? 3) || Date.parse(b.at) - Date.parse(a.at))
+    .slice(0, MAX_ALERTS);
+
+export const ratioPercent = (used: number, total: number): number =>
+  total <= 0 ? 0 : Math.min(100, Math.max(0, Math.round((used / total) * 100)));
+
+export const modelBars = (models: readonly ModelJobCount[], others: number, othersLabel: string): { model: string; count: number }[] =>
+  others > 0 ? [...models, { model: othersLabel, count: others }] : [...models];
+
+export const vramBars = (entries: readonly { name: string; used_gb: number; usable_gb: number }[]) =>
+  entries.map((entry) => ({
+    ...entry,
+    free_gb: Math.max(0, entry.usable_gb - entry.used_gb),
+  }));
+
+export const isOutdated = (worker: Pick<Worker, "update_state" | "outdated">): boolean => worker.outdated || worker.update_state === "outdated";
+
+export const toWorkerListRow = (worker: Worker): WorkerListRow => ({
+  id: worker.id,
+  name: worker.name,
+  state: worker.state,
+  owner_label: worker.owner_user_id ? (worker.owner_email ?? worker.owner_user_id) : null,
+  models: worker.models.map((m) => m.model),
+  outdated: isOutdated(worker),
+  last_heartbeat_at: worker.last_heartbeat_at,
+  vram_total_gb: worker.vram.total_gb,
+  paused: worker.pause !== null || worker.state === "paused",
+});
+
+export const loadedModels = (worker: Pick<Worker, "models">): string[] => [...new Set(worker.models.filter((m) => m.loaded).map((m) => m.model))];
+
+export const chipSplit = <T,>(items: readonly T[], visible: number): { shown: T[]; rest: number } => ({
+  shown: items.slice(0, visible),
+  rest: Math.max(0, items.length - visible),
+});
+
+export const pauseRemaining = (initialSeconds: number, fetchedAt: number, now: number): number =>
+  Math.max(0, initialSeconds - Math.floor((now - fetchedAt) / 1000));
+export const workerPausePath = (workerId: string): string => `/pleiades/admin/workers/${encodeURIComponent(workerId)}/pause`;
+export const workerResumePath = (workerId: string): string => `/pleiades/admin/workers/${encodeURIComponent(workerId)}/resume`;
+export interface AlertTitle {
+  key: string;
+  values: Record<string, string | number>;
+  waitSeconds?: number;
+}
+
+export const alertTitle = (alert: OverviewAlert): AlertTitle => {
+  const worker = alert.worker_name ?? alert.worker_id ?? "";
+  const model = alert.model ?? "";
+  const detail = alert.detail;
+  const base = "pleiades.cluster.alerts.kind";
+  switch (alert.kind) {
+    case "worker_offline":
+      return { key: `${base}.worker_offline`, values: { worker } };
+    case "too_large":
+      return { key: detail.fit_status === "offloaded" ? `${base}.offloaded` : `${base}.too_large`, values: { worker, model } };
+    case "operation_failed":
+      if (detail.source !== "update") return { key: `${base}.operation_failed`, values: { worker, model } };
+      return { key: detail.state === "rolled_back" ? `${base}.update_rolled_back` : `${base}.update_failed`, values: { worker } };
+    case "job_queued":
+      return { key: `${base}.job_queued`, values: { model, count: Number(detail.count ?? 0) }, waitSeconds: Number(detail.wait_seconds ?? 0) };
+    case "outdated_agent":
+      return { key: `${base}.outdated_agent`, values: { worker } };
+    case "cert_expiry": {
+      const days = Number(detail.days_left ?? 0);
+      return days < 0 ? { key: `${base}.cert_expired`, values: {} } : { key: `${base}.cert_expiry`, values: { count: days } };
+    }
+  }
+};
+export const workerDisplayState = (worker: Pick<Worker, "state" | "pause">): string => {
+  if (worker.state === "revoked") return "revoked";
+  return worker.pause ? "paused" : worker.state;
+};
+
+export const gpuSummary = (gpus: readonly { name: string }[]): { name: string | null; more: number } => ({
+  name: gpus[0]?.name ?? null,
+  more: Math.max(0, gpus.length - 1),
+});
+
+export const ariaSort = (active: boolean, order: SortOrder): "ascending" | "descending" | "none" => {
+  if (!active) return "none";
+  return order === "asc" ? "ascending" : "descending";
+};

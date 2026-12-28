@@ -1,9 +1,9 @@
 import { fireEvent, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { BOOTSTRAP_PATH, RUNTIME_INSTALLERS_PATH } from "./InstallWorkerCard";
+import { BOOTSTRAP_PATH, RUNTIME_INSTALLERS_PATH, type OllamaInstallerStatus } from "./InstallWorkerCard";
 import { renderWithClient, stubFetch, type Responder } from "./PleiadesTestUtils";
-import WorkerCodesScreen from "./WorkerCodesScreen";
+import AddWorkerButton from "./AddWorkerDialog";
 
 const BOOTSTRAP = {
   host: "pleiades.example.com",
@@ -21,8 +21,12 @@ const respond =
   };
 
 afterEach(() => vi.unstubAllGlobals());
+const openDialog = async () => {
+  renderWithClient(<AddWorkerButton />);
+  await userEvent.click(screen.getByRole("button", { name: "Add worker" }));
+};
 
-const OLLAMA = {
+const OLLAMA: OllamaInstallerStatus = {
   tag: null,
   size: null,
   published_at: null,
@@ -33,7 +37,7 @@ const OLLAMA = {
   check_enabled: true,
 };
 
-const withInstaller = (ollama: Partial<typeof OLLAMA> & { tag?: string | null; last_result?: string | null }): Responder => {
+const withInstaller = (ollama: Partial<OllamaInstallerStatus>): Responder => {
   const base = respond();
   return (call) => (call.url === RUNTIME_INSTALLERS_PATH ? { body: { ollama: { ...OLLAMA, ...ollama } } } : base(call));
 };
@@ -41,13 +45,13 @@ const withInstaller = (ollama: Partial<typeof OLLAMA> & { tag?: string | null; l
 describe("Ollama installer status line", () => {
   it("says not available yet when the store is empty", async () => {
     stubFetch(withInstaller({}));
-    renderWithClient(<WorkerCodesScreen />);
+    await openDialog();
     expect(await screen.findByTestId("ollama-installer-status")).toHaveTextContent("not available yet");
   });
 
   it("shows the tag and the last check result", async () => {
     stubFetch(withInstaller({ tag: "v0.40.22", last_check_at: "2030-01-02T03:04:05Z", last_result: "updated" }));
-    renderWithClient(<WorkerCodesScreen />);
+    await openDialog();
     const line = await screen.findByTestId("ollama-installer-status");
     expect(line).toHaveTextContent("v0.40.22");
     expect(line).toHaveTextContent("last check");
@@ -56,21 +60,29 @@ describe("Ollama installer status line", () => {
 
   it("shows the cause of a failed check", async () => {
     stubFetch(withInstaller({ tag: "v0.40.22", last_check_at: "2030-01-02T03:04:05Z", last_result: "failed", last_cause: "network" }));
-    renderWithClient(<WorkerCodesScreen />);
+    await openDialog();
     expect(await screen.findByTestId("ollama-installer-status")).toHaveTextContent("last check failed: network");
   });
 
   it("says the weekly check is off when it is disabled", async () => {
     stubFetch(withInstaller({ check_enabled: false }));
-    renderWithClient(<WorkerCodesScreen />);
+    await openDialog();
     expect(await screen.findByTestId("ollama-installer-status")).toHaveTextContent("weekly check off");
   });
 });
 
-describe("WorkerCodesScreen", () => {
+describe("Add worker dialog", () => {
+  it("opens from the Add worker button with a titled dialog and no code yet", async () => {
+    stubFetch(respond());
+    renderWithClient(<AddWorkerButton />);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Add worker" }));
+    expect(await screen.findByRole("dialog", { name: "Add a worker" })).toBeInTheDocument();
+    expect(screen.queryByTestId("registration-code")).not.toBeInTheDocument();
+  });
   it("shows the install command of each system and the platform certificate fingerprint in groups of two", async () => {
     stubFetch(respond());
-    renderWithClient(<WorkerCodesScreen />);
+    await openDialog();
 
     expect(await screen.findByText(BOOTSTRAP.commands.windows)).toBeInTheDocument();
     expect(screen.getByText(BOOTSTRAP.commands.linux)).toBeInTheDocument();
@@ -81,7 +93,7 @@ describe("WorkerCodesScreen", () => {
     stubFetch(respond());
     const writeText = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
-    renderWithClient(<WorkerCodesScreen />);
+    await openDialog();
 
     await userEvent.click(await screen.findByRole("button", { name: "Linux (shell)" }));
 
@@ -91,7 +103,7 @@ describe("WorkerCodesScreen", () => {
 
   it("asks for a one hour code by default and shows the issued code together with its expiry", async () => {
     const calls = stubFetch(respond());
-    renderWithClient(<WorkerCodesScreen />);
+    await openDialog();
 
     await userEvent.click(await screen.findByRole("button", { name: "Generate the code" }));
 
@@ -103,7 +115,7 @@ describe("WorkerCodesScreen", () => {
 
   it("sends the chosen lifetime in seconds", async () => {
     const calls = stubFetch(respond());
-    renderWithClient(<WorkerCodesScreen />);
+    await openDialog();
 
     fireEvent.change(await screen.findByLabelText("Valid for"), { target: { value: "168" } });
     await userEvent.click(screen.getByRole("button", { name: "Generate the code" }));
@@ -118,7 +130,7 @@ describe("WorkerCodesScreen", () => {
         ? { status: 500, body: { error: "boom", message: "database unavailable", details: {} } }
         : { body: BOOTSTRAP },
     );
-    renderWithClient(<WorkerCodesScreen />);
+    await openDialog();
 
     await userEvent.click(await screen.findByRole("button", { name: "Generate the code" }));
 

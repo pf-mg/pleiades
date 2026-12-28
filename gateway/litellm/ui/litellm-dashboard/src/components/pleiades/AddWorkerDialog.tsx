@@ -1,8 +1,10 @@
 "use client";
 
+import { Plus } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { usePleiadesChange, type ChangeRequest } from "@/lib/pleiades/api";
 import { toRegistrationTtl } from "@/lib/pleiades/logic";
 import InstallWorkerCard from "./InstallWorkerCard";
@@ -15,7 +17,7 @@ interface IssuedCode {
 
 const LIFETIMES = [1, 24, 168] as const;
 
-export default function WorkerCodesScreen() {
+export function AddWorkerContent() {
   const { t } = useTranslation();
   const date = useDateFormat();
   const change = usePleiadesChange<IssuedCode>();
@@ -81,6 +83,35 @@ export default function WorkerCodesScreen() {
           </pre>
         </Section>
       )}
+    </>
+  );
+}
+
+export function AddWorkerDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+  const { t } = useTranslation();
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-h-[85vh] gap-4 overflow-y-auto sm:max-w-3xl">
+        <DialogHeader>
+          <DialogTitle>{t("pleiades.workers.addTitle")}</DialogTitle>
+          <DialogDescription>{t("pleiades.workers.addDescription")}</DialogDescription>
+        </DialogHeader>
+        <AddWorkerContent />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export default function AddWorkerButton({ variant = "default" }: { variant?: "default" | "outline" }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button variant={variant} onClick={() => setOpen(true)}>
+        <Plus aria-hidden="true" />
+        {t("pleiades.workers.addAction")}
+      </Button>
+      <AddWorkerDialog open={open} onOpenChange={setOpen} />
     </>
   );
 }
