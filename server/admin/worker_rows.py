@@ -6,6 +6,7 @@ Pure functions. A row from the reader carries the stored columns; the Gateway cl
 
 from __future__ import annotations
 
+import math
 from datetime import datetime, timezone
 from typing import Any, Mapping, Optional
 
@@ -40,7 +41,7 @@ def pause_summary(row: Mapping[str, Any], now: datetime) -> Optional[dict[str, A
         "started_at": started.isoformat() if started else None,
         "paused_until": until.isoformat(),
         "duration_seconds": row.get("pause_duration_seconds"),
-        "remaining_seconds": int((until - now).total_seconds()),
+        "remaining_seconds": max(0, math.ceil((until - now).total_seconds())),
     }
 
 
