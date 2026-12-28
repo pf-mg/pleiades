@@ -47,13 +47,11 @@ export const pageDescriptions: Record<string, ParseKeys> = {
   about: "shell.pageDescriptions.about",
   documentation: "shell.pageDescriptions.documentation",
   "pleiades-cluster": "pleiades.pages.cluster",
+  "pleiades-fleet": "pleiades.pages.fleet",
   "pleiades-models": "pleiades.pages.models",
-  "pleiades-benchmarks": "pleiades.pages.benchmarks",
-  "pleiades-allocations": "pleiades.pages.allocations",
   "pleiades-quotas": "pleiades.pages.quotas",
   "pleiades-auto": "pleiades.pages.auto",
   "pleiades-access": "pleiades.pages.access",
-  "pleiades-workers": "pleiades.pages.workers",
   "pleiades-audit": "pleiades.pages.audit",
 };
 
@@ -63,3 +61,4 @@ export interface PageMetadata {
   group: string;
   description: string;
 }
+

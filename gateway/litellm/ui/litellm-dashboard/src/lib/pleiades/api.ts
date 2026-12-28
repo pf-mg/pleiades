@@ -1,7 +1,8 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { pleiadesDownload, pleiadesFetch, type Method, type PleiadesApiError, type PleiadesDownload } from "@/lib/http/pleiadesFetch";
 import { overviewPath, quotasPath, usageExportFilename, usageExportPath, usagePath, userQuotaPath, type QuotaListParams } from "./logic";
-import type { Overview, OverviewRange, Quotas, UsageByModel, UsageSeries, UsageSummary, UsageTop, UserDetail } from "./types";
+import { detailPath, preflightPath } from "./workerDetailLogic";
+import type { Overview, OverviewRange, PushPreflight, Quotas, UsageByModel, UsageSeries, UsageSummary, UsageTop, UserDetail, WorkerDetail } from "./types";
 
 export { PleiadesApiError, pleiadesFetch } from "@/lib/http/pleiadesFetch";
 
@@ -69,3 +70,22 @@ const overviewQuery = (range: OverviewRange, kind: "live" | "charts", refetchSec
 export const useOverviewLive = (range: OverviewRange) => useQuery<Overview, PleiadesApiError>(overviewQuery(range, "live", 15));
 
 export const useOverviewCharts = (range: OverviewRange) => useQuery<Overview, PleiadesApiError>(overviewQuery(range, "charts", 60));
+export const DETAIL_REFETCH_MS = 15_000;
+export const PUSH_REFETCH_MS = 2_000;
+
+export const useWorkerDetail = (workerId: string) =>
+  useQuery<WorkerDetail, PleiadesApiError>({
+    queryKey: ["pleiades", detailPath(workerId)],
+    queryFn: () => pleiadesFetch<WorkerDetail>("GET", detailPath(workerId)),
+    refetchInterval: (query) => (query.state.data?.active_push ? PUSH_REFETCH_MS : DETAIL_REFETCH_MS),
+    retry: false,
+  });
+
+export const usePreflight = (workerId: string, model: string, enabled: boolean) =>
+  useQuery<PushPreflight, PleiadesApiError>({
+    queryKey: ["pleiades", "preflight", workerId, model],
+    queryFn: () => pleiadesFetch<PushPreflight>("POST", preflightPath(workerId), { model, override: [] }),
+    enabled,
+    retry: false,
+    staleTime: 10_000,
+  });

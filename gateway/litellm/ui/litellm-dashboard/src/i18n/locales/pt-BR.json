@@ -468,26 +468,20 @@
     "nav": {
       "cluster": "Cluster",
       "models": "Catálogo de modelos",
-      "benchmarks": "Medições",
-      "allocations": "Alocações",
       "quotas": "Cotas",
       "auto": "Escolhas do Auto",
       "access": "Lista de IPs",
-      "workers": "Códigos de worker",
       "audit": "Auditoria",
       "fleet": "Workers"
     },
     "pages": {
-      "cluster": "Workers, hardware, GPUs, modelos, carga e os upstreams que não têm GPU.",
-      "models": "Fichas dos modelos, estados e motivos, e os workers com VRAM livre suficiente para cada modelo.",
-      "benchmarks": "Medições de cada modelo em cada máquina, lado a lado.",
-      "allocations": "Escolha quais modelos cada worker serve.",
+      "cluster": "A frota está saudável e há capacidade: workers online, VRAM, jobs, gráficos e alertas.",
+      "models": "Fichas de modelo, estados e motivos, onde cada modelo está instalado e cabe, e as medições dele.",
       "quotas": "Uso de cada pessoa em cada janela, limites por pessoa e o uso dos workers pessoais.",
       "auto": "Como o modelo Auto escolheu, por nível e por modelo.",
       "access": "Endereços que podem acessar este painel e as rotas de administração.",
-      "workers": "Códigos de uso único que registram um worker.",
       "audit": "Quem fez o quê, com filtros por pessoa, ação e período.",
-      "fleet": "Todos os workers com estado, hardware, modelos e ações rápidas."
+      "fleet": "Quem é cada worker e o que fazer com ele: estado, hardware, modelos, downloads, pausas e remoção."
     },
     "common": {
       "loading": "Carregando...",
@@ -540,10 +534,6 @@
     "allocationState": {
       "active": "Ativa",
       "pending_owner": "Aguardando o dono"
-    },
-    "sharing": {
-      "private": "privado",
-      "shared": "compartilhado"
     },
     "tiers": {
       "1": "Nível 1 (simples)",
@@ -713,7 +703,7 @@
       "multiplierValue": "Multiplicador {{value}}",
       "fitWorkers": "Workers com VRAM livre suficiente",
       "noFit": "nenhum",
-      "fitLine": "{{runtime}} ({{need}} GB): {{workers}}",
+      "fitLine": "{{runtime}} ({{need}} GB):",
       "requestsTitle": "Pedidos de modelo",
       "requestsEmpty": "Nenhum modelo aguarda aprovação.",
       "requestOwner": "Pedido por",
@@ -721,7 +711,13 @@
       "requestVram": "VRAM provisória",
       "requestCreated": "Criado em",
       "requestVramValue": "{{value}} GB",
-      "vramRequired": "{{model}} não pode ser aprovado sem um valor de VRAM. Informe vram_gb na ficha do modelo e aprove novamente."
+      "vramRequired": "{{model}} não pode ser aprovado sem um valor de VRAM. Informe vram_gb na ficha do modelo e aprove novamente.",
+      "installedOn": "Instalado em",
+      "measurements": "Medições",
+      "noMeasurements": "Sem medições",
+      "measurementCount_one": "{{count}} medição",
+      "measurementCount_other": "{{count}} medições",
+      "measurementBest": "Melhor: {{value}} tokens/s em"
     },
     "benchmarks": {
       "requestTitle": "Pedir uma medição",
@@ -738,21 +734,13 @@
       "fastest": "mais rápido"
     },
     "allocations": {
-      "vram": "{{free}} de {{total}} GB de VRAM livres",
-      "owner": "dono {{owner}}",
       "waitingOwner_one": "{{count}} modelo aguarda o dono aceitar.",
       "waitingOwner_many": "{{count}} modelos aguardam o dono aceitar.",
       "waitingOwner_other": "{{count}} modelos aguardam o dono aceitar.",
-      "none": "Este worker não tem alocação. Ele serve todos os modelos que o runtime lista.",
       "runtimeOf": "Runtime de {{model}}",
       "removeModel": "Remover {{model}} de {{worker}}",
-      "modelToAdd": "Modelo a adicionar em {{worker}}",
-      "runtimeToAdd": "Runtime do novo modelo em {{worker}}",
-      "addModel": "Adicionar o modelo em {{worker}}",
-      "save": "Salvar a alocação de {{worker}}",
       "refused": "A alocação foi recusada. Ela precisa de {{required}} GB de VRAM e o worker tem {{available}} GB.",
       "unknown": "Modelos sem ficha ou sem valor de VRAM para o runtime: {{models}}.",
-      "fitTitle": "Ajuste na GPU",
       "fitVram": "precisa de {{required}} GB, {{usable}} GB utilizáveis",
       "residency": "{{percent}}% na GPU"
     },
@@ -931,7 +919,34 @@
       "worker_not_found": "O Gateway não conhece este worker.",
       "invalid_pause_duration": "Escolha uma pausa de 30 minutos, 1, 2, 4 ou 8 horas.",
       "pause_duration_required": "Escolha por quanto tempo a pausa dura.",
-      "worker_revoked": "Este worker foi removido e não pode ser alterado."
+      "worker_revoked": "Este worker foi removido e não pode ser alterado.",
+      "unknown": "O Gateway recusou o pedido.",
+      "codeDetail": "Código: {{code}}",
+      "conflict": "O pedido conflita com o estado atual do worker.",
+      "invalid_model_reference": "O nome do modelo não é válido. Use nome, nome:tag ou espaço/nome:tag, em minúsculas.",
+      "override_required": "Este modelo tem um aviso de ajuste. Confirme para instalar mesmo assim.",
+      "worker_offline": "O worker está offline. Espere ele reconectar e tente de novo.",
+      "runtime_not_supported": "O runtime deste worker não instala modelos pelo Painel.",
+      "agent_too_old": "O agente do worker (versão {{version}}) é antigo demais para esta ação. Atualize o worker primeiro.",
+      "runtime_not_safe": "O Ollama deste worker está acessível fora da máquina. Corrija o relatório de segurança antes de instalar modelos.",
+      "push_in_progress": "Já há outro download em andamento neste worker. Espere ele terminar ou cancele.",
+      "insufficient_disk": "Disco livre insuficiente. O download precisa de {{download}}, o worker tem {{free}} livres e mantém {{reserve}} em reserva. Libere espaço ou remova um modelo.",
+      "disk_unknown": "O worker não informou o espaço livre em disco. Espere o próximo heartbeat e tente de novo.",
+      "cloud_model": "{{model}} é um modelo de nuvem e não pode ser instalado em um worker.",
+      "model_not_allowed": "O Catálogo não permite {{model}}. Aprove o modelo no Catálogo de modelos primeiro.",
+      "model_not_found": "O registro não conhece {{model}}. Confira o nome e a tag.",
+      "registry_unreachable": "Não foi possível acessar o registro de modelos. Tente de novo em alguns minutos.",
+      "model_allocated": "{{model}} está alocado neste worker. Desligue a alocação e salve antes de removê-lo.",
+      "model_busy": "{{model}} está atendendo jobs agora. Tente de novo quando ele estiver ocioso.",
+      "model_source_not_allowed": "As configurações do Gateway não permitem esta origem de download.",
+      "operation_not_found": "O Gateway não conhece este download.",
+      "own_worker_paused": "O worker do dono está pausado. Espere a pausa terminar.",
+      "worker_paused": "O worker está pausado e não recebe jobs.",
+      "worker_updating": "O worker está se atualizando. Tente de novo quando a atualização terminar.",
+      "stalled": "O download ficou 5 minutos sem progresso e foi interrompido.",
+      "timeout": "O download passou de 4 horas e foi interrompido.",
+      "worker_lost": "O worker desconectou e não voltou a tempo.",
+      "pause_set_by_admin": "Um administrador pausou este worker. Só um administrador pode encerrar a pausa."
     },
     "fleet": {
       "intro": "Todos os workers do cluster, o estado de cada um e as ações rápidas.",
@@ -1002,6 +1017,163 @@
       "failed": "Falha na atualização",
       "rolled_back": "Atualização desfeita",
       "disabled": "Atualização desligada"
+    },
+    "detail": {
+      "pauseUntil": "A pausa termina em {{when}}",
+      "addModel": "Adicionar modelo",
+      "gpus": "GPUs",
+      "gpuLine": "{{name}}, {{total}}",
+      "usableVram": "VRAM utilizável",
+      "diskFree": "Disco livre",
+      "os": "Sistema operacional",
+      "unknown": "Desconhecido",
+      "backToList": "Voltar aos workers",
+      "notFound": {
+        "title": "Worker não encontrado",
+        "text": "Nenhum worker tem este id. Ele pode ter sido removido ou o link está errado."
+      },
+      "tabs": {
+        "models": "Modelos",
+        "measurements": "Medições",
+        "activity": "Atividade",
+        "settings": "Configurações"
+      },
+      "models": {
+        "empty": "Este worker ainda não tem modelos. Use Adicionar modelo para instalar um.",
+        "size": "Tamanho em disco",
+        "fit": "Cabe",
+        "vram": "VRAM necessária",
+        "residency": "Na GPU",
+        "allocation": "Alocação",
+        "notAnnounced": "Não anunciado",
+        "allocatedSwitch": "Alocar {{model}} neste worker",
+        "allocated": "Alocado",
+        "notAllocated": "Não alocado",
+        "inventoryUnknown": "O worker ainda não informou os modelos instalados, então só aparecem os modelos alocados e anunciados.",
+        "saveAllocation": "Salvar alocação"
+      },
+      "allocation": {
+        "notAllowed": "{{model}} não pode ser alocado enquanto o estado dele no Catálogo for {{state}}."
+      },
+      "push": {
+        "downloading": "Baixando {{model}}",
+        "reconnecting": "Aguardando o worker reconectar para continuar {{model}}",
+        "cancel": "Cancelar download",
+        "percent": "{{percent}}% concluído",
+        "bytes": "{{done}} de {{total}}"
+      },
+      "remove": {
+        "title": "Remover {{model}}?",
+        "text": "{{model}} será apagado do disco de {{worker}}. Ele pode ser instalado de novo depois.",
+        "confirm": "Remover modelo"
+      },
+      "add": {
+        "title": "Adicionar um modelo a {{worker}}",
+        "close": "Fechar o painel de adicionar modelo",
+        "modelLabel": "Modelo",
+        "modelPlaceholder": "Por exemplo qwen3:8b",
+        "suggestions": "Modelos sugeridos",
+        "source": {
+          "catalog": "Catálogo",
+          "cluster": "Visto no cluster",
+          "curated": "Lista sugerida"
+        },
+        "previewTitle": "Prévia de ajuste",
+        "download": "Download",
+        "vramNeeded": "VRAM necessária",
+        "vramUsable": "VRAM utilizável neste worker",
+        "fit": "Cabe",
+        "reserve": "Disco mantido em reserva",
+        "vramSource": {
+          "profile": "da ficha do modelo",
+          "registry": "estimada pelo registro",
+          "measured": "medida",
+          "unknown": "desconhecida"
+        },
+        "warning": {
+          "too_large": "O modelo precisa de mais VRAM do que este worker pode usar. Ele não receberá jobs.",
+          "no_gpu": "Este worker não informa nenhuma GPU.",
+          "unknown_vram": "A VRAM que este modelo precisa é desconhecida, então não dá para verificar se ele cabe."
+        },
+        "alreadyInstalled": "Este modelo já está instalado neste worker.",
+        "checking": "Verificando se cabe...",
+        "modeLegend": "O que fazer depois do download",
+        "mode": {
+          "install": "Só instalar",
+          "allocate": "Instalar e alocar neste worker"
+        },
+        "install": "Instalar",
+        "installAllocate": "Instalar e alocar",
+        "overrideTitle": "Instalar apesar do aviso?",
+        "overrideText": "{{model}} pode não rodar bem neste worker. O Gateway vai registrar que você confirmou.",
+        "overrideUnderstand": "Entendo o aviso e quero instalar mesmo assim",
+        "overrideConfirm": "Instalar mesmo assim",
+        "overrideBack": "Voltar",
+        "waiting": "Aguardando o worker iniciar o download...",
+        "done": "Concluir"
+      },
+      "measurements": {
+        "request": "Pedir medição",
+        "noInstalled": "Instale um modelo neste worker para medi-lo."
+      },
+      "activity": {
+        "filter": "Tipo de atividade",
+        "sections": {
+          "jobs": "Jobs",
+          "operations": "Operações",
+          "updates": "Atualizações"
+        },
+        "empty": {
+          "jobs": "Este worker ainda não executou jobs.",
+          "operations": "Nenhum download ou remoção de modelo ainda.",
+          "updates": "Nenhuma tentativa de atualização ainda."
+        },
+        "error": "Erro",
+        "kind": "Ação",
+        "result": "Resultado",
+        "started": "Início",
+        "version": "Versão"
+      },
+      "settings": {
+        "scopeTitle": "Quem pode usar este worker",
+        "useScope": "Escopo de uso: {{scope}}",
+        "pauseTitle": "Pausa",
+        "pauseForm": "Pausar a utilização deste worker",
+        "pauseFor": "Pausar por",
+        "factsTitle": "Detalhes",
+        "workerId": "Id do worker",
+        "mode": "Modo",
+        "cpuThreads": "Threads de CPU",
+        "ram": "Memória",
+        "gpuN": "GPU {{index}}: {{name}}",
+        "gpuVram": "{{total}} no total, {{free}} livres",
+        "security": "Relatório de segurança do Ollama",
+        "securityNone": "O worker não enviou relatório de segurança.",
+        "removeTitleSection": "Remover worker",
+        "removeText": "Remover um worker revoga o token dele. O histórico de jobs, uso e downloads é mantido.",
+        "remove": "Remover worker",
+        "removeTitle": "Remover {{worker}}?",
+        "removeConfirmText": "Digite o nome do worker {{worker}} para confirmar. O token dele deixa de funcionar na hora.",
+        "typeName": "Nome do worker",
+        "removeConfirm": "Remover worker"
+      }
+    },
+    "useScope": {
+      "owner": "somente o dono",
+      "cluster": "todo o cluster"
+    },
+    "opState": {
+      "preflight_refused": "Recusado: {{model}}",
+      "requested": "Pedido: {{model}}",
+      "downloading": "Baixando: {{model}}",
+      "interrupted": "Interrompido: {{model}}",
+      "completed": "Concluído: {{model}}",
+      "failed": "Falhou: {{model}}",
+      "cancelled": "Cancelado: {{model}}"
+    },
+    "opKind": {
+      "push": "Instalação",
+      "removal": "Remoção"
     }
   }
 }

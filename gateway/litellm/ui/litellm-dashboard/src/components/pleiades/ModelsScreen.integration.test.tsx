@@ -75,4 +75,34 @@ describe("ModelsScreen", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("novram cannot be approved without a VRAM figure");
     expect(calls.find((c) => c.method === "PUT")?.body).toEqual({ model: "novram", state: "available", reason: null });
   });
+
+  it("links each Catalog row to the workers where the model is installed and where it fits, with a measurement summary", async () => {
+    const profile = { model: "qwen3:8b", family: null, size_b: null, quantization: null, context_window: null, vram_gb: { ollama: 6 }, capabilities: {}, tier: 1, multiplier: 1, vllm_args: {}, provisional: false };
+    const entry = {
+      model: "qwen3:8b",
+      state: "available",
+      reason: null,
+      updated_by: "a",
+      profile,
+      fit_workers: { ollama: [{ id: "w2", name: "ana-laptop" }] },
+      announced_by: [{ worker_id: "w1", worker: "gpu-box", runtime: "ollama", loaded: true }],
+    };
+    const measurement = (workerId: string, worker: string, tps: number, concurrency: number) => ({ worker_id: workerId, worker_name: worker, model: "qwen3:8b", runtime: "ollama", concurrency, tokens_per_second: tps, ttft_p50_ms: 1, ttft_p95_ms: 2, peak_vram_gb: 5, fits: true, at: null });
+    stubFetch((call) => {
+      if (call.url.endsWith("/model-requests")) return { body: { requests: [] } };
+      if (call.url.endsWith("/models")) return { body: { ...CATALOG, models: [entry] } };
+      if (call.url.endsWith("/benchmarks")) return { body: { benchmarks: [measurement("w1", "gpu-box", 20, 1), measurement("w2", "ana-laptop", 42.5, 1), measurement("w2", "ana-laptop", 30, 4)] } };
+      return undefined;
+    });
+    renderWithClient(<ModelsScreen />);
+    const row = (await screen.findByText("qwen3:8b")).closest("tr") as HTMLElement;
+    const installed = within(within(row).getByTestId("installed-on")).getByRole("link", { name: "gpu-box" });
+    expect(installed).toHaveAttribute("href", expect.stringContaining("worker=w1"));
+    const fits = within(row).getAllByRole("link", { name: "ana-laptop" })[0];
+    expect(fits).toHaveAttribute("href", expect.stringContaining("worker=w2"));
+    const summary = within(row).getByTestId("measurement-summary");
+    expect(summary).toHaveTextContent("3 measurements");
+    expect(summary).toHaveTextContent("Best: 42.5 tokens/s on");
+    expect(within(summary).getByRole("link", { name: "ana-laptop" })).toHaveAttribute("href", expect.stringMatching(/worker=w2.*tab=measurements|tab=measurements.*worker=w2/));
+  });
 });

@@ -3,9 +3,7 @@ import {
   Boxes,
   Building2,
   Cpu,
-  Gauge,
   Globe,
-  KeyRound,
   Layers,
   Network,
   PieChart,
@@ -68,13 +66,12 @@ export const pleiadesGroup: MenuGroup = {
   roles: all_admin_roles,
   items: [
     { key: "pleiades-cluster", page: "pleiades-cluster", label: "pleiades.nav.cluster", icon: <Network {...ICON} />, roles: all_admin_roles },
+    { key: "pleiades-fleet", page: "pleiades-fleet", label: "pleiades.nav.fleet", icon: <Cpu {...ICON} />, roles: all_admin_roles },
     { key: "pleiades-models", page: "pleiades-models", label: "pleiades.nav.models", icon: <Boxes {...ICON} />, roles: all_admin_roles },
-    { key: "pleiades-benchmarks", page: "pleiades-benchmarks", label: "pleiades.nav.benchmarks", icon: <Gauge {...ICON} />, roles: all_admin_roles },
-    { key: "pleiades-allocations", page: "pleiades-allocations", label: "pleiades.nav.allocations", icon: <Cpu {...ICON} />, roles: all_admin_roles },
     { key: "pleiades-quotas", page: "pleiades-quotas", label: "pleiades.nav.quotas", icon: <PieChart {...ICON} />, roles: all_admin_roles },
     { key: "pleiades-auto", page: "pleiades-auto", label: "pleiades.nav.auto", icon: <Sparkles {...ICON} />, roles: all_admin_roles },
     { key: "pleiades-access", page: "pleiades-access", label: "pleiades.nav.access", icon: <Globe {...ICON} />, roles: all_admin_roles },
-    { key: "pleiades-workers", page: "pleiades-workers", label: "pleiades.nav.workers", icon: <KeyRound {...ICON} />, roles: all_admin_roles },
     { key: "pleiades-audit", page: "pleiades-audit", label: "pleiades.nav.audit", icon: <ScrollText {...ICON} />, roles: all_admin_roles },
   ],
 };
+

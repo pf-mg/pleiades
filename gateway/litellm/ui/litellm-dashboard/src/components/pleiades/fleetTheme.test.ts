@@ -2,7 +2,28 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-const PAGES = ["ClusterScreen.tsx", "ClusterCards.tsx", "ClusterCharts.tsx", "WorkersScreen.tsx", "WorkerParts.tsx", "AddWorkerDialog.tsx", "usePanelFormats.ts"];
+const PAGES = [
+  "ClusterScreen.tsx",
+  "ClusterCards.tsx",
+  "ClusterCharts.tsx",
+  "WorkersScreen.tsx",
+  "WorkerParts.tsx",
+  "AddWorkerDialog.tsx",
+  "usePanelFormats.ts",
+  "FleetScreen.tsx",
+  "WorkerDetailScreen.tsx",
+  "WorkerModelsTab.tsx",
+  "WorkerMeasurementsTab.tsx",
+  "WorkerActivityTab.tsx",
+  "WorkerSettingsTab.tsx",
+  "AddModelPanel.tsx",
+  "PushBanner.tsx",
+  "WorkerErrorNote.tsx",
+  "MeasurementTables.tsx",
+  "FitStatusBadge.tsx",
+  "workerErrorMessage.ts",
+  "../../lib/pleiades/workerDetailLogic.ts",
+];
 const read = (file: string) => readFileSync(join(__dirname, file), "utf8");
 
 const COLOR_LITERALS: [string, RegExp][] = [
@@ -57,6 +78,12 @@ const contrast = (a: string, b: string) => {
 };
 
 const TEXT_ON_CARD = ["card-foreground", "foreground", "muted-foreground"];
+const TEXT_ON_FILL: [string, string][] = [
+  ["primary-foreground", "primary"],
+  ["secondary-foreground", "secondary"],
+  ["muted-foreground", "muted"],
+  ["foreground", "background"],
+];
 const MARKS_ON_CARD = ["chart-1", "chart-2", "chart-3", "chart-4", "chart-5", "destructive", "muted-foreground"];
 
 describe.each(Object.keys(THEMES))("Cluster and Workers pages contrast in the %s theme", (theme) => {
@@ -70,6 +97,9 @@ describe.each(Object.keys(THEMES))("Cluster and Workers pages contrast in the %s
   });
   it.each(MARKS_ON_CARD)("chart mark, state dot or bar %s on the card has at least 3:1", (name) => {
     expect(contrast(tokens[name], tokens.card)).toBeGreaterThanOrEqual(3);
+  });
+  it.each(TEXT_ON_FILL)("text color %s on %s has at least 4.5:1", (foreground, fill) => {
+    expect(contrast(tokens[foreground], tokens[fill])).toBeGreaterThanOrEqual(4.5);
   });
   it.each(["chart-1", "chart-2"])("keeps the bar %s visible on its muted track", (name) => {
     expect(contrast(tokens[name], tokens.muted)).toBeGreaterThanOrEqual(3);

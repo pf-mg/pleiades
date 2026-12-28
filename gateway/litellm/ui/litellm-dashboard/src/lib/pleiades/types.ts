@@ -432,3 +432,128 @@ export interface Overview {
   charts: OverviewCharts;
   alerts: OverviewAlert[];
 }
+export type UseScope = "owner" | "cluster";
+
+export interface DetailAgent {
+  agent_version: string | null;
+  update_state: UpdateState;
+  outdated: boolean;
+  manifest_version: string | null;
+  last_attempt: UpdateAttempt | null;
+  auto_update_enabled: boolean | null;
+}
+
+export interface UpdateAttempt {
+  target_version: string;
+  state: string;
+  result_code: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+}
+
+export interface DetailHardware extends Hardware {
+  disk_free_bytes?: number;
+}
+
+export interface DetailWorker {
+  id: string;
+  name: string;
+  state: string;
+  connected: boolean;
+  mode: string | null;
+  os: string | null;
+  created_at: string | null;
+  last_heartbeat_at: string | null;
+  owner_user_id: string | null;
+  owner_email: string | null;
+  use_scope: UseScope | null;
+  hardware: DetailHardware;
+  security: Record<string, unknown>;
+  disk_free_bytes: number | null;
+  vram: WorkerVram;
+  agent: DetailAgent;
+  pause: PauseInfo | null;
+  active_jobs: number;
+  capacity: number;
+}
+
+export interface DetailModel {
+  model: string;
+  installed: boolean;
+  allocated: boolean;
+  announced: boolean;
+  size_bytes: number | null;
+  runtime: string | null;
+  loaded: boolean | null;
+  max_concurrency: number | null;
+  fit_status: FitStatus | null;
+  fit_reason: string | null;
+  required_vram_gb: number | null;
+  usable_vram_gb: number | null;
+  gpu_residency: number | null;
+  fit_checked_at: string | null;
+}
+
+export type OperationState = "preflight_refused" | "requested" | "downloading" | "interrupted" | "completed" | "failed" | "cancelled";
+
+export interface ModelOperation {
+  id: number;
+  worker_id: string;
+  kind: "push" | "removal";
+  model: string;
+  requested_by: string;
+  state: OperationState;
+  result_code: string | null;
+  bytes_done: number | null;
+  bytes_total: number | null;
+  warnings: string[];
+  override: boolean;
+  retries: number;
+  started_at: string | null;
+  finished_at: string | null;
+}
+
+export interface WorkerDetail {
+  worker: DetailWorker;
+  models: DetailModel[];
+  installed_known: boolean;
+  pending_allocations: { model: string; requested_by: string }[];
+  active_push: ActivePush | null;
+  operations: ModelOperation[];
+  update_attempts: UpdateAttempt[];
+  jobs: Job[];
+  measurements: Benchmark[];
+  limits: { operations: number; update_attempts: number; jobs: number; measurements: number };
+}
+
+export type PreflightVerdict = "accepted" | "override_required" | "refused";
+
+export interface PushPreflight {
+  worker_id: string;
+  model: string;
+  verdict: PreflightVerdict;
+  code: string | null;
+  warnings: string[];
+  pending_warnings: string[];
+  fit_status: string | null;
+  download_bytes: number | null;
+  vram: { gb: number | null; source: "profile" | "registry" | "measured" | "unknown" };
+  usable_gb: number | null;
+  has_gpu: boolean;
+  disk_free_bytes: number | null;
+  storage_reserve_bytes: number;
+  registry: string;
+  already_installed: boolean;
+  catalog_state: string | null;
+  agent_version: string | null;
+  details: Record<string, unknown>;
+}
+
+export interface PushOutcome {
+  status: string;
+  operation: ModelOperation | null;
+}
+
+export interface CuratedModels {
+  models: string[];
+}

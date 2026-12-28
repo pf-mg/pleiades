@@ -1,4 +1,4 @@
-import type { Cluster, Overview, Worker } from "@/lib/pleiades/types";
+import type { Cluster, DetailModel, DetailWorker, Overview, PushPreflight, Worker, WorkerDetail } from "@/lib/pleiades/types";
 
 const GPU = (free: number, total = 24) => ({ name: "RTX 4090", vram_total_gb: total, vram_free_gb: free });
 
@@ -110,3 +110,79 @@ export const EMPTY_CHARTS: Overview["charts"] = {
   vram_per_worker: { available: true, workers: [] },
   jobs_by_model: { available: true, models: [], others: 0, total: 0 },
 };
+
+export const detailModel = (overrides: Partial<DetailModel> & Pick<DetailModel, "model">): DetailModel => ({
+  installed: true,
+  allocated: false,
+  announced: true,
+  size_bytes: 5 * 1024 ** 3,
+  runtime: "ollama",
+  loaded: false,
+  max_concurrency: 2,
+  fit_status: "fits",
+  fit_reason: null,
+  required_vram_gb: 6,
+  usable_vram_gb: 24,
+  gpu_residency: 1,
+  fit_checked_at: null,
+  ...overrides,
+});
+
+export const detailWorker = (overrides: Partial<DetailWorker> = {}): DetailWorker => ({
+  id: "w1",
+  name: "gpu-box",
+  state: "online",
+  connected: true,
+  mode: "cluster",
+  os: "linux",
+  created_at: "2030-01-01T00:00:00Z",
+  last_heartbeat_at: "2030-01-02T03:04:05Z",
+  owner_user_id: null,
+  owner_email: null,
+  use_scope: null,
+  hardware: { gpus: [{ name: "RTX 4090", vram_total_gb: 24, vram_free_gb: 20 }], cpu_threads: 16, ram_total_gb: 64 },
+  security: { ollama_bound_to_loopback: true },
+  disk_free_bytes: 200 * 1024 ** 3,
+  vram: { total_gb: 24, used_gb: 4, usable_gb: 22 },
+  agent: { agent_version: "1.2.0", update_state: "current", outdated: false, manifest_version: "1.2.0", last_attempt: null, auto_update_enabled: true },
+  pause: null,
+  active_jobs: 0,
+  capacity: 4,
+  ...overrides,
+});
+
+export const workerDetail = (overrides: Partial<WorkerDetail> = {}): WorkerDetail => ({
+  worker: detailWorker(),
+  models: [detailModel({ model: "llama3:8b", allocated: true }), detailModel({ model: "qwen3:8b" }), detailModel({ model: "big:70b", installed: false, announced: true, fit_status: "too_large", required_vram_gb: 48 })],
+  installed_known: true,
+  pending_allocations: [],
+  active_push: null,
+  operations: [],
+  update_attempts: [],
+  jobs: [],
+  measurements: [],
+  limits: { operations: 50, update_attempts: 10, jobs: 20, measurements: 100 },
+  ...overrides,
+});
+
+export const preflight = (overrides: Partial<PushPreflight> = {}): PushPreflight => ({
+  worker_id: "w1",
+  model: "phi4:14b",
+  verdict: "accepted",
+  code: null,
+  warnings: [],
+  pending_warnings: [],
+  fit_status: "fits",
+  download_bytes: 9 * 1024 ** 3,
+  vram: { gb: 10, source: "registry" },
+  usable_gb: 22,
+  has_gpu: true,
+  disk_free_bytes: 200 * 1024 ** 3,
+  storage_reserve_bytes: 10 * 1024 ** 3,
+  registry: "ok",
+  already_installed: false,
+  catalog_state: "available",
+  agent_version: "1.2.0",
+  details: {},
+  ...overrides,
+});

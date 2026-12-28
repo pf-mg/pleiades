@@ -47,13 +47,11 @@ const LEGACY_PAGE_ROUTES: ReadonlyMap<string, string> = new Map(
     about: "about",
     documentation: "documentation",
     "pleiades-cluster": "pleiades-cluster",
+    "pleiades-fleet": "pleiades-fleet",
     "pleiades-models": "pleiades-models",
-    "pleiades-benchmarks": "pleiades-benchmarks",
-    "pleiades-allocations": "pleiades-allocations",
     "pleiades-quotas": "pleiades-quotas",
     "pleiades-auto": "pleiades-auto",
     "pleiades-access": "pleiades-access",
-    "pleiades-workers": "pleiades-workers",
     "pleiades-audit": "pleiades-audit",
   }),
 );
@@ -67,3 +65,4 @@ export function legacyPageRedirectHref(searchParams: URLSearchParams): string | 
   const query = rest.toString();
   return query ? `${uiHref(route)}?${query}` : uiHref(route);
 }
+

@@ -1,14 +1,16 @@
 "use client";
 
 import type { ParseKeys } from "i18next";
+import Link from "next/link";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { PleiadesApiError, usePleiadesChange, usePleiadesQuery } from "@/lib/pleiades/api";
-import { parseOptionalNumber, requiredVram } from "@/lib/pleiades/logic";
-import type { Catalog, CatalogModel, ModelRequests, Profile } from "@/lib/pleiades/types";
+import { parseOptionalNumber, requiredVram, workerHref } from "@/lib/pleiades/logic";
+import type { Benchmark, Catalog, CatalogModel, ModelRequests, Profile } from "@/lib/pleiades/types";
+import { measurementSummary, uniqueWorkers, type LinkedWorker } from "@/lib/pleiades/workerDetailLogic";
 import {
   ErrorNote,
   FIELD_CLASS,
@@ -303,7 +305,44 @@ function RequestsTable() {
   );
 }
 
-function CatalogTable({ catalog }: { catalog: Catalog }) {
+function WorkerLinks({ workers }: { workers: readonly LinkedWorker[] }) {
+  const { t } = useTranslation();
+  if (workers.length === 0) return <>{t("pleiades.models.noFit")}</>;
+  return (
+    <>
+      {workers.map((worker, index) => (
+        <span key={worker.id}>
+          {index > 0 && ", "}
+          <Link href={workerHref(worker.id)} className="underline">
+            {worker.name}
+          </Link>
+        </span>
+      ))}
+    </>
+  );
+}
+
+function MeasurementCell({ benchmarks, model }: { benchmarks: readonly Benchmark[]; model: string }) {
+  const { t } = useTranslation();
+  const number = useNumberFormat();
+  const summary = measurementSummary(benchmarks, model);
+  if (summary.count === 0) return <>{t("pleiades.models.noMeasurements")}</>;
+  return (
+    <div className="flex flex-col gap-1">
+      <span>{t("pleiades.models.measurementCount", { count: summary.count })}</span>
+      {summary.best && (
+        <span>
+          {t("pleiades.models.measurementBest", { value: number(summary.best.tokens_per_second) })}{" "}
+          <Link href={workerHref(summary.best.worker_id, { tab: "measurements" })} className="underline">
+            {summary.best.worker_name}
+          </Link>
+        </span>
+      )}
+    </div>
+  );
+}
+
+function CatalogTable({ catalog, benchmarks }: { catalog: Catalog; benchmarks: readonly Benchmark[] }) {
   const { t } = useTranslation();
   const number = useNumberFormat();
   const change = usePleiadesChange();
@@ -328,6 +367,8 @@ function CatalogTable({ catalog }: { catalog: Catalog }) {
               <TableHead>{t("pleiades.models.stateAndReason")}</TableHead>
               <TableHead>{t("pleiades.models.profile")}</TableHead>
               <TableHead>{t("pleiades.models.fitWorkers")}</TableHead>
+              <TableHead>{t("pleiades.models.installedOn")}</TableHead>
+              <TableHead>{t("pleiades.models.measurements")}</TableHead>
               <TableHead>{t("pleiades.common.actions")}</TableHead>
             </TableRow>
           </TableHeader>
@@ -369,10 +410,16 @@ function CatalogTable({ catalog }: { catalog: Catalog }) {
                       if (need === null) return null;
                       return (
                         <div key={runtime}>
-                          {t("pleiades.models.fitLine", { runtime, need: number(need), workers: workers.length ? workers.map((w) => w.name).join(", ") : t("pleiades.models.noFit") })}
+                          {t("pleiades.models.fitLine", { runtime, need: number(need) })} <WorkerLinks workers={workers} />
                         </div>
                       );
                     })}
+                  </TableCell>
+                  <TableCell className="align-top text-xs" data-testid="installed-on">
+                    <WorkerLinks workers={uniqueWorkers([entry.announced_by.map((w) => ({ id: w.worker_id, name: w.worker }))])} />
+                  </TableCell>
+                  <TableCell className="align-top text-xs" data-testid="measurement-summary">
+                    <MeasurementCell benchmarks={benchmarks} model={entry.model} />
                   </TableCell>
                   <TableCell className="align-top">
                     <div className="flex flex-col gap-1">
@@ -414,11 +461,12 @@ function CatalogTable({ catalog }: { catalog: Catalog }) {
 export default function ModelsScreen() {
   const { t } = useTranslation();
   const catalog = usePleiadesQuery<Catalog>("/pleiades/admin/models");
+  const benchmarks = usePleiadesQuery<{ benchmarks: Benchmark[] }>("/pleiades/admin/benchmarks");
   return (
     <>
       <RequestsTable />
       <Section id="models-catalog" title={t("pleiades.models.catalog")}>
-        <QueryBoundary query={catalog}>{(data) => <CatalogTable catalog={data} />}</QueryBoundary>
+        <QueryBoundary query={catalog}>{(data) => <CatalogTable catalog={data} benchmarks={benchmarks.data?.benchmarks ?? []} />}</QueryBoundary>
       </Section>
     </>
   );
