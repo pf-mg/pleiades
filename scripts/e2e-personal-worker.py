@@ -69,6 +69,7 @@ def check(condition: bool, label: str) -> None:
 async def fake_worker(url: str, token: str, assigned: list[dict]) -> None:
     hello = {
         "type": "hello",
+        "capabilities": ["model_push", "auto_update", "timed_pause"],
         "version": "e2e",
         "runtimes": ["ollama"],
         "models": [{"name": MODEL, "runtime": "ollama", "loaded": True, "max_concurrency": 2}],

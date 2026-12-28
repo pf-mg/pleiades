@@ -61,6 +61,7 @@ class FakeWorker:
     async def run(self) -> None:
         hello = {
             "type": "hello",
+            "capabilities": ["model_push", "auto_update", "timed_pause"],
             "version": "e2e",
             "runtimes": ["ollama"],
             "models": [{"name": name, "runtime": "ollama", "loaded": True, "max_concurrency": 4} for name in TIERS],
