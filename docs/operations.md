@@ -439,7 +439,12 @@ During the Cutover the gateway answers no request. Connected workers reconnect b
 - Rocket Web already runs the release of step 1 and `API_KEY_DEFAULT_EXPIRY_DAYS` is set as you want (see `docs/key-contract.md` in the `rocket-web` repository).
 - The Pleiades checkout is at the commit that built the new gateway image, with the tool environment of [Development and tests](#development-and-tests).
 - Work from `deploy/` (see the note in [Deploy the gateway](#deploy-the-gateway)). Keep every file named below outside the repository: the identity map holds e-mail addresses.
-- Build the new image first, so the downtime does not include the build: `docker compose build gateway` (this does not restart anything).
+- Build the new image first, so the downtime does not include the build: `docker compose build gateway` (this does not restart anything). When the build machine is not the server, tag the image with its new version (`pleiades-gateway:<version>`), then ship it with `docker save`, gzip, a copy to the server, a SHA-256 comparison and `docker load`. Do the same for Rocket Web (`rocket-web:<version>`). The gateway image already holds the Worker_Bundles of that version (`/app/worker-bundles/manifest.json`), so there is no separate bundle to publish.
+- Tag the images that run now, on the server, before anything changes: `docker tag pleiades-gateway:<current> pleiades-gateway:previous-<date>-pre-cutover` and the same for `rocket-web`. Copy both `.env` files, both compose files and both overrides next to the dumps (mode `0700` folder, `0600` files).
+- Rehearse on copies: restore both dumps into temporary Postgres containers on an `--internal` network, apply `0012`, run the tool with `--dry-run`, then for real, then `0013`, and start the new Rocket Web image once against the Rocket Web copy to see its key migration. This costs minutes, changes no production data, and shows the unresolved-row report before the window.
+- In `deploy/.env` set `PLEIADES_KEY_CACHE_SECONDS=30`, add the `PLEIADES_REGISTRY_*` lines from `deploy/.env.example`, and after the window set `PLEIADES_VERSION` to the new tag. Replace `deploy/docker-compose.yml` with the new one (keep a `.bak-pre-cutover-<date>` copy): it passes the reservation and registry settings to the container.
+- The Rocket Web `.env` needs `ENABLE_FORWARD_USER_INFO_HEADERS=true` (the new gateway answers `403` without `X-OpenWebUI-User-Id`) and `ENABLE_PERSISTENT_CONFIG=false`, so that `OPENAI_API_BASE_URL` and `OPENAI_API_KEY` decide where the revocation signal goes. A single pair (the singular names) is enough: Rocket Web derives the first entry of `OPENAI_API_BASE_URLS` and `OPENAI_API_KEYS` from it. Set `ROCKET_WEB_IMAGE` to the new image tag at step 7.
+- On a server where the container resolver cannot resolve the public DNS name, keep the local `docker-compose.override.yml` (it maps the name to the address with `extra_hosts`) and name both files in every `docker compose` command.
 
 ### Steps
 
@@ -457,22 +462,21 @@ During the Cutover the gateway answers no request. Connected workers reconnect b
 
    Check that both files are not empty before you go on.
 2. **Stop the gateway.** `docker compose stop gateway`. Do not start it again until step 8: its start applies every migration up to the newest one, and `0013` refuses to run before step 6.
-3. **Apply migration `0012`** (additive: the `identities` and `quota_reservations` tables and the nullable `user_id` and `owner_user_id` columns). The database is published on `127.0.0.1:${PLEIADES_POSTGRES_PORT:-4002}`. Build the URL with the password from `deploy/.env` and do not print it:
+3. **Apply migration `0012`** (additive: the `identities` and `quota_reservations` tables and the nullable `user_id` and `owner_user_id` columns). The server has no repository checkout, so run the migration tools from the new gateway image, on the `pleiades` network, as the host user (so the container can read the files you mount), with the password taken from `deploy/.env` without printing it:
 
    ```sh
-   export DATABASE_URL='postgresql://pleiades:<PASSWORD>@127.0.0.1:4002/pleiades'
-   uv run python -c "from server.database import upgrade; upgrade(revision='0012')"
+   PW=$(grep -E '^PLEIADES_POSTGRES_PASSWORD=' deploy/.env | cut -d= -f2-)
+   docker run --rm --user $(id -u):$(id -g) --network pleiades --read-only --tmpfs /tmp \
+     -e DATABASE_URL="postgresql://pleiades:${PW}@postgres:5432/pleiades" \
+     --entrypoint /app/.venv/bin/python pleiades-gateway:<new-version> \
+     -c "from server.database import upgrade; upgrade(revision='0012')"
    ```
 
-   Run it from the repository root. It is the same as `alembic upgrade 0012`; the repository has no `alembic.ini`, so the call goes through `server.database`.
-4. **Export the Identity_Map** from Rocket Web (its directory), without any key or password in the output:
-
-   ```sh
-   docker compose exec -T app python -m open_webui.utils.rocket_identity_export > identity-map.json
-   ```
+   It is the same as `alembic upgrade 0012`; the repository has no `alembic.ini`, so the call goes through `server.database`. From a checkout with `uv`, the equivalent is `DATABASE_URL=... uv run python -c "from server.database import upgrade; upgrade(revision='0012')"` against `127.0.0.1:${PLEIADES_POSTGRES_PORT:-4002}`. A running old gateway keeps working after `0012`, but an old image that restarts on that schema may not know the revision, so apply it inside the window, after the gateway is stopped.
+4. **Export the Identity_Map** from Rocket Web without any key or password in the output. The export module exists only in the new Rocket Web image, so `docker compose exec app` on the running old container does not find it. Run it from the new image against a **restored copy** of a fresh `pg_dump` of the Rocket Web database (a temporary Postgres container on an `--internal` Docker network, `pg_restore`, then `docker run --rm --read-only --tmpfs /tmp --tmpfs /app/backend/data --env-file <rocket-web>/.env -e DATABASE_URL=<copy> -e OFFLINE_MODE=true rocket-web:<new> python -m open_webui.utils.rocket_identity_export > identity-map.json`). The copy keeps the production database out of reach of the key migration that the application runs when it imports its configuration. Write the file with mode `0600`, outside the repository. On the 2026-12-28 Cutover the export itself did not migrate the copy, but only the copy was exposed to that risk.
 
    The file maps each lowercase e-mail to its user id. For a person who changed e-mail before the Cutover, add the old address with the same user id, so their old rows resolve to the current account.
-5. **Rehearse.** `uv run python scripts/migrate-identities.py --identity-map identity-map.json --dry-run` prints, per table, how many rows resolve and which e-mails do not. It changes nothing. Read the unresolved list: it is exactly what is lost (see [What users and owners must do](#what-users-and-owners-must-do)). Add map entries for any address that should resolve, and rehearse again.
+5. **Rehearse.** `uv run python scripts/migrate-identities.py --identity-map identity-map.json --dry-run` (on the server, run the same command in the container of step 3: add `-v <path>/migrate-identities.py:/app/scripts/migrate-identities.py:ro -v <path>/identity-map.json:/tmp/identity-map.json:ro`, and call `/app/scripts/migrate-identities.py --identity-map /tmp/identity-map.json --dry-run`; pipe the output through a filter that masks e-mail addresses before you share it) prints, per table, how many rows resolve and which e-mails do not. It changes nothing. Read the unresolved list: it is exactly what is lost (see [What users and owners must do](#what-users-and-owners-must-do)). Add map entries for any address that should resolve, and rehearse again.
 6. **Run it.** The same command without `--dry-run`. It changes all tables in one transaction and can be run twice with the same map (the second run changes nothing). Unresolved `usage`, `jobs` and `auto_decisions` rows move to `<table>_unresolved` and count for no quota. Then apply migration `0013`:
 
    ```sh
@@ -480,14 +484,14 @@ During the Cutover the gateway answers no request. Connected workers reconnect b
    ```
 
    `0013` fails and prints the number of rows that still lack a user id if the tool left any. When it succeeds, `user_id` is NOT NULL with a UUID check, `quota_overrides` is keyed by `user_id`, the `usage (user_id, at)` index exists, and `owner_email` and every `lower(email)` index are gone.
-7. **Start Rocket Web** (new release) if it is stopped.
-8. **Start the gateway:** `docker compose up -d gateway`. At start it finds the schema at the newest revision, releases every reservation left held by the previous process and begins the 60-second sweep.
+7. **Start Rocket Web** (new release): set `ROCKET_WEB_IMAGE` in its `.env`, then `docker compose -f docker-compose.yaml -f docker-compose.override.yaml up -d --no-build --no-deps app`. Its start runs the key migration; the log shows `Running upgrade 3781e22d8b01 -> a1c4e7d90b21`, and `key-status` of an existing key answers `200` with the `key` object.
+8. **Start the gateway:** `docker compose -f docker-compose.yml -f docker-compose.override.yml up -d --no-build --no-deps gateway`. At start it applies `0014` to `0016`, releases every reservation left held by the previous process and begins the 60-second sweep. A chat to `auto` answers `404 model_not_available` until a worker of the new version is connected and has an allocation.
 9. **Publish the Rocket Client release.**
 10. **Verify** with the list below, then delete `identity-map.json` and keep the dumps until the pilot is accepted.
 
 ### Verification list
 
-- `curl http://127.0.0.1:4000/health` answers 200 and the gateway log has no migration error.
+- The gateway container is `healthy` (`docker ps`; port 4000 speaks TLS, so a plain `curl http://127.0.0.1:4000/...` does not answer) and its log has no migration error and ends at revision `0016`.
 - `GET /v1/models` with the service key and both identity headers answers 200 with `auto` first. The same call without `X-OpenWebUI-User-Id` answers `403 forbidden_origin`.
 - With a personal key, `GET /v1/pleiades/quota` answers a body with `user_id` and the same `used` figures the person had before the Cutover.
 - One chat answer from Rocket Web and one from Rocket Client. The panel Quotas page lists the person by name and e-mail, and the usage shows under their user id.
@@ -499,7 +503,7 @@ During the Cutover the gateway answers no request. Connected workers reconnect b
 
 - **No user has to regenerate a key.** Rocket Web hashes existing keys in place. A person regenerates only to get an expiry date.
 - **An e-mail that is not in the Identity_Map loses its past usage and its quota override.** The rows move to `*_unresolved` tables (the override is printed and deleted). The person starts with a clean quota.
-- **The owner of a worker with an unresolved owner must register it again** with a new code (the worker is revoked and its code expired, and the tool prints the worker name and the owner e-mail). Workers whose owner resolved keep working and reconnect by themselves.
+- **The owner of a worker with an unresolved owner must register it again** with a new code (the worker is revoked and its code expired, and the tool prints the worker name and the owner e-mail). Workers whose owner resolved keep their registration, but a worker of an older version (below `1.1.0`) is refused with `agent_too_old` until the Installer updates it: run the install command again, which keeps the registration and asks for no code.
 - **A Rocket Client older than the new release** keeps working for inference when its credential is already stored. The fix that stores the pasted key as the credential reaches users only with the Rocket Client release.
 - **Requests in flight at the revocation signal finish.** A request authenticated and queued before the signal is not cancelled.
 
@@ -507,11 +511,20 @@ During the Cutover the gateway answers no request. Connected workers reconnect b
 
 There is no downgrade. Migration `0013` drops `owner_email`, the e-mail keys and indexes, and the Rocket Web key migration drops the plaintext key column, so neither can be undone in place. To go back:
 
-1. Stop the gateway and Rocket Web.
-2. Restore **both** backups of step 1 (the Pleiades restore is in [Back up and restore](#back-up-and-restore)).
-3. Start the previous images of the gateway (`PLEIADES_VERSION=previous`, with the image tagged before the update) and of Rocket Web.
+1. Stop the gateway and Rocket Web: `docker compose -f docker-compose.yml -f docker-compose.override.yml stop gateway` in `deploy/`, and `docker compose -f docker-compose.yaml -f docker-compose.override.yaml stop app` in the Rocket Web directory.
+2. Restore the configuration copied before the window: `deploy/.env` and `deploy/docker-compose.yml` (the `.bak-pre-cutover-<date>` copies, or the files in the backup folder) and the Rocket Web `.env` (`.env.bak-pre-keyhash-<date>`, which names the previous `ROCKET_WEB_IMAGE`). Check `PLEIADES_VERSION` and `ROCKET_WEB_IMAGE` name tags that still exist (`docker image ls`); the `previous-<date>-pre-cutover` tags are the safe choice.
+3. Restore **both** databases from the dumps of step 1. For the Pleiades database use the dump taken after the gateway stopped, if you made one, because it holds everything up to the stop. With the services stopped, in each Postgres container (`pleiades-postgres` as user `pleiades`, `rocket-web-postgres` as user `rocket`):
 
-What the people did after the Cutover (usage, keys generated, worker registrations) is lost with the restore. Before step 6 the database is still compatible with the previous image, because `0012` is additive. The final pilot run against the real system happens only with the owner''s explicit approval.
+   ```sh
+   docker exec -i <postgres-container> psql -U <user> -d postgres \
+     -c 'DROP DATABASE IF EXISTS <db> WITH (FORCE)' -c 'CREATE DATABASE <db> OWNER <user>'
+   docker exec -i <postgres-container> pg_restore -U <user> -d <db> --no-owner < <dump>
+   ```
+
+   The Rocket Web dump carries its own `CREATE EXTENSION` for pgvector. Check that `pg_restore` printed no error.
+4. Start Rocket Web (`up -d --no-build --no-deps app`) and then the gateway (`up -d --no-build --no-deps gateway`) from the previous images.
+
+What the people did after the Cutover (usage, keys generated, worker registrations) is lost with the restore. Before `0013` the database is still compatible with the previous image, because `0012` is additive, but an old image may not restart on a schema that carries revisions it does not know: restore the dump in that case too.
 
 ## Quota and reservation settings
 
@@ -525,7 +538,7 @@ The gateway holds an estimate of each admitted request until it settles (see [A 
 | `PLEIADES_RESERVATION_MAX_OUTPUT_TOKENS` | `8192` | Largest output estimate a reservation may hold. |
 | `PLEIADES_KEY_CACHE_SECONDS` | `30` (was 60) | Longest a validated personal key stays cached. It never outlives the key expiry. With the revocation signal it is only the bound when the signal is lost. |
 
-The gateway container receives only the variables that `deploy/docker-compose.yml` lists under `environment`. Today it lists `PLEIADES_KEY_CACHE_SECONDS` but not the four reservation settings, so they stay at their defaults until a line `NAME: ${NAME:-default}` for each one is added there (and the name in `deploy/.env`). A value that is not a positive integer falls back to the default.
+The gateway container receives only the variables that `deploy/docker-compose.yml` lists under `environment`. It lists `PLEIADES_KEY_CACHE_SECONDS` and the four reservation settings, so a value in `deploy/.env` reaches the gateway. It does not list `PLEIADES_AUTO_UPDATE`, `PLEIADES_AUTO_UPDATE_CHECK_SECONDS` or `PLEIADES_AUTO_UPDATE_BOUND_SECONDS`, so those stay at their defaults (Auto_Update on) until a line `NAME: ${NAME:-default}` for each one is added there. A value that is not a positive integer falls back to the default.
 
 Rocket Web has one related setting: `API_KEY_DEFAULT_EXPIRY_DAYS` (Admin Settings > General, 0 to 3650, 0 for no expiry), which sets the expiry of new keys. Rocket Web finds the gateway for the revocation signal in the first entry of `OPENAI_API_BASE_URLS` and `OPENAI_API_KEYS` and needs no extra setting.
 
