@@ -8,9 +8,10 @@
     in the panel, then runs "pleiades-worker.exe run" as the scheduled task
     "pleiades-worker".
   - Worker name: the machine name unless -Name is given.
-  - -Sharing private|shared: only for a personal code (one issued for an owner). "shared" lets
+  - -UseScope owner|cluster: only for a personal code (one issued for an owner). "cluster" lets
     every user of the cluster use this GPU, with the owner first in line. The default for a
-    personal code is "private". A code without an owner always gives a shared worker.
+    personal code is "owner" (only the owner uses it). A code without an owner always gives a
+    worker that the whole cluster uses.
   - Process: a single "pleiades-worker.exe" (a copy of the base interpreter plus its
     DLLs, placed next to the venv so it uses the venv packages). Easy to find in
     Task Manager.
@@ -42,7 +43,7 @@ param(
 
     [string[]] $Models,
     [string] $Name = $env:COMPUTERNAME,
-    [ValidateSet("private", "shared")] [string] $Sharing,
+    [ValidateSet("owner", "cluster")] [string] $UseScope,
     [switch] $Foreground
 )
 $ErrorActionPreference = "Stop"
@@ -104,7 +105,7 @@ if (Test-Path $tokenFile) {
     try {
         $regArgs = @("-c", $bootstrap, "register")
         if ($PSBoundParameters.ContainsKey("Name")) { $regArgs += @("--name", $Name) }
-        if ($Sharing) { $regArgs += @("--sharing", $Sharing) }
+        if ($UseScope) { $regArgs += @("--use-scope", $UseScope) }
         & $exe @regArgs
         if ($LASTEXITCODE -ne 0) { throw "Registration failed." }
     } finally {

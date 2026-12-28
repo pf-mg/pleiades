@@ -1,4 +1,4 @@
-"""Worker CLI of a personal worker: registration with the sharing mode, the personal code, sharing and allocation."""
+"""Worker CLI of a personal worker: registration with the use scope, the personal code, the use scope and allocation."""
 import json
 
 import httpx
@@ -35,7 +35,7 @@ def register_reply(request: httpx.Request) -> httpx.Response:
     )
 
 
-def test_register_sends_the_sharing_mode_and_keeps_the_owner(monkeypatch, capsys):
+def test_register_sends_the_use_scope_and_keeps_the_owner(monkeypatch, capsys):
     seen = {}
 
     def handler(request):
@@ -43,16 +43,16 @@ def test_register_sends_the_sharing_mode_and_keeps_the_owner(monkeypatch, capsys
         return register_reply(request)
 
     serve(monkeypatch, handler)
-    assert commands.main(["register", "--server", "http://s:4001", "--code", "pld_rc_a", "--name", "box", "--sharing", "shared"]) == 0
+    assert commands.main(["register", "--server", "http://s:4001", "--code", "pld_rc_a", "--name", "box", "--use-scope", "cluster"]) == 0
     assert seen["sharing"] == "shared"
     config = state.load_config()
     assert (config["owner_email"], config["sharing"]) == (OWNER, "shared")
-    assert f"Personal worker of {OWNER}, sharing: shared." in capsys.readouterr().out
+    assert f"Personal worker of {OWNER}, use scope: whole cluster" in capsys.readouterr().out
     assert commands.main(["status"]) == 0
-    assert f"Owner:     {OWNER} (sharing: shared)" in capsys.readouterr().out
+    assert f"Owner:     {OWNER} (use scope: whole cluster" in capsys.readouterr().out
 
 
-def test_register_without_sharing_sends_none(monkeypatch):
+def test_register_without_a_use_scope_sends_none(monkeypatch):
     seen = {}
 
     def handler(request):
@@ -97,7 +97,7 @@ def registered(monkeypatch, handler):
     state.save_config({"server_url": "http://s:4001", "worker_id": "w1", "name": "box", "paused": False})
 
 
-def test_sharing_command_changes_the_mode(monkeypatch, capsys):
+def test_use_scope_command_changes_the_scope(monkeypatch, capsys):
     seen = []
 
     def handler(request):
@@ -105,18 +105,18 @@ def test_sharing_command_changes_the_mode(monkeypatch, capsys):
         return httpx.Response(200, json={"worker_id": "w1", "sharing": "shared"})
 
     registered(monkeypatch, handler)
-    assert commands.main(["sharing", "shared"]) == 0
+    assert commands.main(["use-scope", "cluster"]) == 0
     assert seen == [("/pleiades/worker/sharing", f"Bearer {TOKEN}", {"sharing": "shared"})]
     assert state.load_config()["sharing"] == "shared"
     assert "cluster" in capsys.readouterr().out
 
 
-def test_sharing_refused_for_a_worker_without_an_owner(monkeypatch, capsys):
+def test_use_scope_refused_for_a_worker_without_an_owner(monkeypatch, capsys):
     registered(
         monkeypatch,
         lambda request: httpx.Response(403, json={"detail": {"code": "forbidden", "message": "Only the owner can do this."}}),
     )
-    assert commands.main(["sharing", "private"]) == 1
+    assert commands.main(["use-scope", "owner"]) == 1
     assert "403: Only the owner can do this." in capsys.readouterr().err
     assert "sharing" not in state.load_config()
 
@@ -136,6 +136,6 @@ def test_allocation_show_and_accept(monkeypatch, capsys):
 
 
 def test_personal_commands_need_a_registration(capsys):
-    assert commands.main(["sharing", "private"]) == 1
+    assert commands.main(["use-scope", "owner"]) == 1
     assert commands.main(["allocation", "accept"]) == 1
     assert "not registered" in capsys.readouterr().err

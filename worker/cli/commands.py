@@ -38,11 +38,28 @@ from .tls import InsecureServerUrlError, check_server_url, context_for
 
 REGISTER_PATH = "/pleiades/worker/register"
 UNREGISTER_PATH = "/pleiades/worker/unregister"
-SHARING_PATH = "/pleiades/worker/sharing"
+USE_SCOPE_PATH = "/pleiades/worker/sharing"  # internal Gateway route of the use scope
 PAUSE_PATH = "/pleiades/worker/pause"
 RESUME_PATH = "/pleiades/worker/resume"
 ALLOCATION_PATH = "/pleiades/worker/allocation"
 PERSONAL_CODE_PATH = "/v1/pleiades/workers/registration-code"
+USE_SCOPES = ("owner", "cluster")
+# Internal Gateway values behind the two use scopes. This table is the only place that maps one to the other.
+_USE_SCOPE_BODY = {"owner": "private", "cluster": "shared"}
+_USE_SCOPE_TEXT = {
+    "private": "owner only (only you are served)",
+    "shared": "whole cluster (the cluster is served too, you first)",
+}
+
+
+def use_scope_body(scope: str) -> dict[str, str]:
+    """Request body field of the Gateway for a use scope (``owner`` or ``cluster``)."""
+    return {"sharing": _USE_SCOPE_BODY[scope]}
+
+
+def use_scope_text(stored: "str | None") -> str:
+    """User-facing words for the value that the Gateway stores (``private`` or ``shared``)."""
+    return _USE_SCOPE_TEXT.get(stored or "private", _USE_SCOPE_TEXT["private"])
 
 
 def _http(server_url: str, timeout: float = 20) -> httpx.Client:
@@ -84,8 +101,8 @@ def cmd_register(args: argparse.Namespace) -> int:
         return _fail("--server and --code are required (or PLEIADES_SERVER_URL and PLEIADES_CODE).")
     name = args.name or socket.gethostname()
     payload = {"code": code, "name": name, "os": platform.system()}
-    if args.sharing:
-        payload["sharing"] = args.sharing
+    if args.use_scope:
+        payload.update(use_scope_body(args.use_scope))
     try:
         with _http(server) as client:
             res = client.post(server + REGISTER_PATH, json=payload)
@@ -102,9 +119,9 @@ def cmd_register(args: argparse.Namespace) -> int:
     state.save_config(config)
     print(f"Registered as '{data['name']}' ({data['worker_id']}). The token is stored in {state.state_dir() / state.TOKEN_FILE}.")
     if data.get("owner_email"):
-        print(f"Personal worker of {data['owner_email']}, sharing: {data.get('sharing')}.")
-    elif args.sharing == "private":
-        print("This code is not personal, so the worker serves the cluster (shared).")
+        print(f"Personal worker of {data['owner_email']}, use scope: {use_scope_text(data.get('sharing'))}.")
+    elif args.use_scope == "owner":
+        print("This code is not personal, so the worker serves the whole cluster.")
     return 0
 
 
@@ -146,14 +163,15 @@ def _authorized(method: str, path: str, **kwargs: object) -> "httpx.Response | i
         return _fail(f"could not reach the server ({type(exc).__name__}).")
 
 
-def cmd_sharing(args: argparse.Namespace) -> int:
-    res = _authorized("POST", SHARING_PATH, json={"sharing": args.mode})
+def cmd_use_scope(args: argparse.Namespace) -> int:
+    body = use_scope_body(args.scope)
+    res = _authorized("POST", USE_SCOPE_PATH, json=body)
     if isinstance(res, int):
         return res
     if res.status_code != 200:
         return _fail(f"the server refused ({_server_error(res)}).")
-    state.update_config(sharing=args.mode)
-    print("Sharing: private. Only you are served." if args.mode == "private" else "Sharing: shared. The cluster is served too.")
+    state.update_config(**body)
+    print(f"Use scope: {use_scope_text(body['sharing'])}.")
     return 0
 
 
@@ -385,7 +403,7 @@ def cmd_status(args: argparse.Namespace) -> int:
     print(f"Worker id: {config.get('worker_id')}")
     print(f"Server:    {config.get('server_url')}")
     if config.get("owner_email"):
-        print(f"Owner:     {config['owner_email']} (sharing: {config.get('sharing') or 'private'})")
+        print(f"Owner:     {config['owner_email']} (use scope: {use_scope_text(config.get('sharing'))})")
     if not status:
         print("State:     not running")
     else:
@@ -670,13 +688,13 @@ def build_parser() -> argparse.ArgumentParser:
     reg.add_argument("--server", help="worker port URL, e.g. http://host:4001")
     reg.add_argument("--code", help="registration code (pld_rc_...); default: the PLEIADES_CODE environment variable")
     reg.add_argument("--name", help="worker name (default: the machine name)")
-    reg.add_argument("--sharing", choices=("private", "shared"), help="personal worker: serve only you (default) or the cluster too")
+    reg.add_argument("--use-scope", choices=USE_SCOPES, help="personal worker: who may use it, the owner only (default) or the whole cluster with you first")
     reg.add_argument("--personal", action="store_true", help="make this your own GPU: get the code with your key (PLEIADES_API_KEY)")
     reg.add_argument("--client-url", help="client port URL for --personal, e.g. http://host:4000")
     reg.set_defaults(func=cmd_register)
-    share = sub.add_parser("sharing", help="personal worker: serve only you (private) or the cluster too (shared)")
-    share.add_argument("mode", choices=("private", "shared"))
-    share.set_defaults(func=cmd_sharing)
+    scope = sub.add_parser("use-scope", help="personal worker: who may use it, the owner only or the whole cluster with you first")
+    scope.add_argument("scope", choices=USE_SCOPES)
+    scope.set_defaults(func=cmd_use_scope)
     alloc = sub.add_parser("allocation", help="personal worker: show or accept the models an administrator asked for")
     alloc.add_argument("action", choices=("show", "accept", "set"), nargs="?", default="show")
     alloc.add_argument("models", nargs="?", help="with 'set': model names separated by commas")
