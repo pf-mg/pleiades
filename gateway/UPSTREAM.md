@@ -77,7 +77,7 @@ Changes to upstream files:
 | `src/components/DashboardHeader.tsx` | The Slack, Discord and GitHub community links are removed. | They point to the upstream project. |
 | `src/app/login/LoginPage.tsx` | Pleiades logos. | Pleiades branding and language. |
 | `src/i18n/untranslated/productNames.ts` | Product names are Pleiades. | Pleiades branding and language. |
-| `src/i18n/locales/en.json`, `zh-CN.json` | Product name rewritten by `scripts/rebrand-panel.py`; `about.*`, `shell.nav.items.about` and `shell.pageDescriptions.about` added to `en.json`. | Pleiades branding and language. |
+| `src/i18n/locales/en.json`, `pt-BR.json` | Product name rewritten by `scripts/rebrand-panel.py`; `about.*`, `shell.nav.items.about` and `shell.pageDescriptions.about` added to `en.json`. | Pleiades branding and language. |
 | `src/components/LeftNav.tsx`, `src/app/(dashboard)/layout.tsx`, `src/components/page_metadata.ts` | Menu item, page layout and description of the About screen. | Pleiades branding and language. |
 | `src/lib/logoTreatments.ts`, `src/components/provider_info_helpers.tsx`, `src/app/(dashboard)/guardrails/_components/guardrail_info_helpers.tsx`, `src/app/(dashboard)/usage/_components/components/overview/agentCatalog.ts` | The upstream monogram imports point to the Pleiades symbol. | Pleiades branding and language. |
 | `public/assets/logos/litellm*.{png,jpg,svg}` | Deleted. | Upstream logos. |
@@ -93,7 +93,7 @@ The Pleiades title and description of the OpenAPI documentation are set outside 
 
 ## Panel languages (task 16.2)
 
-The dashboard already ships an i18next provider (`src/i18n/`). Pleiades makes Brazilian Portuguese (`pt-BR`) the default and English the second language. The choice is stored in `localStorage` (`pleiades_language`) only when the administrator picks a language in the account menu. Texts without a Portuguese translation fall back to English. The upstream Chinese locale (`zh-CN.json`) stays in the tree for its tests but is not offered.
+The dashboard already ships an i18next provider (`src/i18n/`). Pleiades makes Brazilian Portuguese (`pt-BR`) the default and English the second language. The choice is stored in `localStorage` (`pleiades_language`) only when the administrator picks a language in the account menu. Texts without a Portuguese translation fall back to English. The Panel has two Locale_Files only, `en.json` and `pt-BR.json`. The upstream Chinese locale (`zh-CN.json`), its test and every Chinese case of the Panel tests were deleted (spec `worker-model-push-and-panel`, task 32), and the tests of other languages (`de`, `ja`, `fr`, `en-GB`, `es`) now use `pt-BR`.
 
 New files, under `litellm/ui/litellm-dashboard/`:
 
@@ -114,7 +114,7 @@ Changes to upstream files:
 | `src/components/SidebarAccountMenu/LanguageField.tsx` | The "Help translate" link opens the local Documentation screen; the English name is shown next to every language except English. | No link to the upstream repository. |
 | `src/i18n/locales/en.json` | `documentation.*`, `shell.nav.items.documentation`, `shell.pageDescriptions.documentation`. | Documentation screen. |
 | `src/components/LeftNav.tsx`, `src/components/page_metadata.ts`, `src/app/(dashboard)/layout.tsx` | Documentation menu item and page; Telemetry item, page and banner removed. | See "Outbound connections" below. |
-| Tests: `src/i18n/languages.test.ts`, `I18nProvider.test.tsx`, `locales/zh-CN.test.ts`, `src/components/SidebarAccountMenu/LanguageField.test.tsx` | Follow the new default and registry. | Keep the suite green. |
+| Tests: `src/i18n/languages.test.ts`, `I18nProvider.test.tsx`, `src/components/SidebarAccountMenu/LanguageField.test.tsx` (the selector lists exactly English and Portuguese) | Follow the new default and registry. | Keep the suite green. |
 
 ## Outbound connections (task 16.2)
 
@@ -128,7 +128,7 @@ In the panel:
 | `src/app/(dashboard)/home/_components/HomePage.tsx`, `UpdatesFeed.tsx` | The "What's new" card and the update feed are removed; `UpdatesFeed.tsx` is deleted. | They showed and linked the upstream blog. |
 | `src/components/Navbar/DashboardResources.tsx` | Only a link to the local Documentation screen; the upstream posts, release notes, blog and community links are removed. | Upstream services. |
 | `src/components/Navbar/BlogDropdown/`, `src/components/Navbar/CommunityEngagementButtons/` | Deleted. | Upstream blog and community. |
-| Every file under `src/` with a link to the upstream documentation, website, model catalog, repositories, community chat, scheduling or forms (about 100 files, including `en.json` and `zh-CN.json`), and `litellm/proxy/public_endpoints/provider_create_fields.json` | The URL is rewritten to `/ui/documentation` by `scripts/localize-panel-links.py`. Tests that asserted the old URLs follow. | No external documentation links. |
+| Every file under `src/` with a link to the upstream documentation, website, model catalog, repositories, community chat, scheduling or forms (about 100 files, including `en.json`), and `litellm/proxy/public_endpoints/provider_create_fields.json` | The URL is rewritten to `/ui/documentation` by `scripts/localize-panel-links.py`. Tests that asserted the old URLs follow. | No external documentation links. |
 | `src/lib/decisionModels.ts`, `src/components/GuardrailsMonitor/usageUnits.ts` | Fragment and query suffixes of the rewritten links adjusted. | They were appended to the upstream URLs. |
 | `src/components/DashboardHeader.integration.test.tsx`, `src/app/(dashboard)/home/_components/HomePage.integration.test.tsx` | Assert that no upstream post, blog or community link is shown or requested. | Regression tests. |
 
@@ -179,6 +179,9 @@ New files, under `litellm/ui/litellm-dashboard/` (no upstream counterpart):
 | `src/components/pleiades/*.test.ts(x)`, `src/components/PleiadesNav.test.ts`, `src/lib/pleiades/workerDetailLogic.test.ts` | Unit and integration tests of the pages and of the navigation. |
 | `src/i18n/locales/pleiadesCompleteness.test.ts` | Key, placeholder and plural parity between English and Portuguese, and the Error_Code texts. |
 | `tests/unit/test_panel_error_keys.py` (repository root) | Every Error_Code of `server/admin/error_codes.py` has a text in both Locale_Files. |
+| `src/components/pleiades/pleiadesConformance.test.ts` | No color literal and no foreign letter in the remaining new files, and the contrast of every Theme_Token the components use, in both themes. |
+| `src/components/pleiades/PleiadesThemes.integration.test.tsx` | The Workers, Worker detail, Add model and Cluster screens show each Update_State, Fit_Status, severity and pause as text, in both themes. |
+| `src/components/pleiades/WorkerParts.tsx` | The `disabled` Update_State has an icon and a text. |
 
 Changes to upstream files:
 

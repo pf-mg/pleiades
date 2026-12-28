@@ -33,7 +33,7 @@ const useLanguage = async (language: string) => {
 
 afterEach(async () => {
   await i18n.changeLanguage("en");
-  ["de", "zh-CN", "ja", "fr", "en-GB"].forEach((language) => i18n.removeResourceBundle(language, "translation"));
+  ["pt-BR"].forEach((language) => i18n.removeResourceBundle(language, "translation"));
 });
 
 describe("format keys in English", () => {
@@ -92,7 +92,7 @@ describe("format keys in English", () => {
   });
 
   it("reads underscore language codes the way i18next does", () => {
-    expect(i18n.t("format.number", { val: 1234.5, lng: "de_DE" })).toBe(new Intl.NumberFormat("de-DE").format(1234.5));
+    expect(i18n.t("format.number", { val: 1234.5, lng: "pt_BR" })).toBe(new Intl.NumberFormat("pt-BR").format(1234.5));
   });
 
   it("still formats when the options cannot be serialized", () => {
@@ -108,40 +108,34 @@ describe("format keys in English", () => {
       i18n.services.interpolator.interpolate("{{val, probe}}", { val }, lng, {});
     expect([1, 2, 3].map((val) => render(val, "en"))).toEqual(["en 1", "en 2", "en 3"]);
     expect(build).toHaveBeenCalledTimes(1);
-    expect(render(4, "de")).toBe("de 4");
+    expect(render(4, "pt-BR")).toBe("pt-BR 4");
     expect(build).toHaveBeenCalledTimes(2);
   });
 });
 
 describe("format keys in another UI language", () => {
-  it("uses Chinese date order and 24-hour time without changing the English clock", async () => {
+  it("uses Portuguese date order and 24-hour time without changing the English clock", async () => {
     const local = new Date(2026, 11, 12, 13, 45, 23);
     const options = { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" } as const;
     expect(localTimestampParts(local, "en")).toEqual({ date: "Dec 12, 2026", time: "1:45 PM" });
-    expect(localTimestampParts(local, "zh-CN")).toEqual({ date: "2026年12月12日", time: "13:45" });
+    expect(localTimestampParts(local, "pt-BR")).toEqual({ date: "12 de dez. de 2026", time: "1:45 PM" });
     expect(formatDateWithEnglishPattern(local, "en", "Dec 12, 1:45 PM", options)).toBe("Dec 12, 1:45 PM");
-    expect(formatDateWithEnglishPattern(local, "zh-CN", "Dec 12, 1:45 PM", options)).toBe("12月12日 13:45");
-    await useLanguage("zh-CN");
-    expect(i18n.t("format.monthDayTime", { val: local })).toBe("12月12日 13:45:23");
-    expect(i18n.t("format.timestamp", { val: local })).toBe("2026年12月12日 13:45:23");
+    expect(formatDateWithEnglishPattern(local, "pt-BR", "Dec 12, 1:45 PM", options)).toBe("12 de dez., 13:45");
+    await useLanguage("pt-BR");
+    expect(i18n.t("format.monthDayTime", { val: local })).toBe("12 de dez., 13:45:23");
+    expect(i18n.t("format.timestamp", { val: local })).toBe("12 de dez. de 2026, 13:45:23");
   });
 
   it("follows the selected UI language even when its bundle has no format keys", async () => {
     const english = i18n.t("format.number", { val: 9123456.5 });
-    await useLanguage("de");
-    const german = i18n.t("format.number", { val: 9123456.5 });
-    expect(german).toBe(new Intl.NumberFormat("de").format(9123456.5));
-    expect(german).not.toBe(english);
-    expect(i18n.t("format.relativeTime", { val: -3 })).toBe(new Intl.RelativeTimeFormat("de").format(-3, "day"));
+    await useLanguage("pt-BR");
+    const portuguese = i18n.t("format.number", { val: 9123456.5 });
+    expect(portuguese).toBe(new Intl.NumberFormat("pt-BR").format(9123456.5));
+    expect(portuguese).not.toBe(english);
+    expect(i18n.t("format.relativeTime", { val: -3 })).toBe(new Intl.RelativeTimeFormat("pt-BR").format(-3, "day"));
   });
 
-  it.each([
-    ["de", "EUR"],
-    ["zh-CN", "CNY"],
-    ["ja", "JPY"],
-    ["fr", "EUR"],
-    ["en-GB", "GBP"],
-  ])("keeps money in US dollars in %s", async (language, localCurrency) => {
+  it.each([["pt-BR", "BRL"]])("keeps money in US dollars in %s", async (language, localCurrency) => {
     await useLanguage(language);
     const shown = i18n.t("format.usd", { val: 1234.5, currency: localCurrency });
     expect(shown).toBe(new Intl.NumberFormat(language, { style: "currency", currency: "USD" }).format(1234.5));

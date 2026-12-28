@@ -1,61 +1,52 @@
 import { describe, expect, it } from "vitest";
-
 import { DEFAULT_LANGUAGE } from "./defaultLanguage";
-import { englishName, Locales, nativeName, resolveLanguage, supportedLanguages } from "./languages";
-
-const locales: Locales = new Map([["ja", async () => ({})]]);
-const withDefault: Locales = new Map([...locales, [DEFAULT_LANGUAGE, async () => ({})]]);
-
+import { englishName, LOCALES, Locales, nativeName, resolveLanguage, supportedLanguages } from "./languages";
+const withDefault: Locales = new Map([[DEFAULT_LANGUAGE, async () => ({})]]);
 describe("resolveLanguage", () => {
   it("uses the stored language when it has translations", () => {
-    expect(resolveLanguage("ja", locales)).toBe("ja");
+    expect(resolveLanguage("pt-BR", withDefault)).toBe("pt-BR");
   });
-
   it("uses Brazilian Portuguese by default", () => {
     expect(DEFAULT_LANGUAGE).toBe("pt-BR");
   });
-
-  it.each([null, "", "fr", "JA", "ja-JP", "__proto__"])(
+  it.each([null, "", "fr", "PT-BR", "pt-PT", "__proto__"])(
     "shows the default language when the stored value is %j and the default has translations",
     (stored) => {
       expect(resolveLanguage(stored, withDefault)).toBe(DEFAULT_LANGUAGE);
     },
   );
-
   it("shows English when the default language has no translations to load", () => {
-    expect(resolveLanguage(null, locales)).toBe("en");
-    expect(resolveLanguage("ja", new Map())).toBe("en");
+    expect(resolveLanguage(null, new Map())).toBe("en");
+    expect(resolveLanguage("pt-BR", new Map())).toBe("en");
   });
-
   it("uses English when the administrator chose it", () => {
     expect(resolveLanguage("en", withDefault)).toBe("en");
   });
 });
-
 describe("supportedLanguages", () => {
-  it("offers the default language first, then English, then the others once", () => {
-    expect(supportedLanguages(withDefault)).toEqual([DEFAULT_LANGUAGE, "en", "ja"]);
-    expect(supportedLanguages(locales)).toEqual(["en", "ja"]);
+  it("offers the default language first, then English, once each", () => {
+    expect(supportedLanguages(withDefault)).toEqual([DEFAULT_LANGUAGE, "en"]);
     expect(supportedLanguages(new Map())).toEqual(["en"]);
     expect(supportedLanguages(new Map([["en", async () => ({})], [DEFAULT_LANGUAGE, async () => ({})]]))).toEqual([
       DEFAULT_LANGUAGE,
       "en",
     ]);
   });
+  it("offers exactly Portuguese (pt-BR) and English with the registry of the Panel", () => {
+    expect([...LOCALES.keys()]).toEqual(["pt-BR"]);
+    expect(supportedLanguages(LOCALES)).toEqual(["pt-BR", "en"]);
+  });
 });
-
 describe("language names", () => {
   it("names a language in itself, starting with a capital letter", () => {
-    const spanish = nativeName("es");
-
-    expect(spanish.toLocaleLowerCase("es")).toBe(
-      new Intl.DisplayNames(["es"], { type: "language" }).of("es")?.toLocaleLowerCase("es"),
+    const portuguese = nativeName("pt-BR");
+    expect(portuguese.toLocaleLowerCase("pt-BR")).toBe(
+      new Intl.DisplayNames(["pt-BR"], { type: "language" }).of("pt-BR")?.toLocaleLowerCase("pt-BR"),
     );
-    expect(spanish.charAt(0)).toBe(spanish.charAt(0).toLocaleUpperCase("es"));
+    expect(portuguese.charAt(0)).toBe(portuguese.charAt(0).toLocaleUpperCase("pt-BR"));
   });
-
   it("names a language in English for the secondary label", () => {
-    expect(englishName("ja")).toBe(new Intl.DisplayNames(["en"], { type: "language" }).of("ja"));
-    expect(englishName("ja")).not.toBe(nativeName("ja"));
+    expect(englishName("pt-BR")).toBe(new Intl.DisplayNames(["en"], { type: "language" }).of("pt-BR"));
+    expect(englishName("pt-BR")).not.toBe(nativeName("pt-BR"));
   });
 });

@@ -72,22 +72,22 @@ describe("UsageStatStrip token breakdown", () => {
 describe("UsageStatStrip in another UI language", () => {
   afterEach(async () => {
     await i18n.changeLanguage("en");
-    i18n.removeResourceBundle("de", "translation");
+    i18n.removeResourceBundle("pt-BR", "translation");
   });
 
   it("should format every value in the selected language and keep money in US dollars", async () => {
-    i18n.addResourceBundle("de", "translation", {});
-    await i18n.changeLanguage("de");
-    const german = new Intl.NumberFormat("de");
-    const dollars = new Intl.NumberFormat("de", { style: "currency", currency: "USD" });
-    const euros = new Intl.NumberFormat("de", { style: "currency", currency: "EUR" });
-    const dollarsToFourPlaces = new Intl.NumberFormat("de", {
+    i18n.addResourceBundle("pt-BR", "translation", {});
+    await i18n.changeLanguage("pt-BR");
+    const portuguese = new Intl.NumberFormat("pt-BR");
+    const dollars = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "USD" });
+    const euros = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "EUR" });
+    const dollarsToFourPlaces = new Intl.NumberFormat("pt-BR", {
       style: "currency",
       currency: "USD",
       minimumFractionDigits: 4,
     });
-    const oneDecimal = new Intl.NumberFormat("de", { minimumFractionDigits: 1 });
-    const milliseconds = new Intl.NumberFormat("de", { style: "unit", unit: "millisecond", unitDisplay: "narrow" });
+    const oneDecimal = new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 1 });
+    const milliseconds = new Intl.NumberFormat("pt-BR", { style: "unit", unit: "millisecond", unitDisplay: "narrow" });
 
     render(<UsageStatStrip {...defaultProps} budget={1500} />);
 
@@ -96,30 +96,30 @@ describe("UsageStatStrip in another UI language", () => {
     expect(screen.getByText(asRendered(dollarsToFourPlaces.format(4.25)))).toBeInTheDocument();
     expect(screen.getByText(asRendered(milliseconds.format(250)))).toBeInTheDocument();
     expect(screen.getByText(`${oneDecimal.format(80)}% success rate`)).toBeInTheDocument();
-    expect(screen.getByTitle(`${german.format(9123456)} tokens`)).toBeInTheDocument();
+    expect(screen.getByTitle(`${portuguese.format(9123456)} tokens`)).toBeInTheDocument();
     expect(screen.queryByText(asRendered(euros.format(42.5)))).not.toBeInTheDocument();
   });
 
   it("should format large counts, compact tokens, seconds and the token breakdown in the selected language", async () => {
     const user = userEvent.setup();
-    i18n.addResourceBundle("de", "translation", {});
-    await i18n.changeLanguage("de");
-    const german = new Intl.NumberFormat("de");
-    const compact = new Intl.NumberFormat("de", { notation: "compact", maximumFractionDigits: 1 });
+    i18n.addResourceBundle("pt-BR", "translation", {});
+    await i18n.changeLanguage("pt-BR");
+    const portuguese = new Intl.NumberFormat("pt-BR");
+    const compact = new Intl.NumberFormat("pt-BR", { notation: "compact", maximumFractionDigits: 1 });
     const large = { ...totals, requests: 8123456, successful: 7654321, failed: 469135, avgLatencyMs: 1234 };
 
     render(<UsageStatStrip {...defaultProps} totals={large} />);
 
-    expect(screen.getByText(german.format(8123456))).toBeInTheDocument();
-    expect(screen.getByText(german.format(7654321))).toBeInTheDocument();
-    expect(screen.getByText(german.format(469135))).toBeInTheDocument();
+    expect(screen.getByText(portuguese.format(8123456))).toBeInTheDocument();
+    expect(screen.getByText(portuguese.format(7654321))).toBeInTheDocument();
+    expect(screen.getByText(portuguese.format(469135))).toBeInTheDocument();
     expect(screen.getByText(asRendered(compact.format(9123456)))).toBeInTheDocument();
-    expect(screen.getByText(asRendered(new Intl.NumberFormat("de", SECONDS).format(1.234)))).toBeInTheDocument();
+    expect(screen.getByText(asRendered(new Intl.NumberFormat("pt-BR", SECONDS).format(1.234)))).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "View token breakdown" }));
     const breakdown = await screen.findByRole("dialog", { name: "What counts toward total tokens?" });
     [8123456, 5123456, 2000000, 1000000, 9123456].forEach((count) =>
-      expect(breakdown).toHaveTextContent(german.format(count)),
+      expect(breakdown).toHaveTextContent(portuguese.format(count)),
     );
   });
 });

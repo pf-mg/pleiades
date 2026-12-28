@@ -115,7 +115,7 @@ describe("NIM model discovery", () => {
 
   it("translates discovery status and refresh controls in the selected language", async () => {
     const previousLanguage = i18n.language;
-    i18n.addResourceBundle("es", "translation", {
+    i18n.addResourceBundle("pt-BR", "translation", {
       addModel: {
         nimModelDiscovery: {
           loading: "Translated loading",
@@ -125,7 +125,7 @@ describe("NIM model discovery", () => {
       },
     });
     try {
-      await act(() => i18n.changeLanguage("es"));
+      await act(() => i18n.changeLanguage("pt-BR"));
       vi.mocked(apiClient.post).mockResolvedValue({ status: "unavailable", models: [] });
       render(<Form />);
       expect(screen.getByText("Translated loading")).toBeInTheDocument();
@@ -133,7 +133,7 @@ describe("NIM model discovery", () => {
       expect(screen.getByRole("button", { name: "Translated refresh" })).toBeEnabled();
     } finally {
       await act(() => i18n.changeLanguage(previousLanguage));
-      i18n.removeResourceBundle("es", "translation");
+      i18n.removeResourceBundle("pt-BR", "translation");
     }
   });
 

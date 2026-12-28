@@ -57,8 +57,4 @@ describe("Pleiades screens texts", () => {
       expect(Object.keys(ptBR.pleiades.errors).sort()).toEqual(Object.keys(en.pleiades.errors).sort());
     });
 
-    it("keeps the new texts out of zh-CN, which has no pleiades namespace", () => {
-      const zh = JSON.parse(readFileSync(join(__dirname, "zh-CN.json"), "utf8")) as { pleiades?: unknown };
-      expect(zh.pleiades).toBeUndefined();
-    });
   });});

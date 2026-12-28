@@ -218,22 +218,22 @@ describe("runChatRequest", () => {
   describe("when the UI language is not English", () => {
     beforeEach(async () => {
       i18n.addResourceBundle(
-        "de",
+        "pt-BR",
         "translation",
         {
           chat: {
-            runChatRequest: { genericError: "Fehler", fileInputHint: " Hinweis", researchNeedsBackground: "Hinweis" },
+            runChatRequest: { genericError: "Erro", fileInputHint: " Dica", researchNeedsBackground: "Dica" },
           },
         },
         true,
         true,
       );
-      await i18n.changeLanguage("de");
+      await i18n.changeLanguage("pt-BR");
     });
 
     afterEach(async () => {
       await i18n.changeLanguage("en");
-      i18n.removeResourceBundle("de", "translation");
+      i18n.removeResourceBundle("pt-BR", "translation");
     });
 
     it("should keep the generic error in English because it is sent back to the model", async () => {

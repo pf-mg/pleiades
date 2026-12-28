@@ -926,18 +926,18 @@ describe("SDK conversation and action lifecycle", () => {
 describe("LiteAdmin replies sent back to the model when the UI language is not English", () => {
   beforeEach(async () => {
     i18n.addResourceBundle(
-      "de",
+      "pt-BR",
       "translation",
-      { aria: { agent: { stepLimit: "Schrittlimit", noAnswer: "Keine Antwort" } } },
+      { aria: { agent: { stepLimit: "Limite de passos", noAnswer: "Sem resposta" } } },
       true,
       true,
     );
-    await i18n.changeLanguage("de");
+    await i18n.changeLanguage("pt-BR");
   });
 
   afterEach(async () => {
     await i18n.changeLanguage("en");
-    i18n.removeResourceBundle("de", "translation");
+    i18n.removeResourceBundle("pt-BR", "translation");
   });
 
   it("keeps the step limit reply in English", async () => {

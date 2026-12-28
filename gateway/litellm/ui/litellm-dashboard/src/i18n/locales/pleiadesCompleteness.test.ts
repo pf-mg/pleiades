@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import en from "./en.json";
 import ptBR from "./pt-BR.json";
@@ -73,9 +73,5 @@ describe("Pleiades Panel text completeness", () => {
     expect(english.get("pause.byAdmin")).toBe("Use paused by the administrator");
   });
 
-  it("keeps zh-CN out of the new texts", () => {
-    const zh = JSON.parse(readFileSync(join(__dirname, "zh-CN.json"), "utf8")) as { pleiades?: unknown };
-    expect(zh.pleiades).toBeUndefined();
-  });
 });
 

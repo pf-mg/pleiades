@@ -9,8 +9,8 @@ import { LanguageGate } from "./I18nProvider";
 import { Locales, Messages } from "./languages";
 import en from "./locales/en.json";
 
-const JAPANESE_LOGOUT = "ログアウト";
-const japanese: Messages = { shell: { sidebarAccountMenu: { logout: JAPANESE_LOGOUT } } };
+const PORTUGUESE_LOGOUT = "Sair";
+const translated: Messages = { shell: { sidebarAccountMenu: { logout: PORTUGUESE_LOGOUT } } };
 
 const options: InitOptions = {
   lng: "en",
@@ -56,20 +56,17 @@ afterEach(() => {
 
 describe("LanguageGate", () => {
   it("shows the stored language, with English for strings it hasn't translated", async () => {
-    renderGate("ja", new Map([["ja", async () => japanese]]));
+    renderGate(DEFAULT_LANGUAGE, new Map([[DEFAULT_LANGUAGE, async () => translated]]));
 
-    expect(await screen.findByTestId("logout")).toHaveTextContent(JAPANESE_LOGOUT);
-    expect(screen.getByTestId("logout-read-once")).toHaveTextContent(JAPANESE_LOGOUT);
+    expect(await screen.findByTestId("logout")).toHaveTextContent(PORTUGUESE_LOGOUT);
+    expect(screen.getByTestId("logout-read-once")).toHaveTextContent(PORTUGUESE_LOGOUT);
     expect(screen.getByTestId("change-password")).toHaveTextContent(en.shell.sidebarAccountMenu.changePassword);
-    expect(document.documentElement.lang).toBe("ja");
+    expect(document.documentElement.lang).toBe(DEFAULT_LANGUAGE);
   });
 
-  it.each([null, "en", "fr"])("shows English without loading anything when the default has no translations and the stored value is %j", (stored) => {
-    const load = vi.fn(async () => japanese);
-    renderGate(stored, new Map([["ja", load]]));
-
+  it.each([null, "en", DEFAULT_LANGUAGE])("shows English when no language has translations to load and the stored value is %j", (stored) => {
+    renderGate(stored, new Map());
     expect(screen.getByTestId("logout")).toHaveTextContent(en.shell.sidebarAccountMenu.logout);
-    expect(load).not.toHaveBeenCalled();
     expect(document.documentElement.lang).toBe("en");
   });
 
@@ -97,7 +94,7 @@ describe("LanguageGate", () => {
 
   it("falls back to English when the translations fail to load", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    renderGate("ja", new Map([["ja", () => Promise.reject(new Error("offline"))]]));
+    renderGate(DEFAULT_LANGUAGE, new Map([[DEFAULT_LANGUAGE, () => Promise.reject(new Error("offline"))]]));
 
     expect(await screen.findByTestId("logout")).toHaveTextContent(en.shell.sidebarAccountMenu.logout);
     expect(document.documentElement.lang).toBe("en");
