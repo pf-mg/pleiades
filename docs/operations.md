@@ -332,6 +332,31 @@ A model runs only on GPU memory. The gateway computes a fit status for every mod
 - **Offloaded handling:** the worker cancels the job with the retryable error `model_offloaded`, unloads the model and reports it in the next heartbeat. The gateway marks the model `offloaded`, logs one warning, and retries the job on another worker (the first worker is added to `jobs.excluded_workers` and never claims that job again). The mark is cleared when the profile or the allocation changes, and the model is checked again on its next load.
 - A worker without a GPU connects, but all its models are `too_large`.
 
+### Worker auto-update
+
+A Worker_Agent updates itself from the Worker_Bundle that the gateway serves. Nobody is asked anything and no window opens. Português: [worker-auto-update.pt-BR.md](pt-BR/worker-auto-update.pt-BR.md).
+
+**How a version is stamped.** The version of the bundles and of `manifest.json` is `version` in `worker/pyproject.toml`. It must equal `VERSION` in `worker/cli/agent.py`, which is the Agent_Version the agent reports in `hello`. `scripts/build-worker-bundle.py` stops with an error when the two differ, and `tests/worker/test_auto_update.py` checks the same. An agent updates only to a manifest version **higher** than its own, so a change that has to reach the workers raises both numbers in the same commit. This build is `1.1.0`; the build before auto-update was `1.0.0`. A version has up to four numeric components compared as numbers (`1.10.0` is newer than `1.9.9`, `1.1` equals `1.1.0`); anything else, such as `1.1.0-rc1`, is not a version and never counts as newer.
+
+**What the agent does (Windows).**
+
+1. When it connects and then every hour (`PLEIADES_AUTO_UPDATE_CHECK_SECONDS`, 60 s to 7 days) it reads `https://<host>:4001/worker-bundles/manifest.json` over the same verified connection as the Installer (the Trust_Bundle). A failed read or download is retried after 1, 2, 4 minutes and so on, up to 6 hours, and does not count as an attempt.
+2. For a newer version that it has not tried yet, it downloads the `windows-x64` bundle to `%LOCALAPPDATA%\Pleiades\worker\update`, checks the size and the SHA-256 of the manifest (the same check as `install.ps1`), unpacks it into `app.staged` next to `app` (no entry may leave the folder, no link is accepted) and checks the Authenticode signature of `pleiades-worker.exe` and `pleiades-workerw.exe` (status `Valid`, signer "Python Software Foundation", the unchanged python.org interpreter the bundle carries). Any failed check deletes the files, reports `failed` and ends the attempt for that version.
+3. It waits until no Active_Push, no allocation download and no measurement runs, stops taking jobs (the slots close, the worker is not paused), lets the running jobs finish and refuses a `model_push` with `worker_updating`. A worker under a Timed_Pause updates too when it is idle.
+4. It writes `update-pending.json` in the state folder, reports `updating`, starts `pleiades-worker-swap.ps1` (copied to `update\`, run without a window) and exits. The helper waits for the agent to exit, renames `app` to `app.rollback` and `app.staged` to `app`, and starts the scheduled task `pleiades-worker`. The task, the folders and the executables are the same as after an installation.
+5. The new build writes `update-ok.json` after the gateway accepted its connection (the first `policy`) and reports `current`. If that file does not appear within `PLEIADES_AUTO_UPDATE_BOUND_SECONDS` (default 300 s, 60 s to 1 hour), the helper stops the new build, puts `app.rollback` back as `app`, writes `update-result.json` and starts the task again. The restored agent reports `rolled_back` (`no_reconnect`) and does not try that version again. `app.rollback` stays until the next update.
+
+Each version is attempted once. A `failed` or `rolled_back` attempt blocks that version until the manifest names a higher one (`update_attempted_version` in the settings file). `PLEIADES_AUTO_UPDATE=false` on the gateway turns the fleet off: the `policy` message tells every agent, which then downloads and installs nothing and drops a staged update. The helper writes `logs\update.log` in the state folder (times, folder names and codes, no token).
+
+**What the gateway shows.** `GET /pleiades/admin/agent-update` lists every worker with `agent_version`, `update_state` (`current`, `outdated`, `updating`, `failed`, `rolled_back`, `disabled`), `outdated` (true also while Auto_Update is off) and the last attempt; `GET /pleiades/admin/workers/<id>/agent-update` adds the last ten attempts. `workers.update_state` and `update_attempts` keep the same data, and each attempt that ends writes one audit event `worker.agent_update` (actor `system`: target version, final state, code, agent version).
+
+**Limits.**
+
+- Linux: the standard install belongs to root and the service user can neither rename it nor restart the unit, so the agent does not update itself there and the worker shows `outdated` until it is installed again with `install.sh`. `pleiades-worker-swap.sh` has the same steps as the PowerShell helper and works where the install folder is writable and the unit can be restarted, but nothing starts it yet; a root `ExecStartPre=+` hook in the unit is the next step.
+- The first update needs a worker that already contains this code. A worker installed from the build before `1.1.0` has to be installed again once.
+- A power loss between the two renames leaves no `app` folder; install the worker again.
+- The gateway closes an attempt that stayed `updating` when the next `hello` arrives (`current` if the version reached the target, `rolled_back` otherwise); no timer does it for a worker that never returns.
+
 ## Cutover: quota and identity migration
 
 Quota, usage, overrides, queued jobs, Auto decisions, registration codes and worker owners move from the e-mail to the Rocket Web user id (a UUID). The move happens once, in a maintenance window. The code keeps no e-mail fallback after it. The order of the whole rollout is fixed:

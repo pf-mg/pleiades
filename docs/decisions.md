@@ -146,3 +146,11 @@ The license analysis, with sources and the legal review notice, is in [license.m
 **Decision.** scripts/scan-secrets.py does not apply secret:private-key, secret:cert-file and secret:private-ip to paths under gateway/. Every other rule still applies there, and every rule applies to every other path. There is no per-finding allowlist. The exemption is a path prefix plus a fixed list of three labels in the script, covered by a unit test.
 
 **Consequences.** A real key or internal address committed under gateway/ would not be reported by this scanner. The .gitignore rules for key and certificate extensions and review of changes to gateway/ remain the controls there. Rocket and Rocket Web have no such exemption.
+
+## ADR 16: The worker version is one number, stamped in the package and in the agent, and an agent updates only to a higher one
+
+**Context.** The Worker_Agent updates itself from the Bundle_Manifest. The first build with that code and the build before it both reported `1.0.0`, so a worker from the earlier commit could never see the new bundle as newer.
+
+**Decision.** The version of the Worker_Bundles and of `manifest.json` is `version` in `worker/pyproject.toml`, and it must equal `VERSION` in `worker/cli/agent.py` (the Agent_Version). `scripts/build-worker-bundle.py` refuses to build when they differ, and a test checks it. Versions have up to four numeric components compared as numbers; an unparseable text is never newer. The auto-update build is `1.1.0`. Every change that has to reach the fleet raises both numbers. Two decisions follow: an attempt is made once per version, and a `failed` or `rolled_back` version is not tried again until the manifest names a higher one.
+
+**Consequences.** Forgetting to raise the number means the fleet does not update, which the Panel shows as no "outdated" workers. A worker from the build before `1.1.0` has no updater and is installed again once. The same text of this decision is in [operations.md](operations.md#worker-auto-update).
