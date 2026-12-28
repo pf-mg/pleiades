@@ -173,6 +173,7 @@ New files, under `litellm/ui/litellm-dashboard/` (no upstream counterpart):
 | `src/components/pleiades/WorkerDetailScreen.tsx`, `WorkerModelsTab.tsx`, `WorkerMeasurementsTab.tsx`, `WorkerActivityTab.tsx`, `WorkerSettingsTab.tsx` | The Worker detail header and its four tabs, including the Admin allocation, model removal, pause and worker removal. |
 | `src/components/pleiades/AddModelPanel.tsx`, `PushBanner.tsx` | Model picker, fit preview, override confirmation, progress and cancel of a model push. |
 | `src/components/pleiades/MeasurementTables.tsx`, `WorkerParts.tsx`, `FitStatusBadge.tsx`, `workerModelsJoin.ts` | Shared parts of the pages. |
+| `src/components/pleiades/PauseIndicator.tsx` | The icon, the text and the counting-down remaining time of a paused worker, in the list row, the detail header and the Settings tab. |
 | `src/components/pleiades/WorkerErrorNote.tsx`, `workerErrorMessage.ts` | Show every Error_Code of the Gateway through `pleiades.errors.<code>`, with a generic localized text for an unknown code. |
 | `src/lib/pleiades/workerDetailLogic.ts` | Pure functions: model reference check, suggestions, allocation draft, measurement summary, route paths. |
 | `src/components/pleiades/*.test.ts(x)`, `src/components/PleiadesNav.test.ts`, `src/lib/pleiades/workerDetailLogic.test.ts` | Unit and integration tests of the pages and of the navigation. |

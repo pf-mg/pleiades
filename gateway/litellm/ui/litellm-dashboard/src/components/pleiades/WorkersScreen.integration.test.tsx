@@ -63,6 +63,7 @@ describe("WorkersScreen list", () => {
     expect(within(pause).getByText("Paused")).toBeInTheDocument();
     expect(within(pause).getByTestId("pause-indicator")).toHaveTextContent("Use paused by the administrator");
     expect(within(pause).getByTestId("pause-indicator")).toHaveTextContent("1 hr, 30 min left");
+    expect(within(pause).getByTestId("pause-icon")).toBeInTheDocument();
   });
 
   it("shows a progress indicator with the percentage on the row of a worker with an Active_Push", async () => {

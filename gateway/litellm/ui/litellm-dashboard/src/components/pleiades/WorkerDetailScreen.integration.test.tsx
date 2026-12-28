@@ -132,6 +132,8 @@ describe("WorkerDetailScreen header and Models tab", () => {
       const header = await screen.findByTestId("worker-header");
       expect(within(header).getByText("Paused")).toBeInTheDocument();
       expect(within(header).getByText("Use paused by the administrator")).toBeInTheDocument();
+      expect(within(header).getByTestId("pause-icon")).toBeInTheDocument();
+      expect(within(header).getByTestId("pause-indicator")).toHaveTextContent("1 hr, 30 min left");
       expect(screen.getAllByText("Too large").length).toBeGreaterThan(0);
       expect(document.body.querySelectorAll('[style*="color"]')).toHaveLength(0);
       document.body.innerHTML = "";
@@ -333,6 +335,36 @@ describe("Settings tab", () => {
     expect(dialog).toHaveTextContent("gpu-box has 1 hr, 30 min of pause left");
     await userEvent.click(within(dialog).getByRole("button", { name: "End pause" }));
     await waitFor(() => expect(calls(all, "POST", /w1\/resume$/)).toHaveLength(1));
+  });
+
+  it.each(["owner", "admin"] as const)("ends a pause started by the %s with the same confirmation and the same request", async (by) => {
+    const paused = detailWorker({ pause: { paused_by: by, started_at: null, paused_until: "2030-01-02T04:30:00Z", duration_seconds: 7200, remaining_seconds: 1800 } });
+    const all = stubFetch(respond(workerDetail({ worker: paused }), (call) => (call.method === "POST" ? { body: {} } : undefined)));
+    render({ tab: "settings" });
+    await userEvent.click(await screen.findByRole("button", { name: "End pause now" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent("gpu-box has 30 min of pause left");
+    await userEvent.click(within(dialog).getByRole("button", { name: "End pause" }));
+    await waitFor(() => expect(calls(all, "POST", /w1\/resume$/)).toHaveLength(1));
+    expect(calls(all, "POST", /w1\/pause$/)).toHaveLength(0);
+  });
+
+  it("shows who paused, the start, the chosen duration and the deadline in the Settings tab", async () => {
+    const paused = detailWorker({ pause: { paused_by: "admin", started_at: "2030-01-02T02:30:00Z", paused_until: "2030-01-02T04:30:00Z", duration_seconds: 7200, remaining_seconds: 5400 } });
+    stubFetch(respond(workerDetail({ worker: paused })));
+    render({ tab: "settings" });
+    const facts = await screen.findByTestId("pause-facts");
+    expect(facts).toHaveTextContent("Who pausedUse paused by the administrator");
+    expect(facts).toHaveTextContent("Chosen duration2 hr");
+    expect(facts).toHaveTextContent(/Started\d+\/\d+\/\d+/);
+    expect(facts).toHaveTextContent(/Ends at\d+\/\d+\/\d+/);
+  });
+
+  it("does not offer the pause form while a pause is active, and shows no facts without one", async () => {
+    stubFetch(respond());
+    render({ tab: "settings" });
+    await screen.findByRole("button", { name: "Pause use" });
+    expect(screen.queryByTestId("pause-facts")).not.toBeInTheDocument();
   });
 
   it("shows the refusal of the pause call in the language of the Panel", async () => {

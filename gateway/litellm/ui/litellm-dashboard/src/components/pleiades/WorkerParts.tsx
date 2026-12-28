@@ -1,11 +1,10 @@
 "use client";
-import { CircleAlert, Download, PauseCircle, RefreshCw, RotateCcw, TriangleAlert } from "lucide-react";
+import { CircleAlert, Download, RefreshCw, RotateCcw, TriangleAlert } from "lucide-react";
 import type { ParseKeys } from "i18next";
 import { useTranslation } from "react-i18next";
 import { Badge } from "@/components/ui/badge";
-import { chipSplit, pauseRemaining, ratioPercent } from "@/lib/pleiades/logic";
-import type { ActivePush, PauseInfo, UpdateState, Worker } from "@/lib/pleiades/types";
-import { useNow } from "./useNow";
+import { chipSplit, ratioPercent } from "@/lib/pleiades/logic";
+import type { ActivePush, UpdateState, Worker } from "@/lib/pleiades/types";
 import { usePanelFormats } from "./usePanelFormats";
 
 const DOT_TOKEN: Record<string, string> = {
@@ -21,21 +20,6 @@ export function StateDot({ state }: { state: string }) {
     <span className="inline-flex items-center gap-2 text-sm">
       <span aria-hidden="true" data-testid="state-dot" className={`size-2.5 rounded-full ${DOT_TOKEN[state] ?? "bg-muted-foreground"}`} />
       {t(`pleiades.workerState.${state}` as ParseKeys, { defaultValue: state })}
-    </span>
-  );
-}
-
-export function PauseIndicator({ pause, fetchedAt }: { pause: PauseInfo; fetchedAt: number }) {
-  const { t } = useTranslation();
-  const formats = usePanelFormats();
-  const now = useNow(1000);
-  const remaining = pauseRemaining(pause.remaining_seconds, fetchedAt, Math.max(now, fetchedAt));
-  const label = pause.paused_by === "admin" ? t("pleiades.pause.byAdmin") : t("pleiades.pause.byOwner");
-  return (
-    <span className="inline-flex flex-wrap items-center gap-1 text-xs text-muted-foreground" data-testid="pause-indicator">
-      <PauseCircle aria-hidden="true" className="size-3.5" />
-      <span>{label}</span>
-      <span>{t("pleiades.pause.remaining", { time: formats.duration(remaining) })}</span>
     </span>
   );
 }

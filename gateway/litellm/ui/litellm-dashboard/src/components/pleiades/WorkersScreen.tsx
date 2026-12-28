@@ -17,7 +17,8 @@ import { FIELD_CLASS, ErrorNote } from "./PleiadesShared";
 import { GatewayErrorNote } from "./QuotaParts";
 import { useNow } from "./useNow";
 import { usePanelFormats } from "./usePanelFormats";
-import { ModelChips, OwnerBadge, PauseIndicator, PushProgress, StateDot, VersionBadge, VramBar } from "./WorkerParts";
+import { PauseIndicator } from "./PauseIndicator";
+import { ModelChips, OwnerBadge, PushProgress, StateDot, VersionBadge, VramBar } from "./WorkerParts";
 import { DEFAULT_QUERY, OWNERSHIP_FILTERS, SORT_KEYS, STATE_FILTERS, defaultOrder, hasActiveFilters, selectWorkers, type OwnershipFilter, type SortKey, type StateFilter, type WorkerListQuery } from "./workerListSelectors";
 
 const ORDERS = ["asc", "desc"] as const;

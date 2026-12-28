@@ -6,13 +6,13 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { usePleiadesChange } from "@/lib/pleiades/api";
 import { PAUSE_DURATIONS, pauseRemaining, workerPausePath, workerResumePath } from "@/lib/pleiades/logic";
-import type { DetailWorker, WorkerDetail } from "@/lib/pleiades/types";
+import type { DetailWorker, PauseInfo, WorkerDetail } from "@/lib/pleiades/types";
 import { removeWorkerPath, typedNameMatches } from "@/lib/pleiades/workerDetailLogic";
 import { FIELD_CLASS, Section } from "./PleiadesShared";
 import { useNow } from "./useNow";
 import { usePanelFormats } from "./usePanelFormats";
 import WorkerErrorNote from "./WorkerErrorNote";
-import { PauseIndicator } from "./WorkerParts";
+import { PauseIndicator } from "./PauseIndicator";
 
 function UseScope({ worker }: { worker: DetailWorker }) {
   const { t } = useTranslation();
@@ -21,6 +21,27 @@ function UseScope({ worker }: { worker: DetailWorker }) {
     <p className="text-sm" data-testid="use-scope">
       {t("pleiades.detail.settings.useScope", { scope: t(`pleiades.useScope.${worker.use_scope}`) })}
     </p>
+  );
+}
+
+function PauseFacts({ pause }: { pause: PauseInfo }) {
+  const { t } = useTranslation();
+  const formats = usePanelFormats();
+  const rows: [string, string][] = [
+    [t("pleiades.detail.settings.pauseOrigin"), pause.paused_by === "admin" ? t("pleiades.pause.byAdmin") : t("pleiades.pause.byOwner")],
+    [t("pleiades.detail.settings.pauseStarted"), pause.started_at ? formats.exact(pause.started_at) : "-"],
+    [t("pleiades.detail.settings.pauseDuration"), pause.duration_seconds === null ? "-" : formats.duration(pause.duration_seconds)],
+    [t("pleiades.detail.settings.pauseDeadline"), formats.exact(pause.paused_until)],
+  ];
+  return (
+    <dl className="grid grid-cols-1 gap-3 md:grid-cols-2" data-testid="pause-facts">
+      {rows.map(([label, value]) => (
+        <div key={label} className="flex flex-col gap-0.5">
+          <dt className="text-xs text-muted-foreground">{label}</dt>
+          <dd className="text-sm">{value}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }
 
@@ -39,6 +60,7 @@ function PauseControls({ worker, fetchedAt }: { worker: DetailWorker; fetchedAt:
       {pause ? (
         <>
           <PauseIndicator pause={pause} fetchedAt={fetchedAt} />
+          <PauseFacts pause={pause} />
           <div>
             <Button variant="outline" disabled={change.isPending} onClick={() => setConfirming(true)}>
               {t("pleiades.fleet.actions.endPause")}

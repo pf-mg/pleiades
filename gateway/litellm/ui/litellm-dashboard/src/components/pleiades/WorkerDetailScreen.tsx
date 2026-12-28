@@ -11,7 +11,8 @@ import { WORKER_TABS, fleetHref, workerDisplayState, type WorkerTab } from "@/li
 import type { Catalog, DetailWorker, WorkerDetail } from "@/lib/pleiades/types";
 import { ADD_MODEL_FLAG } from "@/lib/pleiades/workerDetailLogic";
 import AddModelPanel from "./AddModelPanel";
-import { OwnerBadge, PauseIndicator, StateDot, VersionBadge, VramBar } from "./WorkerParts";
+import { PauseIndicator } from "./PauseIndicator";
+import { OwnerBadge, StateDot, VersionBadge, VramBar } from "./WorkerParts";
 import WorkerActivityTab from "./WorkerActivityTab";
 import WorkerErrorNote from "./WorkerErrorNote";
 import WorkerMeasurementsTab from "./WorkerMeasurementsTab";
