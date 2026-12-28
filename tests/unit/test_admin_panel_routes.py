@@ -12,6 +12,8 @@ from server.admin.routes import build_router
 from server.audit import AuditRecord, MemoryAuditLog
 from server.errors import install_error_handlers
 from server.governance.allocation import (
+    PENDING_OWNER,
+    Allocation,
     AllocationService,
     Gpu,
     MemoryAllocationStore,
@@ -144,7 +146,9 @@ def make_client(admin=lambda: "admin@example", with_audit_log=True, extra_worker
         )
     )
     install_error_handlers(app)
-    return TestClient(app), catalog, usage, events, audit_log, reader
+    client = TestClient(app)
+    client.allocations = allocations
+    return client, catalog, usage, events, audit_log, reader
 
 
 async def seed(catalog, usage):
@@ -320,18 +324,38 @@ def test_admin_allocation_of_a_model_the_catalog_does_not_allow_returns_409_with
     assert not [e for e in events.events if e.action == "worker_allocation.set"]
 
 
-def test_admin_allocation_on_a_personal_worker_is_pending_owner_and_audits_actor_kind():
+def test_admin_allocation_on_a_personal_worker_is_active_at_once_and_audits_actor_kind():
     personal = WorkerHardware("p1", (Gpu("RTX 4090", 24, 24),), OWNER_ID)
     client, catalog, usage, events, *_ = make_client(extra_workers=(personal,))
-    run(seed(catalog, usage))  # llama3:8b is pending_approval, still allowed for an admin on a personal worker
+    allocations = client.allocations
+    run(seed(catalog, usage))
+    run(catalog.set_state("llama3:8b", ModelState.AVAILABLE, actor="admin"))
+    # A row left waiting for the Owner by an earlier build is discarded by the Admin_Allocation.
+    run(allocations._store.replace("p1", [Allocation("p1", "old", "admin", PENDING_OWNER)]))
     resp = client.put(
         "/pleiades/admin/workers/p1/allocation", json={"models": [{"model": "llama3:8b", "runtime": "ollama"}]}
     )
     assert resp.status_code == 200, resp.text
-    assert resp.json()["allocations"][0]["state"] == "pending_owner"
+    assert [a["state"] for a in resp.json()["allocations"]] == ["active"]
+    assert run(allocations.pending("p1")) == []
     audited = [e for e in events.events if e.action == "worker_allocation.set"]
-    assert audited[-1].details["actor_kind"] == "admin" and audited[-1].details["state"] == "pending_owner"
+    details = audited[-1].details
+    assert details["actor_kind"] == "admin" and details["state"] == "active"
+    assert details["owner_user_id"] == OWNER_ID and details["discarded_pending"] == ["old"]
+    # The Owner's accept now finds nothing waiting and changes nothing.
+    assert run(allocations.accept("p1", actor="owner")) == []
+    assert [a.model for a in run(allocations.list_for("p1"))] == ["llama3:8b"]
 
+
+def test_admin_allocation_of_a_pending_approval_model_is_refused_on_a_personal_worker_too():
+    personal = WorkerHardware("p1", (Gpu("RTX 4090", 24, 24),), OWNER_ID)
+    client, catalog, usage, *_ = make_client(extra_workers=(personal,))
+    run(seed(catalog, usage))  # llama3:8b stays pending_approval
+    resp = client.put(
+        "/pleiades/admin/workers/p1/allocation", json={"models": [{"model": "llama3:8b", "runtime": "ollama"}]}
+    )
+    assert resp.status_code == 409
+    assert resp.json()["details"]["reason"] == "model_not_allowed"
 
 def test_allocations_listing_carries_fit_fields_for_each_announced_model():
     client, _, _, _, _, reader = make_client()

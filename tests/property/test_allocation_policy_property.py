@@ -47,15 +47,13 @@ def test_allocation_policy_by_actor_and_state(scn):
 
     assert res.allowed == (not res.refusals)
 
-    if actor == ADMIN and not personal:
-        # 2.1, 2.2: shared worker, Admin, every model must be available.
+    if actor == ADMIN:
+        # 2.1, 2.2: Admin, on any worker (also one with an Owner, spec worker-model-push-and-panel 6.10): every model must be available.
         bad = {m for m in names if st_of[m] != "available"}
         assert {r.model for r in res.refusals} == bad
         assert all(r.code == NOT_AVAILABLE for r in res.refusals)
         assert all(r.state == st_of[r.model] and r.reason == reasons.get(r.model, "") for r in res.refusals)
         assert res.requests == ()
-    elif actor == ADMIN and personal:
-        assert res.allowed and res.requests == ()
     elif actor == OWNER and personal:
         refused = {m for m in names if st_of[m] in ("blocked", "unavailable")}
         if refused:

@@ -5,9 +5,9 @@
   *usable* VRAM of the worker.
 * ``fit_workers`` lists the workers whose *free* VRAM can hold one profile.
 * ``AllocationService.set_allocation`` runs the check before it writes (design, section
-  "Alocação"). A refused allocation reports the required and the available VRAM. In a personal
-  worker (one with an owner) an allocation requested by someone else is stored as
-  ``pending_owner`` until the owner accepts it.
+  "Alocação"). A refused allocation reports the required and the available VRAM. An allocation by an Admin is active at once
+  on every worker, also on one with an owner, and it discards any row that still waits for the owner
+  (``pending_owner``); ``accept`` only moves such leftover rows to ``active``.
 
 Choices where the specification is silent:
 
@@ -142,8 +142,8 @@ def allocation_policy(
     missing, or maps to ``None``, is unknown to the Catalog. ``personal`` says the worker has an
     Owner, and for ``actor_kind == "owner"`` it means the actor is that Owner.
 
-    * Shared worker: only an Admin, and every model must be ``available`` (2.1, 2.2).
-    * Personal worker, Admin: any model; the caller stores it as ``pending_owner`` (2.4).
+    * Admin, on any worker: every model must be ``available`` (2.1, 2.2). An Admin_Allocation on a worker
+      with an Owner is active at once, with no Owner acceptance (worker-model-push-and-panel 6.7, 6.10).
     * Personal worker, Owner: ``available`` and ``local_only`` pass; unknown and
       ``pending_approval`` models are returned as Model_Requests; ``blocked`` and ``unavailable``
       refuse the whole allocation with the model and its reason (3.2, 4.1, 4.5).
@@ -157,8 +157,6 @@ def allocation_policy(
         return None if raw is None else str(getattr(raw, "value", raw))
 
     if actor_kind == ADMIN:
-        if personal:
-            return PolicyResult()
         bad = tuple(
             PolicyRefusal(NOT_AVAILABLE, m, state_of(m), reasons.get(m, ""))
             for m in names
@@ -400,9 +398,12 @@ class AllocationService:
         """Apply the policy, check the fit and store the allocation of a worker.
 
         ``actor_kind`` is ``"admin"`` or ``"owner"``. Raises ``UnknownWorker``, ``AllocationNotAllowed``
-        (policy) or ``AllocationRefused`` (does not fit). An Admin on a personal worker stores
-        ``pending_owner``; an Owner on their own worker stores ``active``.
+        (policy) or ``AllocationRefused`` (does not fit). The new rows are ``active`` at once for both
+        actors. An Admin_Allocation on a worker with an Owner also discards every row that waited for the
+        Owner (``pending_owner``), and the audit event names the Owner and the discarded models.
         """
+        from server.workers.model_push import pending_models, replace_allocation  # noqa: PLC0415
+
         worker = await self._worker(worker_id)
         models = sorted({item.model for item in items})
         policy = await self.policy(worker, models, actor_kind)
@@ -411,18 +412,15 @@ class AllocationService:
         result = check_allocation(items, await self._profiles(), worker, reserve_gb=self._reserve_gb)
         if not result.fits:
             raise AllocationRefused(result)
-        state = PENDING_OWNER if actor_kind == ADMIN and worker.owner_user_id else ACTIVE
-        rows = [Allocation(worker_id, model, actor, state) for model in models]
+        before = await self._store.list_for(worker_id)
+        rows = list(replace_allocation(before, models, actor_kind, worker_id=worker_id, requested_by=actor))
         await self._store.replace(worker_id, rows)
-        await self._audit(
-            AuditEvent(
-                actor,
-                "worker_allocation.set",
-                worker_id,
-                origin_ip,
-                details={"models": len(rows), "state": state, "actor_kind": actor_kind},
-            )
-        )
+        details: dict[str, Any] = {"models": len(rows), "state": ACTIVE, "actor_kind": actor_kind}
+        if actor_kind == ADMIN and worker.owner_user_id:
+            details["owner_user_id"] = worker.owner_user_id
+            details["model_names"] = models
+            details["discarded_pending"] = list(pending_models(before))
+        await self._audit(AuditEvent(actor, "worker_allocation.set", worker_id, origin_ip, details=details))
         await self._notify(worker_id)
         return rows
 
@@ -440,12 +438,15 @@ class AllocationService:
         was checked when the administrator set it, so it is not checked again. Returns the accepted rows
         (empty when nothing was waiting, and then nothing is written).
         """
+        from server.workers.model_push import accept_pending  # noqa: PLC0415
+
         rows = await self._store.list_for(worker_id)
         waiting = [a for a in rows if a.state == PENDING_OWNER]
         if not waiting:
             return []
-        accepted = [Allocation(a.worker_id, a.model, a.requested_by, ACTIVE) for a in waiting]
-        await self._store.replace(worker_id, [a for a in rows if a.state != PENDING_OWNER] + accepted)
+        after = accept_pending(rows)
+        accepted = [a for a in after if a.model in {w.model for w in waiting}]
+        await self._store.replace(worker_id, list(after))
         await self._audit(
             AuditEvent(actor, "worker_allocation.accept", worker_id, origin_ip, details={"models": len(accepted)})
         )

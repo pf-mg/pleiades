@@ -15,6 +15,8 @@ from server.identity.records import MemoryIdentityStore
 from server.errors import install_error_handlers
 from server.governance.allocation import (
     ACTIVE,
+    PENDING_OWNER,
+    Allocation,
     AllocationItem,
     AllocationService,
     Gpu,
@@ -194,7 +196,7 @@ def test_a_worker_without_an_owner_is_always_shared_and_cannot_use_owner_routes(
     run(go())
 
 
-def test_the_owner_accepts_what_the_administrator_asked_for():
+def test_an_admin_allocation_on_a_personal_worker_is_active_at_once_and_accept_finds_nothing():
     async def go():
         env = await Env().seed()
         async with env.client:
@@ -204,22 +206,30 @@ def test_the_owner_accepts_what_the_administrator_asked_for():
                 [WorkerHardware(worker_id, (Gpu("g", 24, 24),), OWNER_ID)]
             )
             sent: list[str] = []
-
             async def listener(wid: str) -> None:
                 sent.append(wid)
-
             env.allocations.add_listener(listener)
             await env.allocations.set_allocation(worker_id, [AllocationItem("a", "ollama")], actor="admin", actor_kind="admin")
-            assert (await env.allocations.worker_body(worker_id))["managed"] is False
-
+            assert (await env.allocations.worker_body(worker_id))["managed"] is True
             shown = await env.client.get("/pleiades/worker/allocation", headers=headers)
-            assert shown.json()["active"] == [] and shown.json()["pending"] == [{"model": "a", "requested_by": "admin"}]
+            assert shown.json()["active"] == ["a"] and shown.json()["pending"] == []
+            accepted = await env.client.post("/pleiades/worker/allocation/accept", headers=headers)
+            assert accepted.status_code == 200 and accepted.json()["accepted"] == []
+            assert [a.state for a in await env.store.list_for(worker_id)] == [ACTIVE]
+            assert sent == [worker_id]  # the accept changed nothing and sent nothing
+    run(go())
+
+
+def test_the_owner_still_accepts_a_row_an_earlier_build_left_waiting():
+    async def go():
+        env = await Env().seed()
+        async with env.client:
+            body, headers = await env.personal_worker()
+            worker_id = body["worker_id"]
+            await env.store.replace(worker_id, [Allocation(worker_id, "a", "admin", PENDING_OWNER)])
             accepted = await env.client.post("/pleiades/worker/allocation/accept", headers=headers)
             assert accepted.status_code == 200 and accepted.json()["accepted"] == ["a"]
             assert [a.state for a in await env.store.list_for(worker_id)] == [ACTIVE]
-            assert (await env.allocations.worker_body(worker_id))["managed"] is True
-            assert sent == [worker_id, worker_id]
             again = await env.client.post("/pleiades/worker/allocation/accept", headers=headers)
-            assert again.json()["accepted"] == [] and sent == [worker_id, worker_id]
-
+            assert again.json()["accepted"] == []
     run(go())

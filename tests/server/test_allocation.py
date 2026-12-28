@@ -4,7 +4,6 @@ import pytest
 
 from server.governance.allocation import (
     ACTIVE,
-    PENDING_OWNER,
     AllocationItem,
     AllocationNotAllowed,
     AllocationRefused,
@@ -66,7 +65,7 @@ def test_fit_list_uses_free_vram():
 
 def test_parse_hardware():
     hw = parse_hardware("w", '{"gpus": [{"name": "x", "vram_total_gb": 24, "vram_free_gb": 20}, "bad"]}', "owner-id")
-    assert hw.total_gb == 24 and hw.free_gb == 20 and hw.owner_email == "owner-id"
+    assert hw.total_gb == 24 and hw.free_gb == 20 and hw.owner_user_id == "owner-id"
     assert parse_hardware("w", {}).gpus == ()
 
 
@@ -130,19 +129,19 @@ def test_worker_body_sends_only_active_models_with_the_profile_arguments():
         await service.set_allocation("w", [AllocationItem("a", "vllm")], actor="admin", actor_kind="admin")
         assert await service.worker_body("w") == {"managed": True, "models": [{"model": "a", "vllm_args": {"tensor_parallel_size": 2}}]}
         await service.set_allocation("p", [AllocationItem("a", "vllm")], actor="admin", actor_kind="admin")
-        assert await service.worker_body("p") == {"managed": False, "models": []}  # waits for the owner
+        assert await service.worker_body("p") == {"managed": True, "models": [{"model": "a", "vllm_args": {"tensor_parallel_size": 2}}]}  # active at once
         assert notified == ["w", "p"]
 
     asyncio.run(run())
 
 
-def test_personal_worker_needs_owner_agreement():
+def test_admin_allocation_on_a_personal_worker_is_active_at_once():
     service, _ = _service([worker("w", 24, owner="owner-user")])
 
     async def run():
         by_admin = await service.set_allocation("w", [AllocationItem("a", "ollama")], actor="admin", actor_kind="admin")
         by_owner = await service.set_allocation("w", [AllocationItem("a", "ollama")], actor="owner-user", actor_kind="owner")
-        assert by_admin[0].state == PENDING_OWNER and by_owner[0].state == ACTIVE
+        assert by_admin[0].state == ACTIVE and by_owner[0].state == ACTIVE
 
     asyncio.run(run())
 
