@@ -277,6 +277,485 @@ def report_crash(task: asyncio.Task) -> None:
         print(f"fake worker stopped: {task.exception()!r}")
 
 
+# ---------------------------------------------------------------------------------------------------------------------
+# Model push and removal (spec worker-model-push-and-panel, tasks 9.5 and 9.6)
+#
+#     uv run --with "litellm[proxy]" python scripts/e2e-fake-worker.py --local
+#
+# The real Worker_Agent (``worker/cli/agent.py``) runs against a fake Ollama (``/api/tags``, ``/api/pull``,
+# ``/api/copy``, ``/api/delete``, ``/api/ps``, ``/api/generate``, ``/api/chat``). The real Gateway pieces (``WorkerHub``,
+# ``ModelPushService`` and the admin routes) run in this process on a loopback port with in-memory stores, and the
+# Registry_Reader reads a fake registry server. Nothing needs Docker, a GPU or the network.
+# ---------------------------------------------------------------------------------------------------------------------
+import threading  # noqa: E402
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer  # noqa: E402
+
+GIB = 1024**3
+MIRROR = "mirror.e2e.test:5000"  # the Registry_Mirror the Gateway announces; the fake registry answers for it
+DISK_FREE = 100 * GIB
+SMALL, SLOW, STALL, RESUME, HUGE, BIG_DISK = (
+    "e2e-push-small",
+    "e2e-push-slow",
+    "e2e-push-stall",
+    "e2e-push-resume",
+    "e2e-push-huge",
+    "e2e-push-bigdisk",
+)
+REGISTRY_LAYER_BYTES = {BIG_DISK: 120 * GIB}  # every other model has a 5 GB layer
+HUGE_VRAM_GB = 80.0
+
+
+def base_name(pulled: str) -> str:
+    """``mirror/library/name:tag`` or ``name:tag`` -> ``name``."""
+    parts = pulled.split("/")
+    if len(parts) > 1 and ("." in parts[0] or ":" in parts[0]):
+        parts = parts[1:]
+    if parts[0] == "library":
+        parts = parts[1:]
+    return "/".join(parts).split(":")[0]
+
+
+class FakeOllama(ThreadingHTTPServer):
+    """A fake Ollama. How a pull behaves depends on the model name (see the constants above)."""
+
+    def __init__(self) -> None:
+        super().__init__(("127.0.0.1", 0), self.Handler)
+        self.models: dict[str, int] = {"preinstalled:latest": 1_000}
+        self.loaded: set[str] = set()
+        self.pulls: list[str] = []
+        self.deleted: list[str] = []
+        self.unloaded: list[str] = []
+        self.closed_pulls = 0  # pulls the client closed before the end (cancel, stall, disconnect)
+        self.partial: dict[str, int] = {}  # bytes Ollama keeps of an interrupted pull
+        self.resumed_from: dict[str, int] = {}
+        self.chat_hold = 30.0
+        threading.Thread(target=self.serve_forever, daemon=True).start()
+
+    @property
+    def url(self) -> str:
+        return f"http://127.0.0.1:{self.server_port}"
+
+    @staticmethod
+    def tagged(name: str) -> str:
+        return name if ":" in name else f"{name}:latest"
+
+    def script(self, model: str, start: int) -> list[tuple[float, int]]:
+        """``(pause, bytes done)`` steps of a pull of ``model`` of 1000 bytes, from ``start``."""
+        steps = {SMALL: 12, SLOW: 400, RESUME: 40, HUGE: 3, BIG_DISK: 3}.get(model, 3)
+        pause = {SMALL: 0.2, SLOW: 0.1, RESUME: 0.15}.get(model, 0.15)
+        done = [(pause, min(1000, int(1000 * (i + 1) / steps))) for i in range(steps)]
+        return [step for step in done if step[1] > start]
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args) -> None:
+            pass
+
+        def _json(self, status: int, body: dict) -> None:
+            raw = json.dumps(body).encode()
+            self.send_response(status)
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+
+        def _body(self) -> dict:
+            length = int(self.headers.get("Content-Length") or 0)
+            return json.loads(self.rfile.read(length)) if length else {}
+
+        def do_GET(self) -> None:
+            ollama = self.server
+            if self.path == "/api/ps":
+                return self._json(200, {"models": [{"name": n, "size": 100, "size_vram": 100} for n in sorted(ollama.loaded)]})
+            self._json(200, {"models": [{"name": n, "size": size} for n, size in ollama.models.items()]})
+
+        def do_DELETE(self) -> None:
+            ollama, name = self.server, self.server.tagged(self._body()["model"])
+            if ollama.models.pop(name, None) is None:
+                return self._json(404, {"error": "model not found"})
+            ollama.deleted.append(name)
+            ollama.loaded.discard(name)
+            self._json(200, {})
+
+        def do_POST(self) -> None:
+            ollama, body = self.server, self._body()
+            if self.path == "/api/generate":
+                if body.get("keep_alive") == 0:
+                    ollama.unloaded.append(body["model"])
+                    ollama.loaded.discard(body["model"])
+                else:
+                    ollama.loaded.add(ollama.tagged(body["model"]))
+                return self._json(200, {"done": True})
+            if self.path == "/api/copy":
+                ollama.models[ollama.tagged(body["destination"])] = ollama.models[ollama.tagged(body["source"])]
+                return self._json(200, {})
+            if self.path == "/api/chat":
+                return self._chat(body)
+            self._pull(body["model"])
+
+        def _chat(self, body: dict) -> None:
+            ollama = self.server
+            ollama.loaded.add(ollama.tagged(body["model"]))
+            self.send_response(200)
+            self.end_headers()
+            try:
+                deadline = time.monotonic() + ollama.chat_hold
+                while time.monotonic() < deadline:
+                    self.wfile.write(json.dumps({"message": {"content": "x"}, "done": False}).encode() + b"\n")
+                    self.wfile.flush()
+                    time.sleep(0.2)
+                self.wfile.write(json.dumps({"message": {"content": ""}, "done": True}).encode() + b"\n")
+            except OSError:
+                pass
+
+        def _pull(self, pulled: str) -> None:
+            ollama, model = self.server, base_name(pulled)
+            ollama.pulls.append(pulled)
+            self.send_response(200)
+            self.end_headers()
+            digest = "sha256:" + "c" * 64
+            start = ollama.partial.get(model, 0)
+            if start:
+                ollama.resumed_from[model] = start
+            try:
+                self._line({"status": "pulling manifest"})
+                if model == STALL:
+                    self._line({"status": "pulling c", "digest": digest, "total": 1000, "completed": 100})
+                    while True:  # no progress from now on, only keep-alive blank lines
+                        time.sleep(0.2)
+                        self.wfile.write(b"\n")
+                        self.wfile.flush()
+                for pause, done in ollama.script(model, start):
+                    time.sleep(pause)
+                    ollama.partial[model] = done
+                    self._line({"status": "pulling c", "digest": digest, "total": 1000, "completed": done})
+                ollama.models[ollama.tagged(pulled)] = 4096
+                ollama.partial.pop(model, None)
+                self._line({"status": "success"})
+            except OSError:
+                ollama.closed_pulls += 1
+
+        def _line(self, data: dict) -> None:
+            self.wfile.write(json.dumps(data).encode() + b"\n")
+            self.wfile.flush()
+
+
+class FakeRegistry(ThreadingHTTPServer):
+    """A fake model registry (``/v2/<namespace>/<name>/manifests/<tag>`` and the config blob)."""
+
+    CONFIG_DIGEST = "sha256:" + "a" * 64
+
+    def __init__(self) -> None:
+        super().__init__(("127.0.0.1", 0), self.Handler)
+        self.requests: list[str] = []
+        threading.Thread(target=self.serve_forever, daemon=True).start()
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args) -> None:
+            pass
+
+        def do_GET(self) -> None:
+            self.server.requests.append(self.path)
+            parts = self.path.split("/")  # "", v2, namespace, name, manifests|blobs, tag|digest
+            name = parts[3] if len(parts) > 5 else ""
+            if parts[4:5] == ["manifests"]:
+                if name == "e2e-missing":
+                    return self._send(404, {})
+                size = REGISTRY_LAYER_BYTES.get(name, 5 * 10**9)
+                layer = {"mediaType": "application/vnd.ollama.image.model", "digest": "sha256:" + "b" * 64, "size": size}
+                return self._send(200, {"config": {"digest": FakeRegistry.CONFIG_DIGEST, "size": 487}, "layers": [layer]})
+            self._send(200, {"model_type": "8.2B", "file_type": "Q4_K_M"})
+
+        def _send(self, status: int, body: dict) -> None:
+            raw = json.dumps(body).encode()
+            self.send_response(status)
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+
+
+class LocalGateway:
+    """The Gateway pieces of the push, on a loopback port in a thread with its own event loop."""
+
+    def __init__(self, registry_port: int) -> None:
+        import httpx as _httpx
+        import uvicorn
+        from fastapi import FastAPI
+
+        from server.audit import MemoryAuditLog
+        from server.errors import install_error_handlers
+        from server.governance.allocation import MemoryAllocationStore
+        from server.governance.catalog import CatalogService, MemoryCatalogStore
+        from server.workers.hub import MemoryWorkerStateStore, WorkerHub, build_router, catalog_policy_provider
+        from server.workers.model_operations import MemoryModelOperationStore
+        from server.workers.model_push import ModelPushService, PushSettings
+        from server.workers.model_push_routes import build_router as build_push_router
+        from server.workers.model_registry import MetadataCache, RegistryReader
+        from server.workers.registry import MemoryWorkerStore, WorkerRegistry
+
+        class ToFakeRegistry(_httpx.AsyncBaseTransport):
+            """The reader asks ``https://<mirror>/...``. This sends the request to the fake registry on loopback."""
+
+            def __init__(self) -> None:
+                self._inner = _httpx.AsyncHTTPTransport()
+
+            async def handle_async_request(self, request):
+                request.url = request.url.copy_with(scheme="http", host="127.0.0.1", port=registry_port)
+                return await self._inner.handle_async_request(request)
+
+        self.audit = MemoryAuditLog()
+        self.registry = WorkerRegistry(MemoryWorkerStore())
+        self.store = MemoryWorkerStateStore()
+        self.ops = MemoryModelOperationStore()
+        self.catalog_store = MemoryCatalogStore()
+        self.catalog = CatalogService(self.catalog_store, self.audit)
+        self.allocations = MemoryAllocationStore()
+        self.hub = WorkerHub(
+            self.registry, self.store, heartbeat_interval=15, audit=self.audit,
+            policy_provider=catalog_policy_provider(self.catalog, registry_mirror=MIRROR),
+        )  # fmt: skip
+        reader = RegistryReader(_httpx.AsyncClient(transport=ToFakeRegistry()), MetadataCache(), mirror=MIRROR)
+        self.service = ModelPushService(
+            self.store, self.ops, self.hub, reader, self.catalog, self.allocations,
+            settings=PushSettings(storage_reserve_bytes=10 * GIB), audit=self.audit,
+        )  # fmt: skip
+        self.hub.attach_model_operations(self.service)
+        app = FastAPI()
+        app.include_router(build_router(self.hub))
+        app.include_router(build_push_router(reader, curated=lambda: [], admin_dependency=lambda: "e2e-admin", service=self.service))
+        install_error_handlers(app)
+        self.server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning"))
+        self.loop: asyncio.AbstractEventLoop | None = None
+        self._thread = threading.Thread(target=self._run, daemon=True)
+
+    def _run(self) -> None:
+        self.loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(self.loop)
+
+        async def serve() -> None:
+            sweeper = asyncio.create_task(self.hub.run())
+            try:
+                await self.server.serve()
+            finally:
+                sweeper.cancel()
+
+        self.loop.run_until_complete(serve())
+
+    def start(self) -> None:
+        self._thread.start()
+        deadline = time.monotonic() + 20
+        while not (self.server.started and self.server.servers) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        check(bool(self.server.started), "the local gateway listens on a loopback port")
+
+    @property
+    def port(self) -> int:
+        return self.server.servers[0].sockets[0].getsockname()[1]
+
+    def call(self, coroutine):
+        return asyncio.run_coroutine_threadsafe(coroutine, self.loop).result(30)
+
+    def stop(self) -> None:
+        self.server.should_exit = True
+        self._thread.join(15)
+
+
+class LocalWorker:
+    """The real Worker_Agent in a thread, on a fake Ollama. Its hardware is a fixed fake: 8 GB of VRAM and ``DISK_FREE``."""
+
+    def __init__(self, gateway: LocalGateway, ollama: FakeOllama, token: str, worker_id: str) -> None:
+        from cli import agent as agent_module
+
+        agent_module.server_proxy_url = lambda url: None  # a proxy of the machine must not carry loopback traffic
+        settings = agent_module.RuntimeSettings(ollama_url=ollama.url, vllm_url="http://127.0.0.1:9", runtime="ollama")
+        self.agent = agent_module.Agent(f"http://127.0.0.1:{gateway.port}", token, "e2e-push-worker", settings, worker_id)
+        self.agent._status = lambda connected: None
+
+        async def hardware() -> dict:
+            return {"gpus": [{"name": "Fake GPU", "vram_total_gb": 8, "vram_free_gb": 8}], "cpu_threads": 4, "ram_total_gb": 16, "disk_free_bytes": DISK_FREE}
+
+        self.agent._hardware = hardware
+        self.agent._model_ops._disk_free = lambda: DISK_FREE
+        self.loop: asyncio.AbstractEventLoop | None = None
+        self._thread = threading.Thread(target=self._run, daemon=True)
+
+    def _run(self) -> None:
+        self.loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(self.loop)
+        try:
+            self.loop.run_until_complete(self.agent.run())
+        except Exception as exc:  # noqa: BLE001
+            print(f"the worker agent stopped: {exc!r}")
+
+    def start(self) -> None:
+        self._thread.start()
+
+    def stop(self) -> None:
+        if self.loop is not None:
+            self.loop.call_soon_threadsafe(self.agent.stop.set)
+        self._thread.join(15)
+
+
+def wait_until(condition, label: str, timeout: float = 30.0):
+    deadline = time.monotonic() + timeout
+    value = condition()
+    while not value and time.monotonic() < deadline:
+        time.sleep(0.1)
+        value = condition()
+    check(bool(value), label)
+    return value
+
+
+def local_main() -> None:
+    import tempfile
+
+    os.environ["PLEIADES_WORKER_HOME"] = tempfile.mkdtemp(prefix="pleiades-e2e-worker-")  # never the real state folder
+    sys.path.insert(0, str(ROOT / "worker"))
+    from server.governance.catalog import ModelProfile
+
+    ollama, registry = FakeOllama(), FakeRegistry()
+    gateway = LocalGateway(registry.server_port)
+    gateway.start()
+    worker = None
+    try:
+        registration = gateway.call(_register(gateway))
+        worker_id = registration.worker.id
+        gateway.call(gateway.catalog_store.insert_profile_if_absent(ModelProfile(HUGE, "e2e", vram_gb={"ollama": HUGE_VRAM_GB})))
+        worker = LocalWorker(gateway, ollama, registration.token, worker_id)
+        worker.start()
+        wait_until(lambda: gateway.hub.is_connected(worker_id), "the real agent connects (its hello has the capabilities)")
+        snapshot = gateway.call(gateway.store.snapshot(worker_id))
+        check(
+            snapshot is not None and {"model_push", "auto_update", "timed_pause"} <= set(snapshot.capabilities),
+            "the Gateway stored the capabilities and the Agent_Version of the hello",
+        )
+        check(snapshot.hardware.get("disk_free_bytes") == DISK_FREE, "hardware.disk_free_bytes reached the Gateway")
+        check(gateway.hub.installed_models(worker_id) == frozenset({"preinstalled:latest"}), "the Installed_Inventory of the hello reached the Gateway")
+        wait_until(lambda: worker.agent.registry_mirror == MIRROR, "the policy gave the agent the Registry_Mirror")
+        with httpx.Client(base_url=f"http://127.0.0.1:{gateway.port}/pleiades/admin/workers/{worker_id}", timeout=30) as admin:
+            push_scenarios(gateway, ollama, registry, worker, worker_id, admin)
+    finally:
+        if worker is not None:
+            worker.stop()
+        gateway.stop()
+        ollama.shutdown()
+        registry.shutdown()
+    print("all local push checks passed")
+
+
+async def _register(gateway: LocalGateway):
+    return await gateway.registry.register((await gateway.registry.create_code("e2e")).code, "e2e-push-worker")
+
+
+def push_scenarios(gateway, ollama, registry, worker, worker_id, admin) -> None:
+    def operations() -> list:
+        return gateway.call(gateway.service.operations(worker_id))
+
+    def operation(op_id: int):
+        return next(o for o in operations() if o.id == op_id)
+
+    def push(model: str, override: list[str] | None = None) -> httpx.Response:
+        return admin.post("/model-push", json={"model": model, "override": override or []})
+
+    def start(model: str, override: list[str] | None = None) -> int:
+        reply = push(model, override)
+        check(reply.status_code == 200 and reply.json()["status"] == "started", f"push of {model} starts ({reply.status_code} {reply.text[:160]})")
+        return reply.json()["operation"]["id"]
+
+    def settled(op_id: int, state: str, label: str, timeout: float = 30.0):
+        wait_until(lambda: operation(op_id).state == state, label, timeout)
+        return operation(op_id)
+
+    # 1. a push shows progress, the model is installed under its plain reference, the Catalog learns it
+    seen_bytes: list[tuple[int, int]] = []
+    op_id = start(SMALL)
+    wait_until(lambda: (seen_bytes.append((operation(op_id).bytes_done or 0, operation(op_id).bytes_total or 0)) or True) and seen_bytes[-1][0] > 0, "progress reaches the Gateway")
+    done = settled(op_id, "completed", "the push completes")
+    check(done.bytes_total == 1000 and 0 < (done.bytes_done or 0) <= 1000, f"bytes done and total were reported ({done.bytes_done}/{done.bytes_total})")
+    check(ollama.pulls[-1] == f"{MIRROR}/library/{SMALL}", f"the agent pulled from the Registry_Mirror ({ollama.pulls[-1]})")
+    check(f"{SMALL}:latest" in ollama.models and not any(n.startswith(MIRROR) for n in ollama.models), "the model is stored under its plain reference")
+    check(f"{SMALL}:latest" in (gateway.hub.installed_models(worker_id) or ()), "the Installed_Inventory of the result reached the Gateway")
+    state = gateway.call(gateway.catalog.state_of(SMALL))
+    check(state is not None and state.value == "pending_approval", "the Catalog registered the pushed model as pending_approval")
+    check(any(r.startswith("/v2/library/") for r in registry.requests), "the Gateway read the size from the fake registry")
+    pulls = len(ollama.pulls)
+    again = push(SMALL)
+    check(again.status_code == 200 and again.json()["status"] == "already_installed" and len(ollama.pulls) == pulls, "a model that is installed is answered as already installed, with no download")
+
+    # 2. cancel
+    op_id = start(SLOW)
+    wait_until(lambda: (operation(op_id).bytes_done or 0) > 0, "the slow push reports progress")
+    closed = ollama.closed_pulls
+    cancelled = admin.post(f"/model-push/{op_id}/cancel")
+    check(cancelled.status_code == 200 and cancelled.json()["operation"]["state"] == "cancelled", f"cancel answers cancelled ({cancelled.status_code})")
+    wait_until(lambda: ollama.closed_pulls > closed, "the agent closed the download")
+    check(f"{SLOW}:latest" not in ollama.models and operation(op_id).state == "cancelled", "a cancelled push installs nothing and stays cancelled")
+
+    # 3. stall: the agent stops a download that reports no progress
+    worker.agent._model_ops._stall = 1.5
+    op_id = start(STALL)
+    stalled = settled(op_id, "failed", "a download without progress fails", timeout=20)
+    check(stalled.result_code == "stalled", f"the failure code is stalled ({stalled.result_code})")
+    worker.agent._model_ops._stall = 300.0
+
+    # 4. disconnect and resume: the connection drops mid-download, the Gateway sends the push again on reconnect
+    op_id = start(RESUME)
+    wait_until(lambda: (operation(op_id).bytes_done or 0) > 0, "the push to resume reports progress")
+    session = gateway.hub._sessions[worker_id]
+    gateway.call(session.close(1011, "e2e disconnect"))
+    wait_until(lambda: operation(op_id).state == "interrupted", "the Gateway marks the push interrupted when the connection drops", timeout=10)
+    finished = settled(op_id, "completed", "the push resumes after the reconnect and completes", timeout=60)
+    check(finished.retries == 1, f"the Gateway sent the push again once ({finished.retries})")
+    check(ollama.resumed_from.get(RESUME, 0) > 0, f"Ollama continued the partial download ({ollama.resumed_from.get(RESUME)})")
+
+    # 5. removal: busy (a job runs on the model), allocated, success
+    wait_until(lambda: gateway.hub.is_connected(worker_id), "the worker is connected again")
+    gateway.call(gateway.hub.send(worker_id, {"type": "policy", "models": [{"model": f"{SMALL}:latest", "state": "available"}], "registry_mirror": MIRROR}))
+    wait_until(lambda: f"{SMALL}:latest" in worker.agent.policy, "the agent has a policy for the model")
+    worker.agent._allocation = None
+    gateway.call(gateway.hub.send(worker_id, {"type": "assign", "job_id": "e2e-busy-job", "model": f"{SMALL}:latest", "messages": [{"role": "user", "content": "hi"}], "params": {}}))
+    wait_until(lambda: "e2e-busy-job" in worker.agent._jobs, "a job runs on the model")
+    reply = admin.delete(f"/models/{SMALL}")
+    check(reply.status_code in (200, 202), f"the removal is requested ({reply.status_code} {reply.text[:120]})")
+    busy_id = reply.json()["operation"]["id"]
+    busy = settled(busy_id, "failed", "the agent refuses to remove a model a job uses")
+    check(busy.result_code == "model_busy" and f"{SMALL}:latest" in ollama.models, f"model_busy, nothing deleted ({busy.result_code})")
+    gateway.call(gateway.hub.send(worker_id, {"type": "cancel", "job_id": "e2e-busy-job"}))
+    wait_until(lambda: "e2e-busy-job" not in worker.agent._jobs, "the job ended")
+
+    from server.governance.allocation import ACTIVE, Allocation
+
+    gateway.call(gateway.allocations.replace(worker_id, [Allocation(worker_id, SMALL, "e2e", ACTIVE)]))
+    refused = admin.delete(f"/models/{SMALL}")
+    check(refused.status_code in (400, 409) and refused.json().get("error") == "model_allocated", f"an allocated model is refused ({refused.status_code} {refused.text[:120]})")
+    gateway.call(gateway.allocations.replace(worker_id, []))
+    reply = admin.delete(f"/models/{SMALL}")
+    removed = settled(reply.json()["operation"]["id"], "completed", "the removal completes")
+    check(f"{SMALL}:latest" not in ollama.models and f"{SMALL}:latest" in ollama.deleted, "the model left the disk")
+    check(f"{SMALL}:latest" not in (gateway.hub.installed_models(worker_id) or ()), f"the Installed_Inventory no longer lists it ({removed.state})")
+    absent = admin.delete(f"/models/{SMALL}")
+    check(absent.status_code == 200 and absent.json().get("status") == "already_absent", f"an absent model is answered as already absent ({absent.text[:120]})")
+
+    # 6. override: a model that does not fit the GPU needs the confirmation, then installs, and the audit keeps it
+    preview = admin.post("/model-push/preflight", json={"model": HUGE}).json()
+    check(preview["verdict"] == "override_required" and "too_large" in preview["pending_warnings"], f"the preflight asks for confirmation ({preview['verdict']})")
+    needs = push(HUGE)
+    check(needs.status_code in (400, 409) and needs.json().get("error") == "override_required", f"no override, no push ({needs.status_code})")
+    pulls = len(ollama.pulls)
+    op_id = start(HUGE, ["too_large"])
+    huge = settled(op_id, "completed", "the confirmed push completes")
+    check(huge.override and "too_large" in huge.warnings, f"the operation keeps the override and the warning ({huge.warnings})")
+    event = next((e for e in gateway.audit.events if e.action == "worker.model_push_requested" and HUGE in str(e.details)), None)
+    check(event is not None and "too_large" in str(event.details), "the audit event records the warning and the override")
+    check(len(ollama.pulls) == pulls + 1, "exactly one download")
+
+    # 7. refusals no override can lift: not enough disk and a cloud model, and nothing is sent to the worker
+    pulls = len(ollama.pulls)
+    for model, code in ((BIG_DISK, "insufficient_disk"), ("e2e-remote:cloud", "cloud_model")):
+        reply = push(model, ["too_large", "no_gpu", "unknown_vram"])
+        check(reply.status_code in (400, 409, 422) and reply.json().get("error") == code, f"{model} is refused with {code} even with an override ({reply.status_code} {reply.text[:120]})")
+    check(len(ollama.pulls) == pulls, "the refused pushes reached no download")
+    check(sum(o.state == "preflight_refused" for o in operations()) >= 2, "the refusals are kept as preflight_refused operations")
+
+
 async def main() -> None:
     env = read_env()
     wait_for_stack()
@@ -389,4 +868,7 @@ async def main() -> None:
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    if "--local" in sys.argv:
+        local_main()  # the push and removal scenarios, with no Docker stack
+    else:
+        asyncio.run(main())
