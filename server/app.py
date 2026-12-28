@@ -81,6 +81,8 @@ from server.workers.hub import build_router as build_hub_router
 from server.workers.benchmarks import BenchmarkStore, PostgresBenchmarkStore, benchmark_recorder
 from server.workers.benchmarks import build_router as build_benchmarks_router
 from server.workers.install import build_router as build_install_router
+from server.workers.model_push_routes import build_router as build_model_push_router
+from server.workers.model_registry import OverheadConfig, RegistryReader, RegistrySettings
 from server.workers.runtime_installers import ReleaseChecker
 from server.workers.personal import PersonalCodeMiddleware
 from server.workers.personal import build_router as build_personal_router
@@ -222,6 +224,8 @@ def install_pleiades(
     install_router: Optional[Any] = None,
     revocation: Optional[dict[str, Any]] = None,
     identities: Optional[IdentityStore] = None,
+    model_registry: Optional[RegistryReader] = None,
+    registry_overhead: Optional[OverheadConfig] = None,
 ) -> Any:
     """Attach the Pleiades middlewares to the gateway app. Call before the app starts.
 
@@ -308,6 +312,8 @@ def install_pleiades(
                 audit_sink=audit,
             )
         )
+    if model_registry is not None and panel_reader is not None:
+        app.include_router(build_model_push_router(model_registry, registry_overhead))
     return app
 
 
@@ -421,6 +427,7 @@ def main() -> None:
     revocation: Optional[dict[str, Any]] = None
     identities: Optional[IdentityStore] = None
     workers = WorkerRegistry.from_env()
+    registry_settings = RegistrySettings.from_env()  # refuses to start with an invalid mirror host
     database_url = os.environ.get("DATABASE_URL")
     if database_url:
         from server.auth.custom_auth import build_authenticator, install_authenticator  # noqa: PLC0415
@@ -539,6 +546,8 @@ def main() -> None:
         install_router=install_router,
         revocation=revocation,
         identities=identities,
+        model_registry=RegistryReader.from_settings(registry_settings),
+        registry_overhead=registry_settings.overhead,
     )
     install_log_redaction()  # again: the gateway may have added handlers while loading
     if models is not None:
