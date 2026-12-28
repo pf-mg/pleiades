@@ -76,6 +76,9 @@ MODEL_PUSH_CANCEL = "model_push_cancel"  # server -> worker: ``{model}``
 MODEL_REMOVE = "model_remove"  # server -> worker: ``{model}``
 MODEL_REMOVE_RESULT = "model_remove_result"  # worker -> server: ``{model, status, code?}``
 AGENT_UPDATE_STATUS = "agent_update_status"  # worker -> server: ``{state, target_version?, result?, code?}``
+# server -> worker: ``{paused, paused_by?, duration_seconds?, paused_until?, remaining_seconds?, server_time}``. It follows
+# ``hello`` before the first ``ready`` takes effect and again on every change of the Pause_State.
+PAUSE_STATE = "pause_state"
 PUSH_RESULT_STATUSES = ("completed", "failed", "cancelled")
 REMOVE_RESULT_STATUSES = ("completed", "failed")
 UPDATE_STATES = ("updating", "current", "failed", "rolled_back")

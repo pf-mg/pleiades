@@ -21,6 +21,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Iterable, Mapping, Optional, Sequence
 
 from server.governance.allocation import parse_hardware
+from server.workers.pause import is_serving
 
 # -- Chart_Range and time buckets (14.1, 14.3, 14.4) ---------------------------------------------------------------
 
@@ -104,7 +105,7 @@ def is_timed_pause(worker: Mapping[str, Any], now: datetime) -> bool:
 
 def serves_jobs(worker: Mapping[str, Any], now: datetime) -> bool:
     """State ``online`` and no Timed_Pause: the only workers that offer capacity."""
-    return worker.get("state") == "online" and not is_timed_pause(worker, now)
+    return is_serving(worker.get("state"), worker.get("paused_until"), _utc(now))
 
 
 @dataclass(frozen=True)

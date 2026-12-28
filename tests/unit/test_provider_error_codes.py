@@ -22,6 +22,7 @@ CASES = [
     ("job_timed_out", 504, None),
     ("quota_wait_timeout", 429, 90),
     ("own_worker_unavailable", 503, None),
+    ("own_worker_paused", 503, None),
 ]
 
 

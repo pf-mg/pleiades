@@ -111,6 +111,7 @@ def hello_ok(ws, message=HELLO):
     assert policy["type"] == "policy"
     allocation = json.loads(ws.receive_text())  # sent right after the policy
     assert allocation["type"] == "allocation"
+    assert json.loads(ws.receive_text())["type"] == "pause_state"  # sent last, before the first ``ready`` counts
     return policy
 
 
@@ -120,6 +121,7 @@ def test_allocation_is_sent_on_connect_and_a_new_model_list_replaces_the_stored_
         ws.send_text(json.dumps(HELLO))
         assert json.loads(ws.receive_text())["type"] == "policy"
         assert json.loads(ws.receive_text()) == {"type": "allocation", **env.allocation}
+        assert json.loads(ws.receive_text())["type"] == "pause_state"
         row = env.store.rows[reg.worker.id]
         env.announced.clear()
         new = {"name": "model-b", "runtime": "ollama", "max_concurrency": 1}

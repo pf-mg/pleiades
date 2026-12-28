@@ -34,6 +34,7 @@ from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable, Iterable, Mapping, Optional, Protocol, Sequence
 
 from server.governance.catalog import CatalogService, ModelState
+from server.workers.pause import is_serving
 
 logger = logging.getLogger(__name__)
 
@@ -137,7 +138,7 @@ class PostgresWorkerDirectory:
                 return []
             rows = conn.execute(
                 text(
-                    "SELECT w.id::text AS id, w.state, w.last_heartbeat_at, w.security, w.mode, w.owner_user_id::text AS owner_user_id, "
+                    "SELECT w.id::text AS id, w.state, w.paused_until, w.last_heartbeat_at, w.security, w.mode, w.owner_user_id::text AS owner_user_id, "
                     "w.sharing, m.model, m.runtime FROM pleiades.workers w "
                     "JOIN pleiades.worker_models m ON m.worker_id = w.id::text"
                 )
@@ -148,7 +149,7 @@ class PostgresWorkerDirectory:
             security = row.security if isinstance(row.security, Mapping) else json.loads(row.security or "{}")
             beat = row.last_heartbeat_at
             healthy = (
-                row.state == "online" and beat is not None and (now - beat).total_seconds() <= limit
+                is_serving(row.state, row.paused_until, now) and beat is not None and (now - beat).total_seconds() <= limit
             )
             result.append(
                 WorkerOffer(

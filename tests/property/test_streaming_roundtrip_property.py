@@ -54,6 +54,9 @@ class _Queue:
     async def own_worker_available(self, email: str, model: str) -> bool:
         return True
 
+    async def own_worker_paused(self, email: str, model: str) -> bool:
+        return False
+
     async def mark_running(self, job_id: str, worker_id: str) -> bool:
         return True
 

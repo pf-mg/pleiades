@@ -21,6 +21,7 @@ PAUSE_DURATION_REQUIRED: Final = "pause_duration_required"
 INVALID_PAUSE_DURATION: Final = "invalid_pause_duration"
 ALREADY_PAUSED: Final = "already_paused"
 PAUSE_SET_BY_ADMIN: Final = "pause_set_by_admin"
+PAUSE_COLUMNS_SQL: Final = "pause_started_at, pause_duration_seconds, paused_until, paused_by"
 
 SERVING_SQL: Final = "{a}.state = 'online' AND ({a}.paused_until IS NULL OR {a}.paused_until <= now())"
 NOT_PAUSED_SQL: Final = "({a}.paused_until IS NULL OR {a}.paused_until <= now())"
@@ -136,14 +137,43 @@ def pause_state_message(state: Optional[PauseState], now: datetime) -> dict[str,
     return {
         "paused": True,
         "paused_by": state.paused_by,
+        "duration_seconds": state.duration_seconds,
         "paused_until": state.paused_until.isoformat(),
         "remaining_seconds": state.remaining(now),
         "server_time": now.isoformat(),
     }
 
 
+WORKER_NOT_FOUND: Final = "worker_not_found"
+WORKER_REVOKED: Final = "worker_revoked"
+
+
+@dataclass(frozen=True, slots=True)
+class PauseApplied:
+    """A pause that was set (or, for an end, the pause that was cleared: ``state`` is ``None`` when none was active)."""
+
+    state: Optional[PauseState]
+    server_time: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class PauseRefusal:
+    code: str
+    server_time: datetime
+    state: Optional[PauseState] = None
+
+
+@dataclass(frozen=True, slots=True)
+class ExpiredPause:
+    worker_id: str
+    state: PauseState
+
+
 __all__ = [
     "ALLOWED_PAUSE_SECONDS",
+    "ExpiredPause",
+    "PauseApplied",
+    "PauseRefusal",
     "MAX_PAUSE_SECONDS",
     "PauseError",
     "PauseState",

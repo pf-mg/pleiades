@@ -18,14 +18,18 @@ class _Hub:
 class _Queue:
     lease_seconds = 30.0
 
-    def __init__(self, available: bool) -> None:
+    def __init__(self, available: bool, paused: bool = False) -> None:
         self.available = available
+        self.paused = paused
         self.enqueued: list[tuple[str, str, int]] = []
         self.checks: list[tuple[str, str]] = []
 
     async def own_worker_available(self, email: str, model: str) -> bool:
         self.checks.append((email, model))
         return self.available
+
+    async def own_worker_paused(self, email: str, model: str) -> bool:
+        return self.paused
 
     async def enqueue(self, job_id, email, model, payload=None, *, priority=0, stream=False) -> None:
         self.enqueued.append((email, model, priority))
@@ -54,6 +58,24 @@ def test_without_a_worker_of_the_owner_no_job_is_created() -> None:
         _first(broker, "a", "minha-gpu/m1")
     assert (raised.value.code, raised.value.status_code) == ("own_worker_unavailable", 503)
     assert queue.enqueued == [] and queue.checks == [("a", "minha-gpu/m1")]
+
+
+def test_a_paused_worker_of_the_owner_answers_own_worker_paused_and_creates_no_job() -> None:
+    queue = _Queue(available=False, paused=True)
+    broker = JobBroker(queue, _Hub(), job_timeout=5, poll_interval=0.05)
+    with pytest.raises(JobFailed) as raised:
+        _first(broker, "a", "minha-gpu/m1")
+    assert (raised.value.code, raised.value.status_code) == ("own_worker_paused", 503)
+    assert queue.enqueued == []
+
+
+def test_a_request_for_another_model_is_not_checked_against_the_own_worker_and_is_queued_while_it_is_paused() -> None:
+    queue = _Queue(available=False, paused=True)
+    broker = JobBroker(queue, _Hub(), job_timeout=0.2, poll_interval=0.05)
+    with pytest.raises(JobFailed) as raised:
+        _first(broker, "a", "model-x")
+    assert raised.value.code != "own_worker_paused" and queue.checks == []
+    assert queue.enqueued == [("a", "model-x", 0)]
 
 
 def test_the_worker_that_goes_away_while_the_job_waits_ends_it_without_a_diversion() -> None:

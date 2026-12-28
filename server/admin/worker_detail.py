@@ -103,6 +103,7 @@ class WorkerDetailService:
         )[:MEASUREMENT_LIMIT]
         hardware = row.get("hardware") or {}
         return {
+            "server_time": now.isoformat(),
             "worker": {
                 "id": row["id"],
                 "name": row["name"],

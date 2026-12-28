@@ -85,6 +85,8 @@ class JobQueue(Protocol):
 
     async def own_worker_available(self, user_id: str, model: str) -> bool: ...
 
+    async def own_worker_paused(self, user_id: str, model: str) -> bool: ...
+
     async def mark_running(self, job_id: str, worker_id: str) -> bool: ...
 
     async def renew_lease(self, job_id: str, worker_id: str) -> bool: ...
@@ -284,8 +286,11 @@ class JobBroker:
                 await asyncio.shield(self._purge(job_id))
 
     async def _require_own_worker(self, user_id: str, model: str) -> None:
-        if not await self._queue.own_worker_available(user_id, model):
-            raise JobFailed("own_worker_unavailable", "Your own worker is not available for this model.", 503)
+        if await self._queue.own_worker_available(user_id, model):
+            return
+        if await self._queue.own_worker_paused(user_id, model):
+            raise JobFailed("own_worker_paused", "Your own worker is paused.", 503)
+        raise JobFailed("own_worker_unavailable", "Your own worker is not available for this model.", 503)
 
     def _consume(self, live: _Live, event: JobEvent) -> Optional[Delta | Finished]:
         if event.type == proto.CHUNK:

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi import FastAPI, HTTPException
@@ -115,6 +115,21 @@ class FakeAuditLog:
     async def query(self, **kwargs):
         self.calls.append(kwargs)
         return [AuditRecord(1, NOW, "admin", "model.state_changed", "m", "192.0.2.1", "success", {"to": "available"})]
+
+
+def test_a_worker_under_a_timed_pause_is_not_counted_in_the_fits_on_figures():
+    client, catalog, usage, *_, reader = make_client()
+    run(seed(catalog, usage))
+    soon = datetime.now(timezone.utc) + timedelta(hours=1)
+    reader.rows[0].update(
+        pause_started_at=(soon - timedelta(hours=2)).isoformat(), pause_duration_seconds=7200,
+        paused_until=soon.isoformat(), paused_by="owner",
+    )  # fmt: skip
+    by_name = {m["model"]: m for m in client.get("/pleiades/admin/models").json()["models"]}
+    assert by_name["llama3:8b"]["fit_workers"]["ollama"] == []
+    reader.rows[0]["paused_until"] = (datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat()
+    by_name = {m["model"]: m for m in client.get("/pleiades/admin/models").json()["models"]}
+    assert [w["name"] for w in by_name["llama3:8b"]["fit_workers"]["ollama"]] == ["gpu-box"]
 
 
 def make_client(admin=lambda: "admin@example", with_audit_log=True, extra_workers=()):

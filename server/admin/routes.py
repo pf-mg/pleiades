@@ -69,6 +69,7 @@ from server.governance.catalog import (
 )
 from server.quotas.limits import QuotaService
 from server.workers.model_operations import ModelOperation
+from server.workers.pause import active_pause
 from server.workers.protocol import SUPPORTED_RUNTIMES
 
 ROUTE_PREFIX = "/pleiades/admin"
@@ -230,7 +231,7 @@ def build_router(
             external = get_upstreams()
         except Exception:  # noqa: BLE001 - the gateway router may not be ready; the cluster page still loads
             external = []
-        return {"workers": workers, "upstreams": external}
+        return {"workers": workers, "upstreams": external, "server_time": now.isoformat()}
 
     @router.get("/jobs")
     async def jobs(
@@ -249,7 +250,10 @@ def build_router(
             entries = await catalog.list_models()
             profiles = {p.model: p for p in await catalog.list_profiles()}
             workers = await reader.workers(_since(30))
-            hardware = [parse_hardware(w["id"], w["hardware"], w["owner_user_id"]) for w in workers]
+            now = clock()
+            hardware = [
+                parse_hardware(w["id"], w["hardware"], w["owner_user_id"]) for w in workers if active_pause(w, now) is None
+            ]
             names = {w["id"]: w["name"] for w in workers}
             seen: dict[str, list[dict[str, Any]]] = {}
             for w in workers:

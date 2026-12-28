@@ -95,6 +95,9 @@ from server.workers.model_operations import PostgresModelOperationStore
 from server.workers.model_push import ModelPushService, PushSettings
 from server.workers.model_registry import OverheadConfig, RegistryReader, RegistrySettings
 from server.workers.runtime_installers import ReleaseChecker
+from server.workers.pause_routes import PauseService
+from server.workers.pause_routes import build_admin_router as build_pause_admin_router
+from server.workers.pause_routes import build_worker_router as build_pause_worker_router
 from server.workers.personal import PersonalCodeMiddleware
 from server.workers.personal import build_router as build_personal_router
 from server.workers.registry import WorkerRegistry
@@ -243,6 +246,7 @@ def install_pleiades(
     agent_updates: Optional[AgentUpdateService] = None,
     worker_detail: Optional[WorkerDetailService] = None,
     worker_settings: Optional[WorkerSettingsService] = None,
+    pause_service: Optional[PauseService] = None,
 ) -> Any:
     """Attach the Pleiades middlewares to the gateway app. Call before the app starts.
 
@@ -341,6 +345,10 @@ def install_pleiades(
         app.include_router(build_worker_detail_router(worker_detail))
     if worker_settings is not None:
         app.include_router(build_worker_settings_router(worker_settings))
+    if pause_service is not None:
+        app.include_router(build_pause_admin_router(pause_service))
+        if workers is not None:
+            app.include_router(build_pause_worker_router(workers, pause_service))
     return app
 
 
@@ -460,6 +468,7 @@ def main() -> None:
     agent_updates: Optional[AgentUpdateService] = None
     worker_detail: Optional[WorkerDetailService] = None
     worker_settings: Optional[WorkerSettingsService] = None
+    pause_service: Optional[PauseService] = None
     database_url = os.environ.get("DATABASE_URL")
     if database_url:
         from server.auth.custom_auth import build_authenticator, install_authenticator  # noqa: PLC0415
@@ -531,6 +540,7 @@ def main() -> None:
         )
         hub.attach_agent_updates(agent_updates)
         worker_settings = WorkerSettingsService(worker_store, push_service, workers.revoke, hub.drop_worker, audit=audit)
+        pause_service = PauseService(worker_store, hub.pause_changed, audit=audit)
         allocations.add_listener(hub.send_allocation)
         catalog_service.add_listener(lambda _model: hub.broadcast_policy())
         fit_service = FitService(PostgresFitStore(database_url), catalog_service, PostgresHardwareDirectory(database_url))
@@ -612,6 +622,7 @@ def main() -> None:
         agent_updates=agent_updates,
         worker_detail=worker_detail,
         worker_settings=worker_settings,
+        pause_service=pause_service,
     )
     install_log_redaction()  # again: the gateway may have added handlers while loading
     if models is not None:

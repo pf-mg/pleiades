@@ -118,6 +118,7 @@ PROVIDER_MESSAGES: dict[str, str] = {
     "job_timed_out": "The job did not finish in time.",
     "quota_wait_timeout": "No worker became free for a request over the quota.",
     PROVIDER_CODE_OWN_WORKER: "Your own worker is not available.",
+    "own_worker_paused": "The worker of the owner is paused.",
 }
 INTERNAL_MESSAGE = "Internal server error."
 MISSING_MODEL_MESSAGE = "The 'model' field is required."

@@ -75,6 +75,7 @@ def test_model_fit_after_hello_and_offloaded_from_heartbeat() -> None:
         fit_msg = json.loads(ws.receive_text())
         assert fit_msg["type"] == "model_fit" and fit_msg["usable_gb"] == 12
         assert {m["model"]: m["status"] for m in fit_msg["models"]} == {"small": "fits", "big": "too_large"}
+        assert json.loads(ws.receive_text())["type"] == "pause_state"
 
         ws.send_text(
             json.dumps({"type": "heartbeat", "loaded": [{"name": "small", "size_bytes": 100, "size_vram_bytes": 60}]})
@@ -89,6 +90,7 @@ def test_model_fit_after_models_message() -> None:
     with client, client.websocket_connect(WS_PATH, headers={"Authorization": f"Bearer {reg.token}"}) as ws:
         ws.send_text(json.dumps(HELLO))
         json.loads(ws.receive_text())
+        assert json.loads(ws.receive_text())["type"] == "pause_state"
         ws.send_text(json.dumps({"type": "models", "models": [{"name": "small", "runtime": "ollama"}]}))
         msg = json.loads(ws.receive_text())
         assert msg["type"] == "model_fit"

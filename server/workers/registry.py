@@ -365,7 +365,8 @@ class PostgresWorkerStore:
         with self._engine.begin() as conn:
             row = conn.execute(
                 text(
-                    'UPDATE "pleiades"."workers" SET state = \'revoked\', token_hash = NULL '
+                    'UPDATE "pleiades"."workers" SET state = \'revoked\', token_hash = NULL, pause_started_at = NULL, '
+                    "pause_duration_seconds = NULL, paused_until = NULL, paused_by = NULL "
                     "WHERE id = :id AND state <> 'revoked' RETURNING id"
                 ),
                 {"id": worker_id},

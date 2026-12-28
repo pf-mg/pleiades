@@ -21,6 +21,7 @@ from typing import Any, Awaitable, Callable, Mapping, Optional, Protocol, Sequen
 from server.governance.catalog import CatalogService
 from server.governance.model_catalog import ModelCatalog
 from server.provider.auto import AutoSettings, Needs, classify
+from server.workers.pause import serving_sql
 
 logger = logging.getLogger(__name__)
 
@@ -188,7 +189,7 @@ class PostgresLoadProbe:
                     text(
                         "SELECT m.model, sum(greatest(1, m.max_concurrency)) AS slots "
                         'FROM "pleiades"."worker_models" m JOIN "pleiades"."workers" w ON w.id::text = m.worker_id '
-                        "WHERE w.state = 'online' GROUP BY m.model"
+                        f"WHERE {serving_sql('w')} GROUP BY m.model"
                     )
                 )
             }

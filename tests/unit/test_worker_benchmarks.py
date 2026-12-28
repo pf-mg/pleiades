@@ -110,6 +110,7 @@ def test_panel_request_reaches_the_worker_and_the_result_is_stored(env):
     with env.client.websocket_connect(WS_PATH, headers={"Authorization": f"Bearer {reg.token}"}) as ws:
         ws.send_text(json.dumps(HELLO))
         env.client.portal.call(asyncio.sleep, 0.05)
+        assert json.loads(ws.receive_text())["type"] == "pause_state"
         reply = env.client.post(url, json={"model": "m"})
         assert reply.status_code == 202
         assert json.loads(ws.receive_text()) == {"type": "benchmark", "model": "m"}

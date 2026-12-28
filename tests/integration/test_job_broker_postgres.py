@@ -129,10 +129,10 @@ def env(database_url):
 
 
 def recv(ws) -> dict:
-    """Next message from the Gateway, skipping the ``model_fit`` the hub sends after a hello."""
+    """Next message from the Gateway, skipping the ``model_fit`` and ``pause_state`` the hub sends after a hello."""
     while True:
         message = json.loads(ws.receive_text())
-        if message.get("type") != "model_fit":
+        if message.get("type") not in ("model_fit", "pause_state"):
             return message
 
 

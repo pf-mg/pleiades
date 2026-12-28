@@ -121,8 +121,8 @@ def env():
 
 def hello(ws, message=HELLO) -> None:
     ws.send_text(json.dumps(message))
+    assert json.loads(ws.receive_text())["type"] == "pause_state"  # the only message of the handshake here
     ws.send_text(json.dumps({"type": "ready", "capacity": 1}))
-    # No policy provider is configured, so nothing is sent back; let the hub finish the handshake.
 
 
 def start_push(env: Env, worker_id: str, model: str = "qwen3:8b"):

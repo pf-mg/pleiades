@@ -34,6 +34,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from server.audit import AuditEvent, AuditSink, log_sink
 from server.scheduler import retry
+from server.workers import pause as pausing
 from server.workers import protocol as proto
 from server.workers.cloud import drop_cloud_models
 from server.workers.model_push import WorkerSnapshot, is_cloud_reference
@@ -46,6 +47,7 @@ WS_PATH = f"{WORKER_ROUTE_PREFIX}/ws"
 DEFAULT_HEARTBEAT_SECONDS = 15
 MISSED_INTERVALS = 3
 HELLO_TIMEOUT_SECONDS = 10.0
+PAUSE_SWEEP_SECONDS = 5.0
 
 CLOSE_POLICY = 1008
 CLOSE_REPLACED = 4000
@@ -100,6 +102,29 @@ class WorkerStateStore(Protocol):
         """Mark offline the online or paused workers whose last heartbeat is older, and requeue their jobs."""
         ...
 
+    async def start_pause(
+        self, worker_id: str, duration_seconds: int, paused_by: str
+    ) -> pausing.PauseApplied | pausing.PauseRefusal:
+        """Set the Pause_State on the store clock. Refuses an unknown or revoked worker and a worker already paused."""
+        ...
+
+    async def end_pause(
+        self, worker_id: str, *, only_by: Optional[str] = None
+    ) -> pausing.PauseApplied | pausing.PauseRefusal:
+        """Clear the Pause_State (idempotent: ``state`` is ``None`` when none was active).
+
+        With ``only_by`` set, a Pause_State of another origin is refused with ``pause_set_by_admin``.
+        """
+        ...
+
+    async def current_pause(self, worker_id: str) -> pausing.PauseApplied:
+        """The active Pause_State of a worker, or ``None``, with the store time."""
+        ...
+
+    async def expire_pauses(self) -> list[pausing.ExpiredPause]:
+        """Clear every Pause_State whose deadline has passed, whatever the state of the worker."""
+        ...
+
 
 @dataclass
 class _Row:
@@ -116,8 +141,12 @@ class _Row:
 class MemoryWorkerStateStore:
     """In-process store, for tests. ``jobs`` maps a job id to ``{"worker_id", "state"}``."""
 
-    def __init__(self, worker_ids: Optional[list[str]] = None) -> None:
+    def __init__(
+        self, worker_ids: Optional[list[str]] = None, *, clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc)
+    ) -> None:
         self.rows: dict[str, _Row] = {w: _Row() for w in worker_ids or []}
+        self.pauses: dict[str, pausing.PauseState] = {}
+        self._clock = clock
         self.jobs: dict[str, dict[str, Any]] = {}
         self.revoked: set[str] = set()
         self.owners: dict[str, str] = {}  # worker id -> owner_user_id, for ``snapshot``
@@ -188,6 +217,54 @@ class MemoryWorkerStateStore:
         if row is not None and row.state != "revoked":
             row.state = OFFLINE
         return self._requeue(worker_id)
+
+    def _pause_refusal(self, worker_id: str, now: datetime) -> Optional[pausing.PauseRefusal]:
+        if worker_id in self.revoked:
+            return pausing.PauseRefusal(pausing.WORKER_REVOKED, now)
+        if worker_id not in self.rows:
+            return pausing.PauseRefusal(pausing.WORKER_NOT_FOUND, now)
+        return None
+
+    async def start_pause(
+        self, worker_id: str, duration_seconds: int, paused_by: str
+    ) -> pausing.PauseApplied | pausing.PauseRefusal:
+        now = self._clock()
+        refusal = self._pause_refusal(worker_id, now)
+        if refusal is not None:
+            return refusal
+        current = self.pauses.get(worker_id)
+        if current is not None and current.active(now):
+            return pausing.PauseRefusal(pausing.ALREADY_PAUSED, now, current)
+        state = pausing.PauseState(paused_by, now, duration_seconds, pausing.pause_deadline(now, duration_seconds))
+        self.pauses[worker_id] = state
+        return pausing.PauseApplied(state, now)
+
+    async def end_pause(
+        self, worker_id: str, *, only_by: Optional[str] = None
+    ) -> pausing.PauseApplied | pausing.PauseRefusal:
+        now = self._clock()
+        refusal = self._pause_refusal(worker_id, now)
+        if refusal is not None:
+            return refusal
+        current = self.pauses.get(worker_id)
+        if current is None or not current.active(now):
+            return pausing.PauseApplied(None, now)
+        if only_by is not None and current.paused_by != only_by:
+            return pausing.PauseRefusal(pausing.PAUSE_SET_BY_ADMIN, now, current)
+        del self.pauses[worker_id]
+        return pausing.PauseApplied(current, now)
+
+    async def current_pause(self, worker_id: str) -> pausing.PauseApplied:
+        now = self._clock()
+        current = None if worker_id in self.revoked else self.pauses.get(worker_id)
+        return pausing.PauseApplied(current if current is not None and current.active(now) else None, now)
+
+    async def expire_pauses(self) -> list[pausing.ExpiredPause]:
+        now = self._clock()
+        gone = [(w, s) for w, s in self.pauses.items() if not s.active(now)]
+        for worker_id, _ in gone:
+            del self.pauses[worker_id]
+        return [pausing.ExpiredPause(w, s) for w, s in gone]
 
     async def expire_stale(self, now: datetime, older_than_seconds: float) -> list[str]:
         limit = now - timedelta(seconds=older_than_seconds)
@@ -378,6 +455,109 @@ class PostgresWorkerStateStore:
         )
         return result.rowcount
 
+    async def start_pause(
+        self, worker_id: str, duration_seconds: int, paused_by: str
+    ) -> pausing.PauseApplied | pausing.PauseRefusal:
+        return await asyncio.to_thread(self._start_pause, worker_id, duration_seconds, paused_by)
+
+    def _start_pause(
+        self, worker_id: str, duration_seconds: int, paused_by: str
+    ) -> pausing.PauseApplied | pausing.PauseRefusal:
+        from sqlalchemy import text  # noqa: PLC0415
+
+        with self._engine.begin() as conn:
+            row = conn.execute(
+                text(
+                    'UPDATE "pleiades"."workers" SET pause_started_at = now(), pause_duration_seconds = :d, '
+                    "paused_until = now() + make_interval(secs => CAST(:d AS double precision)), paused_by = :by "
+                    "WHERE id = :id AND state <> 'revoked' AND (paused_until IS NULL OR paused_until <= now()) "
+                    f"RETURNING {pausing.PAUSE_COLUMNS_SQL}, now() AS server_time"
+                ),
+                {"d": duration_seconds, "by": paused_by, "id": worker_id},
+            ).first()
+            if row is not None:
+                return pausing.PauseApplied(pausing.pause_state_from_row(row._mapping), row.server_time)
+            existing = conn.execute(
+                text(f'SELECT state, {pausing.PAUSE_COLUMNS_SQL}, now() AS server_time FROM "pleiades"."workers" WHERE id = :id'),
+                {"id": worker_id},
+            ).first()
+        if existing is None:
+            return pausing.PauseRefusal(pausing.WORKER_NOT_FOUND, self._clock())
+        if existing.state == "revoked":
+            return pausing.PauseRefusal(pausing.WORKER_REVOKED, existing.server_time)
+        return pausing.PauseRefusal(pausing.ALREADY_PAUSED, existing.server_time, pausing.pause_state_from_row(existing._mapping))
+
+    async def end_pause(
+        self, worker_id: str, *, only_by: Optional[str] = None
+    ) -> pausing.PauseApplied | pausing.PauseRefusal:
+        return await asyncio.to_thread(self._end_pause, worker_id, only_by)
+
+    def _end_pause(self, worker_id: str, only_by: Optional[str]) -> pausing.PauseApplied | pausing.PauseRefusal:
+        from sqlalchemy import text  # noqa: PLC0415
+
+        with self._engine.begin() as conn:
+            row = conn.execute(
+                text(
+                    f'SELECT state, {pausing.PAUSE_COLUMNS_SQL}, now() AS server_time FROM "pleiades"."workers" '
+                    "WHERE id = :id FOR UPDATE"
+                ),
+                {"id": worker_id},
+            ).first()
+            if row is None:
+                return pausing.PauseRefusal(pausing.WORKER_NOT_FOUND, self._clock())
+            if row.state == "revoked":
+                return pausing.PauseRefusal(pausing.WORKER_REVOKED, row.server_time)
+            current = pausing.pause_state_from_row(row._mapping)
+            if current is None or not current.active(row.server_time):
+                return pausing.PauseApplied(None, row.server_time)
+            if only_by is not None and current.paused_by != only_by:
+                return pausing.PauseRefusal(pausing.PAUSE_SET_BY_ADMIN, row.server_time, current)
+            conn.execute(
+                text(
+                    'UPDATE "pleiades"."workers" SET pause_started_at = NULL, pause_duration_seconds = NULL, '
+                    "paused_until = NULL, paused_by = NULL WHERE id = :id"
+                ),
+                {"id": worker_id},
+            )
+        return pausing.PauseApplied(current, row.server_time)
+
+    async def current_pause(self, worker_id: str) -> pausing.PauseApplied:
+        return await asyncio.to_thread(self._current_pause, worker_id)
+
+    def _current_pause(self, worker_id: str) -> pausing.PauseApplied:
+        from sqlalchemy import text  # noqa: PLC0415
+
+        with self._engine.connect() as conn:
+            row = conn.execute(
+                text(
+                    f'SELECT state, {pausing.PAUSE_COLUMNS_SQL}, now() AS server_time FROM "pleiades"."workers" WHERE id = :id'
+                ),
+                {"id": worker_id},
+            ).first()
+        if row is None:
+            return pausing.PauseApplied(None, self._clock())
+        current = None if row.state == "revoked" else pausing.pause_state_from_row(row._mapping)
+        return pausing.PauseApplied(current if current is not None and current.active(row.server_time) else None, row.server_time)
+
+    async def expire_pauses(self) -> list[pausing.ExpiredPause]:
+        return await asyncio.to_thread(self._expire_pauses)
+
+    def _expire_pauses(self) -> list[pausing.ExpiredPause]:
+        from sqlalchemy import text  # noqa: PLC0415
+
+        with self._engine.begin() as conn:
+            rows = conn.execute(
+                text(
+                    'WITH old AS (SELECT id, pause_started_at, pause_duration_seconds, paused_until, paused_by '
+                    'FROM "pleiades"."workers" WHERE paused_until <= now() FOR UPDATE) '
+                    'UPDATE "pleiades"."workers" w SET pause_started_at = NULL, pause_duration_seconds = NULL, '
+                    "paused_until = NULL, paused_by = NULL FROM old WHERE w.id = old.id "
+                    "RETURNING old.id AS worker_id, old.pause_started_at, old.pause_duration_seconds, old.paused_until, old.paused_by"
+                )
+            ).all()
+        expired = [(r.worker_id, pausing.pause_state_from_row(r._mapping)) for r in rows]
+        return [pausing.ExpiredPause(worker_id, state) for worker_id, state in expired if state is not None]
+
     async def expire_stale(self, now: datetime, older_than_seconds: float) -> list[str]:
         return await asyncio.to_thread(self._expire_stale, now, older_than_seconds)
 
@@ -548,6 +728,36 @@ class WorkerHub:
         known = self._installed.get(worker_id)
         return None if known is None else dict(known)
 
+    async def send_pause_state(self, worker_id: str) -> bool:
+        """Send the current Pause_State to a connected worker. ``False`` when it is not connected."""
+        if worker_id not in self._sessions:
+            return False
+        current = await self._store.current_pause(worker_id)
+        return await self.send(
+            worker_id, {"type": proto.PAUSE_STATE, **pausing.pause_state_message(current.state, current.server_time)}
+        )
+
+    async def pause_changed(self, worker_id: str) -> None:
+        """A Pause_State changed: tell the worker and refresh the catalog, which does not count a paused worker."""
+        try:
+            await self.send_pause_state(worker_id)
+        except Exception:  # noqa: BLE001 - the state is stored; the worker gets it at its next connection
+            logger.exception("pause state could not be sent to worker %s", worker_id)
+        await self._changed()
+
+    async def sweep_pauses(self) -> list[str]:
+        """End every Timed_Pause whose deadline has passed, whether the worker is connected or not."""
+        expired = await self._store.expire_pauses()
+        for item in expired:
+            await self._audit(
+                AuditEvent(
+                    "system", "worker.pause_expired", item.worker_id, "", "success",
+                    {"paused_by": item.state.paused_by, "duration_seconds": item.state.duration_seconds},
+                )  # fmt: skip
+            )
+            await self.pause_changed(item.worker_id)
+        return [item.worker_id for item in expired]
+
     async def drop_worker(self, worker_id: str) -> bool:
         """Close the connection of a worker whose token was revoked. ``False`` when it was not connected."""
         session = self._sessions.get(worker_id)
@@ -705,6 +915,9 @@ class WorkerHub:
     async def run(self) -> None:
         """Sweep every heartbeat interval until cancelled. The first thing it does is the boot sweep of Model_Operations."""
         await self._model_call("on_boot")
+        await asyncio.gather(self._liveness_loop(), self._pause_loop())
+
+    async def _liveness_loop(self) -> None:
         while True:
             try:
                 await self.sweep()
@@ -713,6 +926,16 @@ class WorkerHub:
             except Exception:  # noqa: BLE001
                 logger.exception("worker sweep failed")
             await asyncio.sleep(self.heartbeat_interval)
+
+    async def _pause_loop(self) -> None:
+        while True:
+            try:
+                await self.sweep_pauses()
+            except asyncio.CancelledError:
+                raise
+            except Exception:  # noqa: BLE001
+                logger.exception("pause sweep failed")
+            await asyncio.sleep(min(PAUSE_SWEEP_SECONDS, self.heartbeat_interval))
 
     # -- connection --
 
@@ -772,6 +995,7 @@ class WorkerHub:
             await self._send_policy(session)
             await self.send_allocation(worker.id)
             await self.send_model_fit(worker.id)
+            await self.send_pause_state(worker.id)
             await self._changed()
             await self._model_call("on_worker_connected", worker.id)
             await self._update_call("on_worker_connected", worker.id)

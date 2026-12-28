@@ -42,6 +42,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Collection, Mapping, Optional
 
 from server.scheduler import retry
+from server.workers.pause import not_paused_sql
 
 logger = logging.getLogger(__name__)
 
@@ -259,13 +260,14 @@ class PostgresJobQueue:
         with self._engine.begin() as conn:
             worker = conn.execute(
                 text(
-                    'SELECT state, security, mode, owner_user_id::text AS owner_user_id, sharing '
-                    'FROM "pleiades"."workers" '
+                    'SELECT state, security, mode, owner_user_id::text AS owner_user_id, sharing, '
+                    "NOT " + not_paused_sql("w") + " AS paused "
+                    'FROM "pleiades"."workers" w '
                     "WHERE id = :id FOR UPDATE"
                 ),
                 {"id": worker_id},
             ).first()
-            if worker is None or worker.state != "online":
+            if worker is None or worker.state != "online" or worker.paused:
                 return None
             active = conn.execute(
                 text(
@@ -378,7 +380,7 @@ class PostgresJobQueue:
                 for row in conn.execute(
                     text(
                         'SELECT id, security, mode FROM "pleiades"."workers" '
-                        "WHERE id = ANY(:ids) AND state = 'online' "
+                        "WHERE id = ANY(:ids) AND state = 'online' AND " + not_paused_sql("workers") + " "
                         "AND sharing <> 'private'"
                     ),
                     params,
@@ -423,18 +425,26 @@ class PostgresJobQueue:
         return await asyncio.to_thread(self._own_worker_available, user_id, real_model(model))
 
     def _own_worker_available(self, user_id: str, model: str) -> bool:
+        return self._own_worker_rows(user_id, model, False)
+
+    async def own_worker_paused(self, user_id: str, model: str) -> bool:
+        """The ``minha-gpu/<model>`` request of ``user_id`` has an online worker that serves the model but is under a Timed_Pause."""
+        return await asyncio.to_thread(self._own_worker_rows, user_id, real_model(model), True)
+
+    def _own_worker_rows(self, user_id: str, model: str, paused: bool) -> bool:
         from sqlalchemy import text  # noqa: PLC0415
 
         try:
             who = str(uuid.UUID(str(user_id)))
         except ValueError:
             return False
+        pause_test = ("NOT " if paused else "") + not_paused_sql("w")
         with self._engine.connect() as conn:
             rows = conn.execute(
                 text(
                     'SELECT w.security, w.mode, m.runtime FROM "pleiades"."workers" w '
                     'JOIN "pleiades"."worker_models" m ON m.worker_id = w.id::text '
-                    "WHERE w.state = 'online' AND w.owner_user_id = CAST(:owner AS uuid) AND m.model = :model"
+                    f"WHERE w.state = 'online' AND {pause_test} AND w.owner_user_id = CAST(:owner AS uuid) AND m.model = :model"
                 ),
                 {"owner": who, "model": model},
             ).all()
