@@ -303,6 +303,30 @@ Models run only on the GPU. `server/governance/fit.py` (the fit service) compute
 - **Claim eligibility:** `claim_next` counts a `worker_models` row only when `fit_status = 'fits'`. A model in `pending_approval` is claimable only as `minha-gpu/<model>` by the Owner of that worker. A job that failed with `model_offloaded` is not claimed again by the worker listed in `jobs.excluded_workers`.
 - **Migrations:** `0010_worker_fit` adds `fit_status`, `fit_reason`, `required_vram_gb`, `usable_vram_gb`, `gpu_residency` and `fit_checked_at` to `worker_models` and creates `model_requests`. `0011_job_excluded_workers` adds `jobs.excluded_workers`. Both are additive. After the upgrade, existing models stay `unknown_vram` until the first fit check at gateway start, a few seconds.
 
+### Model push, the Registry_Reader and the Panel pages
+
+The Worker_Agent only opens outbound connections, so a model push is a message on the worker's WebSocket. The Panel never talks to a worker.
+
+| Message | Direction | Content |
+|---|---|---|
+| `model_push` | Gateway to worker | `{model, mirror?}`: pull this model (the mirror is the Registry_Mirror setting, never a value of the request). |
+| `model_push_progress` | worker to Gateway | `{model, bytes_done, bytes_total}`, throttled. |
+| `model_push_result` | worker to Gateway | `{model, status, code?, size_bytes?}`. |
+| `model_push_cancel` | Gateway to worker | `{model}`. |
+| `model_remove` | Gateway to worker | `{model}`: unload, then delete. |
+| `model_remove_result` | worker to Gateway | `{model, status, code?}`. |
+| `agent_update_status` | worker to Gateway | `{state, target_version?, result?, code?}` of Auto_Update. |
+| `hello.capabilities` | worker to Gateway | Must contain `model_push`, `auto_update` and `timed_pause`, otherwise the Gateway answers `agent_too_old`. |
+
+- **Orchestration.** `server/workers/model_push.py` holds the pure functions (reference format, cloud detection, fit status, disk verdict, preflight verdict, operation state machine) and the service that persists every operation in `model_operations`. Routes are in `server/workers/model_push_routes.py`, mounted on the admin router only, so the worker listener answers 404 for all of them. Every refusal, push and removal is audited, and no token, registration code or mirror credential is written to an audit record, a log line or a response.
+- **Registry_Reader.** `RegistryReader` (`server/workers/model_registry.py`) reads model metadata from the Registry_Mirror or the public registry, never from another host. It verifies TLS, times out after 10 seconds, reads at most 1 MB, caches the answer (Metadata_Cache) and serves a stale entry when the registry is unreachable. `estimate_vram` turns the layer sizes, parameter count and quantization, plus a configured context and KV-cache overhead, into the VRAM_Estimate shown in the Fit_Preview.
+- **Curated_List.** A JSON file of at most 50 model names, read at each request (`GET /pleiades/admin/curated-models`). The Panel shows its entries next to the Catalog and the models already seen in the cluster. Invalid entries are ignored and logged by position only.
+- **Auto_Update.** The Gateway stores `agent_version`, `capabilities` and `update_state` for each worker and one row per attempt in `update_attempts`. The agent verifies size, SHA-256 and signature of the bundle, updates only when idle, and rolls back if the new build does not reconnect in time.
+- **Admin authority.** An Admin_Allocation on a worker with an Owner is active at once and leaves no `pending_owner` row. The Owner path from the worker CLI is unchanged.
+- **Pause.** A timed pause is decided only by the Gateway clock. The routes and the `pause_state` message come with the pause tasks of this feature. The Use scope of a worker with an Owner (stored as `private` or `shared`) is a different setting and is never changed by a pause.
+- **Overview_Data.** `GET /pleiades/admin/overview` returns the cards, the four chart series and the alerts. It is computed with SQL aggregation, cached for 30 seconds per range and limited to 64 KB. Alerts are derived by a pure function of current data and are not stored.
+- **Panel.** The Cluster page (`pleiades-cluster`) and the Workers page (`pleiades-fleet`) replace the menus Cluster, Measurements, Allocations and Worker codes. The Worker detail is the same page with `?worker=<id>` and the tabs Models, Measurements, Activity and Settings (`?tab=`). The Catalog rows link to the workers where a model is installed and fits. The removed keys have no redirect. Every Gateway error is a language-neutral code that the Panel shows through `pleiades.errors.<code>`.
+
 ## Credentials
 
 | Credential | Held by | Used for |

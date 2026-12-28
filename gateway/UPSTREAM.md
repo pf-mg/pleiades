@@ -136,7 +136,7 @@ After each upstream update, run `python scripts/localize-panel-links.py` and `py
 
 ## Pleiades screens (task 16.3)
 
-The panel has a "PLEIADES" menu group with nine screens: cluster, model catalog, measurements, allocations, quotas, Auto choices, IP allowlist, worker registration codes and audit log. They read and write the `/pleiades/admin/*` routes of `server/` on the admin port, with the session token of the panel. No upstream route or premium check is involved.
+The panel has a "PLEIADES" menu group with seven pages: cluster, workers, model catalog, quotas, Auto choices, IP allowlist and audit log (the measurements, allocations and worker codes menus were absorbed by the workers page, see the section "Cluster, Workers and Worker detail pages" below). They read and write the `/pleiades/admin/*` routes of `server/` on the admin port, with the session token of the panel. No upstream route or premium check is involved.
 
 New files, under `litellm/ui/litellm-dashboard/`:
 
@@ -157,6 +157,39 @@ Changes to upstream files:
 | `src/components/page_metadata.ts`, `src/app/(dashboard)/legacyPageRoutes.ts` | Entries for the new pages (and for About and Documentation, which were missing). | The sync tests require one per sidebar page. |
 | `src/i18n/locales/en.json`, `pt-BR.json` | `pleiades.*` texts. | Pleiades branding and language. |
 | Tests that expected the upstream product name or documentation URL (`advanced_settings`, `PremiumLoggingSettings`, `DeploymentWarningContent`, `DeploymentHealth`, `SidebarAccountMenu`, `OrganizationsPanel`, `ProjectsPage`, `AddModelForm`, `AddModelPanel`, `CredentialModal`, `LogDetailContent`, `VectorStoreForm`, `logoTreatments`) | Expected texts follow the identity of task 16.1 and the local documentation links of task 16.2. The case for the deleted upstream monogram is removed. | Keep the suite green. |
+
+## Cluster, Workers and Worker detail pages (spec worker-model-push-and-panel)
+
+The Cluster page (`pleiades-cluster`) answers whether the fleet is healthy. The Workers page (`pleiades-fleet`) lists the workers and, with the query parameter `worker=<id>`, shows one worker (header, and the tabs Models, Measurements, Activity and Settings). The menus Cluster, Measurements, Allocations and Worker codes were replaced by these two pages. The keys `pleiades-workers`, `pleiades-allocations` and `pleiades-benchmarks` are removed with no redirect, and `pleiades-workers` had no page at all.
+
+New files, under `litellm/ui/litellm-dashboard/` (no upstream counterpart):
+
+| File | Purpose |
+| --- | --- |
+| `src/app/(dashboard)/pleiades-fleet/page.tsx` | Route of the Workers page. |
+| `src/components/pleiades/ClusterScreen.tsx`, `ClusterCards.tsx`, `ClusterCharts.tsx` | Summary cards, alerts, four `recharts` charts and the collapsible topology and jobs. |
+| `src/components/pleiades/WorkersScreen.tsx`, `AddWorkerDialog.tsx`, `InstallWorkerCard.tsx`, `workerListSelectors.ts` | Worker list with search, filters and sort kept in the URL, quick actions, and the add worker dialog. |
+| `src/components/pleiades/FleetScreen.tsx` | Chooses the list or the detail from the `worker` query parameter. |
+| `src/components/pleiades/WorkerDetailScreen.tsx`, `WorkerModelsTab.tsx`, `WorkerMeasurementsTab.tsx`, `WorkerActivityTab.tsx`, `WorkerSettingsTab.tsx` | The Worker detail header and its four tabs, including the Admin allocation, model removal, pause and worker removal. |
+| `src/components/pleiades/AddModelPanel.tsx`, `PushBanner.tsx` | Model picker, fit preview, override confirmation, progress and cancel of a model push. |
+| `src/components/pleiades/MeasurementTables.tsx`, `WorkerParts.tsx`, `FitStatusBadge.tsx`, `workerModelsJoin.ts` | Shared parts of the pages. |
+| `src/components/pleiades/WorkerErrorNote.tsx`, `workerErrorMessage.ts` | Show every Error_Code of the Gateway through `pleiades.errors.<code>`, with a generic localized text for an unknown code. |
+| `src/lib/pleiades/workerDetailLogic.ts` | Pure functions: model reference check, suggestions, allocation draft, measurement summary, route paths. |
+| `src/components/pleiades/*.test.ts(x)`, `src/components/PleiadesNav.test.ts`, `src/lib/pleiades/workerDetailLogic.test.ts` | Unit and integration tests of the pages and of the navigation. |
+| `src/i18n/locales/pleiadesCompleteness.test.ts` | Key, placeholder and plural parity between English and Portuguese, and the Error_Code texts. |
+| `tests/unit/test_panel_error_keys.py` (repository root) | Every Error_Code of `server/admin/error_codes.py` has a text in both Locale_Files. |
+
+Changes to upstream files:
+
+| File | Change | Reason |
+| --- | --- | --- |
+| `src/components/PleiadesNav.tsx` | The menu entries Measurements, Allocations and Worker codes are removed and `pleiades-fleet` is added. | Two pages replace five menus. |
+| `src/components/page_metadata.ts`, `src/app/(dashboard)/legacyPageRoutes.ts` | The entries of `pleiades-workers`, `pleiades-allocations` and `pleiades-benchmarks` are deleted, and `pleiades-fleet` is added. | Removed keys, with no redirect. |
+| `src/components/pleiades/ModelsScreen.tsx` | Each Catalog row links to the workers where the model is installed and where it fits, and shows a measurement summary. | The measurements menu is gone. |
+| `src/lib/pleiades/api.ts`, `types.ts`, `logic.ts` | Hooks, types and helpers of the Worker detail and the overview. | New pages. |
+| `src/i18n/locales/en.json`, `pt-BR.json` | `pleiades.detail.*`, `pleiades.errors.*`, `pleiades.opState.*` and the other texts of the pages; the keys of the removed menus are deleted. | New pages. |
+| `src/components/pleiades/fleetTheme.test.ts` | Also scans the new files for color literals and checks the contrast of the tokens they use. | Light and dark theme. |
+| Deleted: `AllocationsScreen.tsx`, `BenchmarksScreen.tsx` and their pages `src/app/(dashboard)/pleiades-allocations`, `pleiades-benchmarks`, with the test of the allocations screen. | Absorbed by the Worker detail and the Catalog rows. | Two pages replace five menus. |
 
 ## Quality gates (task 19.1)
 

@@ -357,6 +357,46 @@ Each version is attempted once. A `failed` or `rolled_back` attempt blocks that 
 - A power loss between the two renames leaves no `app` folder; install the worker again.
 - The gateway closes an attempt that stayed `updating` when the next `hello` arrives (`current` if the version reached the target, `rolled_back` otherwise); no timer does it for a worker that never returns.
 
+### Models from the Panel
+
+An administrator installs and removes models on a worker from the Workers page of the Panel (`/ui/pleiades-fleet?worker=<id>`, the Models tab and the "Add model" button). The Gateway never connects to a worker: it sends the order through the worker's own WebSocket and the Worker_Agent runs `ollama pull` or `ollama delete`. Português: [worker-model-push-and-panel.pt-BR.md](pt-BR/worker-model-push-and-panel.pt-BR.md).
+
+**What happens.**
+
+1. The Panel asks the Gateway for a Push_Preflight (`POST /pleiades/admin/workers/<id>/model-push/preflight`). The Gateway checks, in this order, the model name (`[namespace/]name[:tag]`), that the model is not a cloud model (`:cloud` or `-cloud`), the Catalog state, the free disk of the worker minus the Storage_Reserve, and the fit of the model in the usable VRAM. Nothing is sent to the worker.
+2. A model that does not fit (`too_large`) or whose VRAM is unknown (`unknown_vram`) needs an Override_Confirmation: the Panel shows the warning and a second step with a checkbox, and only then sends `POST .../model-push` with the confirmed warning codes. A model that is a cloud model, or that needs more disk than the worker has, is refused even with a confirmation.
+3. The Gateway sends `model_push` to the worker. The worker reports `model_push_progress` at most every few seconds and `model_push_result` at the end. A download that makes no progress for 5 minutes, or that lasts more than 4 hours, is stopped. A worker that disconnects keeps the operation `interrupted` for 30 minutes and the Gateway resumes the same pull up to 3 times when it returns.
+4. One download runs at a time on each worker. An allocation pull and a push share one lock in the agent. While a push runs, the Panel disables "Add model" and shows a progress bar with a cancel button.
+5. A removal (`DELETE .../workers/<id>/models/<model>`) is refused with `model_allocated` while the model is in an allocation and with `model_busy` while a job uses it.
+
+**Admin allocation.** `PUT /pleiades/admin/workers/<id>/allocation` replaces the whole allocation. On a worker with an Owner the models are active at once and no `pending_owner` row is left (the Owner still uses `allocation set` from the worker). The Models tab sends the whole set when the administrator saves.
+
+**Pause.** The Settings tab starts a pause for one of the five fixed durations (30 minutes, 1, 2, 4 or 8 hours) and ends any pause early with a confirmation. The routes `POST /pleiades/admin/workers/<id>/pause` and `/resume` come with the pause tasks of this feature. Until they are deployed the Panel shows "The Gateway did not find what you asked for." when the administrator uses them. The Use scope (`Owner only` or `Whole cluster`) of a worker with an Owner is shown read-only: only the Owner changes it.
+
+**Removing a worker.** The Settings tab asks for the worker name, revokes the token, sets the state `revoked` and keeps the history. An Active_Push is cancelled first and both events are audited.
+
+**Settings of the Gateway** (environment variables, all optional):
+
+| Variable | Default | Effect |
+| --- | --- | --- |
+| `PLEIADES_REGISTRY_READER` | on | Turns the Registry_Reader off. Without it nothing is read from a registry and every figure is `unknown`, so each push needs an Override_Confirmation. |
+| `PLEIADES_REGISTRY_MIRROR` | the public registry | Host of a Registry_Mirror. It is the only host the reader and the workers may download from. A credential in it is never logged, audited or returned. |
+| `PLEIADES_REGISTRY_CACHE_TTL_SECONDS` | `3600` | How long the Metadata_Cache keeps the metadata of a model. An unreachable registry is answered from a stale entry. |
+| `PLEIADES_CURATED_MODELS_FILE` | `server/workers/curated_models.json` | The Curated_List the picker suggests (at most 50 entries). The file is read at each request, so an edit needs no restart. |
+| `PLEIADES_STORAGE_RESERVE_GB` | `10` | Disk the worker keeps free after a download. |
+| `PLEIADES_VRAM_CONTEXT_TOKENS`, `PLEIADES_VRAM_KV_GIB_PER_BILLION` | see `server/workers/model_registry.py` | Context size and KV-cache overhead of the VRAM estimate. |
+| `PLEIADES_AUTO_UPDATE`, `PLEIADES_AUTO_UPDATE_CHECK_SECONDS`, `PLEIADES_AUTO_UPDATE_BOUND_SECONDS` | see "Worker auto-update" | Auto_Update of the Worker_Agent. |
+
+**Cluster page data.** `GET /pleiades/admin/overview?range=24h|7d|30d` feeds the cards, the four charts and the alerts. It uses SQL aggregation over `usage` and `jobs` (never the `payload` column), the index `usage (at)` from migration `0012`, and a 30-second cache for each range that is shared by every open Panel. There is no setting for it. A chart whose query fails is marked unavailable and the other sections still load.
+
+**Deployment order.**
+
+1. Deploy the Gateway first. It refuses a worker that does not report the capabilities `model_push`, `auto_update` and `timed_pause` (error `agent_too_old`) and has no fallback for an older agent, so a worker on an earlier build disconnects until it is installed again. Migration `0012` runs at start and adds columns, tables and one index, with no data rewrite. No pause exists afterwards.
+2. Build the Worker_Bundles with the new agent and install them on the two pilot workers with the Installer. Unregister each pilot worker and register it again with a new registration code that its owner accepts, so that nothing of the earlier build is read. This is the last manual update. Later versions arrive through Auto_Update.
+3. The Panel ships in the same gateway image (`deploy/Dockerfile.gateway`). Nothing else is deployed for it.
+
+**Acceptance run on one pilot worker.** Push a small model. Push one model with a Fit_Warning and an Override_Confirmation. Cancel one download. Remove the model. Check the audit log of each step. Check one Auto_Update. Pause the worker for 30 minutes, end the pause early from the Panel, and check the audit log.
+
 ## Cutover: quota and identity migration
 
 Quota, usage, overrides, queued jobs, Auto decisions, registration codes and worker owners move from the e-mail to the Rocket Web user id (a UUID). The move happens once, in a maintenance window. The code keeps no e-mail fallback after it. The order of the whole rollout is fixed:

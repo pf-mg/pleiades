@@ -59,7 +59,7 @@ Each feature below has four points: what it does, why LiteLLM does not cover it,
 
 - **What it does.** An administrator creates a one-time registration code in the panel. The worker exchanges it for a worker token that is shown once. Only hashes of the code and the token are stored. A revoked token never works again. The token is accepted only on the worker routes and never for inference or administration.
 - **Why upstream does not cover it.** LiteLLM has keys for clients, not credentials for machines that serve models.
-- **Where.** `server/workers/registry.py`, panel screen Worker codes.
+- **Where.** `server/workers/registry.py`, the Add worker dialog of the Workers page (panel).
 - **Status.** Implemented (spec `pleiades-gateway`).
 
 #### 3.4 One-command installers and the worker bundle
@@ -110,8 +110,8 @@ Each feature below has four points: what it does, why LiteLLM does not cover it,
 
 - **What it does.** An allocation says which models a worker serves. An administrator sets it in the panel. The server checks it against the memory of the worker before saving, and a refused allocation reports the required and the free memory. A worker pulls the allocated Ollama models, or starts one vLLM process per model. The Owner of a personal worker can set the allocation from the machine with `allocation set`. A model outside the catalog becomes a model request: only the Owner can use it, as `minha-gpu/<model>`, until an administrator approves it with a memory figure. Every change is audited with the kind of actor.
 - **Why upstream does not cover it.** LiteLLM has no concept of "this machine serves these models" or of a request raised by a machine owner.
-- **Where.** `server/governance/allocation.py`, `worker/cli/allocation.py`, panel screens Allocations and Model catalog. Rules are in [operations.md](operations.md#owner-allocation-and-model-requests).
-- **Status.** Implemented (spec `worker-model-management`). Installing a model onto a worker from the panel is planned, see section 5.
+- **Where.** `server/governance/allocation.py`, `worker/cli/allocation.py`, the Models tab of the Worker detail and the Model catalog (panel). Rules are in [operations.md](operations.md#owner-allocation-and-model-requests).
+- **Status.** Implemented (specs `worker-model-management` and `worker-model-push-and-panel`). An allocation set by an administrator is active at once, with no pending Owner step. Installing a model onto a worker from the panel is feature 3.30.
 
 #### 3.11 GPU-only fit rules and scheduling
 
@@ -131,7 +131,7 @@ Each feature below has four points: what it does, why LiteLLM does not cover it,
 
 - **What it does.** A fixed, versioned prompt set (no user data) runs against one model at several concurrency levels and reports tokens per second, time to first token and peak GPU memory. A level that does not fit is reported with the free memory. A worker owner runs it from the command line, and an administrator asks for it in the panel, which compares workers side by side. The results guide the concurrency setting of each model.
 - **Why upstream does not cover it.** LiteLLM measures requests that pass through it. It does not measure a model on a particular machine.
-- **Where.** `worker/cli/benchmark.py`, `worker/cli/benchmark_prompts.json`, `server/workers/benchmarks.py`, panel screen Measurements.
+- **Where.** `worker/cli/benchmark.py`, `worker/cli/benchmark_prompts.json`, `server/workers/benchmarks.py`, the Measurements tab of the Worker detail and the measurement summary of the Catalog rows (panel).
 - **Status.** Implemented (spec `pleiades-gateway`).
 
 #### 3.14 Personal and shared workers, and Owners
@@ -249,10 +249,31 @@ Each feature below has four points: what it does, why LiteLLM does not cover it,
 
 #### 3.29 Pleiades screens in the admin panel
 
-- **What it does.** A "Pleiades" menu group with nine screens: Cluster (workers, jobs, certificate warning), Model catalog, Measurements, Allocations, Quotas, Auto choices, IP allowlist, Worker codes (with the install card) and Audit log. They read and write the `/pleiades/admin/*` routes of `server/`, in Portuguese or English.
+- **What it does.** A "Pleiades" menu group with seven pages: Cluster, Workers, Model catalog, Quotas, Auto choices, IP allowlist and Audit log. The Cluster and Workers pages are feature 3.32. They read and write the `/pleiades/admin/*` routes of `server/`, in Portuguese or English.
 - **Why upstream does not cover it.** The features behind the screens do not exist upstream.
 - **Where.** Panel source `gateway/litellm/ui/litellm-dashboard/src/components/pleiades/`, `src/components/PleiadesNav.tsx`, `src/lib/pleiades/`, `src/lib/http/pleiadesFetch.ts` and one route per screen under `src/app/(dashboard)/pleiades-*`. Server side: `server/admin/`.
-- **Status.** Implemented (spec `pleiades-gateway`). A consolidated Workers area is planned, see section 5.
+- **Status.** Implemented (specs `pleiades-gateway` and `worker-model-push-and-panel`). The earlier menus Measurements, Allocations and Worker codes no longer exist, and their old keys have no redirect.
+
+#### 3.30 Model push and removal, fit preview and registry reader
+
+- **What it does.** An administrator picks a worker and any Ollama model, and the gateway tells the worker to download it, with visible progress, cancel, and resume after a reconnection. Before the download the panel shows a fit preview: the estimated memory need against the usable memory, and the download size against the free disk minus a reserve. A model that does not fit, or whose size is unknown, is allowed only after a confirmation, and it still receives no jobs under the GPU-only rule. A cloud model, or a model that needs more disk than the worker has, is refused even with a confirmation. An installed model can also be deleted unless it is allocated or in use. The gateway reads model metadata only from a configured mirror host or the public registry, and every action is admin-only and audited. The model picker offers the catalog, the models seen in the cluster and a curated list.
+- **Why upstream does not cover it.** LiteLLM forwards to endpoints that exist already. It cannot order a user machine to download a model, or estimate if a model fits on it.
+- **Where.** `server/workers/model_push.py`, `server/workers/model_push_routes.py`, `server/workers/model_operations.py`, `server/workers/model_registry.py`, `server/workers/curated_models.py`, `worker/cli/model_push.py`, the `model_push*` and `model_remove*` messages in `server/workers/protocol.py`, migration `0012`, and the Worker detail of the panel (`AddModelPanel.tsx`, `WorkerModelsTab.tsx`). Settings and procedures are in [operations.md](operations.md#models-from-the-panel).
+- **Status.** Implemented (spec `worker-model-push-and-panel`). Manual acceptance on a pilot worker is still to do.
+
+#### 3.31 Agent version and worker auto-update
+
+- **What it does.** The gateway stores and shows the version and the capabilities of every worker agent and marks outdated ones. The agent updates itself from the gateway's bundle manifest while idle, with size, checksum and signature verification, and goes back to the earlier version if the new build does not reconnect.
+- **Why upstream does not cover it.** LiteLLM has no worker agents to update.
+- **Where.** `server/workers/agent_update.py`, `server/workers/agent_update_routes.py`, `worker/cli/auto_update.py`, the helper `pleiades-worker-swap`, and the `agent_update_status` message. Behavior in [operations.md](operations.md#worker-auto-update).
+- **Status.** Implemented (spec `worker-model-push-and-panel`). On Linux the standard install does not update itself, see the limits in operations.md.
+
+#### 3.32 Cluster and Workers pages
+
+- **What it does.** The Cluster page answers "is the fleet healthy and is there capacity": summary cards, an alert list, four charts (requests and tokens, job time, VRAM per worker, jobs by model) with a range of 24 hours, 7 days or 30 days, and a collapsible topology. The Workers page lists every worker with search, filters, sort and quick actions, and an Add worker button. One worker opens in the same page (`?worker=<id>`) with the tabs Models, Measurements, Activity and Settings. The pages follow the light and dark themes, and show every text, number and date in the language of the panel.
+- **Why upstream does not cover it.** The data behind the pages (workers, models on workers, operations, measurements) does not exist upstream.
+- **Where.** Panel source `src/components/pleiades/` (`ClusterScreen.tsx`, `WorkersScreen.tsx`, `FleetScreen.tsx`, `WorkerDetailScreen.tsx` and the tab files), `src/lib/pleiades/`, and on the server `server/admin/overview*.py`, `server/admin/worker_detail.py`, `server/admin/worker_rows.py` and `server/workers/worker_settings.py`.
+- **Status.** Implemented (spec `worker-model-push-and-panel`). The pause buttons need the pause routes, which are listed in section 5.
 
 ## 4. What Pleiades changed or removed inside the LiteLLM code
 
@@ -299,16 +320,11 @@ The router, the provider adapters, the Rust extension, the Prisma schema and the
 
 ## 5. Planned, not implemented yet
 
-These items come from the spec [worker-model-push-and-panel](../.kiro/specs/worker-model-push-and-panel/requirements.md), which has requirements only at this time. None of it exists in the code. Other open items are in [TODO.md](TODO.md).
+These items come from the spec [worker-model-push-and-panel](../.kiro/specs/worker-model-push-and-panel/requirements.md). The rest of that spec is implemented and is described in sections 3.30 to 3.32. Other open items are in [TODO.md](TODO.md).
 
 | Planned feature | What it will do |
 | --- | --- |
-| Model push and removal from the panel | An administrator picks a worker and any Ollama model and the gateway tells the worker to download it, with visible progress, cancel, disk and cloud checks. An installed model can also be deleted. Both actions are admin-only and audited. |
-| Fit preview with administrator override | Before a push, the panel shows the estimated memory need against the usable memory and the free disk of the chosen worker. A model that will not fit is allowed after confirmation, and it still receives no jobs under the GPU-only rule. |
-| Registry mirror and model sources | An optional mirror host replaces the public Ollama registry as the source of pushes. The model picker uses the catalog, models seen in the cluster and a curated list. |
-| Agent version | The panel stores and shows the version of every worker agent and marks outdated ones. |
-| Worker auto-update | The agent updates itself from the gateway's bundle manifest while idle, with verification and rollback. |
-| Consolidated Workers area | A new Workers page with a worker list, an "Add worker" tab and one detail page per worker (overview, models, measurements, operations). Old links keep working through redirects. |
+| Worker pause with a time limit | The person at a worker machine pauses the supply of the GPU to the cluster for 30 minutes, 1, 2, 4 or 8 hours, and it ends by itself. An administrator pauses or resumes the use of any worker from the Worker detail under the same list. The deadline is decided only by the gateway clock and survives restarts. |
 
 Other items not done: embeddings and audio transcription through workers, pinning vLLM processes to chosen GPUs, a "My GPU" screen in Rocket Desktop, and the institutional identity provider.
 
