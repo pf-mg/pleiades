@@ -78,10 +78,15 @@ from server.workers.hub import (
     catalog_announcer,
     catalog_policy_provider,
     heartbeat_seconds,
+    update_bound_seconds_from_env,
+    update_check_seconds_from_env,
 )
+from server.workers.agent_update import AgentUpdateService, BundleManifestVersion, PostgresUpdateAttemptStore
+from server.workers.agent_update_routes import build_router as build_agent_update_router
 from server.workers.hub import build_router as build_hub_router
 from server.workers.benchmarks import BenchmarkStore, PostgresBenchmarkStore, benchmark_recorder
 from server.workers.benchmarks import build_router as build_benchmarks_router
+from server.workers.install import DEFAULT_BUNDLES_DIR
 from server.workers.install import build_router as build_install_router
 from server.workers.model_push_routes import build_router as build_model_push_router
 from server.workers.model_operations import PostgresModelOperationStore
@@ -231,6 +236,7 @@ def install_pleiades(
     model_registry: Optional[RegistryReader] = None,
     registry_overhead: Optional[OverheadConfig] = None,
     push_service: Optional[ModelPushService] = None,
+    agent_updates: Optional[AgentUpdateService] = None,
 ) -> Any:
     """Attach the Pleiades middlewares to the gateway app. Call before the app starts.
 
@@ -321,6 +327,8 @@ def install_pleiades(
         app.include_router(build_overview_router(panel_reader))
     if model_registry is not None and panel_reader is not None:
         app.include_router(build_model_push_router(model_registry, registry_overhead, service=push_service))
+    if agent_updates is not None and panel_reader is not None:
+        app.include_router(build_agent_update_router(agent_updates))
     return app
 
 
@@ -437,6 +445,7 @@ def main() -> None:
     registry_settings = RegistrySettings.from_env()  # refuses to start with an invalid mirror host
     registry_reader = RegistryReader.from_settings(registry_settings)
     push_service: Optional[ModelPushService] = None
+    agent_updates: Optional[AgentUpdateService] = None
     database_url = os.environ.get("DATABASE_URL")
     if database_url:
         from server.auth.custom_auth import build_authenticator, install_authenticator  # noqa: PLC0415
@@ -478,6 +487,8 @@ def main() -> None:
                 catalog_service,
                 registry_mirror=registry_settings.mirror,
                 auto_update_enabled=auto_update_enabled_from_env(),
+                update_check_seconds=update_check_seconds_from_env(),
+                update_bound_seconds=update_bound_seconds_from_env(),
             ),
             on_announce=catalog_announcer(catalog_service, PostgresWorkerOwners(database_url)),
             on_change=models.sync,
@@ -498,6 +509,13 @@ def main() -> None:
             audit=audit,
         )
         hub.attach_model_operations(push_service)
+        agent_updates = AgentUpdateService(
+            PostgresUpdateAttemptStore(database_url),
+            BundleManifestVersion(os.environ.get("PLEIADES_WORKER_BUNDLES_DIR") or DEFAULT_BUNDLES_DIR),
+            fleet_enabled=auto_update_enabled_from_env(),
+            audit=audit,
+        )
+        hub.attach_agent_updates(agent_updates)
         allocations.add_listener(hub.send_allocation)
         catalog_service.add_listener(lambda _model: hub.broadcast_policy())
         fit_service = FitService(PostgresFitStore(database_url), catalog_service, PostgresHardwareDirectory(database_url))
@@ -575,6 +593,7 @@ def main() -> None:
         model_registry=registry_reader,
         registry_overhead=registry_settings.overhead,
         push_service=push_service,
+        agent_updates=agent_updates,
     )
     install_log_redaction()  # again: the gateway may have added handlers while loading
     if models is not None:

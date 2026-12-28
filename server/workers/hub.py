@@ -419,6 +419,16 @@ class ModelOperationHandler(Protocol):
     async def sweep(self, now: datetime) -> None: ...
 
 
+class AgentUpdateHandler(Protocol):
+    """What the hub calls for the Auto_Update of the Worker_Agent. ``AgentUpdateService`` implements it."""
+
+    async def on_update_status(
+        self, worker_id: str, agent_version: Optional[str], status: proto.AgentUpdateStatus
+    ) -> None: ...
+
+    async def on_worker_connected(self, worker_id: str, agent_version: Optional[str]) -> None: ...
+
+
 class _Session:
     """One open connection. Sends are serialized, because a WebSocket accepts one send at a time."""
 
@@ -475,6 +485,7 @@ class WorkerHub:
         self._sessions: dict[str, _Session] = {}
         self._listeners: list[JobListener] = []
         self._model_ops: Optional[ModelOperationHandler] = None
+        self._agent_updates: Optional[AgentUpdateHandler] = None
         self._installed: dict[str, dict[str, Optional[int]]] = {}  # worker id -> Installed_Inventory (name -> size)
 
     # -- model operations --
@@ -491,6 +502,24 @@ class WorkerHub:
             await getattr(self._model_ops, name)(*args)
         except Exception:  # noqa: BLE001
             logger.exception("model operation handler %s failed", name)
+
+    def attach_agent_updates(self, handler: "AgentUpdateHandler") -> None:
+        """Give the hub the object that records ``agent_update_status`` messages and ends attempts on ``hello``."""
+        self._agent_updates = handler
+
+    async def _update_call(self, name: str, worker_id: str, *args: Any) -> None:
+        """Call an Auto_Update handler with the worker's Agent_Version. A failure is logged, never fatal."""
+        if self._agent_updates is None:
+            return
+        hello = self._hellos.get(worker_id)
+        version = (hello.version or None) if hello is not None else None
+        try:
+            if name == "on_update_status":
+                await self._agent_updates.on_update_status(worker_id, version, *args)
+            else:
+                await self._agent_updates.on_worker_connected(worker_id, version)
+        except Exception:  # noqa: BLE001
+            logger.exception("agent update handler %s failed", name)
 
     def is_connected(self, worker_id: str) -> bool:
         return worker_id in self._sessions
@@ -732,6 +761,7 @@ class WorkerHub:
             await self.send_model_fit(worker.id)
             await self._changed()
             await self._model_call("on_worker_connected", worker.id)
+            await self._update_call("on_worker_connected", worker.id)
             await self._loop(session)
         except WebSocketDisconnect:
             pass
@@ -827,6 +857,8 @@ class WorkerHub:
                 if removed.status == "completed" and removed.installed is None:
                     self._change_inventory(worker_id, removed.model, present=False)
                 await self._model_call("on_remove_result", worker_id, removed)
+            elif kind == proto.AGENT_UPDATE_STATUS:
+                await self._update_call("on_update_status", worker_id, proto.parse_agent_update_status(message))
             elif kind == proto.HELLO:
                 raise ProtocolError("hello was already received")
             else:
@@ -884,12 +916,38 @@ def auto_update_enabled_from_env(env: Optional[Mapping[str, str]] = None) -> boo
     return (env.get("PLEIADES_AUTO_UPDATE") or "").strip().lower() not in ("0", "false", "no", "off")
 
 
+def _seconds_from_env(name: str, env: Optional[Mapping[str, str]], low: int, high: int) -> Optional[int]:
+    """A whole number of seconds from the environment, or ``None`` (unset, not a number, or out of ``low..high``)."""
+    env = os.environ if env is None else env
+    raw = (env.get(name) or "").strip()
+    if not raw.isascii() or not raw.isdigit():
+        return None
+    value = int(raw)
+    return value if low <= value <= high else None
+
+
+def update_check_seconds_from_env(env: Optional[Mapping[str, str]] = None) -> Optional[int]:
+    """How often an agent reads the Bundle_Manifest (``PLEIADES_AUTO_UPDATE_CHECK_SECONDS``, 60 s to 7 days)."""
+    return _seconds_from_env("PLEIADES_AUTO_UPDATE_CHECK_SECONDS", env, 60, 7 * 86400)
+
+
+def update_bound_seconds_from_env(env: Optional[Mapping[str, str]] = None) -> Optional[int]:
+    """How long an updated agent may take to connect (``PLEIADES_AUTO_UPDATE_BOUND_SECONDS``, 60 s to 1 hour)."""
+    return _seconds_from_env("PLEIADES_AUTO_UPDATE_BOUND_SECONDS", env, 60, 3600)
+
+
 def catalog_policy_provider(
-    catalog: Any, *, registry_mirror: Optional[str] = None, auto_update_enabled: bool = True
+    catalog: Any,
+    *,
+    registry_mirror: Optional[str] = None,
+    auto_update_enabled: bool = True,
+    update_check_seconds: Optional[int] = None,
+    update_bound_seconds: Optional[int] = None,
 ) -> PolicyProvider:
     """``policy`` body from a ``CatalogService``: the state and limits of every model.
 
-    ``registry_mirror`` (a host name, never a credential) and ``auto_update_enabled`` are sent to every worker.
+    ``registry_mirror`` (a host name, never a credential), ``auto_update_enabled`` and the two Auto_Update timings
+    are sent to every worker.
     """
 
     async def provide(worker: WorkerIdentity) -> dict[str, Any]:  # noqa: ARG001
@@ -906,6 +964,8 @@ def catalog_policy_provider(
             ],
             registry_mirror=registry_mirror,
             auto_update_enabled=auto_update_enabled,
+            update_check_seconds=update_check_seconds,
+            update_bound_seconds=update_bound_seconds,
         )
 
     return provide
@@ -957,6 +1017,8 @@ __all__ = [
     "build_router",
     "catalog_announcer",
     "auto_update_enabled_from_env",
+    "update_bound_seconds_from_env",
+    "update_check_seconds_from_env",
     "catalog_policy_provider",
     "heartbeat_seconds",
 ]

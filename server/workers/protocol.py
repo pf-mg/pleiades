@@ -441,12 +441,26 @@ def model_fit_message(usable_gb: float, models: list[Mapping[str, Any]]) -> dict
 
 
 def policy_body(
-    models: list[Mapping[str, Any]], *, registry_mirror: Optional[str] = None, auto_update_enabled: bool = True
+    models: list[Mapping[str, Any]],
+    *,
+    registry_mirror: Optional[str] = None,
+    auto_update_enabled: bool = True,
+    update_check_seconds: Optional[int] = None,
+    update_bound_seconds: Optional[int] = None,
 ) -> dict[str, Any]:
-    """Body of the ``policy`` message. ``registry_mirror`` is a host name only, never a credential."""
+    """Body of the ``policy`` message. ``registry_mirror`` is a host name only, never a credential.
+
+    ``update_check_seconds`` (how often the agent reads the Bundle_Manifest) and ``update_bound_seconds`` (how long
+    an updated agent may take to connect before the install rolls back) are sent only when the Gateway sets them;
+    the agent has its own defaults (one hour, five minutes).
+    """
     body: dict[str, Any] = {"models": [dict(m) for m in models], "auto_update_enabled": bool(auto_update_enabled)}
     if registry_mirror:
         body["registry_mirror"] = registry_mirror
+    if update_check_seconds is not None:
+        body["update_check_seconds"] = int(update_check_seconds)
+    if update_bound_seconds is not None:
+        body["update_bound_seconds"] = int(update_bound_seconds)
     return body
 
 
