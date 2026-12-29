@@ -411,8 +411,17 @@ An administrator installs and removes models on a worker from the Workers page o
 | `PLEIADES_REGISTRY_CACHE_TTL_SECONDS` | `3600` | How long the Metadata_Cache keeps the metadata of a model. An unreachable registry is answered from a stale entry. |
 | `PLEIADES_CURATED_MODELS_FILE` | `server/workers/curated_models.json` | The Curated_List the picker suggests (at most 50 entries). The file is read at each request, so an edit needs no restart. |
 | `PLEIADES_STORAGE_RESERVE_GB` | `10` | Disk the worker keeps free after a download. |
-| `PLEIADES_VRAM_CONTEXT_TOKENS`, `PLEIADES_VRAM_KV_GIB_PER_BILLION` | see `server/workers/model_registry.py` | Context size and KV-cache overhead of the VRAM estimate. |
-| `PLEIADES_AUTO_UPDATE`, `PLEIADES_AUTO_UPDATE_CHECK_SECONDS`, `PLEIADES_AUTO_UPDATE_BOUND_SECONDS` | see "Worker auto-update" | Auto_Update of the Worker_Agent. |
+| `PLEIADES_VRAM_CONTEXT_TOKENS`, `PLEIADES_VRAM_KV_GIB_PER_BILLION`, `PLEIADES_VRAM_FIXED_GIB` | `4096`, `0.0625`, `0.5` (see `server/workers/model_registry.py`) | Context size, KV-cache overhead per billion parameters (GiB) and fixed overhead (GiB) of the VRAM estimate. |
+| `PLEIADES_AUTO_UPDATE` | `true` | Fleet switch of the Auto_Update. With `false` every agent is told to download and install nothing (see "Worker auto-update"). |
+| `PLEIADES_AUTO_UPDATE_CHECK_SECONDS` | empty (3600) | How often an agent reads the Bundle_Manifest, 60 to 604800. Empty or out of range keeps the default. |
+| `PLEIADES_AUTO_UPDATE_BOUND_SECONDS` | empty (300) | How long an updated agent may take to reconnect before it rolls back, 60 to 3600. Empty or out of range keeps the default. |
+| `PLEIADES_PUBLIC_HOST` | empty | Host name written in the install scripts when `PLEIADES_WORKER_PUBLIC_URL` is empty. Empty: the host of the request. |
+| `PLEIADES_HEARTBEAT_SECONDS` | `15` | Seconds between worker heartbeats. |
+| `PLEIADES_LEASE_SECONDS` | `60` | Seconds a job lease lasts before the job returns to the queue. |
+| `PLEIADES_JOB_TIMEOUT_SECONDS` | `600` | Seconds a job may run before it fails. |
+| `PLEIADES_AUTO_CLASSIFY_MS` | `300` | Milliseconds the automatic model choice waits for the classifier. |
+| `PLEIADES_AUTO_DEFAULT_TIER` | `2` | Tier (1 to 4) used when the classifier does not answer. |
+| `PLEIADES_SSO_SCOPE` | empty (`openid email profile`) | Scopes requested at the OIDC provider for the panel sign-in. |
 
 **Cluster page data.** `GET /pleiades/admin/overview?range=24h|7d|30d` feeds the cards, the four charts and the alerts. It uses SQL aggregation over `usage` and `jobs` (never the `payload` column), the index `usage (at)` from migrations `0013` and `0014`, and a 30-second cache for each range that is shared by every open Panel. There is no setting for it. A chart whose query fails is marked unavailable and the other sections still load.
 
@@ -538,8 +547,24 @@ The gateway holds an estimate of each admitted request until it settles (see [A 
 | `PLEIADES_RESERVATION_MAX_OUTPUT_TOKENS` | `8192` | Largest output estimate a reservation may hold. |
 | `PLEIADES_KEY_CACHE_SECONDS` | `30` (was 60) | Longest a validated personal key stays cached. It never outlives the key expiry. With the revocation signal it is only the bound when the signal is lost. |
 
-The gateway container receives only the variables that `deploy/docker-compose.yml` lists under `environment`. It lists `PLEIADES_KEY_CACHE_SECONDS` and the four reservation settings, so a value in `deploy/.env` reaches the gateway. It does not list `PLEIADES_AUTO_UPDATE`, `PLEIADES_AUTO_UPDATE_CHECK_SECONDS` or `PLEIADES_AUTO_UPDATE_BOUND_SECONDS`, so those stay at their defaults (Auto_Update on) until a line `NAME: ${NAME:-default}` for each one is added there. A value that is not a positive integer falls back to the default.
+The gateway container receives only the variables that `deploy/docker-compose.yml` lists under `environment`, so a value in `deploy/.env` has no effect until the compose file passes it on with a line `NAME: ${NAME:-default}`. Every variable the gateway reads is passed on, except the four that must not be (the container path of the TLS folder, the paths of the curated model list and of the worker bundles, and `LITELLM_MASTER_KEY`, which the gateway derives from `PLEIADES_MASTER_KEY`). `tests/unit/test_compose_env_coverage.py` fails when the code reads a `PLEIADES_*` name that is neither in the compose file nor in that list. A compose file from before this change did not pass `PLEIADES_AUTO_UPDATE` and its two companions, so setting them in `deploy/.env` did nothing; they take effect after the gateway is recreated with the new compose file (`docker compose -f deploy/docker-compose.yml up -d gateway`). The switches of `server/egress.py` (`LITELLM_OFFLINE_MODE` and the others) are not passed on either: to turn one on, add the line to the `gateway` service yourself. A value that is not a positive integer falls back to the default.
 
+Other settings of the gateway, all read from `deploy/.env` (defaults match `deploy/.env.example`):
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `PLEIADES_TIMEZONE` | `America/Sao_Paulo` | Zone of the week and month quota windows. The 5 h window slides. |
+| `PLEIADES_QUOTA_5H_TOKENS`, `PLEIADES_QUOTA_WEEK_TOKENS`, `PLEIADES_QUOTA_MONTH_TOKENS` | empty (no limit) | Default limit per person and window, in weighted tokens. An administrator can set another limit for one person. |
+| `PLEIADES_OVER_QUOTA_MODE` | `reject` | A person over a limit gets `429` with `Retry-After` (`reject`) or waits in the low-priority queue (`wait`). |
+| `PLEIADES_LOW_PRIORITY_WAIT_SECONDS` | `120` | Longest a request waits in the low-priority queue with `wait`. |
+| `PLEIADES_PAYLOAD_TTL_HOURS` | `24` | Payloads and partial answers of finished jobs are cleared after this many hours. |
+| `PLEIADES_DEBUG_CONTENT_LOGGING` | `false` | Debugging only. Stores prompts and responses in the spend logs and shows a permanent warning in the panel. |
+| `PLEIADES_OLLAMA_RELEASE_CHECK` | `true` | Weekly check for a new Ollama release (an outbound request). With `false` no check runs and the routes still serve the stored installer. |
+| `PLEIADES_RUNTIME_INSTALLERS_DIR` | `/var/lib/pleiades/runtime-installers` | Folder in the container where the Ollama installer is kept. It is the mount point of the `pleiades-runtime-installers` volume. |
+| `PLEIADES_WORKER_PORT` | `4001` | Port written in the install scripts when `PLEIADES_WORKER_PUBLIC_URL` is empty. Also the published worker port. |
+| `PLEIADES_WORKER_ALLOWED_RANGES` | empty | When set, the worker port accepts only these IPs or CIDR ranges. |
+| `PLEIADES_SSO_REDIRECT_URI` | empty | Redirect URI registered at the OIDC provider. Empty: derived from the address the browser used. |
+| `PLEIADES_SSO_ROLES_CLAIM` | `roles` | Claim of the ID token that lists the roles checked against `PLEIADES_SSO_REQUIRED_ROLE`. |
 Rocket Web has one related setting: `API_KEY_DEFAULT_EXPIRY_DAYS` (Admin Settings > General, 0 to 3650, 0 for no expiry), which sets the expiry of new keys. Rocket Web finds the gateway for the revocation signal in the first entry of `OPENAI_API_BASE_URLS` and `OPENAI_API_KEYS` and needs no extra setting.
 
 ## Residual risk: a second account

@@ -226,7 +226,7 @@ Each feature below has four points: what it does, why LiteLLM does not cover it,
 
 #### 3.26 Outbound connections off by default
 
-- **What it does.** Before the gateway is loaded, Pleiades sets every LiteLLM switch that stops it from contacting outside services on its own: price map download, blog and release feeds, policy templates, password breach check, telemetry, tokenizer downloads and others. An explicit value in `deploy/.env` wins and is logged. The only deliberate outbound connection is the weekly Ollama release check in 3.7.
+- **What it does.** Before the gateway is loaded, Pleiades sets every LiteLLM switch that stops it from contacting outside services on its own: price map download, blog and release feeds, policy templates, password breach check, telemetry, tokenizer downloads and others. A value already in the container environment wins and is logged. The compose file does not pass these switches on, so turning one on means adding its line to the `gateway` service. The only deliberate outbound connection is the weekly Ollama release check in 3.7.
 - **Why upstream does not cover it.** Upstream is built to use those services by default.
 - **Where.** `server/egress.py`, with a table of defaults in [architecture.md](architecture.md#data-handling-and-outbound-connections).
 - **Status.** Implemented (spec `pleiades-gateway`).

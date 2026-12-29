@@ -357,7 +357,7 @@ Only Docker Official Images and Docker Hardened Images (`dhi.io`), pinned by dig
 
 Prompts, responses and file text are not stored by default. The gateway spend logs keep no content (`store_prompts_in_spend_logs: false`), the queue payload and checkpoints are cleared `PLEIADES_PAYLOAD_TTL_HOURS` (default 24) after a job ends, and log output passes through a filter that removes keys and tokens. `PLEIADES_DEBUG_CONTENT_LOGGING=true` turns content storage on for debugging, with a red warning banner on every panel page.
 
-Nothing leaves the host unless the administrator configures it. `server/egress.py` turns off, before the gateway loads, everything the upstream gateway contacts on its own; an explicit value in `deploy/.env` wins and is logged at start.
+Nothing leaves the host unless the administrator configures it. `server/egress.py` turns off, before the gateway loads, everything the upstream gateway contacts on its own; a value that is already in the container environment wins and is logged at start. `deploy/docker-compose.yml` does not pass these switches on, so turning one on means adding its line to the `gateway` service.
 
 | Upstream feature | Pleiades default |
 |---|---|
