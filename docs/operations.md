@@ -589,7 +589,7 @@ docker compose -f deploy/docker-compose.yml exec -T postgres \
   pg_dump -U pleiades -Fc pleiades > backup/pleiades-$(date +%Y%m%d-%H%M).dump
 ```
 
-Keep dumps and a copy of `deploy/.env` outside the repository. To restore, stop the gateway and the proxy, recreate the database and load the dump:
+Keep dumps and a copy of `deploy/.env` outside the repository, encrypted and not for ever (see [Backup retention](#backup-retention)). To restore, stop the gateway and the proxy, recreate the database and load the dump:
 
 ```sh
 docker compose -f deploy/docker-compose.yml stop gateway proxy
@@ -602,6 +602,59 @@ docker compose -f deploy/docker-compose.yml up -d
 
 `down -v` deletes the database and the proxy CA. Never use it on a host that holds data.
 
+## Backup retention
+
+Backups that are never deleted fill the disk and widen the damage of a leak: an old dump holds every prompt summary, key hash and e-mail it ever held, and an Identity_Map is a list of e-mails. `scripts/prune-backups.py` applies a retention policy to one folder of backups. It uses only the Python standard library and changes nothing unless you pass `--apply`.
+
+**Policy.** The category comes from the file name, the age from the last modification time.
+
+| Category | Names | Deleted after | Always kept |
+|---|---|---|---|
+| `identity` | `*identity-map*`, `*email*` | 7 days | the newest 1 |
+| `dump` | `*.dump*` (also `.dump.age`, `.dump.gpg`) | 30 days | the newest 2 |
+| `tarball` | `*.tar.gz`, `*.tgz` (image tarballs) | 3 days | the newest 1 |
+| `config` | `*.env*`, `*compose*`, `*override*` (copies of `.env` and compose files) | 30 days | the newest 1 |
+
+- A file that matches no category is never touched.
+- The newest file of a category is never deleted, even when it is older than the limit. The report then ends with a `warning` line: remove that file by hand once you no longer need it.
+- Change a limit with `--max-age CATEGORY=DAYS` and the number kept with `--keep CATEGORY=COUNT`. `--protect PATTERN` (repeatable) shields names that match it.
+- Symbolic links and directory junctions are never followed and never deleted. Only regular files inside the folder are candidates, and without `--recursive` only the folder itself is read. The folder may not be `/` or the home folder.
+- `--overwrite` writes random bytes over a file once before it is removed. On an SSD, a copy-on-write or journaling file system, a snapshot or a RAID this does not make the old data unreadable. Encryption (below) is the protection that counts.
+- The report has one line per file (decision, category, relative name, age, size, reason) and never any content. `--log FILE` also appends it to a file with mode `0600`.
+- Exit codes: `0` done, `1` a deletion failed, `2` invalid arguments or folder.
+
+**Docker images.** The `previous-*` rollback images are not files, so the script does not touch them. `scripts/prune-backups.py --suggest-docker` prints commands to review: one lists the images, the other prints a `docker image rm` line for every `previous-*` image except the newest (`--docker-keep N` changes how many stay). Nothing is run. Keep the image you may roll back to until the pilot is accepted.
+
+**Review the first run.** Read what the script would delete before it is allowed to:
+
+```sh
+python3 scripts/prune-backups.py /var/backups/pleiades                 # dry run, deletes nothing
+python3 scripts/prune-backups.py /var/backups/pleiades --max-age dump=60 # try other limits
+```
+
+Check each `would-delete` line, and the `keep` and `warning` lines, against what you want to keep. Put what must stay under `--protect` (for example `--protect '*pre-cutover*'`, which has to be given in the unit or the cron line too).
+
+**Install the timer.** The files in `deploy/backup-retention/` are examples; nothing installs them. On a server with systemd, after the review and after editing the three paths in the service:
+
+```sh
+sudo cp deploy/backup-retention/pleiades-prune-backups.{service,timer} /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now pleiades-prune-backups.timer
+systemctl list-timers pleiades-prune-backups.timer
+journalctl -u pleiades-prune-backups                                    # reports of the runs
+```
+
+The timer runs on Sundays at 03:30 (with up to 15 minutes of delay) and, with `Persistent=true`, at the next boot when the machine was off. To run it at once: `sudo systemctl start pleiades-prune-backups.service`. Without systemd, `deploy/backup-retention/pleiades-prune-backups.cron.example` is the same job as one cron line. To stop it: `sudo systemctl disable --now pleiades-prune-backups.timer`.
+
+**Encrypt the dumps and keep them off the server.** A dump on the server is exposed to anyone who reaches the disk or a snapshot of it. Encrypt each dump when it is made, with a public key, so the server never holds the means to read it, and copy it to a place that is not the server:
+
+```sh
+docker compose -f deploy/docker-compose.yml exec -T postgres pg_dump -U pleiades -Fc pleiades \
+  | age -r <PUBLIC_KEY> > backup/pleiades-$(date +%Y%m%d-%H%M).dump.age
+# or: ... | gpg --encrypt --recipient <KEY_ID> > backup/pleiades-<DATE>.dump.gpg
+```
+
+Keep the private key (or the GPG secret key) off the server, in the place where the owner keeps other secrets. To restore, decrypt first (`age -d -i <PRIVATE_KEY_FILE> pleiades-<DATE>.dump.age > pleiades.dump`) and delete the clear copy when the restore is verified. The names `.dump.age` and `.dump.gpg` belong to the `dump` category, so the same retention applies. Copies of `.env` files hold secrets: encrypt those the same way, or keep them only off the server. Do the same for the Identity_Map, and delete it when the Cutover is verified rather than waiting for the timer.
 ## Update and roll back
 
 1. Back up, and keep the current image: `docker tag pleiades-gateway:1.0.0 pleiades-gateway:previous`.

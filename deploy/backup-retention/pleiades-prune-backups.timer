@@ -1,0 +1,13 @@
+# Example unit. Not installed by anything in this repository; see docs/operations.md, "Backup retention".
+# Runs pleiades-prune-backups.service once a week. Enable it only after a reviewed dry run.
+[Unit]
+Description=Weekly retention of Pleiades backups
+
+[Timer]
+OnCalendar=Sun *-*-* 03:30:00
+# Run at the next boot when the machine was off at the scheduled time.
+Persistent=true
+RandomizedDelaySec=15min
+
+[Install]
+WantedBy=timers.target

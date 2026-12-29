@@ -2,3 +2,5 @@
 scripts/update-gateway text eol=lf
 gateway/litellm/litellm_core_utils/tokenizers/* -text
 deploy/caddy/* text eol=lf
+deploy/backup-retention/* text eol=lf
+scripts/prune-backups.py text eol=lf

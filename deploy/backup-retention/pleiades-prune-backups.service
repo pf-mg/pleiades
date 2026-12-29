@@ -1,0 +1,27 @@
+# Example unit. Not installed by anything in this repository; see docs/operations.md, "Backup retention".
+#
+# Applies the retention policy to the backup folder. It deletes files, so review a dry run first:
+#   python3 /opt/pleiades/scripts/prune-backups.py /var/backups/pleiades
+# Adjust the three paths below (script, backup folder, and ReadWritePaths, which must be the same folder).
+[Unit]
+Description=Delete expired Pleiades backups (retention policy)
+Documentation=file:///opt/pleiades/docs/operations.md
+
+[Service]
+Type=oneshot
+# Without a dedicated account the unit runs as root. Prefer an account that owns only the backup folder:
+# User=pleiades-backup
+ExecStart=/usr/bin/python3 /opt/pleiades/scripts/prune-backups.py /var/backups/pleiades --apply
+# The report (names, ages, sizes, never content) goes to the journal: journalctl -u pleiades-prune-backups
+Nice=10
+IOSchedulingClass=idle
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/backups/pleiades
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true

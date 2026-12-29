@@ -1,0 +1,5 @@
+# Example for hosts without systemd. Not installed by anything in this repository.
+# Install with: crontab -e (as the account that owns the backup folder), after a reviewed dry run:
+#   python3 /opt/pleiades/scripts/prune-backups.py /var/backups/pleiades
+# Every Sunday at 03:30. The report goes to a private log file (names, ages and sizes, never content).
+30 3 * * 0 umask 077; /usr/bin/python3 /opt/pleiades/scripts/prune-backups.py /var/backups/pleiades --apply --log /var/backups/pleiades-prune.log
