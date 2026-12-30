@@ -1,2 +1,1 @@
-export const DEFAULT_LANGUAGE = "pt-BR";
-export const FALLBACK_LANGUAGE = "en";
+export { FALLBACK_LANGUAGE } from "./resolve";

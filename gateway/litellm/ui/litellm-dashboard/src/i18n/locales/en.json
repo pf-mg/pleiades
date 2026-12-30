@@ -10255,7 +10255,8 @@
   },
   "themeToggle": {
     "switchToLight": "Switch to light mode",
-    "switchToDark": "Switch to dark mode"
+    "switchToDark": "Switch to dark mode",
+    "darkMode": "Dark mode"
   },
   "mcpOAuthFlow": {
     "resumeFailed": "Failed to resume OAuth flow. Please retry.",

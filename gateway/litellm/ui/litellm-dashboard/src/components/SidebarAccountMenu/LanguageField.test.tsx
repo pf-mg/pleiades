@@ -1,64 +1,50 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
-import { DEFAULT_LANGUAGE } from "@/i18n/defaultLanguage";
-import { englishName, Locales, LOCALES, nativeName } from "@/i18n/languages";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { nativeName } from "@/i18n/languages";
+import { SUPPORTED_LANGUAGES } from "@/i18n/resolve";
 import LanguageField from "./LanguageField";
 
-const locales: Locales = new Map([[DEFAULT_LANGUAGE, async () => ({})]]);
+const select = vi.hoisted(() => vi.fn());
 
-const renderField = (fieldLocales: Locales) => {
-  const store = { read: () => null, write: vi.fn() };
-  const reload = vi.fn();
-  const view = render(<LanguageField locales={fieldLocales} store={store} reload={reload} />);
-  return { ...view, store, reload };
-};
+vi.mock("@/i18n/I18nProvider", () => ({
+  useLanguage: () => ({ language: "pt-BR", select }),
+}));
+
+beforeEach(() => select.mockClear());
 
 describe("LanguageField", () => {
-  it("stays hidden while the default language is the only one", () => {
-    const { container } = renderField(new Map());
-    expect(container).toBeEmptyDOMElement();
+  it("shows the current language by its own name", () => {
+    render(<LanguageField />);
+    expect(screen.getByRole("combobox", { name: /Language/ })).toHaveTextContent(nativeName("pt-BR"));
   });
 
-  it("lists each language by its own name with the English name beside it", async () => {
-    renderField(locales);
-    expect(screen.getByRole("combobox", { name: /Language/ })).toHaveTextContent(nativeName("en"));
-    await userEvent.click(screen.getByRole("combobox", { name: /Language/ }));
-    await screen.findAllByRole("option");
-    expect(screen.getByRole("option", { name: (name) => name.startsWith(nativeName(DEFAULT_LANGUAGE)) })).toHaveTextContent(englishName(DEFAULT_LANGUAGE));
-    expect(screen.getByRole("option", { name: "English" })).toBeInTheDocument();
-  });
-
-  it("lists exactly English and Portuguese (pt-BR) with the languages of the Panel", async () => {
-    renderField(LOCALES);
+  it("lists exactly the four supported languages by their own names", async () => {
+    render(<LanguageField />);
     await userEvent.click(screen.getByRole("combobox", { name: /Language/ }));
     const options = await screen.findAllByRole("option");
-    expect(options).toHaveLength(2);
-    expect(options[0]).toHaveTextContent(nativeName("pt-BR"));
-    expect(options[1]).toHaveTextContent("English");
+    expect(options.map((option) => option.textContent)).toEqual(SUPPORTED_LANGUAGES.map(nativeName));
   });
 
   it("links the fallback note to where translations live", () => {
-    renderField(locales);
+    render(<LanguageField />);
     expect(screen.getByRole("link", { name: "Help translate" })).toHaveAttribute(
       "href",
       expect.stringMatching(/\/documentation#translations$/),
     );
   });
 
-  it("saves the chosen language and reloads the page", async () => {
-    const { store, reload } = renderField(locales);
+  it("selects another language", async () => {
+    render(<LanguageField />);
     await userEvent.click(screen.getByRole("combobox", { name: /Language/ }));
-    await userEvent.click(await screen.findByRole("option", { name: (name) => name.startsWith(nativeName(DEFAULT_LANGUAGE)) }));
-    expect(store.write).toHaveBeenCalledWith(DEFAULT_LANGUAGE);
-    expect(reload).toHaveBeenCalledTimes(1);
+    await userEvent.click(await screen.findByRole("option", { name: nativeName("zh-CN") }));
+    expect(select).toHaveBeenCalledWith("zh-CN");
   });
 
   it("does nothing when the current language is picked again", async () => {
-    const { store, reload } = renderField(locales);
+    render(<LanguageField />);
     await userEvent.click(screen.getByRole("combobox", { name: /Language/ }));
-    await userEvent.click(await screen.findByRole("option", { name: nativeName("en") }));
-    expect(store.write).not.toHaveBeenCalled();
-    expect(reload).not.toHaveBeenCalled();
+    await userEvent.click(await screen.findByRole("option", { name: nativeName("pt-BR") }));
+    expect(select).not.toHaveBeenCalled();
   });
 });

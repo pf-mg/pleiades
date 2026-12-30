@@ -1,6 +1,7 @@
 import i18n, { type InitOptions } from "i18next";
 import { initReactI18next } from "react-i18next";
 
+import { FALLBACK_LANGUAGE } from "./resolve";
 import { registerFormats } from "./formats";
 import en from "./locales/en.json";
 
@@ -12,10 +13,10 @@ declare module "i18next" {
 }
 
 const options: InitOptions = {
-  lng: "en",
-  fallbackLng: "en",
+  lng: FALLBACK_LANGUAGE,
+  fallbackLng: FALLBACK_LANGUAGE,
   interpolation: { escapeValue: false },
-  resources: { en: { translation: en } },
+  resources: { [FALLBACK_LANGUAGE]: { translation: en } },
   initAsync: false,
 };
 

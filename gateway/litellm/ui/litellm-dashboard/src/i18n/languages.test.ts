@@ -1,52 +1,76 @@
-import { describe, expect, it } from "vitest";
-import { DEFAULT_LANGUAGE } from "./defaultLanguage";
-import { englishName, LOCALES, Locales, nativeName, resolveLanguage, supportedLanguages } from "./languages";
-const withDefault: Locales = new Map([[DEFAULT_LANGUAGE, async () => ({})]]);
-describe("resolveLanguage", () => {
-  it("uses the stored language when it has translations", () => {
-    expect(resolveLanguage("pt-BR", withDefault)).toBe("pt-BR");
-  });
-  it("uses Brazilian Portuguese by default", () => {
-    expect(DEFAULT_LANGUAGE).toBe("pt-BR");
-  });
-  it.each([null, "", "fr", "PT-BR", "pt-PT", "__proto__"])(
-    "shows the default language when the stored value is %j and the default has translations",
-    (stored) => {
-      expect(resolveLanguage(stored, withDefault)).toBe(DEFAULT_LANGUAGE);
+import { describe, expect, it, vi } from "vitest";
+import {
+  createLanguageController,
+  flagFile,
+  languageCode,
+  LOCALES,
+  nativeName,
+  type LanguageStore,
+} from "./languages";
+import { SUPPORTED_LANGUAGES } from "./resolve";
+
+const memoryStore = (initial: string | null): LanguageStore & { value: () => string | null } => {
+  let value = initial;
+  return {
+    read: () => value,
+    write: (language) => {
+      value = language;
     },
-  );
-  it("shows English when the default language has no translations to load", () => {
-    expect(resolveLanguage(null, new Map())).toBe("en");
-    expect(resolveLanguage("pt-BR", new Map())).toBe("en");
+    value: () => value,
+  };
+};
+
+describe("language controller", () => {
+  it("follows the system language and stores nothing when the user has not chosen", () => {
+    const store = memoryStore(null);
+    const controller = createLanguageController(store, () => ["es-MX", "en-US"]);
+    expect(controller.get()).toBe("es-ES");
+    expect(store.value()).toBeNull();
   });
-  it("uses English when the administrator chose it", () => {
-    expect(resolveLanguage("en", withDefault)).toBe("en");
+
+  it("falls back to English when the system language is not supported", () => {
+    expect(createLanguageController(memoryStore(null), () => ["ja-JP"]).get()).toBe("en-US");
+    expect(createLanguageController(memoryStore(null), () => []).get()).toBe("en-US");
+  });
+
+  it("stores only a difference from the system language and notifies listeners", () => {
+    const store = memoryStore(null);
+    const controller = createLanguageController(store, () => ["pt-BR"]);
+    const listener = vi.fn();
+    controller.subscribe(listener);
+    controller.select("zh-CN");
+    expect(store.value()).toBe("zh-CN");
+    expect(controller.get()).toBe("zh-CN");
+    controller.select("pt-BR");
+    expect(store.value()).toBeNull();
+    expect(controller.get()).toBe("pt-BR");
+    expect(listener).toHaveBeenCalledTimes(2);
+  });
+
+  it("drops a stored value that is not supported and uses the system language", () => {
+    const store = memoryStore("ja");
+    const controller = createLanguageController(store, () => ["pt-PT"]);
+    expect(controller.get()).toBe("pt-BR");
+    expect(store.value()).toBeNull();
+  });
+
+  it("keeps a stored override whatever the system says", () => {
+    expect(createLanguageController(memoryStore("zh-CN"), () => ["en-GB"]).get()).toBe("zh-CN");
+  });
+
+  it("migrates the old stored English code", () => {
+    expect(createLanguageController(memoryStore("en"), () => ["pt-BR"]).get()).toBe("en-US");
   });
 });
-describe("supportedLanguages", () => {
-  it("offers the default language first, then English, once each", () => {
-    expect(supportedLanguages(withDefault)).toEqual([DEFAULT_LANGUAGE, "en"]);
-    expect(supportedLanguages(new Map())).toEqual(["en"]);
-    expect(supportedLanguages(new Map([["en", async () => ({})], [DEFAULT_LANGUAGE, async () => ({})]]))).toEqual([
-      DEFAULT_LANGUAGE,
-      "en",
-    ]);
+
+describe("language registry", () => {
+  it("loads every supported language except the English fallback bundled in the page", () => {
+    expect([...LOCALES.keys()]).toEqual(SUPPORTED_LANGUAGES.filter((language) => language !== "en-US"));
   });
-  it("offers exactly Portuguese (pt-BR) and English with the registry of the Panel", () => {
-    expect([...LOCALES.keys()]).toEqual(["pt-BR"]);
-    expect(supportedLanguages(LOCALES)).toEqual(["pt-BR", "en"]);
-  });
-});
-describe("language names", () => {
-  it("names a language in itself, starting with a capital letter", () => {
-    const portuguese = nativeName("pt-BR");
-    expect(portuguese.toLocaleLowerCase("pt-BR")).toBe(
-      new Intl.DisplayNames(["pt-BR"], { type: "language" }).of("pt-BR")?.toLocaleLowerCase("pt-BR"),
-    );
-    expect(portuguese.charAt(0)).toBe(portuguese.charAt(0).toLocaleUpperCase("pt-BR"));
-  });
-  it("names a language in English for the secondary label", () => {
-    expect(englishName("pt-BR")).toBe(new Intl.DisplayNames(["en"], { type: "language" }).of("pt-BR"));
-    expect(englishName("pt-BR")).not.toBe(nativeName("pt-BR"));
+
+  it("names each language in itself and gives it a code and a flag file", () => {
+    expect(SUPPORTED_LANGUAGES.map(nativeName)).toEqual(["English", "Português (Brasil)", "Español", "中文 (简体)"]);
+    expect(SUPPORTED_LANGUAGES.map(languageCode)).toEqual(["EN-US", "PT-BR", "ES-ES", "ZH-CN"]);
+    expect(SUPPORTED_LANGUAGES.map(flagFile)).toEqual(["us", "br", "es", "cn"]);
   });
 });

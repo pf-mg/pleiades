@@ -1,6 +1,7 @@
 """The files that spec worker-model-push-and-panel adds hold no letter outside English (Requirement 25.10).
 
-User-facing Portuguese lives only in the Panel Locale_Files and in ``docs/pt-BR``; neither is scanned here. The
+User-facing Portuguese, Spanish and Chinese live only in the Panel Locale_Files and in ``docs/pt-BR``; neither is scanned here.
+The Panel offers four languages (spec language-theme-standardization), which supersedes the English and Portuguese only rule. The
 institutional-term scan of the same files is ``scripts/scan-neutrality.py``, run over the whole tree by ``pnpm check:neutrality``.
 """
 from __future__ import annotations
@@ -64,6 +65,9 @@ GLOBS = (
 OTHER_SPEC_PREFIXES = ("Quota", "UserDetail", "quotas", "Access", "Audit", "Auto")
 
 
+NATIVE_NAMES = {"Português (Brasil)": "Portuguese", "Português": "Portuguese", "Español": "Spanish", "中文 (简体)": "Chinese"}
+
+
 def _files() -> list[Path]:
     found: set[Path] = set()
     for pattern in GLOBS:
@@ -82,6 +86,8 @@ def test_the_scan_finds_the_new_files() -> None:
 
 @pytest.mark.parametrize("path", _files(), ids=lambda path: path.relative_to(ROOT).as_posix())
 def test_no_letter_outside_english(path: Path) -> None:
-    # "Português" labels the link to the Portuguese translation of a document; it names the language.
-    text = path.read_text(encoding="utf-8").replace("Português", "Portuguese")
+    # The native names label the language links and the selector; they name the languages.
+    text = path.read_text(encoding="utf-8")
+    for native, english in NATIVE_NAMES.items():
+        text = text.replace(native, english)
     assert _foreign_letters(text) == []
