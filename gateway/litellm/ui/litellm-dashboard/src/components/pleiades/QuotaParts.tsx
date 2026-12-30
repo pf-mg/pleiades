@@ -21,6 +21,7 @@ import {
   userQuotaPath,
 } from "@/lib/pleiades/logic";
 import type { ChartRange, DuplicateRef, ModelUsage, QuotaUser, UsageDay, WindowLimits, WindowName, WindowUse } from "@/lib/pleiades/types";
+import { modelLabel } from "@/lib/pleiades/modelLabel";
 import { FIELD_CLASS, Field, useNumberFormat } from "./PleiadesShared";
 
 export function GatewayErrorNote({ error }: { error: Error | null }) {
@@ -130,7 +131,7 @@ export function ModelBreakdown({ models }: { models: ModelUsage[] }) {
       <TableBody>
         {models.map((row) => (
           <TableRow key={row.model}>
-            <TableCell>{row.model}</TableCell>
+            <TableCell>{modelLabel(row.model)}</TableCell>
             <TableCell>{number(row.requests)}</TableCell>
             <TableCell>{number(row.input_tokens)}</TableCell>
             <TableCell>{number(row.output_tokens)}</TableCell>

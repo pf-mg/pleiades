@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { PleiadesApiError, usePleiadesChange, usePleiadesQuery } from "@/lib/pleiades/api";
 import { parseOptionalNumber, requiredVram, workerHref } from "@/lib/pleiades/logic";
+import { modelLabel } from "@/lib/pleiades/modelLabel";
 import type { Benchmark, Catalog, CatalogModel, ModelRequests, Profile } from "@/lib/pleiades/types";
 import { measurementSummary, uniqueWorkers, type LinkedWorker } from "@/lib/pleiades/workerDetailLogic";
 import {
@@ -285,7 +286,7 @@ function RequestsTable() {
               <TableBody>
                 {data.requests.map((request) => (
                   <TableRow key={`${request.model}/${request.worker_id}`}>
-                    <TableCell className="font-medium">{request.model}</TableCell>
+                    <TableCell className="font-medium">{modelLabel(request.model)}</TableCell>
                     <TableCell>{request.owner_email ?? "-"}</TableCell>
                     <TableCell>{request.worker}</TableCell>
                     <TableCell>
@@ -378,7 +379,7 @@ function CatalogTable({ catalog, benchmarks }: { catalog: Catalog; benchmarks: r
               return (
                 <TableRow key={entry.model}>
                   <TableCell className="align-top">
-                    <div className="font-medium">{entry.model}</div>
+                    <div className="font-medium">{modelLabel(entry.model)}</div>
                     <StateBadge group="modelState" state={entry.state} />
                     {entry.reason && <div className="mt-1 text-xs text-muted-foreground">{entry.reason}</div>}
                   </TableCell>
