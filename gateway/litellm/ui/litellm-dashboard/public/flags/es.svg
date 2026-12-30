@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 24" width="36" height="24">
+  <!-- Spain. Stripes in the ratio 1:2:1 over the 24-unit height. -->
+  <!-- Red top stripe: y 0 to 6. -->
+  <rect width="36" height="6" fill="#aa151b"/>
+  <!-- Yellow middle stripe: y 6 to 18 (twice the height of a red one). -->
+  <rect y="6" width="36" height="12" fill="#f1bf00"/>
+  <!-- Red bottom stripe: y 18 to 24. -->
+  <rect y="18" width="36" height="6" fill="#aa151b"/>
+</svg>
