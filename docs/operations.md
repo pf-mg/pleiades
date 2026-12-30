@@ -697,6 +697,18 @@ uv run --no-project python scripts/e2e-stack.py down
 
 `scripts/e2e-rocket-clients.py` starts a throwaway Rocket Web against the local gateway and the Keycloak. Use the e2e override only on a development machine.
 
+## Language and theme of the Panel
+
+The Panel offers four languages: English (United States, `en-US`), Portuguese (Brazil, `pt-BR`), Spanish (Spain, `es-ES`) and Chinese (Simplified, `zh-CN`). Texts, dates and numbers follow the language in use, and the `lang` attribute of the page is set to it.
+
+- **First language.** The Panel takes the first language of the browser list whose language subtag is one of the four. A region that is not supported matches by subtag (`pt-PT` gives `pt-BR`, `en-GB` gives `en-US`, `es-MX` gives `es-ES`, `zh-TW` gives `zh-CN`). When nothing matches, the Panel uses `en-US`.
+- **Store only a difference.** A choice in the language selector (header, next to the theme switch) is stored in `localStorage` (`pleiades_language`) only when it differs from the language the browser would give. Choosing the browser language again deletes the key. A stored value that is not one of the four is ignored and deleted.
+- **Theme.** The theme switch (sun and moon) follows the light or dark preference of the system until the user picks the opposite one. The choice is stored in `localStorage` (`theme`) with the same rule, and a small inline script applies it before the first paint.
+- **Translation review.** The Spanish and Chinese texts were produced by machine and need a native speaker. See [translation-review.md](translation-review.md).
+- **Supersedes.** This replaces the language rules of the feature `worker-model-push-and-panel` (Requirement 25 and Requirement 28: English and Portuguese only, Portuguese by default, Chinese removed). The Panel no longer defaults to Portuguese.
+
+Português: [language-theme-standardization.pt-BR.md](pt-BR/language-theme-standardization.pt-BR.md).
+
 ## Quality gates
 
 Run before a release and after every dependency or base image update. Results go to [security.md](security.md#latest-results).

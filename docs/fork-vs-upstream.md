@@ -280,7 +280,7 @@ Each feature below has four points: what it does, why LiteLLM does not cover it,
 ### Identity and language
 
 - **Rebranding and neutrality.** Name, logos, favicon, fonts and colors are Pleiades. The upstream name and logo remain only in the About screen and in `public/licenses/NOTICE.txt`, which carry the credit and the MIT text. `scripts/scan-panel-brand.py` enforces this. The upstream logo files in the panel and in the proxy are deleted.
-- **Language.** Brazilian Portuguese is the default panel language and English is the fallback. The upstream Chinese locale stays in the tree but is not offered. The panel starts in dark mode.
+- **Language and theme.** The panel offers four languages (English, Portuguese of Brazil, Spanish and Chinese), chosen from the browser language, with English as the fallback. A light and dark switch follows the system until the user picks the other theme. See `docs/operations.md`.
 - **New screens.** The Pleiades screens (3.29), an About screen and a local Documentation screen that replaces links to the upstream documentation.
 
 ### Services removed or blocked

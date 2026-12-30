@@ -91,6 +91,22 @@ Changes to upstream files:
 
 The Pleiades title and description of the OpenAPI documentation are set outside the upstream files, in `server/branding.py`. The bundle committed at `litellm/proxy/_experimental/out/` is the upstream build and is still branded as the upstream; the image build replaces it (`deploy/Dockerfile.gateway`), so it is never served.
 
+## Panel languages and theme (spec language-theme-standardization)
+
+This supersedes the language rules of "Panel languages (task 16.2)" above. The Panel offers four languages, `en-US`, `pt-BR`, `es-ES` and `zh-CN`, with `en-US` as the fallback. The first language comes from the browser list, and a choice is stored in `localStorage` (`pleiades_language`) only when it differs from the browser language. The light and dark switch follows the system and stores `theme` with the same rule. `es-ES.json` and `zh-CN.json` are machine translations (see `docs/translation-review.md`).
+
+| File | Change | Why |
+|---|---|---|
+| `src/i18n/resolve.ts`, `resolve.test.ts` | New. Pure resolvers for language and theme. | Rules of Requirements 2, 3 and 6. |
+| `src/i18n/languages.ts`, `defaultLanguage.ts`, `I18nProvider.tsx`, `i18n.ts`, `displayDate.ts` | Registry of four languages, language controller, `useLanguage`, `en-US` as the fallback and bundled language, English dates in `en-US`. | Four languages. |
+| `src/i18n/locales/es-ES.json`, `zh-CN.json`, `pt-BR.json` | New and completed files. | Every language holds every key of `en.json`. |
+| `src/i18n/locales/parity.test.ts`, `pleiades.test.ts`, `pleiadesCompleteness.test.ts`, `pt-BR.test.ts` | Parity, extra-locale scan and Error_Code texts in the four languages. | Requirement 9. |
+| `src/components/common/LanguageBadge.tsx`, `LanguageSelector.tsx`, `ThemeSwitch.tsx` and tests | New. | Header controls. |
+| `src/components/DashboardHeader.tsx`, `SidebarAccountMenu/LanguageField.tsx` | Mount the switch and selector; the account menu field uses the same controller. | One language store. |
+| `src/theme/ThemeProvider.tsx`, `themeScript.ts`, `src/app/layout.tsx` | Provider on top of `next-themes`, inline pre-paint script, `<html lang="en-US">`. | No flash, store only a difference. |
+| `src/lib/pleiades/modelLabel.ts` and the Auto, Quotas, Catalog and Measurements screens | The model `auto` reads "Auto". | Requirement 7. |
+| `public/flags/*.svg` | Four hand-drawn flags. | Flags are images, not emoji. |
+
 ## Panel languages (task 16.2)
 
 The dashboard already ships an i18next provider (`src/i18n/`). Pleiades makes Brazilian Portuguese (`pt-BR`) the default and English the second language. The choice is stored in `localStorage` (`pleiades_language`) only when the administrator picks a language in the account menu. Texts without a Portuguese translation fall back to English. The Panel has two Locale_Files only, `en.json` and `pt-BR.json`. The upstream Chinese locale (`zh-CN.json`), its test and every Chinese case of the Panel tests were deleted (spec `worker-model-push-and-panel`, task 32), and the tests of other languages (`de`, `ja`, `fr`, `en-GB`, `es`) now use `pt-BR`.
