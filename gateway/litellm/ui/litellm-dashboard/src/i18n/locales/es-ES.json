@@ -253,7 +253,7 @@
     "killSwitchConfig": {
       "authTypes": {
         "none": "Ninguno",
-        "bearer": "ficha al portador",
+        "bearer": "token al portador",
         "apiKey": "Encabezado de clave API",
         "basic": "autenticación básica"
       },
@@ -270,7 +270,7 @@
         "passwordRequired": "Se requiere contraseña"
       },
       "auth": {
-        "bearerToken": "ficha al portador",
+        "bearerToken": "token al portador",
         "headerName": "Nombre del encabezado",
         "apiKey": "clave API",
         "username": "Nombre de usuario",
@@ -420,7 +420,7 @@
           "tooltip": "La versión del protocolo A2A que Pleiades sirve a los clientes de este agente. Pleiades convierte las respuestas del agente ascendente a esta versión, por lo que los clientes siempre ven la versión que usted elige aquí, independientemente de la versión del agente original."
         },
         "skills": {
-          "label": "Habilidades"
+          "label": "Skills"
         },
         "streaming": {
           "label": "Transmisión"
@@ -468,7 +468,7 @@
         "protocolVersionHelp": "Pleiades ofrece esta versión a los clientes y convierte las respuestas del agente ascendente para que coincidan, independientemente de la versión del agente original."
       },
       "skills": {
-        "title": "Habilidades"
+        "title": "Skills"
       },
       "capabilities": {
         "title": "Capacidades"
@@ -486,12 +486,12 @@
         "title": "Seguimiento"
       },
       "skillFields": {
-        "id": "ID de habilidad",
+        "id": "ID de skill",
         "idPlaceholder": "por ejemplo, hola_mundo",
-        "name": "Nombre de la habilidad",
+        "name": "Nombre de la skill",
         "namePlaceholder": "por ejemplo, devuelve hola mundo",
         "description": "Descripción",
-        "descriptionPlaceholder": "¿Qué hace esta habilidad?",
+        "descriptionPlaceholder": "¿Qué hace esta skill?",
         "tags": "Etiquetas",
         "tagsPlaceholder": "Escriba una etiqueta y presione Entrar",
         "examples": "Ejemplos",
@@ -504,8 +504,8 @@
         "enterField": "Por favor ingresa {{field}}"
       },
       "skills": {
-        "remove": "Quitar habilidad",
-        "add": "Agregar habilidad"
+        "remove": "Quitar skill",
+        "add": "Agregar skill"
       },
       "staticHeaders": {
         "errors": {
@@ -608,7 +608,7 @@
       "rediscover": "Redescubrir",
       "discover": "Descubrir",
       "title": "Descubrir desde la URL del agente",
-      "titleHint": "Pleiades obtendrá {{path}} de esta URL y le permitirá elegir qué habilidades y capacidades exponer a través del proxy.",
+      "titleHint": "Pleiades obtendrá {{path}} de esta URL y le permitirá elegir qué skills y capacidades exponer a través del proxy.",
       "parentDrivenIntro": "Utilizando los detalles de conexión que ingresó anteriormente. Buscaremos:",
       "fillFieldsFirst": "Complete los campos de arriba primero",
       "manualIntro": "Pegue la URL base del agente ascendente. Probaremos <cardfile/>, <agentfile/> y <rootfile/> en orden.",
@@ -619,9 +619,9 @@
       "namePlaceholder": "Nombre del agente",
       "descriptionLabel": "Descripción",
       "descriptionPlaceholder": "Qué hace este agente",
-      "skills": "Habilidades",
+      "skills": "Skills",
       "skillsSelected": "{{selected}} / {{total}} seleccionado",
-      "noSkills": "La tarjeta ascendente no tiene habilidades",
+      "noSkills": "La tarjeta ascendente no tiene skills",
       "capabilities": "Capacidades",
       "capabilitiesHint": "Sólo se enumeran las capacidades que las Pléyades pueden representar fielmente hoy en día. Otros (notificaciones push, extensiones) estarán disponibles próximamente.",
       "notAdvertised": "no anunciado en sentido ascendente"
@@ -672,7 +672,7 @@
         "streaming": "Transmisión",
         "pushNotifications": "Notificaciones push",
         "stateTransitionHistory": "Historia de la transición estatal",
-        "skills": "Habilidades",
+        "skills": "Skills",
         "model": "modelo",
         "makePublic": "Hacer público",
         "iconUrl": "URL del icono",
@@ -698,8 +698,8 @@
         "toolsPerServer": "Permisos de herramientas por servidor"
       },
       "skillsSection": {
-        "title": "Habilidades",
-        "fallbackName": "Habilidad {{number}}",
+        "title": "Skills",
+        "fallbackName": "Skill {{number}}",
         "id": "identificación:",
         "description": "Descripción:",
         "tags": "Etiquetas:",
@@ -1376,25 +1376,25 @@
         "staging": "Puesta en escena",
         "production": "Producción"
       },
-      "addNew": "Agregar nuevo mensaje",
+      "addNew": "Agregar nuevo prompt",
       "uploadFile": "Cargar archivo .prompt",
       "deleteDialog": {
-        "title": "Eliminar mensaje",
-        "description": "¿Está seguro de que desea eliminar la copia {{environment}} del mensaje: {{name}}? Esta acción no se puede deshacer.",
+        "title": "Eliminar prompt",
+        "description": "¿Está seguro de que desea eliminar la copia {{environment}} del prompt: {{name}}? Esta acción no se puede deshacer.",
         "cancel": "Cancelar",
         "confirm": "Eliminar"
       },
       "toasts": {
-        "deleted": "El mensaje \"{{name}}\" se eliminó correctamente de {{environment}}",
-        "deleteFailed": "No se pudo eliminar el mensaje"
+        "deleted": "El prompt \"{{name}}\" se eliminó correctamente de {{environment}}",
+        "deleteFailed": "No se pudo eliminar el prompt"
       }
     },
     "table": {
       "empty": {
-        "title": "Aún no hay mensajes",
-        "description": "Agregue un mensaje para comenzar a administrar plantillas reutilizables."
+        "title": "Aún no hay prompts",
+        "description": "Agregue un prompt para comenzar a administrar plantillas reutilizables."
       },
-      "loading": "Cargando mensajes…",
+      "loading": "Cargando prompts…",
       "columns": {
         "promptId": "Identificación inmediata",
         "model": "modelo",
@@ -1410,11 +1410,11 @@
         "copyId": "Copiar ID de solicitud",
         "idCopied": "ID de solicitud copiada",
         "delete": "Eliminar",
-        "unknownPrompt": "Mensaje desconocido"
+        "unknownPrompt": "Prompt desconocido"
       }
     },
     "addForm": {
-      "title": "Agregar nuevo mensaje",
+      "title": "Agregar nuevo prompt",
       "fields": {
         "promptId": "Identificación inmediata",
         "promptIdPlaceholder": "Ingrese un ID de solicitud único (por ejemplo, my_prompt_id)",
@@ -1435,24 +1435,24 @@
         "convertFailed": "No se pudo convertir el archivo de solicitud a JSON",
         "tokenRequired": "Se requiere token de acceso",
         "created": "¡Aviso creado exitosamente!",
-        "createFailed": "No se pudo crear el mensaje"
+        "createFailed": "No se pudo crear el prompt"
       },
       "cancel": "Cancelar",
-      "submit": "Crear mensaje"
+      "submit": "Crear prompt"
     },
     "info": {
       "loading": "Cargando...",
       "notFound": "Aviso no encontrado",
       "toasts": {
-        "loadFailed": "No se pudo cargar la información del mensaje",
-        "deleted": "El mensaje \"{{name}}\" se eliminó correctamente",
-        "deleteFailed": "No se pudo eliminar el mensaje",
+        "loadFailed": "No se pudo cargar la información del prompt",
+        "deleted": "El prompt \"{{name}}\" se eliminó correctamente",
+        "deleteFailed": "No se pudo eliminar el prompt",
         "loadVersionFailed": "No se pudo cargar la versión v{{version}}"
       },
-      "back": "Volver a las indicaciones",
+      "back": "Volver a los prompts",
       "title": "Detalles rápidos",
       "openStudio": "Estudio rápido",
-      "deletePrompt": "Eliminar mensaje",
+      "deletePrompt": "Eliminar prompt",
       "environmentVersion": "(v{{version}})",
       "oldVersionBanner": "Viendo v{{selected}} - no es la última versión (v{{latest}})",
       "goToLatest": "Ir a lo último",
@@ -1463,7 +1463,7 @@
       },
       "overview": {
         "version": "Versión",
-        "promptType": "Tipo de mensaje",
+        "promptType": "Tipo de prompt",
         "createdBy": "Creado por",
         "createdAt": "Creado en",
         "updated": "Actualizado: {{date}}"
@@ -1495,8 +1495,8 @@
         "copy": "Copiar JSON"
       },
       "deleteDialog": {
-        "title": "Eliminar mensaje",
-        "description": "¿Está seguro de que desea eliminar el mensaje: <strong><name/></strong> de todos los entornos?",
+        "title": "Eliminar prompt",
+        "description": "¿Está seguro de que desea eliminar el prompt: <strong><name/></strong> de todos los entornos?",
         "warning": "Esta acción no se puede deshacer.",
         "cancel": "Cancelar",
         "confirm": "Eliminar"
@@ -1508,15 +1508,15 @@
         "pretty": "BONITO"
       },
       "toasts": {
-        "parseFailed": "No se pudieron analizar los datos del mensaje",
+        "parseFailed": "No se pudieron analizar los datos del prompt",
         "invalidJson": "Formato JSON no válido",
-        "loadVersionFailed": "No se pudo cargar la versión del mensaje",
+        "loadVersionFailed": "No se pudo cargar la versión del prompt",
         "tokenRequired": "Se requiere token de acceso",
-        "nameRequired": "Por favor ingrese un nombre de mensaje válido",
+        "nameRequired": "Por favor ingrese un nombre de prompt válido",
         "updated": "Aviso actualizado exitosamente!",
         "created": "¡Aviso creado exitosamente!",
-        "updateFailed": "No se pudo actualizar el mensaje",
-        "saveFailed": "No se pudo guardar el mensaje"
+        "updateFailed": "No se pudo actualizar el prompt",
+        "saveFailed": "No se pudo guardar el prompt"
       }
     },
     "editorHeader": {
@@ -1526,7 +1526,7 @@
         "production": "Producción"
       },
       "back": "Atrás",
-      "nameLabel": "nombre del mensaje",
+      "nameLabel": "nombre del prompt",
       "environmentLabel": "Medio ambiente",
       "draft": "Borrador",
       "unsaved": "Cambios no guardados",
@@ -1563,7 +1563,7 @@
       "syntaxHint": "Utilice la sintaxis <code><variable/></code> para las variables de plantilla",
       "roleLabel": "Mensaje {{number}} rol",
       "remove": "Eliminar mensaje {{number}}",
-      "contentPlaceholder": "Introduzca el contenido del mensaje...",
+      "contentPlaceholder": "Introduzca el contenido del prompt...",
       "add": "Agregar mensaje"
     },
     "toolsCard": {
@@ -1589,11 +1589,11 @@
       "cancel": "Cancelar"
     },
     "publishModal": {
-      "title": "Mensaje de publicación",
-      "description": "Las indicaciones publicadas tienen versiones y se pueden utilizar en llamadas API.",
+      "title": "Prompt de publicación",
+      "description": "Los prompts publicados tienen versiones y se pueden utilizar en llamadas API.",
       "nameLabel": "Nombre",
-      "namePlaceholder": "Introduzca el nombre del mensaje",
-      "hint": "Las indicaciones publicadas se pueden utilizar en llamadas API y están versionadas para facilitar el seguimiento.",
+      "namePlaceholder": "Introduzca el nombre del prompt",
+      "hint": "Los prompts publicados se pueden utilizar en llamadas API y están versionadas para facilitar el seguimiento.",
       "cancel": "Cancelar",
       "publish": "Publicar"
     },
@@ -1605,7 +1605,7 @@
       "latest": "Lo último",
       "active": "Activo",
       "savedToDatabase": "Guardado en la base de datos",
-      "configPrompt": "Mensaje de configuración"
+      "configPrompt": "Prompt de configuración"
     },
     "dotpromptView": {
       "title": "Archivo .prompt generado",
@@ -1930,8 +1930,8 @@
       "method": "Método de instalación",
       "authenticated": "Autenticado",
       "public": "Comando publico",
-      "authenticatedHint": "Ingrese su propia clave de las Pléyades en el indicador de la terminal. La puerta de enlace verifica su acceso antes de descargar la habilidad.",
-      "publicHint": "Esta habilidad aparece en el índice público de la puerta de enlace y se puede instalar sin una clave.",
+      "authenticatedHint": "Ingrese su propia clave de las Pléyades en el indicador de la terminal. La puerta de enlace verifica su acceso antes de descargar la skill.",
+      "publicHint": "Esta skill aparece en el índice público de la puerta de enlace y se puede instalar sin una clave.",
       "command": "Instalar comando",
       "authenticatedRequirements": "Requiere macOS o Linux con Bash, curl, unzip, Node.js 22.20 o posterior y npm. Ejecute desde el directorio de su proyecto para una instalación del proyecto",
       "publicRequirements": "Requiere macOS o Linux con Node.js 22.20 o posterior y npm. Ejecute desde el directorio de su proyecto para una instalación del proyecto",
@@ -1942,48 +1942,48 @@
       "unavailable": "No hay un comando de instalación disponible para esta URL de puerta de enlace. Las instalaciones autenticadas requieren HTTPS o una puerta de enlace de host local"
     },
     "panel": {
-      "title": "Centro de habilidades",
-      "intro": "Regístrese y comparta habilidades reutilizables para Codex, Claude Code y otros agentes que admitan el formato abierto de habilidades de agente.",
-      "addButton": "+ Registra tu habilidad",
+      "title": "Centro de skills",
+      "intro": "Regístrese y comparta skills reutilizables para Codex, Claude Code y otros agentes que admitan el formato abierto de skills de agente.",
+      "addButton": "+ Registra tu skill",
       "deleteDialog": {
-        "title": "Eliminar habilidad",
-        "confirm": "¿Estás seguro de que deseas eliminar la habilidad: <name/>?",
+        "title": "Eliminar skill",
+        "confirm": "¿Estás seguro de que deseas eliminar la skill: <name/>?",
         "irreversible": "Esta acción no se puede deshacer.",
         "cancel": "Cancelar",
         "delete": "Eliminar"
       },
       "toasts": {
-        "deleted": "Habilidad \"{{name}}\" eliminada con éxito",
-        "deleteFailed": "No se pudo eliminar la habilidad"
+        "deleted": "Skill \"{{name}}\" eliminada con éxito",
+        "deleteFailed": "No se pudo eliminar la skill"
       },
-      "editButton": "Editar habilidad",
+      "editButton": "Editar skill",
       "tabs": {
-        "skills": "Habilidades publicadas",
+        "skills": "Skills publicadas",
         "submissions": "Envíos",
         "mySubmissions": "Mis presentaciones"
       },
-      "loadFailed": "No se pudieron actualizar las habilidades publicadas. La última lista cargada puede estar desactualizada",
-      "detailFailed": "No se pudieron cargar los detalles más recientes de las habilidades. Reintentar antes de editar"
+      "loadFailed": "No se pudieron actualizar las skills publicadas. La última lista cargada puede estar desactualizada",
+      "detailFailed": "No se pudieron cargar los detalles más recientes de las skills. Reintentar antes de editar"
     },
     "table": {
       "empty": {
-        "title": "Aún no hay habilidades registradas",
-        "description": "Registre su primera habilidad para comenzar."
+        "title": "Aún no hay skills registradas",
+        "description": "Registre su primera skill para comenzar."
       },
-      "loading": "Cargando habilidades…",
+      "loading": "Cargando skills…",
       "uncategorized": "Sin categoría",
       "noDescription": "Sin descripción",
       "versionMissing": "N/A",
       "publicYes": "si",
       "publicNo": "No",
       "actions": {
-        "open": "Acciones de habilidad abiertas",
-        "copyId": "Copiar ID de habilidad",
-        "idCopied": "ID de habilidad copiado",
+        "open": "Acciones de skill abiertas",
+        "copyId": "Copiar ID de skill",
+        "idCopied": "ID de skill copiado",
         "delete": "Eliminar"
       },
       "columns": {
-        "name": "Nombre de la habilidad",
+        "name": "Nombre de la skill",
         "version": "Versión",
         "description": "Descripción",
         "category": "categoría",
@@ -2004,19 +2004,19 @@
       "scanHelp": "Sí significa que esta versión publicada tiene un análisis completo sin resultados y una puntuación de riesgo de 0. No significa que no pasó un análisis registrado."
     },
     "addForm": {
-      "title": "Registra tu habilidad",
+      "title": "Registra tu skill",
       "sourceOptions": {
         "url": "URL de origen",
         "upload": "Subir ZIP"
       },
       "removeFile": "Eliminar archivo",
       "labels": {
-        "source": "fuente de habilidad",
-        "archive": "Archivo ZIP de habilidad",
+        "source": "fuente de skill",
+        "archive": "Archivo ZIP de skill",
         "sourceUrl": "URL de origen",
         "subPath": "Ruta de la subcarpeta (opcional)",
         "sha256": "Archivo SHA-256 (opcional)",
-        "name": "Nombre de la habilidad",
+        "name": "Nombre de la skill",
         "domain": "Dominio (opcional)",
         "namespace": "Espacio de nombres (opcional)",
         "description": "Descripción (opcional)",
@@ -2028,28 +2028,28 @@
         "homepage": "Página de inicio (opcional)"
       },
       "hints": {
-        "archive": "Elige un ZIP desde tu ordenador, hasta 10 MiB. Incluya SKILL.md en la raíz o dentro de una carpeta de habilidades, junto con los archivos de respaldo. La habilidad utilizará la misma configuración de visibilidad que las habilidades agregadas por URL.",
-        "sourceUrl": "Enlace a un repositorio Git, una carpeta de habilidades o un archivo ZIP que contenga SKILL.md y cualquier archivo de soporte. Para repositorios privados, utilice una URL de clonación SSH con acceso configurado en su agente.",
+        "archive": "Elige un ZIP desde tu ordenador, hasta 10 MiB. Incluya SKILL.md en la raíz o dentro de una carpeta de skills, junto con los archivos de respaldo. La skill utilizará la misma configuración de visibilidad que las skills agregadas por URL.",
+        "sourceUrl": "Enlace a un repositorio Git, una carpeta de skills o un archivo ZIP que contenga SKILL.md y cualquier archivo de soporte. Para repositorios privados, utilice una URL de clonación SSH con acceso configurado en su agente.",
         "subPath": "Directorio opcional dentro del repositorio, como skills/my-skill.",
         "skill": "Haga coincidir el nombre dentro de SKILL.md. Si también selecciona una ruta, ambas deben coincidir. Borre este campo para seleccionar solo por ruta.",
-        "skillFromUrl": "Esta URL skills.sh proporciona el nombre de la habilidad. Cambie la URL para seleccionar una habilidad diferente.",
+        "skillFromUrl": "Esta URL skills.sh proporciona el nombre de la skill. Cambie la URL para seleccionar una skill diferente.",
         "ref": "Para las URL del navegador, haga coincidir la referencia en la URL, incluidas las barras. Para clonar URL, elija una rama, una etiqueta o un SHA de confirmación de 40 caracteres.",
         "sha256": "Resumen SHA-256 opcional para verificar la integridad del archivo ZIP.",
         "name": "Identificador único en formato kebab-case (por ejemplo, my-skill)",
         "domain": "Agrupación de nivel superior en Skills Hub (por ejemplo, Productividad)",
         "namespace": "Subgrupos dentro del dominio (por ejemplo, flujos de trabajo)",
-        "description": "Breve descripción de lo que hace la habilidad.",
+        "description": "Breve descripción de lo que hace la skill.",
         "category": "Seleccione una categoría o ingrese una personalizada",
         "keywords": "Lista de etiquetas separadas por comas para búsqueda",
         "version": "Versión semántica (por ejemplo, 1.0.0)",
-        "authorName": "Nombre del autor de la habilidad u organización",
-        "authorEmail": "Correo electrónico de contacto del autor de la habilidad"
+        "authorName": "Nombre del autor de la skill u organización",
+        "authorEmail": "Correo electrónico de contacto del autor de la skill"
       },
       "placeholders": {
         "sourceUrl": "https://github.com/org/repo o https://bucket.s3.amazonaws.com/my-skill.zip",
         "sha256": "64 caracteres hexadecimales",
         "domain": "Productividad",
-        "description": "Una habilidad que ayuda con...",
+        "description": "Una skill que ayuda con...",
         "category": "Seleccione o escriba una categoría",
         "keywords": "búsqueda, web, api",
         "authorName": "Su nombre u organización"
@@ -2062,16 +2062,16 @@
       "noCategories": "No hay categorías coincidentes",
       "cancel": "Cancelar",
       "adding": "Registrando...",
-      "submit": "Registrar habilidad",
+      "submit": "Registrar skill",
       "errors": {
         "zipRequired": "Por favor elija un archivo .zip",
         "zipTooLarge": "El archivo ZIP debe tener 10 MiB o menos",
         "urlRequired": "Por favor ingrese una URL de repositorio o archivo zip",
         "browserRefRequired": "Ingrese la referencia de Git completa de esta URL, incluidas las barras diagonales, para confirmar dónde comienza la ruta del repositorio.",
-        "importUrlInvalid": "Utilice un repositorio público de GitHub, un árbol o una URL de SKILL.md, o una URL de habilidad skills.sh. Verifique la referencia y elimine los parámetros y fragmentos de consulta.",
+        "importUrlInvalid": "Utilice un repositorio público de GitHub, un árbol o una URL de SKILL.md, o una URL de skill skills.sh. Verifique la referencia y elimine los parámetros y fragmentos de consulta.",
         "subPathInvalid": "La subcarpeta debe ser una ruta relativa como skills/my-skill (letras, números, puntos, guiones, guiones bajos)",
         "sha256Invalid": "SHA-256 debe ser un resumen hexadecimal de 64 caracteres",
-        "nameRequired": "Por favor ingrese el nombre de la habilidad",
+        "nameRequired": "Por favor ingrese el nombre de la skill",
         "nameInvalid": "El nombre debe estar en mayúsculas y minúsculas (solo números, guiones)",
         "emailInvalid": "Por favor introduce un correo electrónico válido",
         "metadataNameRequired": "Ingrese un nombre de registro para registrar una fuente o establecer metadatos personalizados",
@@ -2080,16 +2080,16 @@
       "toasts": {
         "noToken": "No hay token de acceso disponible",
         "invalidUrl": "Ingrese un repositorio válido o una URL de archivo zip",
-        "invalidName": "El nombre de la habilidad debe estar en mayúsculas y minúsculas (solo letras minúsculas, números y guiones)",
+        "invalidName": "El nombre de la skill debe estar en mayúsculas y minúsculas (solo letras minúsculas, números y guiones)",
         "invalidVersion": "La versión debe estar en formato de control de versiones semántico (por ejemplo, 1.0.0)",
         "invalidEmail": "Formato de correo electrónico no válido",
-        "registered": "Habilidad registrada exitosamente",
-        "registerFailed": "No se pudo registrar la habilidad",
-        "submitted": "Enviado para aprobación del administrador. La habilidad publicada no ha cambiado.",
-        "updated": "Habilidad actualizada con éxito"
+        "registered": "Skill registrada exitosamente",
+        "registerFailed": "No se pudo registrar la skill",
+        "submitted": "Enviado para aprobación del administrador. La skill publicada no ha cambiado.",
+        "updated": "Skill actualizada con éxito"
       },
-      "editTitle": "Editar habilidad",
-      "approvalNotice": "Sus cambios se enviarán para la aprobación del administrador. Las habilidades publicadas permanecen sin cambios hasta su aprobación.",
+      "editTitle": "Editar skill",
+      "approvalNotice": "Sus cambios se enviarán para la aprobación del administrador. Las skills publicadas permanecen sin cambios hasta su aprobación.",
       "submitReview": "Enviar para aprobación",
       "save": "Guardar cambios",
       "versionOverride": "Anulación de versión (opcional)",
@@ -2104,14 +2104,14 @@
       },
       "neutralLabels": {
         "url": "URL de origen",
-        "skill": "Selector de habilidades (opcional)",
+        "skill": "Selector de skills (opcional)",
         "ref": "referencia de git",
         "path": "Ruta (opcional)",
         "domain": "Dominio (opcional)",
         "namespace": "Espacio de nombres (opcional)",
         "keywords": "Etiquetas (opcional)"
       },
-      "uploadHint": "Elija un ZIP de hasta 10 MiB que contenga SKILL.md. Su portada proporciona el nombre y la descripción de la habilidad. Para un ZIP heredado sin contenido frontal, ingrese un nombre de registro a continuación.",
+      "uploadHint": "Elija un ZIP de hasta 10 MiB que contenga SKILL.md. Su portada proporciona el nombre y la descripción de la skill. Para un ZIP heredado sin contenido frontal, ingrese un nombre de registro a continuación.",
       "replacementHint": "El SKILL.md de reemplazo actualiza su descripción predeterminada. Se conservan las descripciones personalizadas y otros metadatos.",
       "urlStorage": "almacenamiento de URL",
       "urlModes": {
@@ -2119,7 +2119,7 @@
         "import": "Almacenar una copia en las Pléyades"
       },
       "urlStorageHint": "Almacene contenido público de GitHub o skills.sh en Pleiades, o permita que los clientes lo instalen desde un repositorio o archivo externo. Los enlaces skills.sh requieren una copia almacenada.",
-      "importHint": "Almacene una habilidad portátil desde GitHub público o skills.sh para descargarla e instalarla en agentes compatibles. Utilice un selector o ruta para repositorios con varias habilidades. Las URL del navegador proporcionan su revisión; Las URL del repositorio usan HEAD a menos que establezca una referencia.",
+      "importHint": "Almacene una skill portátil desde GitHub público o skills.sh para descargarla e instalarla en agentes compatibles. Utilice un selector o ruta para repositorios con varias skills. Las URL del navegador proporcionan su revisión; Las URL del repositorio usan HEAD a menos que establezca una referencia.",
       "registerHint": "Registre un repositorio, subcarpeta o ZIP HTTPS de Git para que los clientes lo instalen. Pleiades almacena la referencia sin descargar su contenido.",
       "replaceHint": "Reemplace la fuente publicada con esta referencia. Esto elimina el archivo administrado actual y el descriptor portátil cuando se publica. Las versiones anteriores siguen estando disponibles.",
       "registryName": "Nombre de registro",
@@ -2143,7 +2143,7 @@
       "summary": "{{count}} hallazgos · Puntuación de riesgo {{score}}/100 · SkillSpector {{version}}",
       "semantic": "Análisis estático y semántico.",
       "static": "Sólo análisis estático",
-      "incomplete": "El análisis fue incompleto. Este informe no establece que la habilidad sea segura.",
+      "incomplete": "El análisis fue incompleto. Este informe no establece que la skill sea segura.",
       "noFindings": "No se reportaron hallazgos en el contenido analizado.",
       "status": {
         "running": "En progreso",
@@ -2152,7 +2152,7 @@
       }
     },
     "submissions": {
-      "adminIntro": "Revisar las habilidades enviadas y los cambios antes de publicarlos.",
+      "adminIntro": "Revisar las skills enviadas y los cambios antes de publicarlos.",
       "authorIntro": "Sus envíos y resultados de revisión. Los cambios pendientes no se publican",
       "loading": "Cargando envíos...",
       "loadFailed": "No se pudieron actualizar los envíos. Los detalles cargados anteriormente pueden estar desactualizados",
@@ -2169,8 +2169,8 @@
       "current": "Publicado actualmente",
       "proposed": "Propuesto",
       "notSet": "No establecido",
-      "noCurrent": "No hay ninguna habilidad publicada actualmente disponible para comparar.",
-      "pendingNotice": "En espera de la aprobación del administrador. La habilidad publicada permanece sin cambios.",
+      "noCurrent": "No hay ninguna skill publicada actualmente disponible para comparar.",
+      "pendingNotice": "En espera de la aprobación del administrador. La skill publicada permanece sin cambios.",
       "submittedBy": "Enviado por {{name}}",
       "approvedBy": "Aprobado por {{name}} el {{date}}",
       "rejectedBy": "Rechazado por {{name}} el {{date}}",
@@ -2179,7 +2179,7 @@
       "approve": "Aprobar y publicar",
       "reject": "Rechazar",
       "approved": "Presentación aprobada y publicada.",
-      "rejected": "Envío rechazado. Las habilidades publicadas no cambian",
+      "rejected": "Envío rechazado. Las skills publicadas no cambian",
       "actionFailed": "No se pudo revisar este envío",
       "download": "Descargar ZIP enviado",
       "downloading": "Descargando...",
@@ -2191,8 +2191,8 @@
         "withdrawn": "Retirado"
       },
       "operation": {
-        "create": "Nueva habilidad",
-        "update": "Actualización de habilidades"
+        "create": "Nueva skill",
+        "update": "Actualización de skills"
       },
       "fields": {
         "name": "Nombre",
@@ -2205,7 +2205,7 @@
         "category": "categoría",
         "domain": "Dominio",
         "namespace": "Espacio de nombres",
-        "agent_skill": "Descriptor de habilidades portátil"
+        "agent_skill": "Descriptor de skills portátil"
       },
       "nextPatchVersion": "Próxima versión del parche tras su aprobación",
       "descriptorUnavailable": "El descriptor portátil actual no está incluido en esta respuesta.",
@@ -2219,7 +2219,7 @@
       "withdrawn": "Presentación retirada"
     },
     "detail": {
-      "subtitle": "Metadatos de habilidades publicados y archivo portátil",
+      "subtitle": "Metadatos de skills publicados y archivo portátil",
       "private": "Privado"
     },
     "filters": {
@@ -2228,7 +2228,7 @@
       "allScans": "Todos los estados de escaneo",
       "scanned": "Escaneo de seguridad: Sí",
       "notScanned": "Escaneo de seguridad: No",
-      "search": "Buscar habilidades, etiquetas o ID de usuario...",
+      "search": "Buscar skills, etiquetas o ID de usuario...",
       "clear": "Limpiar filtros"
     }
   },
@@ -2248,7 +2248,7 @@
         "explanation": "Metadatos publicados y cargas retenidas. Las actualizaciones incrementan automáticamente la versión del parche a menos que se especifique una versión superior.",
         "loading": "Cargando versiones…",
         "failed": "No se pudo cargar el historial de versiones.",
-        "empty": "Aún no hay lanzamientos grabados. Las habilidades existentes comienzan a registrar el historial en su próxima actualización publicada.",
+        "empty": "Aún no hay lanzamientos grabados. Las skills existentes comienzan a registrar el historial en su próxima actualización publicada.",
         "legacy": "Versión heredada",
         "retained": "El ZIP subido se conserva y se verifica con su resumen de origen.",
         "reference": "Solo referencia de fuente. Los archivos externos pueden cambiar y Pléyades no los conserva.",
@@ -2264,9 +2264,9 @@
         "versionHint": "Déjelo en blanco para incrementar la versión actual del parche o ingrese una versión semántica superior. Las versiones heredadas requieren una versión explícita.",
         "confirmRestore": "Restaurar como nueva versión",
         "restoring": "Restaurando…",
-        "restoreFailed": "No se pudo restaurar esta versión. Vuelve a cargar la habilidad y vuelve a intentarlo."
+        "restoreFailed": "No se pudo restaurar esta versión. Vuelve a cargar la skill y vuelve a intentarlo."
       },
-      "back": "Centro de habilidades",
+      "back": "Centro de skills",
       "tabs": {
         "overview": "Descripción general",
         "usage": "Cómo utilizar",
@@ -2307,8 +2307,8 @@
         "added": "Añadido"
       },
       "overview": {
-        "title": "Detalles de la habilidad",
-        "subtitle": "Metadatos registrados con esta habilidad",
+        "title": "Detalles de la skill",
+        "subtitle": "Metadatos registrados con esta skill",
         "propertyHeader": "Propiedad",
         "status": "Estado",
         "public": "Público",
@@ -2316,23 +2316,23 @@
         "source": "Fuente",
         "downloadZip": "Descargar ZIP",
         "downloading": "Descargando…",
-        "downloadFailed": "No se pudo descargar la habilidad. Intentar otra vez.",
+        "downloadFailed": "No se pudo descargar la skill. Intentar otra vez.",
         "tags": "Etiquetas",
-        "skillId": "ID de habilidad"
+        "skillId": "ID de skill"
       },
       "runInClaudeCode": "Ejecutar en Claude Code",
       "copy": "Copiar",
       "copied": "copiado",
       "usage": {
         "title": "Usar con Claude Code",
-        "intro": "Una vez que su proxy esté configurado como mercado, habilite esta habilidad en Claude Code con un comando:",
-        "staleCatalog": "Si ve \"Complemento {{name}} no encontrado en el mercado\", primero actualice el catálogo:",
+        "intro": "Una vez que su proxy esté configurado como mercado, habilite esta skill en Claude Code con un comando:",
+        "staleCatalog": "Si ve \"Plugin {{name}} no encontrado en el mercado\", primero actualice el catálogo:",
         "notConfigured": "¿Aún no tienes configurado el mercado?",
         "seeSetup": "Ver configuración única →"
       },
       "setup": {
         "title": "Configuración del mercado de Claude Code",
-        "removeFirst": "Si agregó este mercado antes sin una clave, elimínelo primero en Claude Code. Al eliminarlo, también se desinstalan los complementos que instaló, así que instálelos nuevamente desde /plugin después de agregar el fragmento:",
+        "removeFirst": "Si agregó este mercado antes sin una clave, elimínelo primero en Claude Code. Al eliminarlo, también se desinstalan los plugins que instaló, así que instálelos nuevamente desde /plugin después de agregar el fragmento:",
         "requiresKey": "Este proxy requiere una clave de las Pléyades para leer el mercado. Agregue esto a <settings/> y reemplace <placeholder/> con su clave:",
         "runCommand": "Ejecute este comando en Claude Code para registrar el mercado:",
         "orSettings": "O agregue esto a <settings/> para una configuración persistente:"
@@ -2341,24 +2341,24 @@
     "makePublic": {
       "title": "Publicar en Skills Hub",
       "steps": {
-        "select": "Seleccionar habilidades",
+        "select": "Seleccionar skills",
         "confirm": "Confirmar"
       },
       "step1": {
-        "title": "Seleccione habilidades para publicar",
+        "title": "Seleccione skills para publicar",
         "selectAll": "Seleccionar todo ({{total}})",
-        "description": "Las habilidades seleccionadas serán visibles para todos los usuarios en el Centro de habilidades. Las habilidades no seleccionadas serán inéditas.",
-        "empty": "Aún no se han registrado habilidades.",
+        "description": "Las skills seleccionadas serán visibles para todos los usuarios en el Centro de skills. Las skills no seleccionadas serán inéditas.",
+        "empty": "Aún no se han registrado skills.",
         "public": "Público",
-        "selectedCount_one": "<strong>{{count}}</strong> la habilidad será publicada",
-        "selectedCount_other": "<strong>{{count}}</strong> se publicarán habilidades"
+        "selectedCount_one": "<strong>{{count}}</strong> la skill será publicada",
+        "selectedCount_other": "<strong>{{count}}</strong> se publicarán skills"
       },
       "step2": {
         "title": "Confirmar publicación en Skills Hub",
-        "note": "<strong>Nota:</strong> Las habilidades publicadas serán visibles para todos los usuarios en la pestaña Centro de habilidades. Las habilidades que no estén en la lista siguiente no se publicarán.",
-        "listTitle": "Habilidades a publicar:",
-        "total_one": "Total: <strong>{{count}}</strong> se publicará la habilidad",
-        "total_other": "Total: <strong>{{count}}</strong> se publicarán habilidades"
+        "note": "<strong>Nota:</strong> Las skills publicadas serán visibles para todos los usuarios en la pestaña Centro de skills. Las skills que no estén en la lista siguiente no se publicarán.",
+        "listTitle": "Skills a publicar:",
+        "total_one": "Total: <strong>{{count}}</strong> se publicará la skill",
+        "total_other": "Total: <strong>{{count}}</strong> se publicarán skills"
       },
       "buttons": {
         "cancel": "Cancelar",
@@ -2367,10 +2367,10 @@
         "publish": "Publicar en el centro"
       },
       "toasts": {
-        "selectAtLeastOne": "Por favor seleccione al menos una habilidad",
-        "published_one": "Centro de habilidades actualizado: {{count}} habilidad(s) publicada(s)",
-        "published_other": "Centro de habilidades actualizado: {{count}} habilidad(s) publicada(s)",
-        "publishFailed": "No se pudieron actualizar las habilidades. Por favor inténtalo de nuevo."
+        "selectAtLeastOne": "Por favor seleccione al menos una skill",
+        "published_one": "Centro de skills actualizado: {{count}} skill(s) publicada(s)",
+        "published_other": "Centro de skills actualizado: {{count}} skill(s) publicada(s)",
+        "publishFailed": "No se pudieron actualizar las skills. Por favor inténtalo de nuevo."
       }
     }
   },
@@ -2474,7 +2474,7 @@
         "tags": "Etiquetas",
         "noTags": "No se han especificado etiquetas",
         "prompts": "Indicaciones",
-        "noPrompts": "No se han especificado indicaciones",
+        "noPrompts": "No se han especificado prompts",
         "allowedRoutes": "Rutas permitidas",
         "allRoutesAllowed": "Todas las rutas permitidas",
         "allowedPassThroughRoutes": "Rutas de paso permitidas",
@@ -2579,9 +2579,9 @@
         "tags": "Etiquetas",
         "tagsPlaceholder": "Seleccionar o ingresar etiquetas",
         "prompts": "Indicaciones",
-        "promptsPremiumHint": "Configurar mensajes por tecla es una característica premium",
-        "promptsPremiumPlaceholder": "Función Premium: actualice para configurar indicaciones por clave",
-        "promptsPlaceholder": "Seleccionar o ingresar indicaciones",
+        "promptsPremiumHint": "Configurar prompts por tecla es una característica premium",
+        "promptsPremiumPlaceholder": "Función Premium: actualice para configurar prompts por clave",
+        "promptsPlaceholder": "Seleccionar o ingresar prompts",
         "accessGroups": "Grupos de acceso",
         "accessGroupsHint": "Asigne grupos de acceso a esta clave. Los grupos de acceso controlan qué modelos, servidores MCP y agentes puede usar esta clave",
         "accessGroupsPlaceholder": "Seleccionar grupos de acceso (opcional)",
@@ -2619,7 +2619,7 @@
         "placeholder": "Seleccionar tipo de clave"
       },
       "hints": {
-        "skills": "Las habilidades habilitadas son visibles para cada tecla. Otorgue complementos de Claude Code deshabilitados (privados) para esta clave aquí.",
+        "skills": "Las skills habilitadas son visibles para cada tecla. Otorgue plugins de Claude Code deshabilitados (privados) para esta clave aquí.",
         "tpd": "Presupuesto de token diario para envíos por lotes (/v1/batches). Cuando se configura, los archivos de entrada por lotes se cargan en esta ventana de 24 horas en lugar de los límites de TPM/RPM de la clave. Las solicitudes en línea siguen usando TPM/RPM."
       },
       "rateLimits": {
@@ -2632,7 +2632,7 @@
         "placeholder": "Seleccionar agentes o grupos de acceso (opcional)"
       },
       "skills": {
-        "label": "Habilidades"
+        "label": "Skills"
       },
       "metadata": {
         "movedTags": "Se movió {{tags}} de metadatos al campo Etiquetas",
@@ -2804,7 +2804,7 @@
         "agents": "Agentes",
         "searchTools": "Herramientas de búsqueda",
         "allAllowed": "Todo permitido",
-        "skills": "Habilidades",
+        "skills": "Skills",
         "skillsNote": "Concedido en esta clave. Las subvenciones de los grupos de acceso no se enumeran aquí.",
         "serverTools_one": "{{name}}, {{count}} herramienta",
         "serverTools_other": "{{name}}, {{count}} herramientas"
@@ -2825,7 +2825,7 @@
         "integrationDetail_one": "{{events}}, {{count}} conjunto de parámetros",
         "integrationDetail_other": "{{events}}, {{count}} parámetros establecidos",
         "turnedOff": "Desactivado para esta clave:",
-        "noneTurnedOff": "No se desactivan las devoluciones de llamada para esta clave."
+        "noneTurnedOff": "No se desactivan los callbacks para esta clave."
       },
       "notSet": {
         "title": "No configurado en esta clave",
@@ -2834,7 +2834,7 @@
           "mcpServers": "Servidores MCP",
           "vectorStores": "Tiendas de vectores",
           "agents": "Agentes",
-          "skills": "Habilidades",
+          "skills": "Skills",
           "guardrails": "Barandillas",
           "policies": "Políticas",
           "logging": "Registro"
@@ -3062,7 +3062,7 @@
       "optional": "Configuraciones opcionales",
       "mcp": "Configuración de MCP",
       "agent": "Configuración del agente",
-      "skill": "Configuración de habilidades",
+      "skill": "Configuración de skills",
       "logging": "Configuración de registro",
       "router": "Configuración del enrutador",
       "modelAliases": "Alias de modelo",
@@ -3221,10 +3221,10 @@
     },
     "prompts": {
       "label": "Indicaciones",
-      "tooltip": "Permitir que esta clave use plantillas de mensajes específicas",
-      "help": "Seleccione mensajes existentes o ingrese otros nuevos",
-      "premium": "Función Premium: actualice para configurar indicaciones por clave",
-      "placeholder": "Seleccionar o ingresar indicaciones"
+      "tooltip": "Permitir que esta clave use plantillas de prompts específicas",
+      "help": "Seleccione prompts existentes o ingrese otros nuevos",
+      "premium": "Función Premium: actualice para configurar prompts por clave",
+      "placeholder": "Seleccionar o ingresar prompts"
     },
     "accessGroups": {
       "label": "Grupos de acceso",
@@ -3269,10 +3269,10 @@
       "placeholder": "Seleccionar agentes o grupos de acceso (opcional)"
     },
     "skills": {
-      "label": "Habilidades permitidas",
-      "tooltip": "Las habilidades habilitadas son visibles para cada tecla. Otorgue complementos de Claude Code deshabilitados (privados) para esta clave aquí",
-      "help": "Seleccione habilidades privadas a las que esta clave puede acceder en el mercado de Claude Code",
-      "placeholder": "Seleccionar habilidades (opcional)"
+      "label": "Skills permitidas",
+      "tooltip": "Las skills habilitadas son visibles para cada tecla. Otorgue plugins de Claude Code deshabilitados (privados) para esta clave aquí",
+      "help": "Seleccione skills privadas a las que esta clave puede acceder en el mercado de Claude Code",
+      "placeholder": "Seleccionar skills (opcional)"
     },
     "logging": {
       "enterpriseTooltip": "La configuración de registro a nivel de clave es una característica empresarial, póngase en contacto."
@@ -3414,10 +3414,10 @@
   },
   "objectPermissionsView": {
     "skills": {
-      "title": "Habilidades",
-      "suspended": "El acceso privado al complemento está suspendido: no se encontró el grupo de acceso <groups/>. Solo los complementos de Claude Code habilitados (públicos) son visibles hasta que se elimine la identificación o se vuelva a crear el grupo.",
-      "noneGranted": "No se conceden habilidades privadas. Sólo los complementos de Claude Code habilitados (públicos) son visibles.",
-      "noneGrantedDirectly": "No se otorgan habilidades privadas directamente aquí. Las subvenciones de grupos de acceso no figuran en esta página; De forma predeterminada, solo los complementos de Claude Code habilitados (públicos) son visibles.",
+      "title": "Skills",
+      "suspended": "El acceso privado al plugin está suspendido: no se encontró el grupo de acceso <groups/>. Solo los plugins de Claude Code habilitados (públicos) son visibles hasta que se elimine la identificación o se vuelva a crear el grupo.",
+      "noneGranted": "No se conceden skills privadas. Sólo los plugins de Claude Code habilitados (públicos) son visibles.",
+      "noneGrantedDirectly": "No se otorgan skills privadas directamente aquí. Las subvenciones de grupos de acceso no figuran en esta página; De forma predeterminada, solo los plugins de Claude Code habilitados (públicos) son visibles.",
       "accessGroupSuffix": "(grupo de acceso)"
     },
     "searchTools": {
@@ -3602,8 +3602,8 @@
     "loading": "Cargando equipos…"
   },
   "storePromptsToggle": {
-    "label": "Almacenar indicaciones en registros de gastos",
-    "description": "Desactívelo para excluir mensajes y respuestas de los registros de gastos. Aún se aplican restricciones globales y de equipo."
+    "label": "Almacenar prompts en registros de gastos",
+    "description": "Desactívelo para excluir prompts y respuestas de los registros de gastos. Aún se aplican restricciones globales y de equipo."
   },
   "accessGroupSelector": {
     "placeholder": "Seleccionar grupos de acceso",
@@ -3619,7 +3619,7 @@
     "descriptions": {
       "arize": "Integración de registro de Arize",
       "braintrust": "Integración de registro de Braintrust",
-      "customCallbackApi": "Integración de registro de API de devolución de llamada personalizada",
+      "customCallbackApi": "Integración de registro de API de callback personalizado",
       "galileo": "Integración de observabilidad de IA de Galileo",
       "datadog": "Integración de registro de Datadog",
       "mixpanel": "Integración de OpenTelemetry de Mixpanel Agent Intelligence. Configuración: https://docs.mixpanel.com/docs/agent-intelligence",
@@ -4316,7 +4316,7 @@
       "fetchFailed": "No se pudieron recuperar los datos de gastos, por lo que los ahorros a continuación pueden estar vacíos en lugar de ser definitivos. Vuelve a cargar la página para intentarlo de nuevo."
     },
     "promptCaching": {
-      "loadSettingsFailed": "No se pudo cargar la configuración de almacenamiento en caché del mensaje",
+      "loadSettingsFailed": "No se pudo cargar la configuración de almacenamiento en caché del prompt",
       "dateRangeLabel": "Intervalo de fechas para solicitudes y pérdida de caché"
     },
     "usage": {
@@ -4368,7 +4368,7 @@
       },
       "overview": {
         "title": "Compresión rápida de margen libre",
-        "description": "Headroom es una barrera de seguridad nativa de las Pléyades que comprime tus indicaciones antes de que lleguen al modelo, por lo que pagas por menos tokens de entrada. Los tokens que elimina tienen un precio y se muestran en la pestaña Uso como ahorros de compresión. <docs>Documentos de configuración de espacio libre</docs>",
+        "description": "Headroom es una barrera de seguridad nativa de las Pléyades que comprime tus prompts antes de que lleguen al modelo, por lo que pagas por menos tokens de entrada. Los tokens que elimina tienen un precio y se muestran en la pestaña Uso como ahorros de compresión. <docs>Documentos de configuración de espacio libre</docs>",
         "loading": "Cargando...",
         "empty": "Aún no se han configurado barandillas de compresión rápidas. Agregue uno a continuación para comenzar a ahorrar en tokens de entrada",
         "alwaysOn": "Siempre encendido",
@@ -4499,7 +4499,7 @@
         "shareOfTurns": "Cuota de turnos",
         "turnsMeasured": "<total/> vueltas medidas",
         "unorderedTurns": "{{turns}} los turnos llegaron desordenados en todos los grupos y no están agrupados",
-        "title": "Almacenamiento en caché del mensaje del enrutador automático",
+        "title": "Almacenamiento en caché del prompt del enrutador automático",
         "subtitle": "cada giro cae exactamente en un cubo, según lo que hizo el enrutador"
       },
       "body": {
@@ -5268,8 +5268,8 @@
         },
         "messageLabel": "Mensaje",
         "messagePlaceholder": "Introduzca un mensaje de prueba...",
-        "allDatasetsDescription": "Ejecute el proceso según todas las indicaciones de cumplimiento (Ley de IA de la UE, RGPD, bloqueo de temas, aerolínea, etc.).",
-        "frameworkDescription": "Ejecute la canalización según las indicaciones de {{promptCount}} desde \"{{source}}\".",
+        "allDatasetsDescription": "Ejecute el proceso según todos los prompts de cumplimiento (Ley de IA de la UE, RGPD, bloqueo de temas, aerolínea, etc.).",
+        "frameworkDescription": "Ejecute la canalización según los prompts de {{promptCount}} desde \"{{source}}\".",
         "runTest": "Ejecutar prueba",
         "errors": {
           "missingGuardrail": "Todos los escalones deben tener una barandilla seleccionada."
@@ -5347,7 +5347,7 @@
         "modelLoading": "Cargando modelos...",
         "modelPlaceholder": "Seleccione un modelo para analizar sus requisitos",
         "noModels": "No se encontraron modelos",
-        "examplesLabel": "Ejemplos de mensajes de ataque que desea bloquear",
+        "examplesLabel": "Ejemplos de prompts de ataque que desea bloquear",
         "examplePlaceholder": "por ej. \"{{example}}\"",
         "addExample": "+ Añade otro ejemplo",
         "descriptionLabel": "Descripción de lo que quieres bloquear",
@@ -5420,7 +5420,7 @@
         "securitySettings": "Configuración de seguridad",
         "uiSettings": "Configuración de la interfaz de usuario",
         "loggingSettings": "Configuración de registro",
-        "plugins": "Complementos",
+        "plugins": "Plugins",
         "webSearchInterception": "Intercepción de búsqueda web"
       },
       "security": {
@@ -5830,7 +5830,7 @@
       "authMethodLabel": "Método de autenticación",
       "authMethods": {
         "tlsCertificate": "Certificado TLS",
-        "token": "ficha",
+        "token": "token",
         "none": "Ninguno"
       },
       "notConfigured": "No configurado",
@@ -5870,7 +5870,7 @@
         "vaultSecretNamespace": "Espacio de nombres secreto",
         "vaultMountName": "Nombre del soporte KV",
         "vaultPathPrefix": "Prefijo de ruta",
-        "vaultToken": "ficha",
+        "vaultToken": "token",
         "approleRoleId": "ID de rol",
         "approleSecretId": "identificación secreta",
         "approleMountPath": "Camino del monte",
@@ -5996,42 +5996,42 @@
       }
     },
     "pluginSettings": {
-      "title": "Complementos",
-      "description": "Registre servicios externos como complementos. Una vez agregado, los usuarios pueden alternar al complemento desde el selector de modo en la parte superior izquierda de la barra lateral.",
-      "manifestHint": "Cada complemento debe exponer <code>{{endpoint}}</code> elementos y capacidades de navegación que regresan.",
-      "addPlugin": "Agregar complemento",
+      "title": "Plugins",
+      "description": "Registre servicios externos como plugins. Una vez agregado, los usuarios pueden alternar al plugin desde el selector de modo en la parte superior izquierda de la barra lateral.",
+      "manifestHint": "Cada plugin debe exponer <code>{{endpoint}}</code> elementos y capacidades de navegación que regresan.",
+      "addPlugin": "Agregar plugin",
       "columns": {
         "name": "Nombre",
         "displayName": "Nombre para mostrar",
         "url": "URL",
-        "pluginKey": "Clave de complemento",
+        "pluginKey": "Clave de plugin",
         "actions": "Acciones"
       },
       "noData": "Sin datos",
       "editAriaLabel": "Editar {{name}}",
       "deleteAriaLabel": "Eliminar {{name}}",
       "modal": {
-        "addTitle": "Agregar complemento",
-        "editTitle": "Editar complemento",
+        "addTitle": "Agregar plugin",
+        "editTitle": "Editar plugin",
         "fields": {
           "name": {
             "label": "Nombre (identificador)",
-            "description": "Utilizado en URL y configuración. Sin espacios. P.ej. complemento-plataforma-litellm"
+            "description": "Utilizado en URL y configuración. Sin espacios. P.ej. plugin-plataforma-litellm"
           },
           "displayName": {
             "label": "Nombre para mostrar"
           },
           "url": {
             "label": "URL",
-            "description": "URL base del servicio de complemento"
+            "description": "URL base del servicio de plugin"
           },
           "pluginKey": {
-            "label": "Clave de complemento",
-            "description": "Opcional. La propia credencial del complemento, inyectada como Autorización: Portador <key> solo cuando litellm realiza llamadas API de proxy inverso al backend del complemento (/plugin-proxy/<name>/*). Déjelo en blanco para los complementos que utilizan el token de usuario litellm reenviado (por ejemplo, complementos de iframe): esa ruta utiliza el token del usuario, no esta clave.",
+            "label": "Clave de plugin",
+            "description": "Opcional. La propia credencial del plugin, inyectada como Autorización: Portador <key> solo cuando litellm realiza llamadas API de proxy inverso al backend del plugin (/plugin-proxy/<name>/*). Déjelo en blanco para los plugins que utilizan el token de usuario litellm reenviado (por ejemplo, plugins de iframe): esa ruta utiliza el token del usuario, no esta clave.",
             "keepCurrentPlaceholder": "Déjelo en blanco para mantener la clave actual",
             "newPlaceholder": "sk-... (opcional)",
-            "show": "Mostrar clave de complemento",
-            "hide": "Ocultar clave de complemento"
+            "show": "Mostrar clave de plugin",
+            "hide": "Ocultar clave de plugin"
           }
         },
         "cancel": "Cancelar",
@@ -6047,8 +6047,8 @@
       "description": "Configuraciones de todo el proxy que controlan cómo se escriben los datos de solicitud y respuesta en los registros de gastos.",
       "fields": {
         "storePrompts": {
-          "label": "Almacenar indicaciones en registros de gastos",
-          "hint": "Cuando esté habilitado, las indicaciones se almacenarán en registros de gastos con fines de seguimiento y análisis."
+          "label": "Almacenar prompts en registros de gastos",
+          "hint": "Cuando esté habilitado, los prompts se almacenarán en registros de gastos con fines de seguimiento y análisis."
         },
         "retentionPeriod": {
           "label": "Período máximo de retención de registros de gasto (opcional)",
@@ -6306,7 +6306,7 @@
       "units": {
         "usd": "usd",
         "requests": "solicitudes",
-        "tokens": "fichas"
+        "tokens": "tokens"
       },
       "labels": {
         "unknown": "Desconocido",
@@ -6375,8 +6375,8 @@
         "model": "modelo",
         "misses": "Solicitudes observadas sin uso de caché",
         "provenWrite": "Escritura de caché anterior que demostró el prefijo",
-        "provenWriteTokens_one": "{{count}} ficha",
-        "provenWriteTokens_other": "{{count}} fichas",
+        "provenWriteTokens_one": "{{count}} token",
+        "provenWriteTokens_other": "{{count}} tokens",
         "ttl": "Vida útil de la caché",
         "ttlMinutes_one": "{{count}} minuto",
         "ttlMinutes_other": "{{count}} minutos",
@@ -6682,7 +6682,7 @@
     "errorDrilldown": {
       "title": "Solicitudes fallidas por código de error:",
       "close": "Cerrar desglose de errores",
-      "hint": "Pase el cursor sobre una barra para ver las clases de error detrás de ese código.",
+      "hint": "Pasa el ratón sobre una barra para ver las clases de error detrás de ese código.",
       "tooltipTitle": "Código de error {{code}}: {{total}} falló"
     },
     "responseTime": "{{value}}ms",
@@ -6751,7 +6751,7 @@
           "node": "Nodo Redis estándar/instancia única",
           "cluster": "Modo Redis Cluster para alta disponibilidad y escalamiento horizontal",
           "sentinel": "Modo Redis Sentinel para alta disponibilidad con conmutación por error automática",
-          "semantic": "Almacenamiento en caché semántico que reutiliza respuestas para mensajes similares"
+          "semantic": "Almacenamiento en caché semántico que reutiliza respuestas para prompts similares"
         }
       },
       "field": {
@@ -6999,7 +6999,7 @@
         "models": "{{count}} Modelos",
         "mcpServers": "{{count}} Servidores MCP",
         "agents": "{{count}} Agentes",
-        "skills": "{{count}} Habilidades",
+        "skills": "{{count}} Skills",
         "vectorStores": "{{count}} Tiendas de vectores"
       },
       "rowActions": {
@@ -7028,14 +7028,14 @@
         "models": "Modelos",
         "mcpServers": "Servidores MCP",
         "agents": "Agentes",
-        "skills": "Habilidades",
+        "skills": "Skills",
         "vectorStores": "Tiendas de vectores"
       },
       "empty": {
         "models": "No hay modelos asignados a este grupo.",
         "mcpServers": "No hay servidores MCP asignados a este grupo",
         "agents": "No hay agentes asignados a este grupo.",
-        "skills": "No hay habilidades asignadas a este grupo.",
+        "skills": "No hay skills asignadas a este grupo.",
         "vectorStores": "No hay tiendas de vectores asignadas a este grupo"
       },
       "toolPermissions": {
@@ -7050,7 +7050,7 @@
         "models": "Modelos",
         "mcpServers": "Servidores MCP",
         "agents": "Agentes",
-        "skills": "Habilidades",
+        "skills": "Skills",
         "vectorStores": "Tiendas de vectores"
       },
       "name": {
@@ -7074,9 +7074,9 @@
         "placeholder": "Seleccionar agentes"
       },
       "skills": {
-        "label": "Habilidades permitidas",
-        "description": "Las habilidades habilitadas son visibles para todos. Otorgue complementos de Claude Code deshabilitados (privados) a los equipos y claves de este grupo aquí.",
-        "placeholder": "Seleccionar habilidades (opcional)"
+        "label": "Skills permitidas",
+        "description": "Las skills habilitadas son visibles para todos. Otorgue plugins de Claude Code deshabilitados (privados) a los equipos y claves de este grupo aquí.",
+        "placeholder": "Seleccionar skills (opcional)"
       },
       "vectorStores": {
         "label": "Almacenes de vectores permitidos",
@@ -7100,17 +7100,17 @@
     }
   },
   "skillSelector": {
-    "placeholder": "Seleccionar habilidades (opcional)",
-    "clearAll": "Borrar todas las habilidades",
-    "loading": "Cargando habilidades…",
-    "empty": "No se encontraron habilidades",
+    "placeholder": "Seleccionar skills (opcional)",
+    "clearAll": "Borrar todas las skills",
+    "loading": "Cargando skills…",
+    "empty": "No se encontraron skills",
     "privateOptionLabel": "{{skill}} (privado)",
     "privateBadge": "privado"
   },
   "loggingAndAlerts": {
     "page": {
       "tabs": {
-        "loggingCallbacks": "Registro de devoluciones de llamadas",
+        "loggingCallbacks": "Registro de callbacks",
         "cloudZero": "Seguimiento de costos de CloudZero",
         "alertingTypes": "Tipos de alerta",
         "alertingSettings": "Configuración de alertas",
@@ -7148,14 +7148,14 @@
     "loggingCallbacks": {
       "table": {
         "title": "Devoluciones de llamadas de registro activo",
-        "add": "Agregar devolución de llamada",
-        "loading": "Cargando devoluciones de llamada…",
+        "add": "Agregar callback",
+        "loading": "Cargando callbacks…",
         "empty": {
-          "title": "No hay devoluciones de llamada configuradas",
-          "description": "Agregue su primera devolución de llamada para comenzar a registrar datos en servicios externos."
+          "title": "No hay callbacks configurados",
+          "description": "Agregue su primer callback para comenzar a registrar datos en servicios externos."
         },
         "columns": {
-          "name": "Nombre de devolución de llamada",
+          "name": "Nombre de callback",
           "mode": "Modo",
           "source": "Fuente",
           "actions": "Acciones"
@@ -7173,7 +7173,7 @@
         "readOnly": "Sólo lectura",
         "readOnlyHint": "Devolución de llamada activa que no se agregó a través del panel. Edítalo donde estaba configurado.",
         "actions": {
-          "open": "Abrir acciones de devolución de llamada",
+          "open": "Abrir acciones de callback",
           "test": "prueba",
           "edit": "Editar",
           "delete": "Eliminar"
@@ -7181,9 +7181,9 @@
       },
       "selector": {
         "label": "Devolución de llamada",
-        "placeholder": "Elija una devolución de llamada de registro...",
+        "placeholder": "Elija un callback de registro...",
         "noResults": "Sin resultados",
-        "required": "Por favor seleccione una devolución de llamada"
+        "required": "Por favor seleccione un callback"
       },
       "params": {
         "required": "Por favor ingrese el {{field}}",
@@ -7192,27 +7192,27 @@
         "numberPlaceholder": "Ingrese {{field}}"
       },
       "addDialog": {
-        "title": "Agregar devolución de llamada de registro",
+        "title": "Agregar callback de registro",
         "docsLink": "Documentos de las Pléyades: Registro",
         "cancel": "Cancelar",
-        "submit": "Agregar devolución de llamada",
+        "submit": "Agregar callback",
         "submitting": "Añadiendo..."
       },
       "editDialog": {
-        "title": "Editar configuración de devolución de llamada",
+        "title": "Editar configuración de callback",
         "cancel": "Cancelar",
         "submit": "Guardar cambios",
         "submitting": "Guardando..."
       },
       "deleteDialog": {
-        "title": "Eliminar devolución de llamada",
-        "message": "¿Estás seguro de que deseas eliminar esta devolución de llamada? Esta acción no se puede deshacer.",
-        "infoTitle": "Información de devolución de llamada",
-        "callbackName": "Nombre de devolución de llamada",
+        "title": "Eliminar callback",
+        "message": "¿Estás seguro de que deseas eliminar este callback? Esta acción no se puede deshacer.",
+        "infoTitle": "Información de callback",
+        "callbackName": "Nombre de callback",
         "mode": "Modo"
       },
       "toasts": {
-        "configsLoadFailed": "No se pudieron cargar las configuraciones de devolución de llamada: {{error}}",
+        "configsLoadFailed": "No se pudieron cargar las configuraciones de callback: {{error}}",
         "added": "Devolución de llamada {{name}} agregada exitosamente",
         "updated": "Devolución de llamada actualizada con éxito",
         "deleted": "Devolución de llamada {{name}} eliminada exitosamente",
@@ -7536,7 +7536,7 @@
     },
     "promptCaching": {
       "title": "Almacenamiento en caché rápido",
-      "anthropicCaching": "Almacenamiento en caché automático de mensajes antrópicos",
+      "anthropicCaching": "Almacenamiento en caché automático de prompts antrópicos",
       "cacheLifetime": "Vida útil de la caché (TTL)",
       "ttlDefault": "5 m (predeterminado)",
       "systemMessagesFirst": "Los mensajes del sistema primero para OpenAI"
@@ -7889,7 +7889,7 @@
         "models": "Centro de modelos",
         "agents": "Centro de agentes",
         "mcp": "Centro MCP",
-        "skills": "Centro de habilidades"
+        "skills": "Centro de skills"
       },
       "models": {
         "title": "Modelos disponibles",
@@ -7922,11 +7922,11 @@
         "searchLabel": "Agentes de búsqueda:",
         "searchTooltip": "Buscar agentes por nombre o descripción",
         "searchPlaceholder": "Buscar nombres o descripciones de agentes...",
-        "skillsLabel": "Habilidades:",
-        "skillsPlaceholder": "Seleccionar habilidades",
+        "skillsLabel": "Skills:",
+        "skillsPlaceholder": "Seleccionar skills",
         "loading": "Agentes de carga…",
         "noMatchTitle": "No hay agentes coincidentes",
-        "noMatchBody": "Ajuste el filtro de búsqueda o de habilidades para ver más agentes.",
+        "noMatchBody": "Ajuste el filtro de búsqueda o de skills para ver más agentes.",
         "showing": "Mostrando {{shown}} de {{total}} agentes"
       },
       "mcp": {
@@ -7977,7 +7977,7 @@
         "description": "Descripción:",
         "url": "URL:",
         "capabilities": "Capacidades",
-        "skills": "Habilidades",
+        "skills": "Skills",
         "ioModes": "Modos de entrada/salida",
         "inputModes": "Modos de entrada:",
         "outputModes": "Modos de salida:",
@@ -8033,7 +8033,7 @@
         "description": "Descripción",
         "version": "Versión",
         "provider": "Proveedor",
-        "skills": "Habilidades",
+        "skills": "Skills",
         "capabilities": "Capacidades"
       },
       "mcp": {
@@ -8053,7 +8053,7 @@
         "models": "Centro de modelos",
         "agents": "Centro de agentes",
         "mcp": "Centro MCP",
-        "skills": "Centro de habilidades"
+        "skills": "Centro de skills"
       },
       "models": {
         "chatTitle": "Modelos",
@@ -8091,7 +8091,7 @@
         "showing_other": "Mostrando {{count}} servidores MCP"
       },
       "skills": {
-        "makePublic": "Seleccione habilidades para hacer públicas"
+        "makePublic": "Seleccione skills para hacer públicas"
       },
       "publicNotEnabled": {
         "title": "Centro de modelos público no habilitado.",
@@ -8135,7 +8135,7 @@
         "inputModes": "Modos de entrada:",
         "outputModes": "Modos de salida:",
         "notSpecified": "No especificado",
-        "skills": "Habilidades",
+        "skills": "Skills",
         "skillId": "Identificación: {{id}}",
         "examples": "Ejemplos:",
         "additionalFeatures": "Funciones adicionales",
@@ -8178,13 +8178,13 @@
       "description": "Descripción",
       "version": "Versión",
       "protocol": "Protocolo",
-      "skills": "Habilidades",
+      "skills": "Skills",
       "capabilities": "Capacidades",
       "ioModes": "Modos de E/S",
       "public": "Público",
       "actions": "Acciones",
-      "skillCount_one": "{{count}} habilidad",
-      "skillCount_other": "{{count}} habilidades",
+      "skillCount_one": "{{count}} skill",
+      "skillCount_other": "{{count}} skills",
       "inputLabel": "En:",
       "outputLabel": "Fuera:",
       "yes": "si",
@@ -8235,12 +8235,12 @@
     },
     "skillHubColumns": {
       "rowActions": {
-        "openActions": "Acciones de habilidad abiertas",
+        "openActions": "Acciones de skill abiertas",
         "viewDetails": "Ver detalles",
-        "copyName": "Copiar nombre de habilidad",
-        "nameCopied": "Nombre de la habilidad copiado"
+        "copyName": "Copiar nombre de skill",
+        "nameCopied": "Nombre de la skill copiado"
       },
-      "name": "Nombre de la habilidad",
+      "name": "Nombre de la skill",
       "description": "Descripción",
       "category": "categoría",
       "domain": "Dominio",
@@ -8252,22 +8252,22 @@
     },
     "skillHubDashboard": {
       "emptyState": {
-        "noMatchTitle": "Sin habilidades coincidentes",
-        "noneTitle": "Aún no hay habilidades",
-        "noMatchBody": "Ajuste el filtro de búsqueda o dominio para ver más habilidades.",
-        "noneBody": "Las habilidades agregadas aquí aparecerán para los desarrolladores."
+        "noMatchTitle": "Sin skills coincidentes",
+        "noneTitle": "Aún no hay skills",
+        "noMatchBody": "Ajuste el filtro de búsqueda o dominio para ver más skills.",
+        "noneBody": "Las skills agregadas aquí aparecerán para los desarrolladores."
       },
       "allDomains": "Todos los dominios",
-      "totalSkills": "Habilidades totales",
+      "totalSkills": "Skills totales",
       "namespaces": "Espacios de nombres",
       "domains": "Dominios",
-      "allSkills": "Todas las habilidades",
-      "allPublicSkills": "Todas las habilidades públicas",
+      "allSkills": "Todas las skills",
+      "allPublicSkills": "Todas las skills públicas",
       "searchPlaceholder": "Busque por nombre, espacio de nombres o etiqueta...",
       "clearSearch": "Borrar búsqueda",
-      "loading": "Cargando habilidades…",
-      "showing_one": "Mostrando {{shown}} de {{count}} habilidad",
-      "showing_other": "Mostrando {{shown}} de {{count}} habilidades"
+      "loading": "Cargando skills…",
+      "showing_one": "Mostrando {{shown}} de {{count}} skill",
+      "showing_other": "Mostrando {{shown}} de {{count}} skills"
     },
     "decisionModelGarden": {
       "routes": {
@@ -8426,7 +8426,7 @@
   "publicModelHub": {
     "catalog": {
       "modelHub": "Centro de modelos",
-      "skillsHub": "Centro de habilidades",
+      "skillsHub": "Centro de skills",
       "eyebrow": "El catálogo de las Pléyades",
       "quickStart": "Inicio rápido con las Pléyades",
       "moreNavigation": "Más navegación",
@@ -8434,7 +8434,7 @@
       "allModes": "Todos",
       "perMillion": "/M",
       "modelsDescription": "Encuentre precios, contexto y capacidades.",
-      "skillsDescription": "Descubra habilidades reutilizables para sus agentes.",
+      "skillsDescription": "Descubra skills reutilizables para sus agentes.",
       "filters": "Filtros",
       "clearFilters": "Limpiar filtros",
       "provider": "Proveedor",
@@ -8458,18 +8458,18 @@
         "max_output_tokens": "Salida máxima",
         "rpm": "Límite de tarifa"
       },
-      "skill": "Habilidad",
+      "skill": "Skill",
       "source": "Fuente",
       "namespace": "Espacio de nombres",
       "category": "categoría",
       "version": "Versión",
       "domain": "Dominio",
       "allDomains": "Todos los dominios",
-      "searchSkills": "Habilidades de búsqueda",
+      "searchSkills": "Skills de búsqueda",
       "clearAll": "Borrar todo",
-      "loadingSkills": "Cargando habilidades…",
-      "skillCount_one": "{{count}} habilidad",
-      "skillCount_other": "{{count}} habilidades"
+      "loadingSkills": "Cargando skills…",
+      "skillCount_one": "{{count}} skill",
+      "skillCount_other": "{{count}} skills"
     },
     "modelHubPage": {
       "loading": "Cargando..."
@@ -8482,12 +8482,12 @@
       "agents": "Agentes",
       "mcpShort": "MCP",
       "mcpServers": "Servidores MCP",
-      "skills": "Centro de habilidades"
+      "skills": "Centro de skills"
     },
     "header": {
       "title": "Centro de IA",
       "operational": "Operacional",
-      "description": "Modelos, agentes, servidores MCP y habilidades a los que puede llamar a través de este portal"
+      "description": "Modelos, agentes, servidores MCP y skills a los que puede llamar a través de este portal"
     },
     "linksMenu": {
       "trigger": "Enlaces",
@@ -8544,7 +8544,7 @@
       },
       "mcpAuth": {
         "none": "Ninguno",
-        "bearerToken": "ficha al portador",
+        "bearerToken": "token al portador",
         "apiKey": "clave API"
       }
     },
@@ -8631,7 +8631,7 @@
     },
     "modelInspector": {
       "summary": "{{mode}} modelo de {{providers}}",
-      "tokens": "{{tokens}} fichas",
+      "tokens": "{{tokens}} tokens",
       "facts": {
         "mode": "Modo",
         "context": "Contexto",
@@ -8672,12 +8672,12 @@
         "capabilities": "Capacidades"
       },
       "documentation": "Leer la documentación",
-      "skills": "Habilidades",
+      "skills": "Skills",
       "callAgent": "Llame a este agente",
       "step": "Paso {{step}}: {{title}}"
     },
     "skillInspector": {
-      "copyName": "Copiar nombre de habilidad",
+      "copyName": "Copiar nombre de skill",
       "facts": {
         "domain": "Dominio",
         "namespace": "Espacio de nombres",
@@ -8691,7 +8691,7 @@
       "install": {
         "title": "Instalar en Claude Code",
         "marketplace": "Solo la primera vez: agrega este mercado",
-        "skill": "Luego instala la habilidad"
+        "skill": "Luego instala la skill"
       }
     },
     "mcpInspector": {
@@ -8708,8 +8708,8 @@
     },
     "agentsPane": {
       "noun": "agentes",
-      "filterLabel": "Etiqueta de habilidad",
-      "filterNoun": "etiquetas de habilidades"
+      "filterLabel": "Etiqueta de skill",
+      "filterNoun": "etiquetas de skills"
     },
     "mcpPane": {
       "noun": "Servidores MCP",
@@ -8717,7 +8717,7 @@
       "filterNoun": "transporta"
     },
     "skillsPane": {
-      "noun": "habilidades",
+      "noun": "skills",
       "filterLabel": "Dominio",
       "filterNoun": "dominios"
     }
@@ -8749,7 +8749,7 @@
         "workflowRuns": "Ejecuciones de flujo de trabajo",
         "memory": "Memoria",
         "mcpServers": "Servidores MCP",
-        "skills": "Centro de habilidades",
+        "skills": "Centro de skills",
         "guardrails": "Barandillas",
         "policies": "Políticas",
         "tools": "Herramientas",
@@ -8819,8 +8819,8 @@
       "uiTheme": "Personalizar la apariencia del tablero",
       "about": "Versión, créditos y licencias.",
       "tagManagement": "Organizar recursos con etiquetas",
-      "prompts": "Administrar y versionar plantillas de mensajes",
-      "skills": "Regístrese y comparta habilidades de agentes reutilizables en Skills Hub",
+      "prompts": "Administrar y versionar plantillas de prompts",
+      "skills": "Regístrese y comparta skills de agentes reutilizables en Skills Hub",
       "routerSettings": "Configurar los ajustes de enrutamiento y equilibrio de carga",
       "telemetry": "Elija qué telemetría de uso anónimo recopila este proxy y vea el último informe",
       "loggingAndAlerts": "Configurar configuraciones de registro y alertas",
@@ -8834,8 +8834,8 @@
           "ariaLabel": "Alternar ocultar nuevos indicadores de funciones"
         },
         "prompts": {
-          "label": "Ocultar todas las indicaciones",
-          "ariaLabel": "Alternar ocultar todas las indicaciones"
+          "label": "Ocultar todos los prompts",
+          "ariaLabel": "Alternar ocultar todos los prompts"
         },
         "blogPosts": {
           "label": "Ocultar publicaciones de blog",
@@ -8872,7 +8872,7 @@
       "title": "Uso empresarial",
       "activePlan": "plan activo",
       "loading": "Cargando…",
-      "seats": "Asientos",
+      "seats": "Licencias",
       "teams": "equipos",
       "meterValue": "{{used}} de {{total}}"
     },
@@ -8906,8 +8906,8 @@
       "role": "Rol",
       "hideNewBadges": "Ocultar nuevos indicadores de funciones",
       "toggleHideNewBadges": "Alternar ocultar nuevos indicadores de funciones",
-      "hidePrompts": "Ocultar todas las indicaciones",
-      "toggleHidePrompts": "Alternar ocultar todas las indicaciones",
+      "hidePrompts": "Ocultar todos los prompts",
+      "toggleHidePrompts": "Alternar ocultar todos los prompts",
       "hideBlogPosts": "Ocultar publicaciones de blog",
       "toggleHideBlogPosts": "Alternar ocultar publicaciones de blog",
       "hideBouncingIcon": "Ocultar icono de rebote",
@@ -8987,11 +8987,11 @@
       "githubTooltip": "Pléyades en GitHub"
     },
     "workerDropdown": {
-      "trigger": "Cambiar de trabajador, actual: {{worker}}",
-      "label": "trabajador",
-      "searchLabel": "Buscar trabajadores",
-      "searchPlaceholder": "Buscar trabajadores…",
-      "empty": "No hay trabajadores coincidentes"
+      "trigger": "Cambiar de worker, actual: {{worker}}",
+      "label": "worker",
+      "searchLabel": "Buscar workers",
+      "searchPlaceholder": "Buscar workers…",
+      "empty": "No hay workers coincidentes"
     },
     "commandPalette": {
       "title": "paleta de comandos",
@@ -9067,7 +9067,7 @@
       },
       "noRedis": {
         "title": "No hay Redis configurado",
-        "fix": "Este proxy ejecuta más de un trabajador (o no se pudo verificar el recuento de trabajadores). Sin Redis, los límites de velocidad, los presupuestos, el estado del enrutador y la invalidación de la caché son por trabajador, por lo que los límites se aplican una vez por trabajador y el gasto puede excederse."
+        "fix": "Este proxy ejecuta más de un worker (o no se pudo verificar el recuento de workers). Sin Redis, los límites de velocidad, los presupuestos, el estado del enrutador y la invalidación de la caché son por worker, por lo que los límites se aplican una vez por worker y el gasto puede excederse."
       },
       "detailedDebug": {
         "title": "El registro de depuración detallado está activado",
@@ -9129,8 +9129,8 @@
       }
     },
     "agentControlPlane": {
-      "plugin": "Complemento",
-      "configure": "Configure la URL del complemento en la configuración"
+      "plugin": "Plugin",
+      "configure": "Configure la URL del plugin en la configuración"
     },
     "telemetryEnvNotice": {
       "vetoed": "La telemetría está desactivada por una variable de entorno",
@@ -9178,8 +9178,8 @@
         "help": "¿Necesita configurar credenciales de UI o SSO? <docs>Consulta la documentación</docs>."
       },
       "worker": {
-        "label": "trabajador",
-        "placeholder": "Elija un trabajador para conectarse"
+        "label": "worker",
+        "placeholder": "Elija un worker para conectarse"
       },
       "username": {
         "label": "Nombre de usuario",
@@ -9946,8 +9946,8 @@
       "headingChat": "¿En qué estamos <highlight>trabajando?</highlight>",
       "recentChats": "Chats recientes",
       "noRecentChats": "Aún no hay chats recientes en este navegador.",
-      "startersLabel": "Comience con un mensaje",
-      "startersHeading": "Comience con un mensaje"
+      "startersLabel": "Comience con un prompt",
+      "startersHeading": "Comience con un prompt"
     },
     "modelPicker": {
       "chooseModel": "Elige un modelo",
@@ -10314,11 +10314,11 @@
         },
         "performance": {
           "title": "Velocidad y costo",
-          "firstToken": "Primera ficha",
+          "firstToken": "Primer token",
           "total": "totales",
           "cost": "Costo",
           "tokensIn": "Fichas en",
-          "tokensOut": "fichas fuera",
+          "tokensOut": "tokens fuera",
           "cached": "En caché",
           "reasoning": "Razonamiento",
           "gatewayTime": "tiempo de puerta de enlace"
@@ -10342,7 +10342,7 @@
         "requestedModel": "Modelo solicitado",
         "metrics": {
           "label": "Solicitar métricas",
-          "firstToken": "a la primera ficha",
+          "firstToken": "al primer token",
           "total": "total",
           "in": "en",
           "out": "fuera",
@@ -10578,14 +10578,14 @@
         "customFramework": "personalizado",
         "customCategory": "Avisos personalizados",
         "csvFramework": "Subir CSV",
-        "csvCategory": "Mensajes cargados",
-        "customCategoryDescription": "Se agregaron mensajes personalizados en esta sesión.",
+        "csvCategory": "Prompts cargados",
+        "customCategoryDescription": "Se agregaron prompts personalizados en esta sesión.",
         "title": "Indicaciones de prueba",
-        "searchPlaceholder": "Mensajes de búsqueda...",
+        "searchPlaceholder": "Prompts de búsqueda...",
         "selectAll": "Seleccionar todo",
         "clear": "Borrar",
         "add": "Añadir",
-        "promptCount": "{{total}} indicaciones",
+        "promptCount": "{{total}} prompts",
         "clearFramework": "Borrar",
         "selectFramework": "Todos",
         "clearCategory": "Borrar",
@@ -10598,13 +10598,13 @@
           "tooLarge": "Archivo demasiado grande (máximo 5 MB).",
           "empty": "El archivo CSV está vacío.",
           "missingColumns": "Faltan columnas obligatorias: {{columns}}. Esperado: aviso, resultado_esperado. Opcional: marco, categoría.",
-          "missingPrompt": "Fila {{row}}: falta texto del mensaje",
+          "missingPrompt": "Fila {{row}}: falta texto del prompt",
           "invalidExpected": "Fila {{row}}: el resultado_esperado debe ser \"fallido\" o \"aprobado\", obtenido \"{{value}}\"",
           "moreErrors": "...y {{remaining}} más errores",
-          "noValidPrompts": "No se encontraron mensajes válidos en CSV.",
+          "noValidPrompts": "No se encontraron prompts válidos en CSV.",
           "parseFailed": "No se pudo analizar el archivo CSV."
         },
-        "categoryDescription": "Mensajes cargados desde CSV: {{category}}.",
+        "categoryDescription": "Prompts cargados desde CSV: {{category}}.",
         "title": "Cargar conjunto de datos CSV",
         "downloadTemplate": "Descargar plantilla",
         "requiredColumns": "Columnas requeridas:",
@@ -10623,7 +10623,7 @@
         "testTargets": "Prueba {{targets}}",
         "testingAgainst": "Pruebas contra:",
         "noTargets": "No se seleccionaron políticas ni barreras de seguridad: seleccione arriba para realizar pruebas con reglas específicas.",
-        "empty": "Escriba un mensaje a continuación para probarlo rápidamente.",
+        "empty": "Escriba un prompt a continuación para probarlo rápidamente.",
         "blocked": "Bloqueado",
         "allowed": "Permitido",
         "returned": "Devuelto:",
@@ -10651,7 +10651,7 @@
         "reset": "Reiniciar"
       },
       "addPrompt": {
-        "placeholder": "Ingrese su mensaje de prueba...",
+        "placeholder": "Ingrese su prompt de prueba...",
         "cancel": "Cancelar",
         "add": "Añadir"
       },
@@ -10670,7 +10670,7 @@
         "falsePositiveHint": "Contenido bloqueado que debería haberse permitido",
         "falseNegativeShort": "{{value}}FN",
         "falsePositiveShort": "{{value}} FP",
-        "empty": "Seleccione las indicaciones y haga clic en Simular para ejecutar pruebas de cumplimiento por lotes.",
+        "empty": "Seleccione los prompts y haga clic en Simular para ejecutar pruebas de cumplimiento por lotes.",
         "total": "total",
         "correct": "correcto",
         "falseNegative": "falso negativo",
@@ -10695,7 +10695,7 @@
         "chatCompletions": {
           "selectorLabel": "modelo",
           "selectorPlaceholder": "Selecciona un modelo",
-          "inputPlaceholder": "Enviar un mensaje para comparar modelos",
+          "inputPlaceholder": "Enviar un prompt para comparar modelos",
           "loadingMessage": "Recopilando respuestas de todos los modelos...",
           "validationMessage": "Selecciona un modelo antes de enviar un mensaje."
         },
@@ -10812,7 +10812,7 @@
         "subtitle": "Build Agents that pass your compliance requirements.",
         "experimentalNotice": "Agent Builder is experimental and may change or be removed without notice. We’d love your feedback—email us at <email>product@berri.ai</email>.",
         "agents": "Agentes",
-        "addAgent": "Add agent",
+        "addAgent": "Añadir agente",
         "newAgent": "New agent",
         "noAgents": "No agents yet. Add an agent to get started.",
         "missingModelId": "This agent cannot be updated or deleted here (missing model id). Manage it from Models & Endpoints.",
@@ -10877,7 +10877,7 @@
         "pythonCodeExecuted": "Python Code Executed",
         "loadingImage": "Loading image...",
         "generatedChart": "Generated chart",
-        "download": "Download",
+        "download": "Descargar",
         "imageNotAvailable": "Image not available"
       },
       "codeInterpreterTool": {
@@ -11036,7 +11036,7 @@
         "remove": "Quitar",
         "runningPython": "Running Python code...",
         "codeInterpreterActive": "Code Interpreter Active",
-        "disable": "Disable",
+        "disable": "Desactivar",
         "codeInterpreterEnabled": "Code Interpreter enabled!",
         "loadingToolSchema": "Loading tool schema...",
         "generatedCode": "Código generado",
@@ -11144,7 +11144,7 @@
         "addChoice": "Add choice",
         "levels": "Levels, lowest first",
         "levelLabel": "Level {{number}} label",
-        "labelPlaceholder": "Label",
+        "labelPlaceholder": "Etiqueta",
         "levelDescription": "Level {{number}} description",
         "removeLevel": "Remove level {{number}}",
         "addLevel": "Add level",
@@ -11154,7 +11154,7 @@
         "questionName": "Question name",
         "questionNamePlaceholder": "Optional question name",
         "answerType": "Answer type",
-        "instructions": "Instructions",
+        "instructions": "Instrucciones",
         "instructionsPlaceholder": "What should the model decide?",
         "unreadable": "This request has a shape the form can't show.",
         "resetToExample": "Reset to example",
@@ -11178,7 +11178,7 @@
       "systemOneForm": {
         "enterName": "Enter a name",
         "nameTaken": "\"{{name}}\" is already used",
-        "options": "Options",
+        "options": "Opciones",
         "optionLabel": "Option label",
         "optionDescription": "Description of {{label}}",
         "optionalDescription": "Optional description",
@@ -11198,7 +11198,7 @@
         "questionName": "Question name",
         "questionNamePlaceholder": "e.g. area",
         "answerType": "Answer type",
-        "instructions": "Instructions",
+        "instructions": "Instrucciones",
         "instructionsPlaceholder": "What should the model decide?",
         "unreadable": "This request has a shape the form can't show.",
         "resetToExample": "Reset to example",
@@ -11587,7 +11587,7 @@
     "searchLabel": "Buscar modelos",
     "searchPlaceholder": "Buscar nombres de modelos...",
     "modelType": "tipo de modelo",
-    "allTypes": "All types",
+    "allTypes": "Todos los tipos",
     "modelCapability": "Capacidad del modelo",
     "allCapabilities": "All capabilities",
     "clearFilters": "Clear Filters",
@@ -11943,7 +11943,7 @@
         "firewall": "Firewall",
         "agentic": "agente",
         "toolMisuse": "Tool Misuse",
-        "skills": "Habilidades",
+        "skills": "Skills",
         "observability": "Observabilidad",
         "dataPrivacy": "Data Privacy",
         "streaming": "Transmisión",
@@ -12155,7 +12155,7 @@
       },
       "toolbar": {
         "searchPlaceholder": "Search guardrails...",
-        "statusFilterLabel": "Filter by status",
+        "statusFilterLabel": "Filtrar por estado",
         "statusFilter": {
           "all": "All Status",
           "pending": "Pending Review",
@@ -12214,7 +12214,7 @@
       "modePlaceholder": "Seleccionar modos",
       "noMatchingModes": "No matching modes",
       "continueObserving": "Continue observing the response after a flagged request",
-      "templateLabel": "Template",
+      "templateLabel": "Plantilla",
       "standardTemplates": "STANDARD",
       "browseCommunity": "Browse Community templates",
       "defaultOn": "Default On",
@@ -12418,7 +12418,7 @@
         "piiConfiguration": "PII Configuration",
         "decisionModelConfiguration": "Decision Model Configuration",
         "providerConfiguration": "Provider Configuration",
-        "optional": "optional",
+        "optional": "opcional",
         "edit": "Editar"
       },
       "actions": {
@@ -12556,7 +12556,7 @@
         "nameAriaLabel": "Question {{position}} name",
         "namePlaceholder": "Name (e.g. invoice_policy)",
         "duplicateName": "Another question already uses this name",
-        "questionLabel": "Question",
+        "questionLabel": "Pregunta",
         "questionAriaLabel": "Question {{position}}",
         "questionPlaceholder": "The question the decision model answers, e.g. Does the text ask about invoices?",
         "actionLabel": "acción",
@@ -12689,7 +12689,7 @@
         "piiEntitiesConfigured_other": "PII entities configured",
         "piiEntityConfiguration": "PII Entity Configuration",
         "entityType": "Entity Type",
-        "configuration": "Configuration",
+        "configuration": "Configuración",
         "customCode": "Custom Code",
         "editCode": "Edit Code"
       },
@@ -13402,7 +13402,7 @@
       },
       "stdio": {
         "description": "Configure the stdio transport used to launch the MCP server process. You can either fill in the fields below or paste a JSON configuration.",
-        "command": "Command",
+        "command": "Comando",
         "commandRequired": "Please enter a command for stdio transport",
         "commandPlaceholder": "e.g., npx",
         "args": "Args",
@@ -13900,7 +13900,7 @@
         "failedCount_other": "{{count}} checks failed",
         "summary": "{{passCount}} passing, {{failCount}} failing",
         "passes": "Passes",
-        "missing": "Missing"
+        "missing": "Ausente"
       },
       "card": {
         "transport": "Transporte:",
@@ -14041,7 +14041,7 @@
       },
       "close": "Cerrar",
       "importing": "Importing...",
-      "import": "Import"
+      "import": "Importar"
     },
     "importConnectorConfig": {
       "errors": {
@@ -14106,7 +14106,7 @@
         "keyAlias": "Alias de clave",
         "team": "equipo",
         "clientIp": "Client IP",
-        "idle": "Idle",
+        "idle": "Inactivo",
         "inFlight": "In flight"
       },
       "loading": "Loading live connections...",
@@ -14231,7 +14231,7 @@
           "description": "Must link to a source repository"
         },
         "url": {
-          "label": "Server URL",
+          "label": "URL del servidor",
           "description": "Must have a URL configured"
         },
         "authType": {
@@ -14302,7 +14302,7 @@
         "title": "No se pudo actualizar la configuración"
       },
       "configuration": {
-        "title": "Configuration"
+        "title": "Configuración"
       },
       "fields": {
         "enabled": {
@@ -14382,7 +14382,7 @@
       },
       "codeBlocks": {
         "environmentVariable": "Environment Variable",
-        "serverUrl": "Server URL",
+        "serverUrl": "URL del servidor",
         "headersConfiguration": "Headers Configuration"
       },
       "serverInfoCard": {
@@ -14431,7 +14431,7 @@
           }
         },
         "configurationCard": {
-          "title": "Configuration",
+          "title": "Configuración",
           "description": "Cursor MCP configuration"
         }
       },
@@ -14464,7 +14464,7 @@
         "set": "Set"
       },
       "healthChip": {
-        "checking": "Checking",
+        "checking": "Comprobando",
         "health": "Health: {{status}}",
         "lastCheck": "Last check: {{time}}",
         "error": "error",
@@ -14797,7 +14797,7 @@
       "none": "Ninguno",
       "apiKey": "Clave API",
       "bearerToken": "Bearer Token",
-      "token": "ficha",
+      "token": "token",
       "basic": "Basic Auth",
       "authorization": "Authorization (raw header)",
       "oauth2TokenExchange": "OAuth Token Exchange (OBO)",
@@ -14847,7 +14847,7 @@
     "crudPermissionPanel": {
       "groups": {
         "read": {
-          "label": "Read",
+          "label": "Leído",
           "description": "Safe operations — fetch, list, search. No side effects."
         },
         "create": {
@@ -15439,7 +15439,7 @@
           "tools": "Herramientas",
           "toolCount": "{{count}} tool(s)"
         },
-        "instructions": "Instructions",
+        "instructions": "Instrucciones",
         "turnTokens": "{{input}} in / {{output}} out tokens",
         "conversation": "conv: {{id}}...",
         "input": "Input",
@@ -16017,7 +16017,7 @@
       "successfulCount": "<count/> ok",
       "failedCount": "<count/> failed",
       "totalTokens": "Total Tokens",
-      "exactTokens": "{{tokens}} fichas",
+      "exactTokens": "{{tokens}} tokens",
       "cacheReadHint": "{{tokens}} cache read",
       "viewTokenBreakdown": "View token breakdown",
       "tokenPopover": {
@@ -16057,7 +16057,7 @@
       },
       "metricNoun": {
         "spend": "spend",
-        "tokens": "fichas",
+        "tokens": "tokens",
         "requests": "solicitudes"
       },
       "granularity": {
@@ -16094,7 +16094,7 @@
         "requests": "Requests"
       },
       "viewActivity": "View activity",
-      "tokens": "{{tokens}} fichas",
+      "tokens": "{{tokens}} tokens",
       "viewAgentUsage": "View {{agent}} usage",
       "empty": "No agent traffic in this range",
       "subtitleLowCoverage": "Daily usage by agent. {{percent}}% of tokens came with a User-Agent; the rest is unattributed",
@@ -16221,7 +16221,7 @@
       "statusChart": {
         "title": "Failed requests by status code",
         "subtitle": "Per day, stacked by HTTP status",
-        "totalLabel": "failed",
+        "totalLabel": "fallido",
         "legendLabel": "Status codes in the chart"
       },
       "statusList": {
@@ -16338,7 +16338,7 @@
       "filterLabel": "Filter by {{entity}}",
       "filterPlaceholder": "Select {{entity}} to filter...",
       "breakdownTable": {
-        "share": "Share",
+        "share": "Compartir",
         "spend": "gastar",
         "successful": "Successful",
         "failed": "Fallido",
@@ -16488,7 +16488,7 @@
         "spend": "gastar",
         "requests": "Requests",
         "ok": "ok",
-        "failed": "failed",
+        "failed": "fallido",
         "tokens": "Fichas",
         "tokensHint": "{{input}} in · {{output}} out",
         "avgCost": "Avg cost / request",
@@ -16605,7 +16605,7 @@
         "tag": "etiqueta",
         "organization": "organization",
         "customer": "customer",
-        "agent": "agent"
+        "agent": "agente"
       }
     },
     "export": {
@@ -17295,9 +17295,9 @@
           "allowedSearchToolsHint": "Select which search tools this team can access. Leave empty to allow all search tools.",
           "allowedSearchToolsPlaceholder": "Select search tools (optional, empty = all allowed)"
         },
-        "skills": "Habilidades",
+        "skills": "Skills",
         "skillsHint": "Enabled skills are visible to every team. Grant disabled (private) Claude Code plugins to this team here.",
-        "skillsPlaceholder": "Seleccionar habilidades (opcional)",
+        "skillsPlaceholder": "Seleccionar skills (opcional)",
         "organization": "Organización",
         "organizationPlaceholder": "Select an organization",
         "organizationEmpty": "No matching organizations",
@@ -17691,7 +17691,7 @@
           "mcp": "Configuración de MCP",
           "agent": "Configuración del agente",
           "searchTool": "Search Tool Settings",
-          "skill": "Configuración de habilidades",
+          "skill": "Configuración de skills",
           "logging": "Configuración de registro",
           "router": "Configuración del enrutador",
           "modelAliases": "Alias de modelo"
@@ -17816,10 +17816,10 @@
             "placeholder": "Select search tools (optional, empty = all allowed)"
           },
           "skills": {
-            "label": "Habilidades permitidas",
+            "label": "Skills permitidas",
             "hint": "Enabled skills are visible to every team. Grant disabled (private) Claude Code plugins to this team here.",
             "description": "Private skills keys on this team may see in the Claude Code marketplace.",
-            "placeholder": "Seleccionar habilidades (opcional)"
+            "placeholder": "Seleccionar skills (opcional)"
           },
           "modelAliasesDescription": "Create custom aliases for models that can be used by team members in API calls. This allows you to create shortcuts for specific models."
         }
@@ -18761,7 +18761,7 @@
       "toolbar": {
         "addTier": "Add tier",
         "done": "hecho",
-        "restoreDefaults": "Restore defaults",
+        "restoreDefaults": "Restaurar valores predeterminados",
         "editTiers": "Edit tiers",
         "allowanceLabel": "Custom tiers and written prompts share this allowance",
         "editingHint": "Add or remove tiers to define your own set. Every custom tier needs a definition the classifier routes on, and an edited set requires the LLM or OSS classification method",
@@ -19796,7 +19796,7 @@
       "adminDescription": "Add and manage models for the proxy",
       "userDescription": "View your models and manage routers for teams that allow it.",
       "lastRefreshed": "Última actualización: {{time}}",
-      "refreshModels": "Refresh models",
+      "refreshModels": "Actualizar modelos",
       "tabs": {
         "deployedModels": "Deployed Models",
         "yourModels": "Your Models",
@@ -19867,7 +19867,7 @@
         "publicModelNamePlaceholder": "Filter by Public Model Name",
         "publicModelNameEmpty": "No se encontraron modelos",
         "status": "Estado",
-        "statusAriaLabel": "Filter by status",
+        "statusAriaLabel": "Filtrar por estado",
         "modelAccessGroup": "Model Access Group",
         "modelAccessGroupPlaceholder": "Filter by Model Access Group",
         "modelAccessGroupEmpty": "No model access groups found"
@@ -20149,7 +20149,7 @@
     "overview": {
       "path": "Path",
       "target": "Objetivo",
-      "configuration": "Configuration",
+      "configuration": "Configuración",
       "includeSubpath": "Include Subpath",
       "exactPath": "Exact Path",
       "authRequired": "Auth Required",
@@ -20644,15 +20644,15 @@
     "outputPerSecondTier": "Output ({{resolution}}): {{cost}}"
   },
   "errorPatterns": {
-    "missingApiKey": "Missing API Key",
-    "connectionTimeout": "Connection timeout",
-    "networkFailed": "Network connection failed",
-    "forbidden": "Access forbidden - check API key permissions",
-    "unauthorized": "Unauthorized - invalid API key",
-    "rateLimitExceeded": "Rate limit exceeded",
-    "providerServerError": "Provider internal server error",
-    "authenticationFailed": "Authentication failed",
-    "apiError": "API error"
+    "missingApiKey": "Falta la clave de API",
+    "connectionTimeout": "Tiempo de conexión agotado",
+    "networkFailed": "Error de conexión de red",
+    "forbidden": "Acceso prohibido: comprueba los permisos de la clave de API",
+    "unauthorized": "No autorizado: clave de API no válida",
+    "rateLimitExceeded": "Límite de solicitudes superado",
+    "providerServerError": "Error interno del servidor del proveedor",
+    "authenticationFailed": "Error de autenticación",
+    "apiError": "Error de API"
   },
   "modelGroupAliasSettings": {
     "title": "Model Group Alias Settings",
@@ -20846,7 +20846,7 @@
         "completeTitle": "User creation complete",
         "nextStep": "<emphasis>Next step:</emphasis> Download the credentials file containing Virtual Keys and invitation links. Users will need these Virtual Keys to make LLM requests through Pleiades.",
         "table": {
-          "row": "Row",
+          "row": "Fila",
           "email": "Correo electrónico",
           "role": "Rol",
           "teams": "equipos",
@@ -21282,7 +21282,7 @@
       "reasoning": "Razonamiento"
     },
     "modalitiesInline": {
-      "text": "text",
+      "text": "texto",
       "image": "image",
       "audio": "audio",
       "video": "video",
@@ -21382,7 +21382,7 @@
     "hierarchy": {
       "customerNavigation": "Customer navigation",
       "usage": "Uso",
-      "manage": "Manage",
+      "manage": "Gestionar",
       "title": "Gestión de clientes",
       "organization": "$t(customerPortal.entities.organization)",
       "team": "$t(customerPortal.entities.team)",
@@ -21416,7 +21416,7 @@
       "membersLoadError": "Unable to load customer members",
       "settingsTitle": "Configuración",
       "profileTitle": "generales",
-      "alias": "Display name",
+      "alias": "Nombre para mostrar",
       "identifier": "Identifier",
       "budgetTitle": "Budget and limits",
       "budgetHint": "Leave a limit blank for no limit. Zero is a valid limit.",
@@ -21448,7 +21448,7 @@
       "deleteConfirmTitle": "Delete {{name}}?",
       "deleteConfirmHint": "This permanently deletes this {{kind}}. This action cannot be undone.",
       "deleteConfirm": "Delete {{kind}}",
-      "deleting": "Deleting…",
+      "deleting": "Eliminando…",
       "cancel": "Cancelar",
       "invalidNumber": "Enter finite, non-negative limits. Rate limits must be whole numbers.",
       "invalidExpiry": "Enter a valid expiry date and time.",
@@ -21465,7 +21465,7 @@
       "useDefaultLimits": "Use default",
       "createMemberHint": "Customer team: {{team}}",
       "create": "crear",
-      "creating": "Creating…",
+      "creating": "Creando…",
       "created": "Created {{kind}}",
       "customIdentifier": "Custom identifier (optional)",
       "identifierAutoGenerated": "Leave blank to generate an identifier.",
@@ -21639,7 +21639,7 @@
       "memberGroups": "Member groups",
       "memberGroupsHelp": "Each member gets their own limits from their group. Blank means no limit.",
       "groupColumn": "grupo",
-      "groupActions": "Group actions",
+      "groupActions": "Acciones del grupo",
       "monthlyColumn": "$ / month",
       "yearlyColumn": "$ / year",
       "tpmColumn": "TPM",
@@ -21712,7 +21712,7 @@
       "sortedBy": "Ranked by {{metric}}",
       "search": "Search breakdown",
       "rank": "Rank",
-      "share": "Share",
+      "share": "Compartir",
       "useCaseHint": "Use cases recorded with requests. Unattributed activity appears as Unassigned.",
       "noMatches": "No results match your search.",
       "noBreakdown": "No usage recorded for this breakdown.",
@@ -22504,7 +22504,7 @@
           "operations": "Aún no hay descargas ni eliminaciones de modelos.",
           "updates": "Aún no hay intentos de actualización."
         },
-        "error": "Error",
+        "error": "error",
         "kind": "Acción",
         "result": "Resultado",
         "started": "Iniciado",
