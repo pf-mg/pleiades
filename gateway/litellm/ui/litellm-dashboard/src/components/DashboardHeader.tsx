@@ -1,7 +1,9 @@
 "use client";
 
 import type { ReactNode } from "react";
-import ThemeToggle from "@/components/ThemeToggle/ThemeToggle";
+import LanguageSelector from "@/components/common/LanguageSelector";
+import ThemeSwitch from "@/components/common/ThemeSwitch";
+import { useLanguage } from "@/i18n/I18nProvider";
 import { usePathname } from "next/navigation";
 import { useTerminology } from "@/contexts/TerminologyContext";
 import { getBreadcrumb } from "@/components/LeftNav";
@@ -28,6 +30,7 @@ export function DashboardHeader({
   deploymentHealthLink?: ReactNode;
 }) {
   const term = useTerminology();
+  const { language, select } = useLanguage();
   const { title } = getBreadcrumb(usePathname());
   const { isControlPlane, selectedWorker } = useWorker();
   const showWorkerSelector = workspace === "gateway" && isControlPlane && selectedWorker !== null;
@@ -60,7 +63,8 @@ export function DashboardHeader({
               </div>
             </>
           )}
-          <ThemeToggle />
+          <ThemeSwitch />
+          <LanguageSelector value={language} onSelect={select} />
           {deploymentHealth}
           <NotificationsBell accessToken={accessToken} deploymentHealthLink={deploymentHealthLink} />
         </div>
