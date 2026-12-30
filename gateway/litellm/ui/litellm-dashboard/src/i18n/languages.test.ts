@@ -1,5 +1,8 @@
+// @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
 import {
+  browserLanguageStore,
+  LANGUAGE_STORAGE_KEY,
   createLanguageController,
   flagFile,
   languageCode,
@@ -72,5 +75,15 @@ describe("language registry", () => {
     expect(SUPPORTED_LANGUAGES.map(nativeName)).toEqual(["English", "Português (Brasil)", "Español", "中文 (简体)"]);
     expect(SUPPORTED_LANGUAGES.map(languageCode)).toEqual(["EN-US", "PT-BR", "ES-ES", "ZH-CN"]);
     expect(SUPPORTED_LANGUAGES.map(flagFile)).toEqual(["us", "br", "es", "cn"]);
+  });
+});
+
+describe("browser language store", () => {
+  it("keeps the choice on this device under the Panel key and deletes it when told to", () => {
+    browserLanguageStore.write("es-ES");
+    expect(window.localStorage.getItem(LANGUAGE_STORAGE_KEY)).toBe("es-ES");
+    expect(browserLanguageStore.read()).toBe("es-ES");
+    browserLanguageStore.write(null);
+    expect(window.localStorage.getItem(LANGUAGE_STORAGE_KEY)).toBeNull();
   });
 });
