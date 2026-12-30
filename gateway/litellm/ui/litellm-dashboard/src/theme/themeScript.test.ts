@@ -2,7 +2,11 @@ import { describe, expect, it } from "vitest";
 import { PRE_PAINT_THEME_SCRIPT, THEME_STORAGE_KEY } from "./themeScript";
 import { resolveTheme, type Theme } from "@/i18n/resolve";
 
-type FakeRoot = { classList: { add: (name: string) => void; remove: (...names: string[]) => void }; style: { colorScheme: string }; classes: Set<string> };
+type FakeRoot = {
+  classList: { add: (name: string) => void; remove: (...names: string[]) => void };
+  style: { colorScheme: string };
+  classes: Set<string>;
+};
 
 const run = (stored: string | null | "throws", system: Theme | "missing") => {
   const classes = new Set<string>(["light", "dark"]);
@@ -42,7 +46,7 @@ describe("pre-paint theme script", () => {
     const root = run(stored, system);
     const expected = resolveTheme(system, stored);
     expect([...root.classes]).toEqual([expected]);
-    expect(root.style.colorScheme).toBe(expected);
+    expect(root.style).toEqual({ colorScheme: expected });
   });
 
   it("uses light when storage and matchMedia are both unavailable", () => {

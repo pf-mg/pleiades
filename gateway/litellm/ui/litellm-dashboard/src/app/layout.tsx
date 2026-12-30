@@ -34,6 +34,7 @@ export default function RootLayout({
     // cannot predict; suppressHydrationWarning confines that mismatch to this element.
     <html lang="en-US" suppressHydrationWarning>
       <head>
+        {/* eslint-disable-next-line react/no-danger -- constant script with no user input */}
         <script dangerouslySetInnerHTML={{ __html: PRE_PAINT_THEME_SCRIPT }} />
       </head>
       <body className={`${pleiadesFontClassName} font-sans antialiased`}>

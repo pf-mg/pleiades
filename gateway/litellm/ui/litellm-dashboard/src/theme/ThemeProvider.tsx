@@ -4,6 +4,8 @@ import { useCallback, useEffect } from "react";
 import { sanitizeTheme, themeToStore, type Theme } from "@/i18n/resolve";
 import { THEME_STORAGE_KEY } from "./themeScript";
 
+const THEME_NAMES = ["light", "dark"];
+
 const removeStoredTheme = () => {
   try {
     window.localStorage.removeItem(THEME_STORAGE_KEY);
@@ -31,7 +33,7 @@ export default function ThemeProvider({ children }: { children: React.ReactNode 
       defaultTheme="system"
       enableSystem
       storageKey={THEME_STORAGE_KEY}
-      themes={["light", "dark"]}
+      themes={THEME_NAMES}
       disableTransitionOnChange
     >
       <StoredThemeCleaner />
