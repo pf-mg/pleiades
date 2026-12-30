@@ -10,6 +10,20 @@ The Portuguese file (`pt-BR.json`) keeps the texts that were written by hand for
 
 Placeholders (`{{name}}`), rich-text tags (`<0>`, `<strong>`) and `$t(...)` references are copied unchanged from English, and a test (`src/i18n/locales/parity.test.ts`) fails when a translation changes them.
 
+## Coverage when this file was written
+
+The free machine translation service rate limited the job before it finished. Of the 15,821 texts of `en.json` that contain letters, the following are translated. The rest keep the English text, so every key exists in every language and the parity tests pass.
+
+| Language | Translated | Still in English |
+|---|---|---|
+| `es-ES` | 9,622 | 6,199 |
+| `zh-CN` | 684 | 15,137 |
+| `pt-BR` | 851 | 14,970 |
+
+The translated texts of `zh-CN` and `pt-BR` are the screens that belong to Pleiades (`pleiades.*`, navigation, account menu, sign-in and About). For `es-ES` they are those screens and about 5,500 other texts of the upstream dashboard. A text that is identical to English can also be a product name or a code word that is meant to stay in English, so the numbers above are an upper bound of what is missing.
+
+To finish the job, run the machine translation again for the three files and review the result. The job translates only texts that are still identical to English.
+
 ## Texts that fall back to English
 
 A key whose machine translation could not be produced, or whose text has no letters to translate (numbers, symbols), keeps the English text in the other languages. This keeps the key sets equal. A reviewer finds them by comparing a locale file with `en.json`: the value is identical.
