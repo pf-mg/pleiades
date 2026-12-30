@@ -6,7 +6,7 @@ The Pleiades Panel ships four languages: English (United States), Portuguese (Br
 
 The Spanish (`es-ES.json`) and Chinese (`zh-CN.json`) locale files of the Panel were produced by machine translation of `en.json`. A native speaker has not reviewed them. Do not call them final before that review.
 
-The Portuguese file (`pt-BR.json`) keeps the texts that were written by hand for the screens of the Panel (navigation, sign-in, home, the account menu and every `pleiades.*` text). The keys that the hand translation did not cover were filled in by machine, so that every language holds every key of `en.json`.
+The Portuguese file (`pt-BR.json`) keeps the texts that were written by hand for the screens of the Panel (navigation, sign-in, home, the account menu and every `pleiades.*` text). The keys that the hand translation did not cover keep the English text for now, so that every language holds every key of `en.json`.
 
 Placeholders (`{{name}}`), rich-text tags (`<0>`, `<strong>`) and `$t(...)` references are copied unchanged from English, and a test (`src/i18n/locales/parity.test.ts`) fails when a translation changes them.
 
