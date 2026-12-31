@@ -59,6 +59,11 @@ MODEL_REQUEST_PATHS = frozenset(
 MAX_BUFFERED_BODY = 8 * 1024 * 1024
 
 
+def serves_cluster(sharing: Optional[str]) -> bool:
+    """Allow-list: only ``shared`` serves the cluster. ``private``, ``None`` and any unknown value do not."""
+    return sharing == SHARED
+
+
 @dataclass(frozen=True)
 class WorkerOffer:
     """One model announced by one worker, with the worker health and security."""
@@ -79,7 +84,7 @@ class WorkerOffer:
     @property
     def serves_cluster(self) -> bool:
         """A private worker serves its owner only, so a private worker without ``owner_user_id`` serves nobody."""
-        return self.sharing != PRIVATE
+        return serves_cluster(self.sharing)
 
 
 class WorkerDirectory(Protocol):

@@ -57,6 +57,63 @@ ONLINE = "online"
 PAUSED = "paused"
 OFFLINE = "offline"
 
+MODEL_INSERT = (
+    'INSERT INTO "pleiades"."worker_models" '
+    "(worker_id, model, runtime, loaded, max_concurrency, format, quantization, context_loaded, fit_basis, state) "
+    "VALUES (:id, :model, :runtime, :loaded, :mc, :format, :quant, :ctx, :fit, :state)"
+)
+
+
+def derive_model_state(*, loaded: bool, authorized: bool, fits: bool) -> str:
+    """Model_State of an installed model on one Worker (Requirement 6.2).
+
+    ``unavailable`` when it does not fit; ``serving`` only when loaded, authorized and fitting; otherwise
+    ``loaded``, ``authorized`` or ``installed`` in that order of precedence.
+    """
+    if not fits:
+        return "unavailable"
+    if loaded and authorized:
+        return "serving"
+    if loaded:
+        return "loaded"
+    if authorized:
+        return "authorized"
+    return "installed"
+
+
+def _model_state(m: proto.AnnouncedModel, authorized: bool) -> str:
+    return derive_model_state(loaded=m.loaded, authorized=authorized, fits=m.state != "unavailable")
+
+
+def _runtime_documents(hello: Hello) -> list[dict[str, Any]]:
+    """``hello.runtimes`` as stored: details when the worker sent objects, bare names otherwise. No endpoint address."""
+    by_name = {r.name: r for r in hello.runtime_info}
+    documents: list[dict[str, Any]] = []
+    for name in hello.runtimes:
+        doc: dict[str, Any] = {"name": name}
+        info = by_name.get(name)
+        if info is not None:
+            for key in ("version", "managed", "backend", "status"):
+                value = getattr(info, key)
+                if value is not None:
+                    doc[key] = value
+        documents.append(doc)
+    return documents
+
+
+def _model_rows(
+    worker_id: str, models: tuple[proto.AnnouncedModel, ...], authorized: frozenset[str]
+) -> list[dict[str, Any]]:
+    return [
+        {
+            "id": worker_id, "model": m.name, "runtime": m.runtime, "loaded": m.loaded, "mc": m.max_concurrency,
+            "format": m.format, "quant": m.quantization, "ctx": m.context_loaded, "fit": m.fit_basis or "gpu",
+            "state": _model_state(m, m.name in authorized),
+        }
+        for m in models
+    ]  # fmt: skip
+
+
 JobListener = Callable[[JobEvent], Awaitable[None]]
 PolicyProvider = Callable[[WorkerIdentity], Awaitable[dict[str, Any]]]
 ChangeCallback = Callable[[], Awaitable[Any]]
@@ -136,6 +193,8 @@ class _Row:
     models: dict[tuple[str, str], dict[str, Any]] = field(default_factory=dict)
     agent_version: Optional[str] = None
     capabilities: frozenset[str] = frozenset()
+    runtimes: list[dict[str, Any]] = field(default_factory=list)
+    inventory: dict[tuple[str, str], Optional[int]] = field(default_factory=dict)  # (model, runtime) -> size
 
 
 class MemoryWorkerStateStore:
@@ -150,6 +209,7 @@ class MemoryWorkerStateStore:
         self.jobs: dict[str, dict[str, Any]] = {}
         self.revoked: set[str] = set()
         self.owners: dict[str, str] = {}  # worker id -> owner_user_id, for ``snapshot``
+        self.scope: dict[str, set[str]] = {}  # worker id -> authorized models; read only, like worker_model_scope
 
     def _requeue(self, worker_id: str) -> int:
         now = datetime.now(timezone.utc)
@@ -172,10 +232,24 @@ class MemoryWorkerStateStore:
         row.hardware, row.security, row.mode = hello.hardware, hello.security, hello.mode
         # What ``hello`` says replaces what was stored. ``disconnect`` leaves both alone (Requirement 1.2).
         row.agent_version, row.capabilities = hello.version or None, hello.capabilities
-        row.models = {
-            (m.name, m.runtime): {"loaded": m.loaded, "max_concurrency": m.max_concurrency} for m in hello.models
-        }
+        row.runtimes = _runtime_documents(hello)
+        row.models = self._model_info(worker_id, hello.models)
+        if hello.installed is not None:  # a hello without an inventory leaves the stored one alone
+            row.inventory = {(m.name, "ollama"): m.size_bytes for m in hello.installed if not is_cloud_reference(m.name)}
         return True
+
+    def _model_info(
+        self, worker_id: str, models: tuple[proto.AnnouncedModel, ...]
+    ) -> dict[tuple[str, str], dict[str, Any]]:
+        authorized = self.scope.get(worker_id, set())
+        return {
+            (m.name, m.runtime): {
+                "loaded": m.loaded, "max_concurrency": m.max_concurrency, "format": m.format,
+                "quantization": m.quantization, "context_loaded": m.context_loaded,
+                "fit_basis": m.fit_basis or "gpu", "state": _model_state(m, m.name in authorized),
+            }
+            for m in models
+        }  # fmt: skip
 
     async def heartbeat(self, worker_id: str, beat: Heartbeat, now: datetime) -> bool:
         row = self.rows.get(worker_id)
@@ -210,7 +284,7 @@ class MemoryWorkerStateStore:
     async def set_models(self, worker_id: str, models: tuple[proto.AnnouncedModel, ...]) -> None:
         row = self.rows.get(worker_id)
         if row is not None and row.state in (ONLINE, PAUSED):
-            row.models = {(m.name, m.runtime): {"loaded": m.loaded, "max_concurrency": m.max_concurrency} for m in models}
+            row.models = self._model_info(worker_id, models)
 
     async def disconnect(self, worker_id: str) -> int:
         row = self.rows.get(worker_id)
@@ -303,7 +377,7 @@ class PostgresWorkerStateStore:
                 text(
                     'UPDATE "pleiades"."workers" SET state = \'online\', last_heartbeat_at = :now, '
                     "hardware = CAST(:hw AS jsonb), security = CAST(:sec AS jsonb), mode = :mode, "
-                    "agent_version = :version, capabilities = CAST(:caps AS jsonb) "
+                    "agent_version = :version, capabilities = CAST(:caps AS jsonb), runtimes = CAST(:runtimes AS jsonb) "
                     "WHERE id = :id AND state <> 'revoked' RETURNING id"
                 ),
                 {
@@ -313,6 +387,7 @@ class PostgresWorkerStateStore:
                     "mode": hello.mode,
                     "version": hello.version or None,
                     "caps": json.dumps(sorted(hello.capabilities)),
+                    "runtimes": json.dumps(_runtime_documents(hello)),
                     "id": worker_id,
                 },
             ).first()
@@ -320,17 +395,46 @@ class PostgresWorkerStateStore:
                 return False
             conn.execute(text('DELETE FROM "pleiades"."worker_models" WHERE worker_id = :id'), {"id": worker_id})
             if hello.models:
-                conn.execute(
-                    text(
-                        'INSERT INTO "pleiades"."worker_models" (worker_id, model, runtime, loaded, max_concurrency) '
-                        "VALUES (:id, :model, :runtime, :loaded, :mc)"
-                    ),
-                    [
-                        {"id": worker_id, "model": m.name, "runtime": m.runtime, "loaded": m.loaded, "mc": m.max_concurrency}
-                        for m in hello.models
-                    ],
-                )
+                authorized = self._authorized(conn, worker_id)
+                conn.execute(text(MODEL_INSERT), _model_rows(worker_id, hello.models, authorized))
+            if hello.installed is not None:  # a hello without an inventory leaves the stored one alone
+                self._store_inventory(conn, worker_id, hello.installed)
         return True
+
+    @staticmethod
+    def _authorized(conn: Any, worker_id: str) -> frozenset[str]:
+        """Models the owner authorized. ``worker_model_scope`` is only read here, never written."""
+        from sqlalchemy import text  # noqa: PLC0415
+
+        rows = conn.execute(
+            text(
+                'SELECT model FROM "pleiades"."worker_model_scope" '
+                "WHERE worker_id = :id AND \"authorization\" = 'authorized'"
+            ),
+            {"id": worker_id},
+        )
+        return frozenset(r.model for r in rows)
+
+    @staticmethod
+    def _store_inventory(conn: Any, worker_id: str, installed: tuple[proto.InstalledModel, ...]) -> None:
+        """Replace the stored Installed_Inventory with the reported one. Rows survive disconnection."""
+        from sqlalchemy import text  # noqa: PLC0415
+
+        conn.execute(text('DELETE FROM "pleiades"."worker_inventory" WHERE worker_id = :id'), {"id": worker_id})
+        rows = [
+            {"id": worker_id, "model": m.name, "runtime": "ollama", "size": m.size_bytes}
+            for m in installed
+            if not is_cloud_reference(m.name)
+        ]
+        if rows:
+            conn.execute(
+                text(
+                    'INSERT INTO "pleiades"."worker_inventory" (worker_id, model, runtime, size_bytes) '
+                    "VALUES (:id, :model, :runtime, :size) ON CONFLICT (worker_id, model, runtime) "
+                    "DO UPDATE SET size_bytes = EXCLUDED.size_bytes, seen_at = now()"
+                ),
+                rows,
+            )
 
     async def heartbeat(self, worker_id: str, beat: Heartbeat, now: datetime) -> bool:
         return await asyncio.to_thread(self._heartbeat, worker_id, beat, now)
@@ -421,16 +525,8 @@ class PostgresWorkerStateStore:
                 return
             conn.execute(text('DELETE FROM "pleiades"."worker_models" WHERE worker_id = :id'), {"id": worker_id})
             if models:
-                conn.execute(
-                    text(
-                        'INSERT INTO "pleiades"."worker_models" (worker_id, model, runtime, loaded, max_concurrency) '
-                        "VALUES (:id, :model, :runtime, :loaded, :mc)"
-                    ),
-                    [
-                        {"id": worker_id, "model": m.name, "runtime": m.runtime, "loaded": m.loaded, "mc": m.max_concurrency}
-                        for m in models
-                    ],
-                )
+                authorized = self._authorized(conn, worker_id)
+                conn.execute(text(MODEL_INSERT), _model_rows(worker_id, models, authorized))
 
     async def disconnect(self, worker_id: str) -> int:
         return await asyncio.to_thread(self._disconnect, worker_id)

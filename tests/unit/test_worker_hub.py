@@ -171,7 +171,9 @@ def test_hello_marks_the_worker_online_and_stores_inventory(env):
         row = env.store.rows[reg.worker.id]
         assert row.state == "paused"  # no jobs until ``ready``
         assert row.hardware["gpus"] == [{"name": "Test GPU", "vram_total_gb": 24.0, "vram_free_gb": 20.0}]
-        assert row.models == {("model-a", "ollama"): {"loaded": True, "max_concurrency": 2}}
+        info = row.models[("model-a", "ollama")]
+        assert (info["loaded"], info["max_concurrency"], info["state"]) == (True, 2, "loaded")
+        assert row.runtimes == [{"name": "ollama"}]
         assert row.security == {"runtimes": {"ollama": {"ok": True, "issues": []}}}
         assert env.announced == ["model-a"]
         assert env.hub.connected() == [reg.worker.id]

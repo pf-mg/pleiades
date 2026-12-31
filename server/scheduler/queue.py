@@ -41,6 +41,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Collection, Mapping, Optional
 
+from server.governance.model_catalog import serves_cluster
 from server.scheduler import retry
 from server.workers.pause import not_paused_sql
 
@@ -98,7 +99,8 @@ def claim_eligible(
     is_owner = bool(owner) and requester == owner
     if job_model.startswith(OWN_GPU_PREFIX):
         return is_owner
-    if sharing == "private" and not is_owner:
+    # ``None`` means the caller has no sharing information (legacy rows); any known or unknown string is judged by the allow-list.
+    if sharing is not None and not serves_cluster(sharing) and not is_owner:
         return False
     return catalog_state != PENDING_APPROVAL
 
@@ -305,7 +307,7 @@ class PostgresJobQueue:
             # of that person go before all others.
             owner = (worker.owner_user_id or "").strip().lower()
             # Private without an owner serves nobody: ``(NOT :private OR :owner <> '' ...)`` below.
-            private = worker.sharing == "private"
+            private = not serves_cluster(worker.sharing)
             job = conn.execute(
                 text(
                     'SELECT id FROM "pleiades"."jobs" '
@@ -381,7 +383,7 @@ class PostgresJobQueue:
                     text(
                         'SELECT id, security, mode FROM "pleiades"."workers" '
                         "WHERE id = ANY(:ids) AND state = 'online' AND " + not_paused_sql("workers") + " "
-                        "AND sharing <> 'private'"
+                        "AND sharing = 'shared'"
                     ),
                     params,
                 )
@@ -529,7 +531,7 @@ class PostgresJobQueue:
                 limits.get(worker_id, {}),
                 running.get(worker_id, {}),
                 row.owner_user_id or None,
-                row.sharing == "private",
+                not serves_cluster(row.sharing),
             )
             for worker_id, row in workers.items()
         )

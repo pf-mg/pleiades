@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 from typing import Awaitable, Callable, Optional
 
 from server.quotas.ledger import UsageLedger, UsageRecord
-from server.quotas.reservations import BYTES_PER_TOKEN, ReservationStore, partial_charge
+from server.quotas.reservations import ReservationStore, output_estimate_from_bytes, partial_charge
 from server.quotas.weights import is_local, weight, weighted_tokens
 
 logger = logging.getLogger(__name__)
@@ -65,9 +65,15 @@ class UsageMeter:
         input_tokens: int,
         output_tokens: int,
         user_id: Optional[str] = None,
+        text_bytes: int = 0,
+        reasoning_bytes: int = 0,
     ) -> float:
         # `user_id` is the quota subject; `email` is only the label stored with the row. A request without one is
         # not local and is not recorded: there is no e-mail fallback.
+        # When the supplier reports no output tokens, estimate them from the bytes of the answer plus the reasoning.
+        # Reported tokens already include reasoning and are used as they are.
+        if output_tokens <= 0 and (text_bytes > 0 or reasoning_bytes > 0):
+            output_tokens = output_estimate_from_bytes(text_bytes, reasoning_bytes)
         owner = await self._owner_of(worker_id) if worker_id else None
         applied = weight(user_id, ticket.requested_model, owner, ticket.multiplier)
         weighted = weighted_tokens(input_tokens, output_tokens, applied)
@@ -93,7 +99,7 @@ class UsageMeter:
         if not user_id:
             logger.error("partial usage of %s has no user_id and was not recorded", ticket.model)
             return charge
-        output_estimate = -(-max(text_bytes_received, 0) // BYTES_PER_TOKEN)
+        output_estimate = output_estimate_from_bytes(text_bytes_received)
         record = self._record(
             ticket, user_id, email, worker_id, owner, applied, max(ticket.prompt_estimate, 0), output_estimate, True
         )

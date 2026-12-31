@@ -114,6 +114,14 @@ def estimated_weighted_tokens(token_estimate: int, weight: float) -> float:
     return token_estimate * weight
 
 
+def output_estimate_from_bytes(text_bytes: int, reasoning_bytes: int = 0) -> int:
+    """Output estimate of a response: UTF-8 bytes of the answer plus the reasoning text, divided by 3, rounded up.
+
+    Reasoning counts as output, so the result never decreases when ``reasoning_bytes`` grows.
+    """
+    return -(-(max(text_bytes, 0) + max(reasoning_bytes, 0)) // BYTES_PER_TOKEN)
+
+
 def partial_charge(prompt_estimate: int, text_bytes_received: int, weight: float) -> float:
     """Partial_Charge of a cancelled or timed-out request: (prompt estimate + received output estimate) times the weight.
 
@@ -121,7 +129,7 @@ def partial_charge(prompt_estimate: int, text_bytes_received: int, weight: float
     the reservation instead of settling when no text was received, so this is not called with zero bytes. The
     ``partial`` flag belongs to the usage row, not to this function.
     """
-    received_estimate = -(-max(text_bytes_received, 0) // BYTES_PER_TOKEN)
+    received_estimate = output_estimate_from_bytes(text_bytes_received)
     return (max(prompt_estimate, 0) + received_estimate) * weight
 
 
