@@ -221,3 +221,11 @@ def test_rewrite_fails_with_503_when_the_choice_breaks():
 def test_no_header_without_a_routed_model():
     assert routed_headers({"metadata": {}}) is None
     assert ROUTED_KEY == "pleiades_routed_model"
+
+
+def test_choose_never_picks_an_ocr_model_unless_the_request_asks_for_ocr():
+    models = [cand("reader", 1, caps={"ocr", "vision"}), cand("chat", 3, caps={"vision"})]
+    assert choose(1, Needs(), models).candidate.model == "chat"
+    assert choose(1, Needs(vision=True), models).candidate.model == "chat"
+    assert choose(1, Needs(), [models[0]]) is None
+    assert choose(1, Needs(ocr=True), models).candidate.model == "reader"

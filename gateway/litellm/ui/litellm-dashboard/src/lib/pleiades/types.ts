@@ -557,3 +557,46 @@ export interface PushOutcome {
 export interface CuratedModels {
   models: string[];
 }
+
+export type BackendKind = "chat" | "ocr" | "speech";
+export interface BackendModel {
+  model: string;
+  max_model_len: number | null;
+  state: string | null;
+  reason: string | null;
+}
+export interface BackendInstance {
+  id: string;
+  backend_id: string;
+  kind: BackendKind;
+  base_url: string;
+  concurrency_limit: number;
+  has_api_key: boolean;
+  insecure_channel: boolean;
+  state: "available" | "unavailable";
+  last_probe_at: string | null;
+  last_error: string | null;
+  in_flight: number;
+  breaker_open: boolean;
+  models: BackendModel[];
+}
+export interface Backend {
+  id: string;
+  name: string;
+  created_by: string;
+  created_at: string | null;
+  instances: BackendInstance[];
+}
+export interface Backends {
+  backends: Backend[];
+}
+export interface BackendSyncOutcome {
+  added: string[];
+  removed: string[];
+  kept: number;
+  error: string | null;
+}
+export interface BackendInstanceResult {
+  instance: BackendInstance;
+  sync: BackendSyncOutcome | null;
+}

@@ -26,6 +26,7 @@ from litellm.types.utils import (
 )
 from litellm.utils import ModelResponse
 
+from server.backends.dispatcher import active_dispatcher
 from server.errors import PLEIADES_CODE_FIELD
 from server.provider.auto_router import REQUESTED_MODEL_KEY
 from server.provider.broker import Delta, Finished, JobFailed, OnUnfinished, Unfinished, active_broker
@@ -166,7 +167,13 @@ async def _weighted(ticket: Optional[Ticket], email: str, done: Finished, user_i
         user_id=user_id or None,
         text_bytes=done.text_bytes,
         reasoning_bytes=done.reasoning_bytes,
+        **_backend_kwargs(done.backend_instance_id),
     )
+
+
+def _backend_kwargs(backend_instance_id: Optional[str]) -> dict[str, Any]:
+    """``backend_instance_id`` for the usage row, passed only for a backend request."""
+    return {"backend_instance_id": backend_instance_id} if backend_instance_id else {}
 
 
 async def _release(ticket: Optional[Ticket]) -> None:
@@ -188,7 +195,14 @@ def _unfinished_handler(ticket: Optional[Ticket], user_id: str, email: str) -> O
         if meter is None:
             return
         if gone.chunks > 0:
-            await meter.partial_close(ticket, email, gone.worker_id, gone.text_bytes, user_id=user_id or None)
+            await meter.partial_close(
+                ticket,
+                email,
+                gone.worker_id,
+                gone.text_bytes,
+                user_id=user_id or None,
+                **_backend_kwargs(gone.backend_instance_id),
+            )
         else:
             await meter.release(ticket)
 
@@ -272,6 +286,18 @@ class PleiadesProvider(CustomLLM):
             prompt_token_estimate(messages, optional_params.get("tools")),
         )
         try:
+            dispatcher = active_dispatcher()
+            if dispatcher is not None and await dispatcher.owns(real_model(model)):
+                # An External_Backend model: the auth, admission and usage hooks already ran. The text goes to the
+                # instance and back to the client; nothing of it is stored.
+                pieces = dispatcher.dispatch(
+                    real_model(model),
+                    build_payload(messages, optional_params),
+                    stream=stream,
+                    input_estimate=prompt_token_estimate(messages, optional_params.get("tools")),
+                    on_unfinished=_unfinished_handler(ticket, user_id, email),
+                )
+                return user_id, email, ticket, pieces
             # The queue matches the requester with ``owner_user_id`` of a worker, never by e-mail. A request without
             # a ``user_id`` matches no worker.
             pieces = self._pieces(
@@ -283,7 +309,7 @@ class PleiadesProvider(CustomLLM):
                 user_id or "unknown",
                 on_unfinished=_unfinished_handler(ticket, user_id, email),
             )
-        except ProviderNotReady:
+        except Exception:
             await _release(ticket)
             raise
         return user_id, email, ticket, pieces

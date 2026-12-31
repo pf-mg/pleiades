@@ -186,7 +186,7 @@ class VllmRuntime:
         if get("timeout") is not None:
             extra["timeout"] = get("timeout")
         async for event in self.astream_chat(get("model"), get("messages"), get("params") or {}, **extra):
-            yield Chunk(content=event.delta, reasoning=event.reasoning_delta, finish_reason=event.finish_reason, usage=event.usage)
+            yield Chunk(content=event.delta, reasoning=event.reasoning_delta, finish_reason=event.finish_reason, usage=event.usage, tool_calls=event.tool_calls)
 
     def capabilities(self) -> frozenset[str]:
         return frozenset({"chat", "stream", "reasoning", "continue_final_message"})

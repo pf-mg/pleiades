@@ -31,6 +31,7 @@ describe("Pleiades navigation", () => {
       "pleiades-models",
       "pleiades-quotas",
       "pleiades-auto",
+      "pleiades-backends",
       "pleiades-access",
       "pleiades-audit",
     ]);

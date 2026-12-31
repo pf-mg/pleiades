@@ -59,6 +59,17 @@ from server.provider.auto_router import (
     PostgresLoadProbe,
     set_active_auto,
 )
+from server.backends.dispatcher import (
+    BackendDispatcher,
+    DispatcherSettings,
+    PostgresModelLocator,
+    catalog_max_input_tokens,
+    set_active_dispatcher,
+)
+from server.backends.registry import BackendRegistry, PostgresBackendStore
+from server.backends.routes import BackendAdminService
+from server.backends.routes import build_admin_router as build_backend_admin_router
+from server.backends.sync import BackendSync, PostgresBackendModelStore, alias_deny
 from server.provider.broker import JobBroker, job_timeout_seconds, set_active_broker
 from server.quotas.admission import (
     AdmissionService,
@@ -252,6 +263,7 @@ def install_pleiades(
     worker_settings: Optional[WorkerSettingsService] = None,
     pause_service: Optional[PauseService] = None,
     scope_service: Optional[ScopeService] = None,
+    backend_service: Optional[BackendAdminService] = None,
 ) -> Any:
     """Attach the Pleiades middlewares to the gateway app. Call before the app starts.
 
@@ -358,6 +370,8 @@ def install_pleiades(
         app.include_router(build_scope_admin_router(scope_service))
         if workers is not None:
             app.include_router(build_scope_worker_router(workers, scope_service))
+    if backend_service is not None:
+        app.include_router(build_backend_admin_router(backend_service))
     return app
 
 
@@ -480,6 +494,7 @@ def main() -> None:
     worker_settings: Optional[WorkerSettingsService] = None
     pause_service: Optional[PauseService] = None
     scope_service: Optional[ScopeService] = None
+    backend_service: Optional[BackendAdminService] = None
     database_url = os.environ.get("DATABASE_URL")
     if database_url:
         from server.auth.custom_auth import build_authenticator, install_authenticator  # noqa: PLC0415
@@ -589,6 +604,21 @@ def main() -> None:
                 reservations=reservations,
             )
         )
+        backend_registry = BackendRegistry(PostgresBackendStore(database_url))
+        backend_models = PostgresBackendModelStore(database_url)
+        backend_dispatcher = BackendDispatcher(
+            backend_registry,
+            PostgresModelLocator(database_url),
+            settings=DispatcherSettings.from_env(),
+            max_input_tokens_of=catalog_max_input_tokens(catalog_service),
+        )
+        set_active_dispatcher(backend_dispatcher)
+        background.append(backend_dispatcher.run)
+        backend_sync = BackendSync(backend_registry, backend_models, catalog_service, deny=alias_deny())
+        background.append(backend_sync.run_loop)
+        backend_service = BackendAdminService(
+            backend_registry, backend_models, backend_sync, catalog_service, backend_dispatcher, audit=audit
+        )
         set_active_auto(
             AutoRouter(
                 models,
@@ -638,6 +668,7 @@ def main() -> None:
         worker_settings=worker_settings,
         pause_service=pause_service,
         scope_service=scope_service,
+        backend_service=backend_service,
     )
     install_log_redaction()  # again: the gateway may have added handlers while loading
     if models is not None:

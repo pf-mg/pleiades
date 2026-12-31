@@ -121,9 +121,12 @@ class Needs:
 
     vision: bool = False
     tools: bool = False
+    # Set only when the request asks for OCR. ``needs_of`` never sets it: an OCR request names its model.
+    ocr: bool = False
 
     def capabilities(self) -> tuple[str, ...]:
-        return tuple(name for name, required in (("vision", self.vision), ("tools", self.tools)) if required)
+        flags = (("vision", self.vision), ("tools", self.tools), ("ocr", self.ocr))
+        return tuple(name for name, required in flags if required)
 
 
 def _content_parts(content: Any) -> Sequence[Mapping[str, Any]]:

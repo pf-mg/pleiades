@@ -136,6 +136,7 @@ class Finished:
     worker_id: Optional[str] = None
     text_bytes: int = 0
     reasoning_bytes: int = 0
+    backend_instance_id: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -149,6 +150,7 @@ class Unfinished:
     chunks: int
     text_bytes: int
     worker_id: Optional[str] = None
+    backend_instance_id: Optional[str] = None
 
 
 OnUnfinished = Callable[[Unfinished], Awaitable[None]]

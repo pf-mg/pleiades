@@ -23,9 +23,18 @@ MODELS_TIMEOUT = httpx.Timeout(10.0)
 class BackendError(Exception):
     """The backend answered with an error status or could not be reached."""
 
-    def __init__(self, message: str, status_code: Optional[int] = None) -> None:
+    def __init__(
+        self,
+        message: str,
+        status_code: Optional[int] = None,
+        *,
+        timeout: bool = False,
+        retry_after: Optional[int] = None,
+    ) -> None:
         super().__init__(message)
         self.status_code = status_code
+        self.timeout = timeout
+        self.retry_after = retry_after
 
 
 class BackendClient:
@@ -66,7 +75,7 @@ class BackendClient:
         try:
             response = await self._client.get("/models", timeout=MODELS_TIMEOUT)
         except httpx.HTTPError as exc:
-            raise BackendError(f"backend unreachable: {type(exc).__name__}") from exc
+            raise BackendError(f"backend unreachable: {type(exc).__name__}", timeout=isinstance(exc, httpx.TimeoutException)) from exc
         _raise_for_status(response)
         try:
             data = response.json().get("data", [])
@@ -80,7 +89,7 @@ class BackendClient:
         try:
             response = await self._client.post("/chat/completions", json=body)
         except httpx.HTTPError as exc:
-            raise BackendError(f"backend unreachable: {type(exc).__name__}") from exc
+            raise BackendError(f"backend unreachable: {type(exc).__name__}", timeout=isinstance(exc, httpx.TimeoutException)) from exc
         _raise_for_status(response)
         try:
             result = response.json()
@@ -113,9 +122,19 @@ class BackendClient:
                     if isinstance(chunk, dict):
                         yield chunk
         except httpx.HTTPError as exc:
-            raise BackendError(f"backend stream failed: {type(exc).__name__}") from exc
+            raise BackendError(f"backend stream failed: {type(exc).__name__}", timeout=isinstance(exc, httpx.TimeoutException)) from exc
 
 
 def _raise_for_status(response: httpx.Response) -> None:
     if response.status_code >= 400:
-        raise BackendError(f"backend returned status {response.status_code}", response.status_code)
+        raise BackendError(
+            f"backend returned status {response.status_code}",
+            response.status_code,
+            retry_after=_retry_after(response),
+        )
+
+
+def _retry_after(response: httpx.Response) -> Optional[int]:
+    """Seconds from a numeric ``Retry-After`` header, or ``None`` (a date form is ignored)."""
+    value = response.headers.get("retry-after", "").strip()
+    return int(value) if value.isdigit() else None

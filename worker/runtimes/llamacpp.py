@@ -186,7 +186,7 @@ class LlamaCppAdapter:
         return RuntimeInfo(NAME, version=current.name if current else "", managed=True, backend="cuda", status=STATUS_AVAILABLE)
 
     def capabilities(self) -> frozenset[str]:
-        return frozenset({"chat", "stream", "reasoning"})
+        return frozenset({"chat", "stream", "reasoning", "vram_report"})
 
     # -- lifecycle -------------------------------------------------------
     def _launch(self, model: str, plan: Any, failures: int = 0) -> _Server:
@@ -349,7 +349,11 @@ class LlamaCppAdapter:
         if server is None or server.failed or server.process.poll() is not None:
             raise RuntimeStreamError("runtime_model_not_loaded", retryable=True)
         params = dict(_field(request, "params", None) or {})
-        body = {**params, "model": model, "messages": _field(request, "messages", []), "stream": True,
+        messages = list(_field(request, "messages", []))
+        prefix = _field(request, "prefix", "")
+        if prefix:  # the answer an interrupted job already produced: the model continues that last assistant message
+            messages.append({"role": "assistant", "content": prefix})
+        body = {**params, "model": model, "messages": messages, "stream": True,
                 "stream_options": {"include_usage": True}}
         tools = _field(request, "tools", None)
         if tools:
@@ -406,8 +410,9 @@ def _parse_sse(line: str) -> Chunk | object | None:
         content=delta.get("content") or "",
         reasoning=delta.get("reasoning_content") or "",
         finish_reason=choice.get("finish_reason"),
+        tool_calls=list(delta.get("tool_calls") or []),
         usage={"prompt_tokens": int(usage.get("prompt_tokens") or 0), "completion_tokens": int(usage.get("completion_tokens") or 0)} if usage else None,
     )
-    if not (chunk.content or chunk.reasoning or chunk.finish_reason or chunk.usage):
+    if not (chunk.content or chunk.reasoning or chunk.tool_calls or chunk.finish_reason or chunk.usage):
         return None
     return chunk

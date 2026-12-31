@@ -11,16 +11,18 @@
 #   5. not seen: stop the new build, move --app to --failed, move --rollback back to --app, write
 #      <--state>/update-result.json (rolled_back, no_reconnect), restart, delete --failed.
 #
-# It needs write access to the folder that holds --app, and the right to restart the unit. The standard
-# installer gives the service user neither (the install prefix belongs to root), so the agent does not start
-# this script there: see docs/operations.md, "Worker auto-update". No prompt, no network access, and no secret
-# in the log (<--state>/logs/update.log).
+# It needs write access to the folder that holds --app, and the right to restart the unit. The "install.sh
+# --mode user" install has both (the app folder belongs to the account and the unit is a "systemd --user" unit, so
+# the agent starts this script with --user-manager). The system install does not (the prefix belongs to root), and
+# the agent does not start this script there: see docs/operations.md, "Worker auto-update". No prompt, no network
+# access, and no secret in the log (<--state>/logs/update.log).
 set -u
 
 WAIT_PID="" APP="" STAGED="" ROLLBACK="" FAILED="" STATE="" TARGET="" BOUND=300 WAIT_SECONDS=120
 UNIT="pleiades-worker.service" START_EXE="" START_ARG=""
 
-usage() { echo "usage: $0 --wait-pid N --app DIR --staged DIR --rollback DIR --failed DIR --state DIR --target VERSION [--bound S] [--unit NAME] [--wait S] [--start-exe PATH [--start-arg ARG]]" >&2; exit 64; }
+SCTL=(systemctl)  # --user-manager: the unit belongs to the "systemd --user" manager of the account that runs this
+usage() { echo "usage: $0 --wait-pid N --app DIR --staged DIR --rollback DIR --failed DIR --state DIR --target VERSION [--bound S] [--unit NAME] [--wait S] [--user-manager] [--start-exe PATH [--start-arg ARG]]" >&2; exit 64; }
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -36,6 +38,7 @@ while [ $# -gt 0 ]; do
         --wait) WAIT_SECONDS="${2:-}"; shift 2 ;;
         --start-exe) START_EXE="${2:-}"; shift 2 ;;
         --start-arg) START_ARG="${2:-}"; shift 2 ;;
+        --user-manager) SCTL=(systemctl --user); shift ;;
         *) usage ;;
     esac
 done
@@ -55,11 +58,11 @@ start_worker() {
         if [ -n "$START_ARG" ]; then "$START_EXE" "$START_ARG" >/dev/null 2>&1 & else "$START_EXE" >/dev/null 2>&1 & fi
         return 0
     fi
-    systemctl restart "$UNIT" >/dev/null 2>&1
+    "${SCTL[@]}" restart "$UNIT" >/dev/null 2>&1
 }
 
 stop_worker() {
-    if [ -z "$START_EXE" ]; then systemctl stop "$UNIT" >/dev/null 2>&1; fi
+    if [ -z "$START_EXE" ]; then "${SCTL[@]}" stop "$UNIT" >/dev/null 2>&1; fi
     # Anything still running from the app folder.
     for exe in /proc/[0-9]*/exe; do
         target="$(readlink "$exe" 2>/dev/null)" || continue

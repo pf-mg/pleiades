@@ -9,7 +9,7 @@ import pytest
 from cli.agent import Agent, RuntimeSettings
 from runtimes import ollama as ollama_module
 from runtimes import vllm as vllm_module
-from runtimes.base import StreamEvent
+from runtimes.base import Chunk
 from runtimes.ollama import OllamaRuntime
 from runtimes.vllm import VllmRuntime
 
@@ -36,10 +36,10 @@ class RecordingAdapter:
     def __init__(self):
         self.calls = []
 
-    async def astream_chat(self, model, messages, params, timeout=0, prefix=""):
-        self.calls.append({"messages": messages, "params": params, "prefix": prefix})
-        yield StreamEvent(delta="more")
-        yield StreamEvent(finish_reason="stop", usage={"prompt_tokens": 9, "completion_tokens": 1})
+    async def stream_chat(self, request):
+        self.calls.append({"messages": request["messages"], "params": request["params"], "prefix": request.get("prefix", "")})
+        yield Chunk(content="more")
+        yield Chunk(finish_reason="stop", usage={"prompt_tokens": 9, "completion_tokens": 1})
 
 
 def _agent(adapter):

@@ -274,3 +274,75 @@ def test_default_runtime_command_keeps_an_existing_choice(tmp_path, monkeypatch)
 
     monkeypatch.setenv("PLEIADES_WORKER_RUNTIME", "vllm")
     assert RuntimeSettings.from_env(state.load_config()).runtime == "vllm"
+
+# --- Install modes (user, system), tuning off by default, environment-only code ---
+
+
+def _ps1_code() -> str:
+    text = PS1_INSTALLER.read_text()
+    return "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
+
+
+@pytest.mark.skipif(_powershell() is None, reason="PowerShell not available")
+def test_install_ps1_parses_and_declares_mode_and_tuning_parameters():
+    script = (
+        f"$e=$null; $ast=[Management.Automation.Language.Parser]::ParseFile('{PS1_INSTALLER}',[ref]$null,[ref]$e);"
+        "if ($e) { $e | % Message; exit 1 };"
+        "$ast.ParamBlock.Parameters | % { $_.Name.VariablePath.UserPath + ':' + $_.StaticType.Name };"
+        "$ast.ParamBlock.Parameters | ? { $_.Name.VariablePath.UserPath -eq 'Mode' } | % { $_.Attributes } | "
+        "? { $_.TypeName.Name -eq 'ValidateSet' } | % { $_.PositionalArguments | % { 'set=' + $_.Value } }"
+    )
+    result = subprocess.run([_powershell(), "-NoProfile", "-Command", script], capture_output=True, text=True, timeout=60)
+    assert result.returncode == 0, result.stdout + result.stderr
+    lines = result.stdout.split()
+    assert "Mode:String" in lines and "OllamaTuning:SwitchParameter" in lines
+    assert "set=user" in lines and "set=system" in lines
+
+
+def test_install_ps1_modes_pick_the_task_trigger_principal_and_folder():
+    code = _ps1_code()
+    assert "[ValidateSet('user', 'system')] [string] $Mode = 'user'" in code
+    assert "Join-Path $env:ProgramData 'Pleiades\\worker'" in code and "Join-Path $env:LOCALAPPDATA 'Pleiades\\worker'" in code
+    task = code[code.index("function Register-WorkerTask {"):code.index("function Test-Runtime {")]
+    system, user = task.split("} else {", 1)
+    assert "New-ScheduledTaskTrigger -AtStartup" in system
+    assert "-UserId 'SYSTEM' -LogonType ServiceAccount" in system
+    assert "New-ScheduledTaskTrigger -AtLogOn" in user and "-RunLevel Limited" in user and "AtStartup" not in user
+    # System mode is refused without elevation, before anything is changed.
+    assert "if ($Mode -eq 'system' -and -not (Test-Elevated))" in code
+    assert code.index("-not (Test-Elevated))") < code.index("Save-TrustBundle -Url $Server -Directory")
+
+
+def test_install_ps1_ollama_tuning_is_off_unless_requested():
+    code = _ps1_code()
+    assert "[switch] $OllamaTuning" in code
+    body = code[code.index("function Invoke-TuningStep {"):]
+    assert body.index("if (-not $OllamaTuning)") < body.index("Get-NvidiaInfo")
+    # The only caller of the plan and the write functions is the tuning step behind that gate.
+    assert code.count("Invoke-TuningPlan -Nvidia") == 1 and code.count("Set-TuningVariables -Plan") == 1
+
+
+def test_install_ps1_registration_code_travels_only_in_the_environment():
+    import re
+
+    code = _ps1_code()
+    assert "$env:PLEIADES_CODE = $plain" in code
+    assert not re.search(r"--code|-Code\b|\$Code\b", code)
+    register = code[code.index("function Register-Worker {"):code.index("function Register-WorkerTask {")]
+    assert "'register', '--server'" in register and "$plain" not in register.split("Invoke-WorkerCli", 1)[1].split("\n", 1)[0]
+    assert not re.search(r"Write-Host[^\n]*\$(plain|env:PLEIADES_CODE)", register)
+
+
+def test_install_sh_modes_and_user_unit_contract():
+    text = SH.read_text()
+    assert "--mode) MODE=" in text and "--mode must be user or system" in text
+    # User mode: no root, a "systemd --user" unit, the lingering report with the command to enable it.
+    assert "systemctl --user" in text and "WantedBy=default.target" in text
+    assert "--mode user must run as the account" in text
+    assert "loginctl show-user" in text and "enable-linger" in text and "report_linger" in text
+    assert "PLEIADES_WORKER_INSTALL_MODE=user" in text  # lets the agent know it may update itself
+    # The system unit keeps its dedicated user and hardening; sudo is only for the system mode.
+    assert "User=${SVC_USER}" in text and "ProtectSystem=strict" in text
+    assert '[ "$MODE" = "user" ] || [ "$(id -u)" -eq 0 ] || reexec_with_sudo' in text
+    # The user unit holds no secret on the command line and listens on no port.
+    assert "ListenStream" not in text

@@ -116,6 +116,7 @@ class Chunk:
     reasoning: str = ""
     finish_reason: str | None = None
     usage: dict | None = None
+    tool_calls: list = field(default_factory=list)  # OpenAI-format tool calls, as in ``StreamEvent``
 
 
 @runtime_checkable

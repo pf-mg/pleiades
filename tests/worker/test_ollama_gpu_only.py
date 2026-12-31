@@ -66,6 +66,9 @@ class FakeOllama:
                 if self.path == "/api/generate":
                     if body.get("keep_alive") == 0:
                         outer.loaded = [m for m in outer.loaded if m["name"] != model]
+                    elif not any(m["name"] == model for m in outer.loaded):  # a request with no prompt loads the model
+                        size = outer.tags.get(model, GIB)
+                        outer.loaded.append({"name": model, "size": size, "size_vram": int(size * outer.vram_fraction)})
                     self._reply(200, {"model": model, "done": True})
                 elif self.path == "/api/chat":
                     if not any(m["name"] == model for m in outer.loaded):
@@ -238,6 +241,7 @@ def test_plan_load_unloads_idle_models_before_the_job_runs():
     loaded = [{"name": "idle", "size": 8 * GIB, "size_vram": 8 * GIB}]
     with FakeOllama(tags={"m": 4 * GIB, "idle": 8 * GIB}, loaded=loaded) as server:
         agent, adapter = make_agent(server, required=4, usable=10)
+        adapter.own_loaded.add("idle")  # the Worker loaded it: the adapter may unload it
         ws = FakeWs()
         run_job(agent, adapter, ws)
     assert server.unloads() == ["idle"]
@@ -250,6 +254,7 @@ def test_plan_load_waits_while_a_busy_model_holds_the_gpu():
     loaded = [{"name": "busy", "size": 8 * GIB, "size_vram": 8 * GIB}]
     with FakeOllama(tags={"m": 4 * GIB, "busy": 8 * GIB}, loaded=loaded) as server:
         agent, adapter = make_agent(server, required=4, usable=10)
+        adapter.own_loaded.add("busy")
         ws = FakeWs()
         agent._job_model["other"] = "busy"
 

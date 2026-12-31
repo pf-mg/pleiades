@@ -401,6 +401,7 @@ def test_an_allocation_pull_and_a_push_never_download_at_the_same_time(ollama, t
     async def go():
         agent = Agent("http://127.0.0.1:1", "t", "w", RuntimeSettings(ollama_url=ollama.url, vllm_url="http://127.0.0.1:9", runtime="ollama"))
         agent._registry = build_registry(agent.settings, agent._vllm_adapter)
+        await agent._manager.discover()  # the runtimes the push may use
         agent._security, agent._status = OK, lambda connected: None
         socket = Socket()
         agent._send = socket.send
@@ -523,6 +524,7 @@ def test_the_hello_reports_capabilities_version_inventory_and_disk_free(ollama):
     hello = seen["hello"]
     assert {"model_push", "auto_update", "timed_pause"} <= set(hello["capabilities"]) and tuple(hello["capabilities"]) == CAPABILITIES
     assert hello["version"]
+    assert [(r["name"], r["kind"], r["status"]) for r in hello["runtimes"]] == [("ollama", "detected", "available")]  # objects, from the Runtime_Manager
     assert hello["installed"] == [{"name": "a:latest", "size_bytes": 5}]
     assert isinstance(hello["hardware"]["disk_free_bytes"], int) and hello["hardware"]["disk_free_bytes"] > 0
 

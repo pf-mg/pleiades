@@ -52,6 +52,7 @@ const LEGACY_PAGE_ROUTES: ReadonlyMap<string, string> = new Map(
     "pleiades-quotas": "pleiades-quotas",
     "pleiades-auto": "pleiades-auto",
     "pleiades-access": "pleiades-access",
+    "pleiades-backends": "pleiades-backends",
     "pleiades-audit": "pleiades-audit",
   }),
 );

@@ -136,7 +136,7 @@ class OllamaRuntime:
 
     def _load_sync(self, model: str) -> None:
         with httpx.Client(timeout=self.timeout * 5, trust_env=False) as client:
-            res = client.post(f"{self.base_url}/api/generate", json={"model": model})
+            res = client.post(f"{self.base_url}/api/generate", json={"model": model, "options": {"num_gpu": GPU_LAYERS}})
             res.raise_for_status()
         self.own_loaded.add(model)
 
@@ -159,6 +159,10 @@ class OllamaRuntime:
                 self._seen[name] = (expires, now)
         for name in [n for n in self._seen if n not in current]:
             del self._seen[name]
+
+    def adopt(self, models) -> None:
+        """Count ``models`` as loaded by the Worker: allocated models that were already resident when the Worker started."""
+        self.own_loaded.update(str(m) for m in models)
 
     def foreign_idle_seconds(self, model: str) -> float:
         seen = self._seen.get(model)
@@ -270,10 +274,10 @@ class OllamaRuntime:
         if get("timeout") is not None:
             extra["timeout"] = get("timeout")
         async for event in self.astream_chat(get("model"), get("messages"), get("params") or {}, **extra):
-            yield Chunk(content=event.delta, reasoning=event.reasoning_delta, finish_reason=event.finish_reason, usage=event.usage)
+            yield Chunk(content=event.delta, reasoning=event.reasoning_delta, finish_reason=event.finish_reason, usage=event.usage, tool_calls=event.tool_calls)
 
     def capabilities(self) -> frozenset[str]:
-        return frozenset({"chat", "stream", "reasoning", "tools", "continue_final_message"})
+        return frozenset({"chat", "stream", "reasoning", "tools", "continue_final_message", "install_model", "vram_report"})
 
     def generate(self, model: str, messages: list[dict[str, str]], params: GenParams) -> GenResult:
         with httpx.Client(timeout=params.timeout_seconds or self.timeout, trust_env=False) as client:

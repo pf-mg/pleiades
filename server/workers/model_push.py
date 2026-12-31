@@ -390,15 +390,20 @@ RUNTIME_NOT_SAFE = "runtime_not_safe"
 PUSH_IN_PROGRESS = "push_in_progress"
 MODEL_ALLOCATED = "model_allocated"
 OLLAMA = "ollama"
+LLAMACPP = "llamacpp"
+VLLM = "vllm"
+# The runtimes a push can target, by the kind of reference. An external API backend is never a push target.
+PUSH_RUNTIMES: Mapping[str, tuple[str, ...]] = {"ollama": (OLLAMA,), "gguf": (LLAMACPP, VLLM), "huggingface": (LLAMACPP, VLLM)}
+PUSH_TARGETS = frozenset(r for names in PUSH_RUNTIMES.values() for r in names)
 
 MESSAGES: Mapping[str, str] = {
     INVALID_MODEL_REFERENCE: "The model reference is not valid.",
     OVERRIDE_REQUIRED: "The model needs an override confirmation for each warning.",
     WORKER_OFFLINE: "The worker is not connected.",
     WORKER_REVOKED: "The worker was removed.",
-    RUNTIME_NOT_SUPPORTED: "The worker has no Ollama runtime.",
+    RUNTIME_NOT_SUPPORTED: "The worker has no runtime that can install this model.",
     AGENT_TOO_OLD: "The worker agent does not support model push.",
-    RUNTIME_NOT_SAFE: "The Ollama runtime of the worker is not safe to use.",
+    RUNTIME_NOT_SAFE: "The runtime of the worker that would install this model is not safe to use.",
     PUSH_IN_PROGRESS: "A model push is already running on this worker.",
     INSUFFICIENT_DISK: "The worker does not have enough free disk for this model.",
     DISK_UNKNOWN: "The worker did not report its free disk.",
@@ -581,10 +586,12 @@ class RemoveOutcome:
     operation: Optional[ModelOperation] = None
 
 
-def _reported_ok(security: Mapping[str, Any]) -> bool:
+def _reported_ok(security: Mapping[str, Any], names: Iterable[str] = (OLLAMA,)) -> bool:
+    """Whether the worker reported at least one of the runtimes in ``names`` as safe."""
     runtimes = security.get("runtimes") if isinstance(security, Mapping) else None
-    report = runtimes.get(OLLAMA) if isinstance(runtimes, Mapping) else None
-    return isinstance(report, Mapping) and report.get("ok") is True
+    if not isinstance(runtimes, Mapping):
+        return False
+    return any(isinstance(runtimes.get(n), Mapping) and runtimes[n].get("ok") is True for n in names)
 
 
 def _disk_free(hardware: Mapping[str, Any]) -> Optional[int]:
@@ -647,17 +654,23 @@ class ModelPushService:
 
     # -- preflight --
 
-    def _worker_refusal(self, snap: WorkerSnapshot) -> Optional[str]:
-        """The refusal that depends on the worker alone (Requirements 2.7-2.9), or ``None``."""
+    def _worker_refusal(self, snap: WorkerSnapshot, ref: Optional[ModelReference] = None) -> Optional[str]:
+        """The refusal that depends on the worker (Requirements 2.7-2.9) and, when given, the kind of ``ref``, or ``None``.
+
+        The worker needs a runtime that can install models. The kind of the reference picks it: an Ollama reference goes
+        to Ollama, a GGUF file or a Hugging Face repository to llama.cpp or vLLM. External API backends are not targets.
+        """
         if snap.state == "revoked":
             return WORKER_REVOKED
         if snap.state == "offline" or not self._transport.is_connected(snap.id):
             return WORKER_OFFLINE
-        if OLLAMA not in self._transport.runtimes_of(snap.id):
+        able = self._transport.runtimes_of(snap.id) & PUSH_TARGETS
+        targets = tuple(r for r in PUSH_RUNTIMES[ref.kind] if r in able) if ref is not None else tuple(sorted(able))
+        if not targets:
             return RUNTIME_NOT_SUPPORTED
         if proto.CAPABILITY_MODEL_PUSH not in snap.capabilities:
             return AGENT_TOO_OLD
-        if not _reported_ok(snap.security):
+        if not _reported_ok(snap.security, targets):
             return RUNTIME_NOT_SAFE
         return None
 
@@ -689,7 +702,7 @@ class ModelPushService:
         ref = resolve_model_reference(reference)
         if ref is None:
             return PreflightResult(verdict="refused", code=INVALID_MODEL_REFERENCE, **base)
-        refusal = self._worker_refusal(snap)
+        refusal = self._worker_refusal(snap, ref)
         details: dict[str, Any] = {"agent_version": snap.agent_version or "unknown"} if refusal == AGENT_TOO_OLD else {}
         installed = self._transport.installed_models(worker_id) if refusal is None else None
         already = installed is not None and canonical_reference(ref.raw) in {canonical_reference(n) for n in installed}
@@ -849,7 +862,7 @@ class ModelPushService:
             "owner_user_id": snap.owner_user_id, "storage_reserve_bytes": self._settings.storage_reserve_bytes,
         }  # fmt: skip
         ref = resolve_model_reference(reference)
-        code: Optional[str] = INVALID_MODEL_REFERENCE if ref is None else self._worker_refusal(snap)
+        code: Optional[str] = INVALID_MODEL_REFERENCE if ref is None else self._worker_refusal(snap, ref)
         details: dict[str, Any] = {}
         if code is None and ref is not None:
             wanted = canonical_reference(ref.raw)

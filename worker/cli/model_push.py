@@ -48,6 +48,7 @@ TIMEOUT = "timeout"
 MODEL_NOT_FOUND = "model_not_found"
 PULL_FAILED = "pull_failed"
 RUNTIME_UNAVAILABLE = "runtime_unavailable"
+RUNTIME_NOT_SUPPORTED = "runtime_not_supported"  # no installed runtime can install this kind of reference
 REMOVE_FAILED = "remove_failed"
 
 _SEGMENT = r"[a-z0-9][a-z0-9._-]*"
@@ -67,6 +68,26 @@ class PushFailed(Exception):
 def valid_reference(raw: Any) -> bool:
     """The Reference_Format: ``[namespace/]name[:tag]``, at most 200 characters, no host, scheme, ``..``, ``@`` or digest."""
     return isinstance(raw, str) and 0 < len(raw) <= MAX_NAME and ".." not in raw and _REFERENCE.fullmatch(raw) is not None
+
+
+PUSH_RUNTIMES = {"ollama": ("ollama",), "gguf": ("llamacpp", "vllm"), "huggingface": ("llamacpp", "vllm")}
+INSTALL_CAPABILITY = "install_model"  # a runtime adapter that lists it can install models
+
+
+def reference_kind(raw: Any) -> str:
+    """``ollama``, ``gguf`` (a file name) or ``huggingface`` (``hf.co/...``). The Gateway picks the runtime by the same kinds."""
+    text = raw if isinstance(raw, str) else ""
+    if text.lower().startswith("hf.co/"):
+        return "huggingface"
+    if text.lower().endswith(".gguf"):
+        return "gguf"
+    return "ollama"
+
+
+def push_refusal(model: Any, installable: Any) -> Optional[str]:
+    """``runtime_not_supported`` when none of the runtimes for the kind of ``model`` is in ``installable`` (names of runtimes that can install models)."""
+    wanted = PUSH_RUNTIMES[reference_kind(model)]
+    return None if any(name in installable for name in wanted) else RUNTIME_NOT_SUPPORTED
 
 
 def valid_mirror(raw: Any) -> bool:
@@ -141,6 +162,7 @@ class ModelOperations:
         on_change: Optional[Callable[[Any], Awaitable[None]]] = None,
         unload: Optional[Callable[[str], Awaitable[None]]] = None,
         is_loaded: Optional[Callable[[str], Awaitable[bool]]] = None,
+        refusal_for: Optional[Callable[[str], Optional[str]]] = None,
         disk_free: Callable[[], Optional[int]] = disk_free_bytes,
         disk_floor_bytes: int = DEFAULT_DISK_FLOOR_BYTES,
         stall_seconds: float = STALL_SECONDS,
@@ -152,6 +174,7 @@ class ModelOperations:
         self._is_busy, self._is_allocated = is_busy, is_allocated
         self._registry_mirror, self._on_change = registry_mirror, on_change
         self._unload, self._is_loaded = unload, is_loaded
+        self._refusal_for = refusal_for  # an error code when no installed runtime can install the reference, else ``None``
         self._disk_free, self._floor = disk_free, disk_floor_bytes
         self._stall, self._timeout, self._interval = stall_seconds, timeout_seconds, progress_interval
         self._push: Optional[tuple[str, asyncio.Task]] = None  # (model, task) of the Active_Push
@@ -232,7 +255,10 @@ class ModelOperations:
             self._push = None
 
     async def _pull(self, ws, model: str, mirror: Any) -> None:
-        # The Reference_Format, cloud, source and disk checks are repeated here, whatever the Gateway checked.
+        # The runtime check, the Reference_Format, cloud, source and disk checks are repeated here, whatever the Gateway checked.
+        refusal = self._refusal_for(model) if self._refusal_for is not None else None
+        if refusal is not None:
+            raise PushFailed(refusal)
         if not valid_reference(model):
             raise PushFailed(INVALID_MODEL_REFERENCE)
         if is_cloud_model(model):

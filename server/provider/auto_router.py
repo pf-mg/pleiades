@@ -30,6 +30,7 @@ MAX_AFFINITY_ENTRIES = 10_000
 SESSION_HEADER = "x-pleiades-session-id"
 ROUTED_HEADER = "x-pleiades-routed-model"
 AUTO_MODEL = "auto"
+OCR = "ocr"
 REQUESTED_MODEL_KEY = "pleiades_requested_model"
 ROUTED_KEY = "pleiades_routed_model"
 
@@ -60,7 +61,8 @@ class Choice:
 
 def choose(tier: int, needs: Needs, candidates: Sequence[Candidate]) -> Optional[Choice]:
     required = frozenset(needs.capabilities())
-    fit = [c for c in candidates if required <= c.capabilities]
+    # An OCR model is never a general chat choice: Auto takes it only when the request asks for OCR (19.3).
+    fit = [c for c in candidates if required <= c.capabilities and (OCR in required or OCR not in c.capabilities)]
     adequate = [c for c in fit if c.tier >= tier]
     if adequate:
         return Choice(min(adequate, key=lambda c: (not c.free, c.tier, c.pressure, c.model)), False)
@@ -272,7 +274,14 @@ class AutoRouter:
         if pinned is None:
             return None
         required = frozenset(needs.capabilities())
-        found = next((c for c in candidates if c.model == pinned and required <= c.capabilities), None)
+        found = next(
+            (
+                c
+                for c in candidates
+                if c.model == pinned and required <= c.capabilities and (OCR in required or OCR not in c.capabilities)
+            ),
+            None,
+        )
         return Choice(found, found.tier < tier) if found else None
 
 

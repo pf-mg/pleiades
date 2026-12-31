@@ -12,7 +12,7 @@ import pytest
 from cli import commands, state
 from cli.agent import Agent, RuntimeSettings, announce, websocket_url
 from runtimes import ollama as ollama_module
-from runtimes.base import RuntimeStreamError, StreamEvent
+from runtimes.base import Chunk, RuntimeStreamError
 from runtimes.ollama import OllamaRuntime
 
 TOKEN = "pld_wk_" + "x" * 20
@@ -151,7 +151,7 @@ def test_assign_respects_per_model_limit():
     agent = Agent("https://s:4001", TOKEN, "box", settings)
     agent._announced = {"m": "ollama", "n": "ollama"}
     agent.policy = {k: {"model": k, "state": "available"} for k in ("m", "n")}
-    agent._registry = type("Reg", (), {"resolve": lambda self, model: FakeAdapter([StreamEvent(finish_reason="stop")])})()
+    agent._registry = type("Reg", (), {"resolve": lambda self, model: FakeAdapter([Chunk(finish_reason="stop")])})()
     ws = FakeWs()
 
     async def scenario():
@@ -183,7 +183,7 @@ class FakeAdapter:
     def __init__(self, events, error=None):
         self.events, self.error = events, error
 
-    async def astream_chat(self, model, messages, params, timeout=0):
+    async def stream_chat(self, request):
         for event in self.events:
             yield event
         if self.error:
@@ -199,14 +199,15 @@ def _agent():
 def test_generate_sends_chunks_then_done():
     agent, ws = _agent(), FakeWs()
     events = [
-        StreamEvent(reasoning_delta="think"),
-        StreamEvent(delta="Hel"),
-        StreamEvent(delta="lo"),
-        StreamEvent(finish_reason="stop", usage={"prompt_tokens": 3, "completion_tokens": 2}),
+        Chunk(reasoning="think"),
+        Chunk(content="Hel"),
+        Chunk(content="lo"),
+        Chunk(finish_reason="stop", usage={"prompt_tokens": 3, "completion_tokens": 2}),
     ]
     asyncio.run(agent._generate(ws, FakeAdapter(events), "j1", "m", [], {}, 5))
     assert [(s["type"], s.get("seq")) for s in ws.sent] == [("chunk", 0), ("chunk", 1), ("chunk", 2), ("done", None)]
-    assert ws.sent[0]["reasoning_delta"] == "think" and ws.sent[1]["delta"] == "Hel"
+    assert ws.sent[0]["reasoning"] == "think" and ws.sent[1]["delta"] == "Hel"
+    assert "reasoning" not in ws.sent[1] and "reasoning_delta" not in ws.sent[0]
     assert ws.sent[-1]["usage"] == {"prompt_tokens": 3, "completion_tokens": 2}
 
 

@@ -356,8 +356,9 @@ class MemoryReservationStore:
 
 _USAGE_INSERT = (
     'INSERT INTO "pleiades"."usage" (user_id, email, model, requested_model, worker_id, input_tokens, output_tokens, '
-    "weight, weighted_tokens, local, at, client, partial) VALUES (CAST(:user_id AS uuid), :email, :model, "
-    ":requested, :worker, :input, :output, :weight, :weighted, :local, :at, :client, :partial) RETURNING id"
+    "weight, weighted_tokens, local, at, client, partial, backend_instance_id) VALUES (CAST(:user_id AS uuid), :email, :model, "
+    ":requested, :worker, :input, :output, :weight, :weighted, :local, :at, :client, :partial, CAST(:backend_instance AS uuid)) "
+    "RETURNING id"
 )
 
 
@@ -381,6 +382,7 @@ def usage_params(usage: Any, user_id: str, partial: bool) -> dict[str, Any]:
         "at": usage.at,
         "client": getattr(usage, "client", "other"),
         "partial": partial,
+        "backend_instance": getattr(usage, "backend_instance_id", None),
     }
 
 

@@ -39,6 +39,7 @@ class UsageRecord:
     local: bool = False
     client: str = "other"
     partial: bool = False
+    backend_instance_id: Optional[str] = None
 
     @property
     def weighted_tokens(self) -> float:
@@ -104,8 +105,8 @@ class PostgresUsageStore:
             conn.execute(
                 text(
                     'INSERT INTO "pleiades"."usage" (user_id, email, model, requested_model, worker_id, input_tokens, '
-                    "output_tokens, weight, weighted_tokens, local, at, client, partial) VALUES (:user_id, :email, :model, :requested, "
-                    ":worker, :input, :output, :weight, :weighted, :local, :at, :client, :partial)"
+                    "output_tokens, weight, weighted_tokens, local, at, client, partial, backend_instance_id) VALUES (:user_id, :email, :model, :requested, "
+                    ":worker, :input, :output, :weight, :weighted, :local, :at, :client, :partial, CAST(:backend_instance AS uuid))"
                 ),
                 {
                     "user_id": record.user_id,
@@ -121,6 +122,7 @@ class PostgresUsageStore:
                     "at": record.at,
                     "client": record.client,
                     "partial": record.partial,
+                    "backend_instance": record.backend_instance_id,
                 },
             )
 

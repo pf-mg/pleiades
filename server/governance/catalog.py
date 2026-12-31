@@ -30,7 +30,7 @@ logger = logging.getLogger(__name__)
 SYSTEM_ACTOR = "system"
 MIN_TIER = 1
 MAX_TIER = 4
-CAPABILITIES = ("vision", "tools", "reasoning")
+CAPABILITIES = ("vision", "tools", "reasoning", "ocr")
 
 
 class ModelState(str, enum.Enum):
@@ -553,6 +553,8 @@ class CatalogService:
         size_bytes: Optional[int] = None,
         worker_id: Optional[str] = None,
         owner_user_id: Optional[str] = None,
+        max_input_tokens: Optional[int] = None,
+        multiplier: Optional[float] = None,
     ) -> ModelEntry:
         """Register a model announced by a worker. A known model is returned unchanged.
 
@@ -562,6 +564,9 @@ class CatalogService:
         When the worker is a Personal_Worker (``worker_id`` and ``owner_user_id``) and the model is
         ``pending_approval``, the announcement is stored as a Model_Request (4.1). A request that
         brings ``size_bytes`` but no ``vram_gb`` gets a provisional ``vram_gb`` from the size (4.3).
+
+        A backend model passes ``max_input_tokens`` and ``multiplier``. They are stored as the defaults that
+        apply when an administrator approves the model (15.10, 19.4), and the administrator can edit them.
         """
         name = _clean_name(model)
         requested = bool(owner_user_id and worker_id)
@@ -572,7 +577,11 @@ class CatalogService:
             if requested and existing.state is ModelState.PENDING_APPROVAL:
                 await self._store.add_request(ModelRequest(name, str(worker_id), str(owner_user_id), figure))
             return existing
-        entry = ModelEntry(model=name, state=ModelState.PENDING_APPROVAL, updated_by=SYSTEM_ACTOR)
+        if max_input_tokens is not None and (isinstance(max_input_tokens, bool) or max_input_tokens <= 0):
+            raise InvalidCatalogInput("max_input_tokens must be positive")
+        entry = ModelEntry(
+            model=name, state=ModelState.PENDING_APPROVAL, updated_by=SYSTEM_ACTOR, max_input_tokens=max_input_tokens
+        )
         created = await self._store.insert_model_if_absent(entry)
         if created:
             profile = validate_profile(
@@ -584,6 +593,7 @@ class CatalogService:
                     context_window=context_window,
                     vram_gb={runtime: figure} if figure is not None else {},
                     capabilities={k: bool(v) for k, v in (capabilities or {}).items() if k in CAPABILITIES},
+                    multiplier=1.0 if multiplier is None else multiplier,
                     provisional=True,
                     updated_by=SYSTEM_ACTOR,
                 )
