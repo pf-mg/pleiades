@@ -1,13 +1,38 @@
+import asyncio
 import json
+import time
+from collections.abc import AsyncIterator
+from typing import Any
 
 import httpx
 
-from .base import OUT_OF_MEMORY, GenParams, GenResult, RuntimeHealth, RuntimeStreamError, StreamEvent, is_out_of_memory
+from .base import (
+    OUT_OF_MEMORY,
+    Chunk,
+    GenParams,
+    GenResult,
+    ModelEntry,
+    ModelMemory,
+    RuntimeHealth,
+    RuntimeInfo,
+    RuntimeStreamError,
+    StreamEvent,
+    is_out_of_memory,
+)
 from cli.security import validate_runtime_security
+from cli.vram_policy import may_unload_foreign
 
 
 GPU_LAYERS = 999
 _CONTEXT_MARKERS = ("context length", "context window", "context size")
+
+
+def _in_event_loop() -> bool:
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return False
+    return True
 
 
 def _is_context_exceeded(body: str) -> bool:
@@ -53,10 +78,21 @@ def to_ollama_messages(messages: list[dict]) -> list[dict]:
 
 class OllamaRuntime:
     name = "ollama"
+    managed = False  # a detected runtime: the Owner's Ollama server, never started or stopped by the Worker
 
-    def __init__(self, base_url: str = "http://127.0.0.1:11434", timeout: int = 120):
+    def __init__(
+        self,
+        base_url: str = "http://127.0.0.1:11434",
+        timeout: int = 120,
+        owner_unload_enabled: bool = False,
+        owner_idle_limit_seconds: float = 0.0,
+    ):
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
+        self.owner_unload_enabled = owner_unload_enabled  # the Owner allows unloading models the Worker did not load
+        self.owner_idle_limit_seconds = owner_idle_limit_seconds
+        self.own_loaded: set[str] = set()  # models this Worker loaded
+        self._seen: dict[str, tuple[str, float]] = {}  # foreign model -> (expires_at, monotonic time it last changed)
         self.model_sizes: dict[str, int] = {}  # model name -> size on disk in bytes, from the last list_models()
         self.cloud_models: frozenset[str] = frozenset()  # models served by a remote host (remote_host / remote_model), from the last list_models()
 
@@ -98,17 +134,146 @@ class OllamaRuntime:
             for m in res.json().get("models", [])
         ]
 
-    def load(self, model: str) -> None:
-        """Load ``model`` with a request that has no prompt. It sends no ``keep_alive``, so ``OLLAMA_KEEP_ALIVE`` decides how long it stays."""
+    def _load_sync(self, model: str) -> None:
         with httpx.Client(timeout=self.timeout * 5, trust_env=False) as client:
             res = client.post(f"{self.base_url}/api/generate", json={"model": model})
             res.raise_for_status()
+        self.own_loaded.add(model)
 
-    def unload(self, model: str) -> None:
-        """Free the memory of ``model`` right away (``keep_alive`` 0). Raises when Ollama fails."""
+    def _unload_sync(self, model: str) -> None:
         with httpx.Client(timeout=30, trust_env=False) as client:
             res = client.post(f"{self.base_url}/api/generate", json={"model": model, "keep_alive": 0})
             res.raise_for_status()
+        self.own_loaded.discard(model)
+        self._seen.pop(model, None)
+
+    def _observe(self, ps_models: list[dict]) -> None:
+        """Track how long each foreign model has gone without a refreshed keep-alive (its idle time)."""
+        now = time.monotonic()
+        current = {str(m["name"]): str(m.get("expires_at") or "") for m in ps_models}
+        for name, expires in current.items():
+            if name in self.own_loaded:
+                continue
+            previous = self._seen.get(name)
+            if previous is None or previous[0] != expires:
+                self._seen[name] = (expires, now)
+        for name in [n for n in self._seen if n not in current]:
+            del self._seen[name]
+
+    def foreign_idle_seconds(self, model: str) -> float:
+        seen = self._seen.get(model)
+        return 0.0 if seen is None else max(0.0, time.monotonic() - seen[1])
+
+    def load(self, model: str, plan: Any = None):
+        """Load ``model`` with a request that has no prompt. It sends no ``keep_alive``, so ``OLLAMA_KEEP_ALIVE`` decides how long it stays.
+
+        Awaited from the event loop it is the async contract method (``plan`` is not used). Called from a plain thread
+        (``asyncio.to_thread``) or synchronously it runs at once. The dual form lasts until the agent moves to the contract.
+        """
+        if _in_event_loop():
+            return asyncio.to_thread(self._load_sync, model)
+        self._load_sync(model)
+        return None
+
+    def unload(self, model: str):
+        """Free the memory of ``model`` right away (``keep_alive`` 0). Raises when Ollama fails.
+
+        Awaited from the event loop it refuses a model the Worker did not load (``PermissionError``) unless the Owner
+        enabled unloading and the model has been idle long enough (``may_unload_foreign``). Called from a plain thread
+        or synchronously it unloads without that check, because the caller (the agent's own policy) already decided.
+        """
+        if _in_event_loop():
+            return self._unload_guarded(model)
+        self._unload_sync(model)
+        return None
+
+    async def _unload_guarded(self, model: str) -> None:
+        if model not in self.own_loaded:
+            try:
+                self._observe(await asyncio.to_thread(self.ps))
+            except (httpx.HTTPError, ValueError, KeyError):
+                pass
+            if not may_unload_foreign(
+                model, self.own_loaded, self.owner_unload_enabled, self.foreign_idle_seconds(model), self.owner_idle_limit_seconds
+            ):
+                raise PermissionError("foreign_model_unload_not_allowed")
+        await asyncio.to_thread(self._unload_sync, model)
+
+    # -- RuntimeAdapter contract --
+
+    async def discover(self) -> RuntimeInfo | None:
+        """``None`` when Ollama does not answer. The version comes from ``/api/version``."""
+        try:
+            await asyncio.to_thread(self.list_models)
+        except (httpx.HTTPError, ValueError, KeyError, TypeError):
+            return None
+        version = ""
+        try:
+            def fetch() -> str:
+                with httpx.Client(timeout=5, trust_env=False) as client:
+                    res = client.get(f"{self.base_url}/api/version")
+                    res.raise_for_status()
+                return str(res.json().get("version") or "")
+
+            version = await asyncio.to_thread(fetch)
+        except (httpx.HTTPError, ValueError, AttributeError):
+            pass
+        return RuntimeInfo(name=self.name, version=version, managed=self.managed)
+
+    def _read_ps(self) -> list[dict]:
+        with httpx.Client(timeout=5, trust_env=False) as client:
+            res = client.get(f"{self.base_url}/api/ps")
+            res.raise_for_status()
+        return [
+            {
+                "name": str(m["name"]),
+                "size": int(m.get("size") or 0),
+                "size_vram": int(m.get("size_vram") or 0),
+                "context": int(m["context_length"]) if m.get("context_length") else None,
+            }
+            for m in res.json().get("models", [])
+        ]
+
+    async def catalog(self) -> list[ModelEntry]:
+        """Installed models from ``/api/tags``, marked loaded with their memory when ``/api/ps`` lists them."""
+        names = await asyncio.to_thread(self.list_models)
+        running = {m["name"]: m for m in await asyncio.to_thread(self._read_ps)}
+        entries = []
+        for name in names:
+            live = running.get(name)
+            memory = None
+            if live is not None:
+                memory = ModelMemory(vram_bytes=live["size_vram"], offloaded_bytes=max(0, live["size"] - live["size_vram"]))
+            entries.append(
+                ModelEntry(
+                    name=name,
+                    installed=True,
+                    loaded=live is not None,
+                    context=live["context"] if live else None,
+                    size_bytes=self.model_sizes.get(name, 0),
+                    memory=memory,
+                )
+            )
+        return entries
+
+    async def memory(self) -> dict[str, ModelMemory]:
+        """Loaded models only, from ``/api/ps``."""
+        return {
+            m["name"]: ModelMemory(vram_bytes=m["size_vram"], offloaded_bytes=max(0, m["size"] - m["size_vram"]))
+            for m in await asyncio.to_thread(self._read_ps)
+        }
+
+    async def stream_chat(self, request: Any) -> AsyncIterator[Chunk]:
+        """``request`` has ``model``, ``messages``, and optionally ``params`` (dict), ``timeout`` and ``prefix``."""
+        get = request.get if isinstance(request, dict) else lambda k, d=None: getattr(request, k, d)
+        extra = {"prefix": get("prefix", "") or ""}
+        if get("timeout") is not None:
+            extra["timeout"] = get("timeout")
+        async for event in self.astream_chat(get("model"), get("messages"), get("params") or {}, **extra):
+            yield Chunk(content=event.delta, reasoning=event.reasoning_delta, finish_reason=event.finish_reason, usage=event.usage)
+
+    def capabilities(self) -> frozenset[str]:
+        return frozenset({"chat", "stream", "reasoning", "tools", "continue_final_message"})
 
     def generate(self, model: str, messages: list[dict[str, str]], params: GenParams) -> GenResult:
         with httpx.Client(timeout=params.timeout_seconds or self.timeout, trust_env=False) as client:
