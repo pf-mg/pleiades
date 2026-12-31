@@ -39,7 +39,15 @@ from server.workers import protocol as proto
 from server.workers.cloud import drop_cloud_models
 from server.workers.model_push import WorkerSnapshot, is_cloud_reference
 from server.workers.protocol import BenchmarkResult, Heartbeat, Hello, JobEvent, ProtocolError
-from server.workers.registry import WORKER_ROUTE_PREFIX, WorkerIdentity, WorkerRegistry, bearer_token
+from server.workers.registry import (
+    ENROLL_AGAIN,
+    TOKEN_PREFIX,
+    WORKER_ROUTE_PREFIX,
+    Rotation,
+    WorkerIdentity,
+    WorkerRegistry,
+    bearer_token,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -52,6 +60,7 @@ PAUSE_SWEEP_SECONDS = 5.0
 CLOSE_POLICY = 1008
 CLOSE_REPLACED = 4000
 CLOSE_STALE = 4001
+CLOSE_ENROLL_AGAIN = 4003  # the Worker_Token expired, was revoked or rotated away: the worker must enroll again
 
 ONLINE = "online"
 PAUSED = "paused"
@@ -859,8 +868,35 @@ class WorkerHub:
         session = self._sessions.get(worker_id)
         if session is None:
             return False
-        await session.close(CLOSE_POLICY, "worker revoked")
+        await session.close(CLOSE_ENROLL_AGAIN, ENROLL_AGAIN)
         return True
+
+    async def rotate_token(
+        self, worker_id: str, *, overlap: Optional[timedelta] = None, expires_in: Optional[timedelta] = None
+    ) -> Optional[Rotation]:
+        """Rotate the Worker_Token of a connected worker and send the new one in a ``token_rotate`` message.
+
+        ``None`` (and nothing changed) when the worker is not connected, is revoked, or the message could not be
+        sent: the token exists only in that message, so a rotation nobody received is undone. The caller audits
+        and must never log ``Rotation.token``.
+        """
+        session = self._sessions.get(worker_id)
+        if session is None:
+            return None
+        rotation = await self._registry.rotate(worker_id, overlap=overlap, expires_in=expires_in)
+        if rotation is None:
+            return None
+        message = proto.token_rotate_message(
+            rotation.token,
+            rotation.overlap_ends_at.isoformat(),
+            rotation.expires_at.isoformat() if rotation.expires_at else None,
+        )
+        try:
+            await session.send(message)
+        except Exception:  # noqa: BLE001 - the peer may be gone
+            await self._registry.cancel_rotation(rotation)
+            return None
+        return rotation
 
     def _remember_inventory(self, worker_id: str, installed: Optional[tuple[proto.InstalledModel, ...]]) -> None:
         if installed is None:
@@ -1005,8 +1041,21 @@ class WorkerHub:
                 await self._model_call("on_worker_disconnected", worker_id)
         if expired:
             await self._changed()
+        await self._close_expired_tokens()
         await self._model_call("sweep", self._clock())
         return expired
+
+    async def _close_expired_tokens(self) -> None:
+        """Close the connections whose Worker_Token expired while they were open (and has no valid successor)."""
+        for worker_id, session in list(self._sessions.items()):
+            try:
+                usable = await self._registry.token_usable(worker_id)
+            except Exception:  # noqa: BLE001 - a store failure must not drop the worker
+                logger.exception("token expiry check failed")
+                continue
+            if not usable:
+                logger.warning("worker %s token expired or revoked: closing", worker_id)
+                await session.close(CLOSE_ENROLL_AGAIN, ENROLL_AGAIN)
 
     async def run(self) -> None:
         """Sweep every heartbeat interval until cancelled. The first thing it does is the boot sweep of Model_Operations."""
@@ -1037,8 +1086,17 @@ class WorkerHub:
 
     async def serve(self, websocket: WebSocket) -> None:
         """Handle one connection until it ends."""
-        worker = await self._registry.authenticate(bearer_token(websocket))
+        token = bearer_token(websocket)
+        worker = await self._registry.authenticate(token)
         if worker is None:
+            if token is not None and token.startswith(TOKEN_PREFIX):
+                # A Worker_Token that is expired, revoked, rotated away or unknown will never work again.
+                await websocket.accept()
+                await self._audit(
+                    AuditEvent("worker", "worker.connect", "-", _origin(websocket), "refused", {"code": "token_rejected"})
+                )
+                await websocket.close(code=CLOSE_ENROLL_AGAIN, reason=ENROLL_AGAIN)
+                return
             # Closing before accept answers the upgrade with 403.
             await websocket.close(code=CLOSE_POLICY)
             return
@@ -1077,8 +1135,13 @@ class WorkerHub:
                 await self._store.disconnect(worker.id)
                 await self._model_call("on_worker_disconnected", worker.id)
             if not await self._store.connect(worker.id, hello, self._clock()):
-                await session.close(CLOSE_POLICY, "worker revoked")
+                await session.close(CLOSE_ENROLL_AGAIN, ENROLL_AGAIN)
                 return
+            if worker.uses_next_token and await self._registry.promote(worker):
+                # The worker saved the new token and used it: the old one stops working.
+                await self._audit(
+                    AuditEvent(worker.owner_user_id or "worker", "worker.token_promote", worker.id, _origin(websocket), "success")
+                )
             self._sessions[worker.id] = session
             registered = True
             self._installed.pop(worker.id, None)

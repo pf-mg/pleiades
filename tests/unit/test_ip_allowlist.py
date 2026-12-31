@@ -264,3 +264,12 @@ def test_non_admin_is_refused_and_nothing_changes():
         assert res.status_code == 403 and await ip_list.entries() == []
 
     run(scenario())
+
+
+def test_source_allowed_accepts_everything_without_ranges_and_only_listed_ones_otherwise():
+    from server.auth.ip_allowlist import normalize_cidr, source_allowed
+
+    assert source_allowed("203.0.113.9", ()) and source_allowed(None, ())
+    ranges = (normalize_cidr("198.51.100.0/24"),)
+    assert source_allowed("198.51.100.7", ranges)
+    assert not source_allowed("192.0.2.1", ranges) and not source_allowed(None, ranges)

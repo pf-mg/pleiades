@@ -22,7 +22,7 @@ import logging
 import os
 import secrets
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from typing import Any, Awaitable, Callable, Literal, Mapping, Optional, Protocol
 
@@ -49,6 +49,11 @@ PRIVATE = "private"
 SHARED = "shared"
 SHARING_MESSAGE = "The sharing mode must be 'private' or 'shared'."
 
+DEFAULT_ROTATION_OVERLAP_HOURS = 24
+ENROLL_AGAIN = "enroll again"
+CURRENT = "current"
+NEXT = "next"
+
 
 def hash_secret(value: str) -> str:
     """SHA-256 of a code or token. Both are random with 192 bits or more, so a plain hash is enough."""
@@ -63,6 +68,43 @@ def new_token() -> str:
     return TOKEN_PREFIX + secrets.token_urlsafe(32)
 
 
+def token_match(
+    presented_hash: str,
+    *,
+    token_hash: Optional[str],
+    next_token_hash: Optional[str] = None,
+    token_expires_at: Optional[datetime] = None,
+    next_token_expires_at: Optional[datetime] = None,
+    now: datetime,
+) -> Optional[str]:
+    """Which hash a presented token matches, ``"current"`` or ``"next"``, or ``None`` when it is not valid.
+
+    A hash is valid when it is set, equals the presented hash and its expiry (when set) is later than ``now``.
+    After a rotation ``token_expires_at`` of the current hash is the end of the overlap window, and the next hash
+    is valid from the rotation until ``next_token_expires_at`` (none by default). After promotion the old hash is
+    gone, and after revocation both are gone, so neither matches.
+    """
+    if token_hash is not None and secrets.compare_digest(token_hash, presented_hash):
+        if token_expires_at is None or token_expires_at > now:
+            return CURRENT
+    if next_token_hash is not None and secrets.compare_digest(next_token_hash, presented_hash):
+        if next_token_expires_at is None or next_token_expires_at > now:
+            return NEXT
+    return None
+
+
+def rotation_overlap(env: Optional[Mapping[str, str]] = None) -> timedelta:
+    """Overlap window of a rotation (``PLEIADES_TOKEN_ROTATION_OVERLAP_HOURS``, default 24 hours)."""
+    env = os.environ if env is None else env
+    try:
+        hours = float(env.get("PLEIADES_TOKEN_ROTATION_OVERLAP_HOURS") or DEFAULT_ROTATION_OVERLAP_HOURS)
+    except ValueError:
+        hours = DEFAULT_ROTATION_OVERLAP_HOURS
+    if not 0 < hours < 24 * 365:
+        hours = DEFAULT_ROTATION_OVERLAP_HOURS
+    return timedelta(hours=hours)
+
+
 @dataclass(frozen=True)
 class WorkerIdentity:
     """A registered worker, as the worker routes see it. Never carries the token."""
@@ -73,6 +115,8 @@ class WorkerIdentity:
     state: str = "offline"
     # The owner is the User_Id. A worker without one has no owner.
     owner_user_id: Optional[str] = None
+    # True when the worker presented its next token during a rotation; the hub promotes it once hello succeeds.
+    uses_next_token: bool = False
 
 
 @dataclass(frozen=True)
@@ -88,6 +132,17 @@ class Registration:
 
     worker: WorkerIdentity
     token: str
+
+
+@dataclass(frozen=True)
+class Rotation:
+    """A started rotation. ``token`` is the only copy and is never stored."""
+
+    worker_id: str
+    token: str
+    overlap_ends_at: datetime
+    expires_at: Optional[datetime]
+    previous_expires_at: Optional[datetime]  # the old token expiry before the rotation, to undo it
 
 
 class RegistryError(Exception):
@@ -135,7 +190,37 @@ class WorkerStore(Protocol):
         """
         ...
 
-    async def find_by_token_hash(self, token_hash: str) -> Optional[WorkerIdentity]: ...
+    async def find_by_token_hash(
+        self, token_hash: str, now: Optional[datetime] = None
+    ) -> Optional[WorkerIdentity]:
+        """The worker whose current or next token has this hash and is not expired. ``None`` otherwise."""
+        ...
+
+    async def rotate_token(
+        self, worker_id: str, next_hash: str, overlap_ends_at: datetime, next_expires_at: Optional[datetime]
+    ) -> tuple[bool, Optional[datetime]]:
+        """Store the next hash and end the current token at ``overlap_ends_at`` (or earlier if it already ends sooner).
+
+        Returns ``(False, None)`` for an unknown or revoked worker, else ``(True, previous token_expires_at)``.
+        A rotation already pending is replaced.
+        """
+        ...
+
+    async def promote_next_token(self, worker_id: str) -> bool:
+        """The next hash becomes the current one and the old hash is gone. ``False`` when none was pending."""
+        ...
+
+    async def cancel_rotation(self, worker_id: str, previous_expires_at: Optional[datetime]) -> None:
+        """Drop the pending next hash and restore the previous expiry of the current token."""
+        ...
+
+    async def set_token_expiry(self, worker_id: str, expires_at: Optional[datetime]) -> bool:
+        """Set or clear the expiry of the current token. ``False`` for an unknown or revoked worker."""
+        ...
+
+    async def token_usable(self, worker_id: str, now: datetime) -> bool:
+        """``False`` once the worker is revoked or no token (current or next) is valid any more."""
+        ...
 
     async def revoke(self, worker_id: str) -> bool: ...
 
@@ -188,6 +273,9 @@ class MemoryWorkerStore:
             self._workers[worker_id] = {
                 "name": name,
                 "token_hash": token_hash,
+                "next_token_hash": None,
+                "token_expires_at": None,
+                "next_token_expires_at": None,
                 "state": "offline",
                 "owner_user_id": owner,
                 "sharing": (sharing or PRIVATE) if owner else SHARED,
@@ -201,18 +289,76 @@ class MemoryWorkerStore:
             worker_id, row["name"], row["sharing"], row["state"], row["owner_user_id"]
         )
 
-    async def find_by_token_hash(self, token_hash: str) -> Optional[WorkerIdentity]:
+    async def find_by_token_hash(
+        self, token_hash: str, now: Optional[datetime] = None
+    ) -> Optional[WorkerIdentity]:
+        now = now or datetime.now(timezone.utc)
         for worker_id, row in self._workers.items():
-            if row["token_hash"] is not None and secrets.compare_digest(row["token_hash"], token_hash):
-                return self._identity(worker_id)
+            if row["state"] == "revoked":
+                continue
+            slot = token_match(
+                token_hash,
+                token_hash=row["token_hash"],
+                next_token_hash=row["next_token_hash"],
+                token_expires_at=row["token_expires_at"],
+                next_token_expires_at=row["next_token_expires_at"],
+                now=now,
+            )
+            if slot is not None:
+                return replace(self._identity(worker_id), uses_next_token=slot == NEXT)
         return None
+
+    async def rotate_token(
+        self, worker_id: str, next_hash: str, overlap_ends_at: datetime, next_expires_at: Optional[datetime]
+    ) -> tuple[bool, Optional[datetime]]:
+        row = self._workers.get(worker_id)
+        if row is None or row["state"] == "revoked":
+            return False, None
+        previous = row["token_expires_at"]
+        row["next_token_hash"], row["next_token_expires_at"] = next_hash, next_expires_at
+        row["token_expires_at"] = overlap_ends_at if previous is None else min(previous, overlap_ends_at)
+        return True, previous
+
+    async def promote_next_token(self, worker_id: str) -> bool:
+        row = self._workers.get(worker_id)
+        if row is None or row["state"] == "revoked" or row["next_token_hash"] is None:
+            return False
+        row["token_hash"], row["token_expires_at"] = row["next_token_hash"], row["next_token_expires_at"]
+        row["next_token_hash"] = row["next_token_expires_at"] = None
+        return True
+
+    async def cancel_rotation(self, worker_id: str, previous_expires_at: Optional[datetime]) -> None:
+        row = self._workers.get(worker_id)
+        if row is not None and row["state"] != "revoked":
+            row["next_token_hash"] = row["next_token_expires_at"] = None
+            row["token_expires_at"] = previous_expires_at
+
+    async def set_token_expiry(self, worker_id: str, expires_at: Optional[datetime]) -> bool:
+        row = self._workers.get(worker_id)
+        if row is None or row["state"] == "revoked":
+            return False
+        row["token_expires_at"] = expires_at
+        return True
+
+    async def token_usable(self, worker_id: str, now: datetime) -> bool:
+        row = self._workers.get(worker_id)
+        if row is None or row["state"] == "revoked":
+            return False
+        return any(
+            hash_ is not None and (expiry is None or expiry > now)
+            for hash_, expiry in (
+                (row["token_hash"], row["token_expires_at"]),
+                (row["next_token_hash"], row["next_token_expires_at"]),
+            )
+        )
 
     async def revoke(self, worker_id: str) -> bool:
         row = self._workers.get(worker_id)
         if row is None or row["state"] == "revoked":
             return False
         row["state"] = "revoked"
-        row["token_hash"] = None
+        row["token_hash"] = row["next_token_hash"] = None
+        row["token_expires_at"] = row["next_token_expires_at"] = None
         return True
 
     async def set_sharing(self, worker_id: str, sharing: str) -> bool:
@@ -319,26 +465,132 @@ class PostgresWorkerStore:
             )
         return WorkerIdentity(worker_id, name, sharing, "offline", owner)
 
-    async def find_by_token_hash(self, token_hash: str) -> Optional[WorkerIdentity]:
-        return await asyncio.to_thread(self._find, token_hash)
+    async def find_by_token_hash(
+        self, token_hash: str, now: Optional[datetime] = None
+    ) -> Optional[WorkerIdentity]:
+        return await asyncio.to_thread(self._find, token_hash, now or datetime.now(timezone.utc))
 
-    def _find(self, token_hash: str) -> Optional[WorkerIdentity]:
+    def _find(self, token_hash: str, now: datetime) -> Optional[WorkerIdentity]:
         from sqlalchemy import text  # noqa: PLC0415
 
         with self._engine.connect() as conn:
             row = conn.execute(
                 text(
-                    'SELECT id, name, sharing, state, owner_user_id::text AS owner_user_id '
+                    'SELECT id, name, sharing, state, owner_user_id::text AS owner_user_id, token_hash, '
+                    'next_token_hash, token_expires_at, next_token_expires_at '
                     'FROM "pleiades"."workers" '
-                    "WHERE token_hash = :h AND state <> 'revoked'"
+                    "WHERE (token_hash = :h OR next_token_hash = :h) AND state <> 'revoked'"
                 ),
                 {"h": token_hash},
             ).first()
         if row is None:
             return None
-        return WorkerIdentity(
-            row.id, row.name, row.sharing, row.state, row.owner_user_id or None
+        slot = token_match(
+            token_hash,
+            token_hash=row.token_hash,
+            next_token_hash=row.next_token_hash,
+            token_expires_at=row.token_expires_at,
+            next_token_expires_at=row.next_token_expires_at,
+            now=now,
         )
+        if slot is None:
+            return None
+        return WorkerIdentity(
+            row.id, row.name, row.sharing, row.state, row.owner_user_id or None, slot == NEXT
+        )
+
+    async def rotate_token(
+        self, worker_id: str, next_hash: str, overlap_ends_at: datetime, next_expires_at: Optional[datetime]
+    ) -> tuple[bool, Optional[datetime]]:
+        return await asyncio.to_thread(self._rotate, worker_id, next_hash, overlap_ends_at, next_expires_at)
+
+    def _rotate(
+        self, worker_id: str, next_hash: str, overlap_ends_at: datetime, next_expires_at: Optional[datetime]
+    ) -> tuple[bool, Optional[datetime]]:
+        from sqlalchemy import text  # noqa: PLC0415
+
+        with self._engine.begin() as conn:
+            row = conn.execute(
+                text('SELECT token_expires_at FROM "pleiades"."workers" WHERE id = :id AND state <> \'revoked\' FOR UPDATE'),
+                {"id": worker_id},
+            ).first()
+            if row is None:
+                return False, None
+            previous = row.token_expires_at
+            ends = overlap_ends_at if previous is None else min(previous, overlap_ends_at)
+            conn.execute(
+                text(
+                    'UPDATE "pleiades"."workers" SET next_token_hash = :nh, next_token_expires_at = :nexp, '
+                    "token_expires_at = :ends WHERE id = :id"
+                ),
+                {"nh": next_hash, "nexp": next_expires_at, "ends": ends, "id": worker_id},
+            )
+        return True, previous
+
+    async def promote_next_token(self, worker_id: str) -> bool:
+        return await asyncio.to_thread(self._promote, worker_id)
+
+    def _promote(self, worker_id: str) -> bool:
+        from sqlalchemy import text  # noqa: PLC0415
+
+        with self._engine.begin() as conn:
+            row = conn.execute(
+                text(
+                    'UPDATE "pleiades"."workers" SET token_hash = next_token_hash, '
+                    "token_expires_at = next_token_expires_at, next_token_hash = NULL, next_token_expires_at = NULL "
+                    "WHERE id = :id AND state <> 'revoked' AND next_token_hash IS NOT NULL RETURNING id"
+                ),
+                {"id": worker_id},
+            ).first()
+        return row is not None
+
+    async def cancel_rotation(self, worker_id: str, previous_expires_at: Optional[datetime]) -> None:
+        await asyncio.to_thread(self._cancel, worker_id, previous_expires_at)
+
+    def _cancel(self, worker_id: str, previous_expires_at: Optional[datetime]) -> None:
+        from sqlalchemy import text  # noqa: PLC0415
+
+        with self._engine.begin() as conn:
+            conn.execute(
+                text(
+                    'UPDATE "pleiades"."workers" SET next_token_hash = NULL, next_token_expires_at = NULL, '
+                    "token_expires_at = :prev WHERE id = :id AND state <> 'revoked'"
+                ),
+                {"prev": previous_expires_at, "id": worker_id},
+            )
+
+    async def set_token_expiry(self, worker_id: str, expires_at: Optional[datetime]) -> bool:
+        return await asyncio.to_thread(self._set_expiry, worker_id, expires_at)
+
+    def _set_expiry(self, worker_id: str, expires_at: Optional[datetime]) -> bool:
+        from sqlalchemy import text  # noqa: PLC0415
+
+        with self._engine.begin() as conn:
+            row = conn.execute(
+                text(
+                    'UPDATE "pleiades"."workers" SET token_expires_at = :exp '
+                    "WHERE id = :id AND state <> 'revoked' RETURNING id"
+                ),
+                {"exp": expires_at, "id": worker_id},
+            ).first()
+        return row is not None
+
+    async def token_usable(self, worker_id: str, now: datetime) -> bool:
+        return await asyncio.to_thread(self._usable, worker_id, now)
+
+    def _usable(self, worker_id: str, now: datetime) -> bool:
+        from sqlalchemy import text  # noqa: PLC0415
+
+        with self._engine.connect() as conn:
+            row = conn.execute(
+                text(
+                    'SELECT token_hash IS NOT NULL AND (token_expires_at IS NULL OR token_expires_at > :now) AS cur, '
+                    'next_token_hash IS NOT NULL AND (next_token_expires_at IS NULL OR next_token_expires_at > :now) AS nxt '
+                    'FROM "pleiades"."workers" WHERE id = :id AND state <> \'revoked\''
+                ),
+                {"now": now, "id": worker_id},
+            ).first()
+        return row is not None and bool(row.cur or row.nxt)
 
     async def set_sharing(self, worker_id: str, sharing: str) -> bool:
         return await asyncio.to_thread(self._set_sharing, worker_id, sharing)
@@ -365,7 +617,8 @@ class PostgresWorkerStore:
         with self._engine.begin() as conn:
             row = conn.execute(
                 text(
-                    'UPDATE "pleiades"."workers" SET state = \'revoked\', token_hash = NULL, pause_started_at = NULL, '
+                    'UPDATE "pleiades"."workers" SET state = \'revoked\', token_hash = NULL, next_token_hash = NULL, '
+                    "token_expires_at = NULL, next_token_expires_at = NULL, pause_started_at = NULL, "
                     "pause_duration_seconds = NULL, paused_until = NULL, paused_by = NULL "
                     "WHERE id = :id AND state <> 'revoked' RETURNING id"
                 ),
@@ -453,10 +706,48 @@ class WorkerRegistry:
         """The worker that owns ``token``, or ``None`` for an unknown or revoked token."""
         if not token or not token.startswith(TOKEN_PREFIX):
             return None
-        return await self._store.find_by_token_hash(hash_secret(token))
+        return await self._store.find_by_token_hash(hash_secret(token), self._clock())
 
     async def unregister(self, worker: WorkerIdentity) -> bool:
         return await self._store.revoke(worker.id)
+
+    async def rotate(
+        self,
+        worker_id: str,
+        *,
+        overlap: Optional[timedelta] = None,
+        expires_in: Optional[timedelta] = None,
+    ) -> Optional[Rotation]:
+        """Start a rotation: a new token that works at once, while the current one works until the overlap ends.
+
+        ``overlap`` defaults to ``PLEIADES_TOKEN_ROTATION_OVERLAP_HOURS``. ``expires_in`` is an optional lifetime of
+        the new token. The new token becomes the only one when the worker connects with it (``promote``).
+        Returns ``None`` for an unknown or revoked worker.
+        """
+        now = self._clock()
+        ends = now + (overlap if overlap is not None else rotation_overlap())
+        expires = None if expires_in is None else now + expires_in
+        token = new_token()
+        ok, previous = await self._store.rotate_token(worker_id, hash_secret(token), ends, expires)
+        if not ok:
+            return None
+        return Rotation(worker_id, token, ends, expires, previous)
+
+    async def cancel_rotation(self, rotation: Rotation) -> None:
+        """Undo ``rotate`` when the token could not be delivered."""
+        await self._store.cancel_rotation(rotation.worker_id, rotation.previous_expires_at)
+
+    async def promote(self, worker: WorkerIdentity) -> bool:
+        """The worker connected with its next token: the old token stops working."""
+        return await self._store.promote_next_token(worker.id)
+
+    async def set_token_expiry(self, worker_id: str, expires_at: Optional[datetime]) -> bool:
+        """Set (or clear, with ``None``) the expiry of the current Worker_Token."""
+        return await self._store.set_token_expiry(worker_id, expires_at)
+
+    async def token_usable(self, worker_id: str) -> bool:
+        """``False`` for a revoked worker or one whose tokens have all expired."""
+        return await self._store.token_usable(worker_id, self._clock())
 
     async def revoke(self, worker_id: str) -> bool:
         """Revoke the token of a worker by id (the Admin removes it). ``False`` when it is unknown or already revoked."""

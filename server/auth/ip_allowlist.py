@@ -237,6 +237,11 @@ class AdminIpList:
 # --- middleware --------------------------------------------------------------------------
 
 
+def source_allowed(origin: Optional[str], ranges: Sequence[IpNetwork]) -> bool:
+    """Source filter of the worker listener: any address when no range is configured, else only inside a range."""
+    return not ranges or address_allowed(origin, ranges)
+
+
 class IpRestrictionMiddleware:
     """403 for origins outside the admin list (admin listener) or the worker ranges (worker listener).
 
@@ -268,7 +273,7 @@ class IpRestrictionMiddleware:
         if listener == ADMIN and self.admin_list is not None:
             allowed = await self._admin_allows(origin)
         elif listener == WORKER and self.worker_ranges:
-            allowed = address_allowed(origin, self.worker_ranges)
+            allowed = source_allowed(origin, self.worker_ranges)
         else:
             allowed = True
         if allowed:

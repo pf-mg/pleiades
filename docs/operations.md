@@ -563,6 +563,7 @@ Other settings of the gateway, all read from `deploy/.env` (defaults match `depl
 | `PLEIADES_RUNTIME_INSTALLERS_DIR` | `/var/lib/pleiades/runtime-installers` | Folder in the container where the Ollama installer is kept. It is the mount point of the `pleiades-runtime-installers` volume. |
 | `PLEIADES_WORKER_PORT` | `4001` | Port written in the install scripts when `PLEIADES_WORKER_PUBLIC_URL` is empty. Also the published worker port. |
 | `PLEIADES_WORKER_ALLOWED_RANGES` | empty | When set, the worker port accepts only these IPs or CIDR ranges. |
+| `PLEIADES_TOKEN_ROTATION_OVERLAP_HOURS` | `24` | Hours the old and the new Worker_Token both work after a rotation. |
 | `PLEIADES_SSO_REDIRECT_URI` | empty | Redirect URI registered at the OIDC provider. Empty: derived from the address the browser used. |
 | `PLEIADES_SSO_ROLES_CLAIM` | `roles` | Claim of the ID token that lists the roles checked against `PLEIADES_SSO_REQUIRED_ROLE`. |
 Rocket Web has one related setting: `API_KEY_DEFAULT_EXPIRY_DAYS` (Admin Settings > General, 0 to 3650, 0 for no expiry), which sets the expiry of new keys. Rocket Web finds the gateway for the revocation signal in the first entry of `OPENAI_API_BASE_URLS` and `OPENAI_API_KEYS` and needs no extra setting.

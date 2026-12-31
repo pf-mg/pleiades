@@ -156,11 +156,82 @@ def test_allocation_result_with_a_bad_status_is_a_protocol_error():
         proto.parse_allocation_result({"models": [{"model": "a", "status": "maybe"}]})
 
 
-def test_unknown_or_missing_token_is_refused(env):
-    for headers in ({}, {"Authorization": "Bearer pld_wk_unknown"}):
-        with pytest.raises(WebSocketDisconnect):
-            with env.client.websocket_connect(WS_PATH, headers=headers):
-                pass
+def test_a_missing_token_is_refused_and_an_unknown_worker_token_is_told_to_enroll_again(env):
+    with pytest.raises(WebSocketDisconnect):
+        with env.client.websocket_connect(WS_PATH, headers={}):
+            pass
+    with env.client.websocket_connect(WS_PATH, headers={"Authorization": "Bearer pld_wk_unknown"}) as ws:
+        with pytest.raises(WebSocketDisconnect) as closed:
+            ws.receive_text()
+    assert closed.value.code == 4003
+    assert closed.value.reason == "enroll again"
+
+
+def test_an_expired_token_is_told_to_enroll_again(env):
+    reg = env.register()
+    asyncio.run(env.registry.set_token_expiry(reg.worker.id, env.clock.now + timedelta(hours=1)))
+    with env.connect(reg.token) as ws:
+        hello_ok(ws)
+    env.clock.now += timedelta(hours=2)
+    with env.connect(reg.token) as ws:
+        with pytest.raises(WebSocketDisconnect) as closed:
+            ws.receive_text()
+    assert (closed.value.code, closed.value.reason) == (4003, "enroll again")
+
+
+def test_rotation_sends_token_rotate_and_the_new_token_replaces_the_old_one_on_connect(env):
+    reg = env.register()
+    with env.connect(reg.token) as ws:
+        hello_ok(ws)
+        rotation = env.client.portal.call(env.hub.rotate_token, reg.worker.id)
+        message = json.loads(ws.receive_text())
+        assert message["type"] == "token_rotate"
+        assert message["token"] == rotation.token != reg.token
+        assert message["overlap_ends_at"] == rotation.overlap_ends_at.isoformat()
+    # Both tokens work inside the overlap window; the first connection with the new one promotes it.
+    with env.connect(reg.token) as ws:
+        hello_ok(ws)
+    with env.connect(rotation.token) as ws:
+        hello_ok(ws)
+    with env.client.websocket_connect(WS_PATH, headers={"Authorization": f"Bearer {reg.token}"}) as ws:
+        with pytest.raises(WebSocketDisconnect) as closed:
+            ws.receive_text()
+    assert closed.value.code == 4003
+    with env.connect(rotation.token) as ws:
+        hello_ok(ws)
+
+
+def test_the_old_token_stops_working_when_the_overlap_ends_without_promotion(env):
+    reg = env.register()
+    with env.connect(reg.token) as ws:
+        hello_ok(ws)
+        rotation = env.client.portal.call(env.hub.rotate_token, reg.worker.id)
+        assert json.loads(ws.receive_text())["type"] == "token_rotate"
+    env.clock.now = rotation.overlap_ends_at + timedelta(seconds=1)
+    with env.connect(reg.token) as ws:
+        with pytest.raises(WebSocketDisconnect) as closed:
+            ws.receive_text()
+    assert closed.value.code == 4003
+    with env.connect(rotation.token) as ws:
+        hello_ok(ws)
+
+
+def test_rotation_needs_a_connected_worker_and_changes_nothing_otherwise(env):
+    reg = env.register()
+    assert env.client.portal.call(env.hub.rotate_token, reg.worker.id) is None
+    assert asyncio.run(env.registry.authenticate(reg.token)).id == reg.worker.id
+
+
+def test_a_connection_is_closed_with_enroll_again_when_its_token_expires(env):
+    reg = env.register()
+    with env.connect(reg.token) as ws:
+        hello_ok(ws)
+        asyncio.run(env.registry.set_token_expiry(reg.worker.id, env.clock.now + timedelta(seconds=5)))
+        env.clock.now += timedelta(seconds=10)
+        env.client.portal.call(env.hub.sweep)
+        with pytest.raises(WebSocketDisconnect) as closed:
+            ws.receive_text()
+    assert (closed.value.code, closed.value.reason) == (4003, "enroll again")
 
 
 def test_hello_marks_the_worker_online_and_stores_inventory(env):
@@ -310,9 +381,10 @@ def test_a_new_connection_replaces_the_old_one_and_requeues_its_jobs(env):
 def test_a_revoked_worker_cannot_connect(env):
     reg = env.register()
     asyncio.run(env.registry.unregister(reg.worker))
-    with pytest.raises(WebSocketDisconnect):
-        with env.connect(reg.token):
-            pass
+    with env.connect(reg.token) as ws:
+        with pytest.raises(WebSocketDisconnect) as closed:
+            ws.receive_text()
+    assert (closed.value.code, closed.value.reason) == (4003, "enroll again")
 
 
 # --- protocol ------------------------------------------------------------------------------

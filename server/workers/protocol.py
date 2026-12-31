@@ -84,6 +84,7 @@ AGENT_UPDATE_STATUS = "agent_update_status"  # worker -> server: ``{state, targe
 # server -> worker: ``{paused, paused_by?, duration_seconds?, paused_until?, remaining_seconds?, server_time}``. It follows
 # ``hello`` before the first ``ready`` takes effect and again on every change of the Pause_State.
 PAUSE_STATE = "pause_state"
+TOKEN_ROTATE = "token_rotate"  # server -> worker: ``{token, overlap_ends_at, expires_at?}``; the worker saves the token
 PUSH_RESULT_STATUSES = ("completed", "failed", "cancelled")
 REMOVE_RESULT_STATUSES = ("completed", "failed")
 UPDATE_STATES = ("updating", "current", "failed", "rolled_back")
@@ -577,6 +578,14 @@ def model_push_cancel_message(model: str) -> dict[str, Any]:
 
 def model_remove_message(model: str) -> dict[str, Any]:
     return {"type": MODEL_REMOVE, "model": model}
+
+
+def token_rotate_message(token: str, overlap_ends_at: str, expires_at: Optional[str] = None) -> dict[str, Any]:
+    """The new Worker_Token. It works at once; the old one works until ``overlap_ends_at`` (ISO 8601)."""
+    message: dict[str, Any] = {"type": TOKEN_ROTATE, "token": token, "overlap_ends_at": overlap_ends_at}
+    if expires_at is not None:
+        message["expires_at"] = expires_at
+    return message
 
 
 @dataclass(frozen=True)
