@@ -3,7 +3,8 @@ from __future__ import annotations
 
 import pytest
 
-from server.provider.broker import Finished  # noqa: E402\nfrom server.quotas.meter import Ticket, UsageMeter, set_active_meter  # noqa: E402
+from server.provider.broker import Finished  # noqa: E402
+from server.quotas.meter import Ticket, UsageMeter, set_active_meter  # noqa: E402
 from server.workers import protocol as proto  # noqa: E402
 
 
