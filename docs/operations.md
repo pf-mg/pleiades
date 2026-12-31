@@ -551,6 +551,7 @@ The gateway holds an estimate of each admitted request until it settles (see [A 
 | `PLEIADES_RESERVATION_MAX_OUTPUT_TOKENS` | `8192` | Largest output estimate a reservation may hold. |
 | `PLEIADES_STT_TOKENS_PER_SECOND` | `10` | Weighted_Tokens charged per second of transcribed audio (`server/backends/transcribe_meter.py`). |
 | `PLEIADES_STT_MIN_BYTES_PER_SECOND` | `4000` | Lowest bytes per second of audio. Admission divides the file size by it to estimate the seconds; settlement uses the duration the backend reports. |
+| `PLEIADES_STT_MAX_BYTES` | `26214400` | Largest audio file `/v1/audio/transcriptions` accepts (25 MiB). A larger file is refused with 413 before any backend is called. |
 | `PLEIADES_BACKEND_SYNC_SECONDS` | `60` | Seconds between reads of the `/models` endpoint of each Backend_Instance (`server/backends/sync.py`). A value that is not a positive number keeps the default. |
 | `PLEIADES_BACKEND_PROBE_SECONDS` | `30` | Seconds between probes of an unavailable Backend_Instance (`server/backends/dispatcher.py`). |
 | `PLEIADES_BACKEND_BREAKER_FAILURES` | `3` | Failures (timeout, connection error or 5xx) within the window that mark a Backend_Instance unavailable. |

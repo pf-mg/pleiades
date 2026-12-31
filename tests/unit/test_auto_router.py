@@ -229,3 +229,83 @@ def test_choose_never_picks_an_ocr_model_unless_the_request_asks_for_ocr():
     assert choose(1, Needs(vision=True), models).candidate.model == "chat"
     assert choose(1, Needs(), [models[0]]) is None
     assert choose(1, Needs(ocr=True), models).candidate.model == "reader"
+
+
+# --- Backend_Models as candidates (17.1, 17.2, 17.3, 17.6) ---
+
+
+class _NoClient:
+    async def aclose(self) -> None:
+        return None
+
+
+def build_with_backends(models, instances, kinds=None, states=None):
+    """models: name -> (tier, caps); instances: name -> [limit, ...]; kinds: name -> kind."""
+    from server.backends.dispatcher import BackendDispatcher, MemoryModelLocator
+    from server.backends.registry import BackendRegistry, MemoryBackendStore
+
+    service = CatalogService(MemoryCatalogStore(), _audit)
+    catalog = ModelCatalog(service, MemoryWorkerDirectory([]))
+    registry = BackendRegistry(MemoryBackendStore(), seal=lambda k: k.encode(), open_=lambda b: b.decode())
+    located = {}
+
+    async def setup():
+        backend = await registry.create_backend("supplier", "tester")
+        for name, (tier, caps) in models.items():
+            await service.announce(name, "vllm")
+            await service.save_profile(
+                ModelProfile(
+                    model=name, updated_by="x", tier=tier, capabilities={c: True for c in caps}, vram_gb={"vllm": 4.0}
+                ),
+                actor="admin",
+            )
+            state = (states or {}).get(name, ModelState.AVAILABLE)
+            await service.set_state(name, state, actor="admin", reason="t")
+            ids = []
+            for limit in instances[name]:
+                ids.append((await registry.add_instance(backend.id, (kinds or {}).get(name, "chat"), "https://x.test", limit, None)).id)
+            located[name] = ids
+
+    asyncio.run(setup())
+    dispatcher = BackendDispatcher(
+        registry, MemoryModelLocator(located), client_factory=lambda url, key: _NoClient()
+    )
+
+    async def load():
+        return {}
+
+    router = AutoRouter(catalog, service, load, MemoryDecisionStore(), backends=dispatcher)
+    return router, dispatcher, located
+
+
+def test_backend_model_is_a_candidate_with_profile_tier_capacity_and_load():
+    router, dispatcher, located = build_with_backends(
+        {"remote": (3, ("tools",))}, {"remote": [2, 3]}
+    )
+    asyncio.run(dispatcher.offers())  # creates the slots
+    assert dispatcher._slots[located["remote"][0]].limiter.try_acquire()
+    (found,) = asyncio.run(router.candidates())
+    assert (found.model, found.tier, found.capacity, found.load) == ("remote", 3, 5, 1)
+    assert found.capabilities == frozenset({"tools"})
+    assert resolve(router, SIMPLE).model == "remote"
+
+
+def test_backend_model_not_approved_or_with_an_open_circuit_is_not_a_candidate():
+    router, dispatcher, located = build_with_backends(
+        {"pending": (1, ()), "down": (1, ())},
+        {"pending": [1], "down": [1]},
+        states={"pending": ModelState.PENDING_APPROVAL},
+    )
+    asyncio.run(dispatcher.offers())
+    breaker = dispatcher._slots[located["down"][0]].breaker
+    for _ in range(10):
+        breaker.record_failure()
+    assert asyncio.run(router.candidates()) == []
+    assert resolve(router, SIMPLE) is None
+
+
+def test_ocr_backend_model_stays_out_of_chat_choices():
+    router, _, _ = build_with_backends({"reader": (1, ())}, {"reader": [1]}, kinds={"reader": "ocr"})
+    (found,) = asyncio.run(router.candidates())
+    assert "ocr" in found.capabilities
+    assert resolve(router, SIMPLE) is None

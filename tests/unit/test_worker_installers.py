@@ -346,3 +346,23 @@ def test_install_sh_modes_and_user_unit_contract():
     assert '[ "$MODE" = "user" ] || [ "$(id -u)" -eq 0 ] || reexec_with_sudo' in text
     # The user unit holds no secret on the command line and listens on no port.
     assert "ListenStream" not in text
+
+
+def test_install_ps1_uninstall_options_keep_or_remove_the_registration():
+    code = _ps1_code()
+    branch = code[code.index("if ($Uninstall -or $Unregister) {"):code.index("Save-TrustBundle -Url $Server")]
+    # -Unregister revokes first; plain -Uninstall keeps the state folder.
+    assert "if ($Unregister -and (Test-Registered))" in branch and "@('unregister')" in branch
+    assert "$cliArguments = @('uninstall')" in branch
+    assert "if (-not $Unregister) { $cliArguments += '--keep-state' }" in branch
+    assert "-Unregister to remove it as well" in branch
+
+
+def test_install_sh_uninstall_options_keep_or_remove_the_registration():
+    text = SH.read_text()
+    start = text.index('if [ "$UNINSTALL" -eq 1 ]; then')
+    block = text[start:text.index('[ -n "$SERVER" ] || die', start)]
+    assert "--uninstall) UNINSTALL=1" in text and "--unregister) UNREGISTER=1" in text
+    assert '[ "$UNREGISTER" -eq 0 ] || keep=()' in block and "keep=(--keep-state)" in block
+    assert 'rm -rf "$STATE_DIR"' in block and 'if [ "$UNREGISTER" -eq 1 ]; then' in block
+    assert "add --unregister to remove it" in block

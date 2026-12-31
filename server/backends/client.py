@@ -99,6 +99,21 @@ class BackendClient:
             raise BackendError("invalid chat response", response.status_code)
         return result
 
+    async def transcribe(self, body: bytes, content_type: str) -> dict[str, Any]:
+        """``POST /audio/transcriptions`` with a ready ``multipart/form-data`` body (kept in memory, never on disk)."""
+        try:
+            response = await self._client.post("/audio/transcriptions", content=body, headers={"content-type": content_type})
+        except httpx.HTTPError as exc:
+            raise BackendError(f"backend unreachable: {type(exc).__name__}", timeout=isinstance(exc, httpx.TimeoutException)) from exc
+        _raise_for_status(response)
+        try:
+            result = response.json()
+        except ValueError as exc:
+            raise BackendError("invalid transcription response", response.status_code) from exc
+        if not isinstance(result, dict):
+            raise BackendError("invalid transcription response", response.status_code)
+        return result
+
     async def stream_chat(self, payload: Mapping[str, Any]) -> AsyncIterator[dict[str, Any]]:
         """Streaming ``POST /chat/completions``: yields each parsed SSE chunk until ``[DONE]``."""
         body = {**payload, "stream": True}

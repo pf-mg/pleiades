@@ -68,6 +68,7 @@ from server.backends.dispatcher import (
 )
 from server.backends.registry import BackendRegistry, PostgresBackendStore
 from server.backends.routes import BackendAdminService
+from server.backends.transcribe import TranscriptionRouteMiddleware
 from server.backends.routes import build_admin_router as build_backend_admin_router
 from server.backends.sync import BackendSync, PostgresBackendModelStore, alias_deny
 from server.provider.broker import JobBroker, job_timeout_seconds, set_active_broker
@@ -129,6 +130,7 @@ CLIENT_ROUTES: frozenset[tuple[str, str]] = frozenset(
     {
         ("POST", "/v1/chat/completions"),
         ("POST", "/chat/completions"),
+        ("POST", "/v1/audio/transcriptions"),
         ("GET", "/v1/models"),
         ("GET", "/models"),
         ("GET", "/v1/app-version"),
@@ -283,6 +285,9 @@ def install_pleiades(
         app.add_middleware(ModelsRouteMiddleware, catalog=models, authenticate=authenticate)
     if quota is not None and authenticate is not None:
         app.add_middleware(QuotaRouteMiddleware, quota=quota, authenticate=authenticate)
+    if authenticate is not None:
+        # Added after the gateway app is built, so it runs ahead of the gateway route of the same path.
+        app.add_middleware(TranscriptionRouteMiddleware, authenticate=authenticate)
     if workers is not None and authenticate is not None:
         # A person with a key issues the registration code of their own GPU.
         app.add_middleware(
@@ -626,6 +631,7 @@ def main() -> None:
                 PostgresLoadProbe(database_url),
                 PostgresDecisionStore(database_url),
                 AutoSettings.from_env(),
+                backends=backend_dispatcher,
             )
         )
         metrics = PostgresMetricsSource(database_url)

@@ -20,7 +20,7 @@ from typing import Optional
 
 import httpx
 
-from . import ollama_tuning, state
+from . import doctor, local_api, ollama_tuning, state
 from .pause import (
     DURATION_TOKENS,
     format_remaining,
@@ -392,11 +392,60 @@ def owner_use_line(status: dict) -> Optional[str]:
     return f"Ollama in use by the Owner: {', '.join(names)}, {max(0, int(seconds))} s until Pleiades takes the GPU back"
 
 
+def query_local_api(op: str, timeout: float = 3.0) -> Optional[dict]:
+    """The ``result`` of one Local_API operation, or ``None`` when the agent is not running or does not answer."""
+    request = json.dumps({"op": op}).encode() + b"\n"
+    try:
+        if os.name == "nt":
+            with open(local_api.pipe_name(), "r+b", buffering=0) as pipe:
+                pipe.write(request)
+                line = pipe.readline(local_api.MAX_LINE_BYTES)
+        else:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+                sock.settimeout(timeout)
+                sock.connect(str(local_api.socket_path()))
+                sock.sendall(request)
+                line = sock.makefile("rb").readline(local_api.MAX_LINE_BYTES)
+        answer = json.loads(line)
+    except (OSError, ValueError, AttributeError):
+        return None
+    result = answer.get("result") if isinstance(answer, dict) and answer.get("ok") else None
+    return result if isinstance(result, dict) else None
+
+
+def _status_json(config: dict) -> int:
+    """``status --json``: the Local_API when the agent runs, else ``status.json``. Never a token or a code."""
+    live = query_local_api("status")
+    source = "local_api" if live is not None else "status_file"
+    fields = live if live is not None else state.read_status()
+    payload = {
+        "registered": True,
+        "source": source,
+        "running": bool(fields),
+        "name": config.get("name"),
+        "worker_id": config.get("worker_id"),
+        "status": json.loads(doctor.redact(json.dumps(fields or {}), extra=[state.load_token() or ""])),
+    }
+    print(json.dumps(payload, sort_keys=True))
+    return 0
+
+
+def cmd_doctor(args: argparse.Namespace) -> int:
+    config = state.load_config()
+    settings = RuntimeSettings.from_env(config)
+    return doctor.run(config, {"ollama": settings.ollama_url, "vllm": settings.vllm_url})
+
+
 def cmd_status(args: argparse.Namespace) -> int:
     config = state.load_config()
     if not state.load_token():
-        print("Not registered.")
+        if getattr(args, "json", False):
+            print(json.dumps({"registered": False}))
+        else:
+            print("Not registered.")
         return 1
+    if getattr(args, "json", False):
+        return _status_json(config)
     status = state.read_status()
     record = state.load_pause()
     paused = pause_active(record, _local_now())
@@ -715,7 +764,10 @@ def build_parser() -> argparse.ArgumentParser:
     pause.add_argument("--for", dest="duration", metavar="|".join(DURATION_TOKENS), help="how long: " + ", ".join(DURATION_TOKENS))
     pause.set_defaults(func=cmd_pause)
     sub.add_parser("resume", help="end the pause now").set_defaults(func=cmd_resume)
-    sub.add_parser("status", help="show the local state").set_defaults(func=cmd_status)
+    status_cmd = sub.add_parser("status", help="show the local state")
+    status_cmd.add_argument("--json", action="store_true", help="print the state as one JSON object")
+    status_cmd.set_defaults(func=cmd_status)
+    sub.add_parser("doctor", help="check the GPU, the runtimes, the certificate trust and the gateway").set_defaults(func=cmd_doctor)
     unreg = sub.add_parser("unregister", help="revoke the token and forget this registration")
     unreg.add_argument("--local-only", action="store_true", help="only delete the local token")
     unreg.set_defaults(func=cmd_unregister)

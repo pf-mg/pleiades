@@ -13,6 +13,7 @@ Behaviour switches (set on the instance, any time):
 - ``delay``: seconds to sleep before answering (to trigger client timeouts).
 - ``reasoning``: include reasoning text in responses.
 - ``fail_status``: answer this HTTP status instead of normal behaviour.
+- ``transcript_extra``: extra fields in the transcription answer (``duration``, ``segments``).
 
 TLS: ``tls="good"`` serves a certificate signed by an ephemeral CA (``ca_pem``
 trusts it); ``tls="bad"`` serves an expired self-signed certificate for another
@@ -295,7 +296,7 @@ class _Handler(BaseHTTPRequestHandler):
         if file_info is None:
             self._send_json(400, {"error": {"message": "file part required"}})
             return
-        self._send_json(200, {"text": "fake transcript"})
+        self._send_json(200, {"text": "fake transcript", **self.server.backend.transcript_extra})
 
 
 class _Server(ThreadingHTTPServer):
@@ -312,6 +313,7 @@ class FakeBackend:
         self.delay = 0.0
         self.reasoning = False
         self.fail_status = 0
+        self.transcript_extra: dict = {}  # merged into the transcription answer, e.g. ``duration``
         self.requests: list[dict] = []
         self.ca_pem: Path | None = None
         self._tmp: Path | None = None

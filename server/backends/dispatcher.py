@@ -42,6 +42,7 @@ from server.provider.reasoning import normalize_delta
 LOGGER = logging.getLogger(__name__)
 
 CHAT_KINDS = frozenset({"chat", "ocr"})
+SPEECH_KINDS = frozenset({"speech"})
 DEFAULT_RETRY_AFTER_SECONDS = 2
 MODEL_MAP_TTL_SECONDS = 5.0
 
@@ -49,6 +50,8 @@ MODEL_MAP_TTL_SECONDS = 5.0
 class ModelLocator(Protocol):
     async def instances_for(self, model: str) -> list[str]:
         """Ids of the instances that list ``model`` (``backend_models``). Empty for a Worker model."""
+    async def all_models(self) -> dict[str, list[str]]:
+        """Every model with the ids of the instances that list it."""
 
 
 class MemoryModelLocator:
@@ -57,6 +60,8 @@ class MemoryModelLocator:
 
     async def instances_for(self, model: str) -> list[str]:
         return list(self.models.get(model, []))
+    async def all_models(self) -> dict[str, list[str]]:
+        return {k: list(v) for k, v in self.models.items()}
 
 
 class PostgresModelLocator:
@@ -77,11 +82,13 @@ class PostgresModelLocator:
         self._map: dict[str, list[str]] = {}
 
     async def instances_for(self, model: str) -> list[str]:
+        return list((await self.all_models()).get(model, []))
+    async def all_models(self) -> dict[str, list[str]]:
         now = self._clock()
         if self._loaded_at is None or now - self._loaded_at >= self._ttl:
             self._map = await asyncio.to_thread(self._load)
             self._loaded_at = now
-        return list(self._map.get(model, []))
+        return {k: list(v) for k, v in self._map.items()}
 
     def _load(self) -> dict[str, list[str]]:
         from sqlalchemy import text  # noqa: PLC0415
@@ -136,6 +143,14 @@ class _Slot:
     record: InstanceRecord = field(repr=False)
 
 
+@dataclass(frozen=True)
+class BackendOffer:
+    """What one model has behind the backends right now: the ``kind`` of its instances, the slots of the
+    instances that are available (circuit closed) and the requests in flight on them."""
+    model: str
+    kinds: frozenset[str]
+    capacity: int
+    in_flight: int
 def _failure(code: str, message: str, status: int, retry_after: Optional[int] = None) -> JobFailed:
     return JobFailed(code, message, status, retry_after)
 
@@ -183,6 +198,23 @@ class BackendDispatcher:
         """True when a Backend_Instance lists ``model``: the provider sends it here instead of to a Worker."""
         return bool(await self._locator.instances_for(model))
 
+    async def offers(self) -> list[BackendOffer]:
+        """One offer per model with at least one available chat or OCR instance (the rule of ``_acquire``).
+        Capacity is the sum of the concurrency limits and load the sum of the in-flight counters."""
+        found: list[BackendOffer] = []
+        for model, instance_ids in sorted((await self._locator.all_models()).items()):
+            kinds: set[str] = set()
+            capacity = in_flight = 0
+            for instance_id in instance_ids:
+                slot = await self._slot(instance_id)
+                if slot is None or slot.record.kind not in CHAT_KINDS or not slot.breaker.available:
+                    continue
+                kinds.add(slot.record.kind)
+                capacity += slot.limiter.limit
+                in_flight += slot.limiter.in_flight
+            if kinds:
+                found.append(BackendOffer(model, frozenset(kinds), capacity, in_flight))
+        return found
     def in_flight(self, instance_id: str) -> int:
         slot = self._slots.get(instance_id)
         return slot.limiter.in_flight if slot else 0
@@ -308,12 +340,28 @@ class BackendDispatcher:
                 "invalid_request", f"The request is above the input limit of this model ({exc.limit} tokens).", exc.status_code
             ) from None
 
-    async def _acquire(self, model: str) -> tuple[str, _Slot]:
+    async def transcribe(self, model: str, body: bytes, content_type: str) -> tuple[dict[str, Any], str]:
+        """Forward a multipart transcription body to an available ``speech`` instance of ``model``.
+
+        Returns the parsed backend answer and the id of the instance. Raises ``JobFailed`` like ``dispatch``
+        (503 ``model_not_available`` when no speech instance is available). Audio and transcript are not kept.
+        """
+        instance_id, slot = await self._acquire(model, SPEECH_KINDS)
+        try:
+            return await slot.client.transcribe(body, content_type), instance_id
+        except BackendError as exc:
+            if _counts_for_breaker(exc):
+                await self._failed(instance_id, slot)
+            raise _backend_failure(exc) from None
+        finally:
+            slot.limiter.release()
+
+    async def _acquire(self, model: str, kinds: frozenset[str] = CHAT_KINDS) -> tuple[str, _Slot]:
         """The least loaded available instance of ``model`` with a free slot, already acquired."""
         candidates: list[tuple[float, str, _Slot]] = []
         for instance_id in await self._locator.instances_for(model):
             slot = await self._slot(instance_id)
-            if slot is not None and slot.record.kind in CHAT_KINDS and slot.breaker.available:
+            if slot is not None and slot.record.kind in kinds and slot.breaker.available:
                 load = slot.limiter.in_flight / max(1, slot.limiter.limit)
                 candidates.append((load, instance_id, slot))
         if not candidates:
@@ -431,6 +479,7 @@ def active_dispatcher() -> Optional[BackendDispatcher]:
 
 __all__ = [
     "BackendDispatcher",
+    "BackendOffer",
     "DispatcherSettings",
     "MemoryModelLocator",
     "ModelLocator",

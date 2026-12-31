@@ -68,6 +68,7 @@ class UsageMeter:
         text_bytes: int = 0,
         reasoning_bytes: int = 0,
         backend_instance_id: Optional[str] = None,
+        audio_seconds: Optional[float] = None,
     ) -> float:
         # `user_id` is the quota subject; `email` is only the label stored with the row. A request without one is
         # not local and is not recorded: there is no e-mail fallback.
@@ -81,7 +82,7 @@ class UsageMeter:
         if not user_id:
             logger.error("usage of %s has no user_id and was not recorded", ticket.model)
             return weighted
-        record = self._record(ticket, user_id, email, worker_id, owner, applied, input_tokens, output_tokens, False, backend_instance_id)
+        record = self._record(ticket, user_id, email, worker_id, owner, applied, input_tokens, output_tokens, False, backend_instance_id, audio_seconds)
         await self._store(ticket, record, partial=False)
         return weighted
 
@@ -139,6 +140,7 @@ class UsageMeter:
         output_tokens: int,
         partial: bool,
         backend_instance_id: Optional[str] = None,
+        audio_seconds: Optional[float] = None,
     ) -> UsageRecord:
         return UsageRecord(
             user_id=user_id,
@@ -153,6 +155,7 @@ class UsageMeter:
             local=is_local(user_id, ticket.requested_model, owner),
             partial=partial,
             backend_instance_id=backend_instance_id,
+            audio_seconds=audio_seconds,
         )
 
     async def _store(self, ticket: Ticket, record: UsageRecord, *, partial: bool) -> None:
