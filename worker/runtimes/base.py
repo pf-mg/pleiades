@@ -1,5 +1,6 @@
 from dataclasses import dataclass, field
-from typing import Protocol
+from collections.abc import AsyncIterator
+from typing import Any, Protocol, runtime_checkable
 
 
 @dataclass
@@ -64,3 +65,68 @@ def is_out_of_memory(body: str) -> bool:
 
 # Request fields the worker forwards to a runtime. Anything else is dropped.
 SAMPLING_PARAMS = ("temperature", "top_p", "max_tokens", "seed", "stop", "presence_penalty", "frequency_penalty")
+
+# -- Runtime_Adapter contract (the Runtime_Manager calls runtimes only through it) --
+RUNTIME_KIND_MANAGED = "managed"
+RUNTIME_KIND_DETECTED = "detected"
+STATUS_AVAILABLE = "available"
+STATUS_UNAVAILABLE = "unavailable"
+
+
+@dataclass(frozen=True)
+class RuntimeInfo:
+    """What ``discover`` learns about a reachable runtime. ``kind`` is derived from the adapter's ``managed`` flag."""
+    name: str
+    version: str = ""
+    managed: bool = False
+    backend: str = ""  # e.g. "cuda"; empty when the runtime does not say
+    status: str = STATUS_AVAILABLE
+
+    @property
+    def kind(self) -> str:
+        return RUNTIME_KIND_MANAGED if self.managed else RUNTIME_KIND_DETECTED
+
+    def to_hello(self) -> dict[str, object]:
+        """Wire shape of one ``hello.runtimes`` entry."""
+        return {"name": self.name, "version": self.version, "managed": self.managed, "kind": self.kind, "backend": self.backend, "status": self.status}
+
+
+@dataclass(frozen=True)
+class ModelMemory:
+    """Where a loaded model sits, in bytes. ``offloaded_bytes > 0`` makes the Worker unload it."""
+    vram_bytes: int = 0
+    offloaded_bytes: int = 0
+
+
+@dataclass(frozen=True)
+class ModelEntry:
+    """One model in a runtime catalog: installed, loaded, context and memory."""
+    name: str
+    installed: bool = True
+    loaded: bool = False
+    context: int | None = None
+    size_bytes: int = 0
+    memory: ModelMemory | None = None
+
+
+@dataclass
+class Chunk:
+    """One streamed piece. Answer text and reasoning travel separately."""
+    content: str = ""
+    reasoning: str = ""
+    finish_reason: str | None = None
+    usage: dict | None = None
+
+
+@runtime_checkable
+class RuntimeAdapter(Protocol):
+    name: str  # "llamacpp" | "ollama" | "vllm"
+    managed: bool
+
+    async def discover(self) -> RuntimeInfo | None: ...
+    async def catalog(self) -> list[ModelEntry]: ...
+    async def load(self, model: str, plan: Any) -> Any: ...
+    async def unload(self, model: str) -> None: ...
+    async def memory(self) -> dict[str, ModelMemory]: ...
+    def stream_chat(self, request: Any) -> AsyncIterator[Chunk]: ...
+    def capabilities(self) -> frozenset[str]: ...
