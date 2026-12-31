@@ -788,6 +788,11 @@ def parse_job_event(message: Mapping[str, Any], worker_id: str) -> JobEvent:
         reasoning = message.get("reasoning_delta", message.get("reasoning", ""))
         if not isinstance(delta, str) or not isinstance(reasoning, str):
             raise ProtocolError("delta and reasoning must be strings")
+        if not reasoning:
+            # A runtime may name it ``reasoning_content`` or ``thinking``; ``normalize_delta`` picks the first non-empty one.
+            from server.provider.reasoning import normalize_delta  # noqa: PLC0415
+
+            _, reasoning = normalize_delta(message)
         data = {"seq": _integer(message.get("seq"), "seq", minimum=0, maximum=2**31 - 1), "delta": delta, "reasoning_delta": reasoning}
         calls = message.get("tool_calls")
         if calls is not None:

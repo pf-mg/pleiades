@@ -47,6 +47,7 @@ PASSED_PARAMS = (
     "tools",
     "tool_choice",
     "reasoning_effort",
+    "chat_template_kwargs",
 )
 
 _USER_ID_KEYS = ("user_api_key_user_id", "user_api_key_end_user_id")
@@ -157,7 +158,14 @@ async def _weighted(ticket: Optional[Ticket], email: str, done: Finished, user_i
     if meter is None or ticket is None:
         return None
     return await meter.close(
-        ticket, email, done.worker_id, done.prompt_tokens, done.completion_tokens, user_id=user_id or None
+        ticket,
+        email,
+        done.worker_id,
+        done.prompt_tokens,
+        done.completion_tokens,
+        user_id=user_id or None,
+        text_bytes=done.text_bytes,
+        reasoning_bytes=done.reasoning_bytes,
     )
 
 

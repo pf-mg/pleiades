@@ -134,6 +134,8 @@ class Finished:
     prompt_tokens: int
     completion_tokens: int
     worker_id: Optional[str] = None
+    text_bytes: int = 0
+    reasoning_bytes: int = 0
 
 
 @dataclass(frozen=True)
@@ -297,7 +299,14 @@ class JobBroker:
             return Delta(event.data["delta"], event.data["reasoning_delta"], tuple(event.data.get("tool_calls") or ()))
         if event.type == proto.DONE:
             usage = event.data["usage"]
-            return Finished(event.data["finish_reason"], usage["prompt_tokens"], usage["completion_tokens"], event.worker_id)
+            return Finished(
+                event.data["finish_reason"],
+                usage["prompt_tokens"],
+                usage["completion_tokens"],
+                event.worker_id,
+                sum(len(part.encode("utf-8")) for part in live.text),
+                sum(len(part.encode("utf-8")) for part in live.reasoning),
+            )
         raise failure_for(event.data["code"], event.data["state"])
 
     async def _check_status(self, live: _Live) -> None:
