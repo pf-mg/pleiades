@@ -32,7 +32,7 @@ async def _close(multiplier: float, input_tokens: int, text_bytes: int, reasonin
     ticket = await meter.open("model-x", "model-x")
     weighted = await meter.close(
         ticket,
-        "user@example.test",
+        f"{USER_ID}@example.test",
         "worker-1",
         input_tokens,
         output_tokens,
