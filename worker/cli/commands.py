@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import dataclasses
 import json
 import logging
 import os
@@ -638,23 +639,23 @@ def cmd_tuning_record(args: argparse.Namespace) -> int:
     if args.action == "add":
         if not args.name or args.value is None:
             return _fail("'add' needs NAME and VALUE.")
-        record = ollama_tuning.TuningRecord({**record.variables, args.name: args.value}, record.defender_exclusion)
+        record = dataclasses.replace(record, variables={**record.variables, args.name: args.value})
         ollama_tuning.write_record(path, record)
     elif args.action == "remove-matching":
         current = _name_value(args.current)
         removed = {k: v for k, v in record.variables.items() if current.get(k) == v}
         changed = {k: v for k, v in record.variables.items() if k not in removed}
-        record = ollama_tuning.TuningRecord(changed, record.defender_exclusion)
+        record = dataclasses.replace(record, variables=changed, previous={k: v for k, v in record.previous.items() if k in changed})
         ollama_tuning.write_record(path, record)
         print(json.dumps({"removed": removed, "changed": changed}))
         return 0
     elif args.action == "set-defender":
         if not args.name:
             return _fail("'set-defender' needs the excluded folder.")
-        record = ollama_tuning.TuningRecord(record.variables, args.name)
+        record = dataclasses.replace(record, defender_exclusion=args.name)
         ollama_tuning.write_record(path, record)
     elif args.action == "clear-defender":
-        record = ollama_tuning.TuningRecord(record.variables, None)
+        record = dataclasses.replace(record, defender_exclusion=None)
         ollama_tuning.write_record(path, record)
     elif args.action == "delete":
         path.unlink(missing_ok=True)
