@@ -167,6 +167,8 @@ def needs_of(messages: Sequence[Any], params: Optional[Mapping[str, Any]] = None
 class AutoSettings:
     classify_ms: int = DEFAULT_CLASSIFY_MS
     default_tier: int = DEFAULT_TIER
+    # Name of a model-based classifier. Empty (the default) keeps the keyword classifier. See `select_scorer`.
+    model_classifier: str = ""
 
     def __post_init__(self) -> None:
         if self.classify_ms <= 0:
@@ -190,6 +192,7 @@ class AutoSettings:
         return cls(
             classify_ms=read("PLEIADES_AUTO_CLASSIFY_MS", DEFAULT_CLASSIFY_MS),
             default_tier=read("PLEIADES_AUTO_DEFAULT_TIER", DEFAULT_TIER),
+            model_classifier=(env.get("PLEIADES_AUTO_MODEL_CLASSIFIER") or "").strip(),
         )
 
 
@@ -214,3 +217,22 @@ async def classify(
     except asyncio.TimeoutError:
         return Classification(settings.default_tier, needs, timed_out=True)
     return Classification(tier, needs)
+
+def report_shows_advantage(agreement: Optional[Mapping[str, Any]]) -> bool:
+    """True only when the Auto_Evaluation_Report agreement figures hold a model-based figure above the keyword one."""
+    if not isinstance(agreement, Mapping) or not agreement.get("labels"):
+        return False
+    model, keyword = agreement.get("model_classifier"), agreement.get("classifier")
+    numbers = (int, float)
+    return isinstance(model, numbers) and isinstance(keyword, numbers) and model > keyword
+
+
+def select_scorer(
+    settings: AutoSettings,
+    agreement: Optional[Mapping[str, Any]] = None,
+    model_scorer: Optional[Callable[[str], tuple[int, float]]] = None,
+) -> Callable[[str], tuple[int, float]]:
+    """The keyword scorer, unless a model classifier is configured, supplied and the report shows an advantage (18.5)."""
+    if settings.model_classifier and model_scorer is not None and report_shows_advantage(agreement):
+        return model_scorer
+    return score_text

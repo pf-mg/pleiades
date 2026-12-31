@@ -618,6 +618,7 @@ def main() -> None:
             max_input_tokens_of=catalog_max_input_tokens(catalog_service),
         )
         set_active_dispatcher(backend_dispatcher)
+        models.attach_backends(backend_dispatcher)
         background.append(backend_dispatcher.run)
         backend_sync = BackendSync(backend_registry, backend_models, catalog_service, deny=alias_deny())
         background.append(backend_sync.run_loop)

@@ -20,6 +20,7 @@ from .procflags import NO_WINDOW
 
 CONFIG_FILE = "worker.json"
 TOKEN_FILE = "worker.token"
+NEXT_TOKEN_FILE = "worker.token.next"
 STATUS_FILE = "status.json"
 TOKEN_PREFIX = "pld_wk_"
 STATUS_FRESH_SECONDS = 45
@@ -160,8 +161,28 @@ def load_token() -> Optional[str]:
     return token if token.startswith(TOKEN_PREFIX) else None
 
 
+def save_next_token(token: str) -> None:
+    """Keep the token of a rotation next to the current one, with the same access rules. The next connection uses it."""
+    ensure_state_dir()
+    _atomic_write(state_dir() / NEXT_TOKEN_FILE, token, private=True)
+def load_next_token() -> Optional[str]:
+    try:
+        token = (state_dir() / NEXT_TOKEN_FILE).read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    return token if token.startswith(TOKEN_PREFIX) else None
+def clear_next_token() -> None:
+    (state_dir() / NEXT_TOKEN_FILE).unlink(missing_ok=True)
+def promote_next_token() -> Optional[str]:
+    """The next token becomes the current one (the Gateway accepted it). Returns it, or ``None`` when there is none."""
+    token = load_next_token()
+    if token is None:
+        return None
+    save_token(token)
+    clear_next_token()
+    return token
 def clear_registration() -> None:
-    for name in (TOKEN_FILE, CONFIG_FILE, STATUS_FILE):
+    for name in (TOKEN_FILE, NEXT_TOKEN_FILE, CONFIG_FILE, STATUS_FILE):
         (state_dir() / name).unlink(missing_ok=True)
 
 

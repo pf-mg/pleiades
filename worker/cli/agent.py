@@ -88,9 +88,19 @@ WS_PATH = "/pleiades/worker/ws"
 # The Agent_Version. It equals ``version`` in worker/pyproject.toml, which is the version of the Worker_Bundle in
 # the Bundle_Manifest (scripts/build-worker-bundle.py refuses to build when they differ). A change that must reach the
 # fleet raises this number: an agent updates itself only to a version higher than its own.
-VERSION = "1.1.0"
-# What this build supports. The Gateway refuses a ``hello`` that lacks any of the three (``agent_too_old``).
-CAPABILITIES = ("model_push", "auto_update", "timed_pause")
+VERSION = "1.2.0"
+# What this build supports. The Gateway refuses a ``hello`` that lacks any of the first three (``agent_too_old``); the others are optional and extra names are accepted.
+CAPABILITIES = (
+    "model_push",
+    "auto_update",
+    "timed_pause",
+    "runtimes_contract",
+    "llamacpp",
+    "safety_event",
+    "token_rotate",
+    "local_api",
+    "reasoning_chunks",
+)
 HEARTBEAT_SECONDS = 15
 CONTROL_POLL_SECONDS = 1.0
 MIN_BACKOFF, MAX_BACKOFF = 1.0, 30.0
@@ -459,10 +469,11 @@ class Agent:
             hello["installed"] = installed  # the Installed_Inventory: what Ollama holds, not only what is allocated
         if self.worker_id:
             hello["worker_id"] = self.worker_id
+        next_token = state.load_next_token()  # a rotation in progress: the new token is used from this connection on
         try:
             ws = await websockets.connect(
                 self.url,
-                additional_headers={"Authorization": f"Bearer {self._token}"},
+                additional_headers={"Authorization": f"Bearer {next_token or self._token}"},
                 open_timeout=15,
                 ssl=context_for(self.url),  # verified TLS handshake first; the token header goes out after it
                 max_size=8 * 1024 * 1024,
@@ -470,10 +481,16 @@ class Agent:
             )
         except InvalidStatus as exc:
             if exc.response.status_code in (401, 403):
+                if next_token:  # the rotation did not take: drop the new token and try the current one
+                    state.clear_next_token()
+                    raise OSError("the server refused the next worker token") from None
                 raise FatalError("the server refused the worker token (revoked or invalid)") from None
             raise
         async with ws:
             await ws.send(json.dumps(hello))
+            if next_token:  # connected with the new token: it is the current one now
+                await asyncio.to_thread(state.promote_next_token)
+                self._token = next_token
             self._connected_since = time.time()
             self._tls_failures = 0
             self._last_capacity = None
@@ -552,7 +569,21 @@ class Agent:
                 await self._model_ops.cancel_push(message)
             elif kind == "model_remove":
                 await self._model_ops.start_remove(ws, message)
+            elif kind == "token_rotate":
+                await self._token_rotate(message)
 
+    async def _token_rotate(self, message: dict[str, Any]) -> None:
+        """Store the token of a rotation as the next one. It is never logged; the next connection uses it."""
+        token = message.get("token")
+        if not isinstance(token, str) or not token.startswith(state.TOKEN_PREFIX) or token == self._token:
+            logger.warning("token_rotate ignored: not a valid token")
+            return
+        try:
+            await asyncio.to_thread(state.save_next_token, token)
+        except OSError:
+            logger.warning("token_rotate: the new token could not be stored")
+            return
+        logger.info("a new worker token was stored; it is used from the next connection")
     def _pause_active(self) -> bool:
         return pause_active(state.load_pause(), self._wall_clock())
 

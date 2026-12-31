@@ -233,8 +233,10 @@ class AutoRouter:
         profiles = {p.model: p for p in await self._catalog.list_profiles()}
         loads = await self._load()
         found: list[Candidate] = []
+        # The catalog lists backend models too; they get their capacity and load from the backend offer below.
+        backend_models = {o.model for o in await self._backends.offers()} if self._backends is not None else set()
         for item in snapshot.cluster:
-            if item.model is None:
+            if item.model is None or item.model in backend_models:
                 continue
             profile = profiles.get(item.model)
             load, capacity = loads.get(item.model, (0, 1))

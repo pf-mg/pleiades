@@ -425,6 +425,7 @@ An administrator installs and removes models on a worker from the Workers page o
 | `PLEIADES_JOB_TIMEOUT_SECONDS` | `600` | Seconds a job may run before it fails. |
 | `PLEIADES_AUTO_CLASSIFY_MS` | `300` | Milliseconds the automatic model choice waits for the classifier. |
 | `PLEIADES_AUTO_DEFAULT_TIER` | `2` | Tier (1 to 4) used when the classifier does not answer. |
+| `PLEIADES_AUTO_MODEL_CLASSIFIER` | empty | Model id used by Auto to classify the request. Empty keeps the keyword classifier, which stays on unless the evaluation report shows that a model classifier has an advantage. |
 | `PLEIADES_SSO_SCOPE` | empty (`openid email profile`) | Scopes requested at the OIDC provider for the panel sign-in. |
 
 **Cluster page data.** `GET /pleiades/admin/overview?range=24h|7d|30d` feeds the cards, the four charts and the alerts. It uses SQL aggregation over `usage` and `jobs` (never the `payload` column), the index `usage (at)` from migrations `0013` and `0014`, and a 30-second cache for each range that is shared by every open Panel. There is no setting for it. A chart whose query fails is marked unavailable and the other sections still load.
@@ -436,6 +437,93 @@ An administrator installs and removes models on a worker from the Workers page o
 3. The Panel ships in the same gateway image (`deploy/Dockerfile.gateway`). Nothing else is deployed for it.
 
 **Acceptance run on one pilot worker.** Push a small model. Push one model with a Fit_Warning and an Override_Confirmation. Cancel one download. Remove the model. Check the audit log of each step. Check one Auto_Update. Pause the worker for 30 minutes, end the pause early from the Panel, and check the audit log.
+
+### Distributed inference: runtimes, states and External_Backend
+Português: [distributed-inference.pt-BR.md](pt-BR/distributed-inference.pt-BR.md). Design: [architecture.md](architecture.md#distributed-inference).
+**Runtimes.** A worker uses llama.cpp (managed by the Worker, GPU only), an Ollama that is already installed (detected, never managed), or vLLM on Linux. The Worker downloads only the llama.cpp tag pinned in `worker/runtimes/llamacpp_pin.json`, checks its SHA-256 and keeps the previous version beside it. A model that does not fit entirely in video memory is not loaded. With Ollama, the Worker does not unload a model it did not load, unless owner unloading is enabled.
+**Worker states.**
+| State | Values | What to do |
+|---|---|---|
+| Use scope | `private`, `shared` | `use-scope owner` is `private`, `use-scope cluster` is `shared`. |
+| Availability | `active`, `paused`, `offline`, `revoked` | `pause --for` (30 minutes to 8 hours) and `resume`. Revoke from the panel. |
+| Schedule | weekday and time ranges | Set in the Worker view. Outside it, only the owner's jobs run. |
+| Model scope | `authorized`, `not_authorized`, optional concurrency limit | Set per model in the Worker view. A shared worker with no authorized model serves no cluster job. |
+Upgrading copies the models of existing shared workers as `authorized`, so nothing changes until the owner edits the scope.
+**Rotate a worker token.** `POST /pleiades/admin/workers/<id>/rotate`. The worker saves the new token and the next connection with it ends the rotation. Both tokens work for up to `PLEIADES_TOKEN_ROTATION_OVERLAP_HOURS` (default 24).
+**Local_API and diagnostics.** On the worker machine, `python -m cli status --json` prints the status (through the Local_API, or from `status.json` when the agent is not running). `python -m cli doctor` checks the GPU and driver, each runtime, the Platform_CA trust, a TLS handshake and a `hello` dry run, and prints no secret. The Local_API is a named pipe (Windows) or a Unix socket (Linux) and opens no port.
+**Register an External_Backend.** In the panel, open Backends, create a backend and add one instance for each service: kind `chat`, `ocr` or `speech`, the `base_url`, an optional API key and the concurrency limit. Use a reserved example name such as `http://backend.example.test:8000/v1` in notes and tickets, never a real host. The gateway reads `/models` of each instance every `PLEIADES_BACKEND_SYNC_SECONDS`, publishes the real model names (ids in `PLEIADES_BACKEND_ALIAS_DENY` are dropped), and creates each model as `pending_approval`. Approve it as any other model, set `multiplier` and `max_input_tokens`, and it enters quotas and Auto.
+- **Failures.** A full instance answers at once with a busy error. After `PLEIADES_BACKEND_BREAKER_FAILURES` failures within `PLEIADES_BACKEND_BREAKER_WINDOW_SECONDS` the instance is `unavailable` and gets no request, and a probe every `PLEIADES_BACKEND_PROBE_SECONDS` brings it back after one success.
+- **OCR.** A model with the `ocr` capability answers only requests for it, and Auto never picks it for chat.
+- **Transcription.** `POST /v1/audio/transcriptions` with the client key. Files above `PLEIADES_STT_MAX_BYTES` are refused. Usage is the audio seconds times `PLEIADES_STT_TOKENS_PER_SECOND`; the seconds are estimated from the file size with `PLEIADES_STT_MIN_BYTES_PER_SECOND` and settled with the duration the backend reports.
+- **Unencrypted channel.** The instances are reached over plain `http` in this phase, so the prompt, the audio and the API key are not encrypted on the way. Keep the gateway and the instances on a network you control. The panel warns on every `http` instance. Enable HTTPS on the instance and change the `base_url` to `https` as soon as the organization allows; the certificate is verified, and the Platform_CA is also trusted.
+**Rollout order.** Deploy in this order, one step at a time, and only when the owner asks: 1) the gateway and its migrations (0017 to 0020), which keep accepting workers of version 1.1.0; 2) the External_Backend, then Auto with backend candidates; 3) the new Worker bundle, which workers take through auto-update; 4) the Rocket Desktop section and the reasoning display. A worker announcing `llamacpp` is accepted by a gateway that already has the new protocol. Roll back by deploying the previous image; the migrations are additive, so the older gateway ignores the new columns and tables.
+**Settings** (in `deploy/.env`, passed by `deploy/docker-compose.yml`): `PLEIADES_BACKEND_SYNC_SECONDS`, `PLEIADES_BACKEND_BREAKER_FAILURES`, `PLEIADES_BACKEND_BREAKER_WINDOW_SECONDS`, `PLEIADES_BACKEND_PROBE_SECONDS`, `PLEIADES_BACKEND_ALIAS_DENY`, `PLEIADES_STT_TOKENS_PER_SECOND`, `PLEIADES_STT_MAX_BYTES`, `PLEIADES_STT_MIN_BYTES_PER_SECOND`, `PLEIADES_TOKEN_ROTATION_OVERLAP_HOURS`.
+### Manual verification checklist (distributed inference)
+
+These checks need a physical NVIDIA GPU and cannot run in CI. Run them on a test machine and a test gateway, and record the date, the Worker version and the result of each step. In the steps, `<host>` is the address in `PLEIADES_WORKER_PUBLIC_URL`, for example `https://pleiades.example.test:4001`, and `<CODE>` is a fresh one-time registration code from the panel. Use reserved example names in notes and tickets, never a real host name or address. Set the code with `PLEIADES_CODE`, never on the command line.
+
+**Before you start.** Have a Windows 11 machine and a Linux x86_64 machine with systemd, each with an NVIDIA GPU and a current driver. Confirm that `nvidia-smi` lists the GPU. Create one registration code for each install below. Keep a GGUF model file of at most the video memory size on each machine.
+
+**1. Windows, user mode** (requirement 10.1, 10.3)
+1. In PowerShell without administrator rights: `$env:PLEIADES_CODE='pld_rc_<CODE>'; irm https://<host>:4001/install.ps1 | iex`.
+2. Expected: the Installer checks the bundle SHA-256 against the manifest, prints no code and no token, and finishes without a prompt for elevation.
+3. Run `Get-ScheduledTask pleiades-worker`. Expected: the task exists, its trigger is "At log on" and its principal is your account with limited rights.
+4. Run `pleiades-worker.exe -m cli status --json` from `%LOCALAPPDATA%\Pleiades\worker\app\python`. Expected: `connected` is true and the runtimes list shows `llamacpp` for the GPU.
+5. In the panel, open the Worker view. Expected: the worker is `active` and `private` or `shared` as the code defines.
+6. Sign out and sign in again. Expected: the task starts the worker and the panel shows it `active` within one minute.
+7. Run the Installer again with `-Uninstall -Unregister`. Expected: the task and the folder `%LOCALAPPDATA%\Pleiades\worker` are removed, and the panel shows the worker `revoked`.
+
+**2. Windows, system mode** (requirement 10.4)
+1. In an elevated PowerShell: `$env:PLEIADES_CODE='pld_rc_<CODE>'; & ([scriptblock]::Create((irm https://<host>:4001/install.ps1))) -Mode system`.
+2. Expected: the Installer completes and places the app and the state under `%ProgramData%\Pleiades\worker`.
+3. Run `icacls "$env:ProgramData\Pleiades\worker"`. Expected: only SYSTEM and Administrators have write access, and ordinary users have no read access to the state.
+4. Run `Get-ScheduledTask pleiades-worker`. Expected: the trigger is "At startup" and the principal is SYSTEM.
+5. Restart the machine and do not sign in. Expected: the panel shows the worker `active` within two minutes.
+6. Uninstall from an elevated session with `-Mode system -Uninstall -Unregister`. Expected: the task and `%ProgramData%\Pleiades\worker` are removed.
+
+**3. Linux, user mode** (requirement 10.5)
+1. As an ordinary account, not root: `export PLEIADES_CODE=pld_rc_<CODE> && curl -fsSL https://<host>:4001/install.sh | bash -s -- --mode user`.
+2. Expected: the script refuses to run as root, creates a `systemd --user` unit and says whether lingering is enabled.
+3. Run `systemctl --user status pleiades-worker`. Expected: `active (running)`. State is under `~/.local/state/pleiades-worker`.
+4. Log out with lingering off. Expected: the unit stops and the panel shows the worker `offline`. Enable lingering with `loginctl enable-linger <account>`, log out again and expect the worker to stay `active`.
+5. Remove it with `--mode user --uninstall --unregister`. Expected: the unit and the files are removed and the registration is revoked.
+
+**4. Linux, system mode** (requirement 10.6)
+1. As an account with `sudo`: `export PLEIADES_CODE=pld_rc_<CODE> && curl -fsSL https://<host>:4001/install.sh | bash -s -- --mode system`.
+2. Expected: the script asks for `sudo` only when it needs root and creates the unit `/etc/systemd/system/pleiades-worker.service`.
+3. Run `systemctl show pleiades-worker -p User`. Expected: a dedicated unprivileged user, not `root`. Files are under `/opt/pleiades-worker` and state under `/var/lib/pleiades-worker`.
+4. Run `ss -ltnp`. Expected: no listening TCP port belongs to the worker or to its `llama-server` other than `127.0.0.1` (requirements 2.2, 9.2).
+5. Reboot. Expected: the worker is `active` in the panel without any login.
+6. Remove it with `--mode system --uninstall --unregister`. Expected: unit, files and the dedicated user's state are removed and the registration is revoked.
+
+**5. 24-hour llama.cpp run** (requirements 2.1, 2.8)
+1. On one of the installed workers, allocate a GGUF model that fits in video memory and approve it. Expected: the model appears in the catalog and answers a test request.
+2. Send a steady load for 24 hours, for example one chat request every 30 seconds from a script with a client key, with some long prompts and some streamed answers.
+3. Every hour record `nvidia-smi` memory use, the worker process memory and the answer time of the last request.
+4. Expected at the end: no request failed except those you cancelled, video memory use returns to its starting level between requests, the worker memory does not grow without bound, and the log (`worker.log` or `journalctl -u pleiades-worker`) shows no repeated restart of the Llama_Server.
+5. Kill the `llama-server` process once during the run. Expected: the worker restarts it with a growing delay, reports the failure to the gateway, and requests succeed again after the restart.
+
+**6. Gateway restart** (requirement 9.2)
+1. With a worker `active` and a streamed request running, restart the gateway: `docker compose -f deploy/docker-compose.yml restart gateway`.
+2. Expected: the running request ends with an error and is not billed twice; the worker connection drops and the worker reconnects on its own with its saved token, with no new code.
+3. Expected: the panel shows the worker `active` again within the reconnect back-off, and a new request is served.
+4. Stop the gateway for five minutes, then start it. Expected: the worker logs the outage once, keeps no inbound port open, and reconnects without manual action.
+
+**7. GPU loss**
+1. With a worker serving a model on llama.cpp, make the GPU unavailable: on Linux unload the driver module or disable the device in the test machine; on Windows disable the display adapter in Device Manager. Do this only on a test machine.
+2. Expected: the worker reports the GPU as missing, announces no GPU model, and the gateway stops sending it jobs. A request already running ends with an error and the worker does not fall back to the CPU.
+3. Run `python -m cli doctor`. Expected: the GPU and driver check fails with a message that names the cause, and no secret is printed.
+4. Restore the GPU. Expected: the worker detects it, loads the model again and the panel shows the model available without a new registration.
+
+**8. Rocket Desktop install** (requirement 12.2)
+1. Open Rocket Desktop on a machine without a worker and open the "Pleiades Worker" section.
+2. Paste a registration code and start the installation. Expected: Desktop downloads the Installer, checks its hash against the signed manifest, and runs it with a file argument. A tampered Installer must be refused: replace the hash in a test build and expect an error and no run.
+3. Expected: the code reaches the Installer through an environment variable of the child process. In Task Manager or `ps`, the command line shows no code.
+4. Expected: the install mode is `user`. Choosing `system` shows the command to run with elevated rights and Desktop does not run it.
+5. Expected: the section shows the status, the models and the availability from the Local_API, and updates after you pause and resume the worker.
+6. Close Desktop. Expected: the worker keeps running and the panel still shows it `active`.
+
+**Result.** Record each section as passed or failed in the ticket for the release, with the Worker version, the gateway version and the llama.cpp tag from `worker/runtimes/llamacpp_pin.json`. A failed step blocks the rollout described under "Rollout order" above.
 
 ## Cutover: quota and identity migration
 

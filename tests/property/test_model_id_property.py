@@ -4,11 +4,11 @@ Feature: distributed-inference-workers, Property 12: Public_Model_Id round trip
 """
 from __future__ import annotations
 from hypothesis import given, settings, strategies as st
-from server.governance.model_id import PublicModelId, derive, format, parse
+from server.governance.model_id import _NOISE, PublicModelId, derive, format, parse
 _family = st.one_of(
     st.sampled_from(["qwen3", "llama3.1", "gemma2", "phi4", "mistral", "deepseek-r1", "granite3.3"]),
     st.from_regex(r"[a-z][a-z]{1,10}(-[a-z]{2,6})?", fullmatch=True).filter(
-        lambda f: not f.startswith(("meta", "google")) and f not in ("mistralai",)
+        lambda f: not f.startswith(("meta", "google")) and f not in ("mistralai",) and not _NOISE.intersection(f.split("-"))
     ),
 )
 _number = st.one_of(
