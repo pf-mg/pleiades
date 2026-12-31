@@ -1,0 +1,24 @@
+{
+  "_comment": "Runtime_Pin for llama.cpp. sha256 values come from the digest field of the official GitHub release assets (ggml-org/llama.cpp). A sha256 that is null or UNSET makes the installer refuse the asset.",
+  "repository": "ggml-org/llama.cpp",
+  "tag": "b13876",
+  "base_url": "https://github.com/ggml-org/llama.cpp/releases/download",
+  "assets": {
+    "linux-cuda12": [
+      {"name": "llama-b13876-bin-ubuntu-cuda-12.8-x64.tar.gz", "sha256": "f54478ce2ab76cf019bb6d8d429c843f1700733fcb59b04d0b813c4c36e4850d"},
+      {"name": "cudart-llama-b13876-bin-ubuntu-cuda-12.8-x64.tar.gz", "sha256": "797eb5c6c1e6923860259a089980f8cc43ccfb6fc7594331f1d2fefc78d65490"}
+    ],
+    "linux-cuda13": [
+      {"name": "llama-b13876-bin-ubuntu-cuda-13.5-x64.tar.gz", "sha256": "6541c12f0c4143f22a84adda8b4985bf9ad0a92dacb7a0443546018d103c1a20"},
+      {"name": "cudart-llama-b13876-bin-ubuntu-cuda-13.5-x64.tar.gz", "sha256": "644204f121ac188c8e2ea300a62b4d1e98f21a4e60f0a91de735361ab4d407b3"}
+    ],
+    "windows-cuda12": [
+      {"name": "llama-b13876-bin-win-cuda-12.4-x64.zip", "sha256": "43db793f1676918b58ee42d44028e59779a7294adf479767800d248f82ffac94"},
+      {"name": "cudart-llama-bin-win-cuda-12.4-x64.zip", "sha256": "8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6"}
+    ],
+    "windows-cuda13": [
+      {"name": "llama-b13876-bin-win-cuda-13.5-x64.zip", "sha256": "83a8d1fc8f03d32928b0164de5635c90f0840c0a56d1191c085c7d4e78de1e63"},
+      {"name": "cudart-llama-bin-win-cuda-13.5-x64.zip", "sha256": "c2bf4cc202bfbaaa7a0b75f5082457c3811326947bb216059b72839d844e9cba"}
+    ]
+  }
+}

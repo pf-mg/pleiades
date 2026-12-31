@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Collection, Mapping, Optional, Sequence
 
+from server.backends.limiter import has_room
 from server.scheduler.queue import LOW_PRIORITY
 
 
@@ -47,7 +48,7 @@ class WorkerLoad:
         return True
 
     def can_run(self, model: str) -> bool:
-        return sum(self.running.values()) < self.capacity and self.running.get(model, 0) < self.limits.get(model, 0)
+        return sum(self.running.values()) < self.capacity and has_room(self.running.get(model, 0), self.limits.get(model, 0))
 
     def serves(self, model: str) -> bool:
         return self.limits.get(model, 0) > 0

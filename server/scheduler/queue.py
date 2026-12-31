@@ -41,6 +41,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Collection, Mapping, Optional
 
+from server.backends.limiter import has_room
 from server.governance.model_catalog import serves_cluster
 from server.scheduler import retry
 from server.workers.pause import not_paused_sql
@@ -297,7 +298,7 @@ class PostgresJobQueue:
                     limits[row.model] = limits.get(row.model, 0) + max(1, int(row.max_concurrency or 1))
                     if row.catalog_state == PENDING_APPROVAL:
                         pending.add(row.model)
-            own_models = sorted(m for m, limit in limits.items() if running.get(m, 0) < limit)
+            own_models = sorted(m for m, limit in limits.items() if has_room(running.get(m, 0), limit))
             # A pending_approval model is served only as ``minha-gpu/<model>`` to its Owner.
             models = [m for m in own_models if m not in pending]
             if not own_models:
@@ -416,7 +417,7 @@ class PostgresJobQueue:
             running = active.get(worker_id, {})
             if sum(running.values()) >= capacities[worker_id]:
                 continue
-            if any(running.get(name, 0) < limit for name, limit in per_model.items()):
+            if any(has_room(running.get(name, 0), limit) for name, limit in per_model.items()):
                 return True
         return False
 
