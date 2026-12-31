@@ -564,8 +564,18 @@ Other settings of the gateway, all read from `deploy/.env` (defaults match `depl
 | `PLEIADES_WORKER_PORT` | `4001` | Port written in the install scripts when `PLEIADES_WORKER_PUBLIC_URL` is empty. Also the published worker port. |
 | `PLEIADES_WORKER_ALLOWED_RANGES` | empty | When set, the worker port accepts only these IPs or CIDR ranges. |
 | `PLEIADES_TOKEN_ROTATION_OVERLAP_HOURS` | `24` | Hours the old and the new Worker_Token both work after a rotation. |
+| `PLEIADES_VRAM_SYSTEM_RESERVE_GB` | `2` | Video memory (GiB, 0.5 to 64) a worker keeps free for the system and other programs. Sent to workers in the `policy` message. |
+| `PLEIADES_VRAM_MIN_CONTEXT` | `16384` | Smallest context, in tokens, a worker accepts to serve a model (512 to 1048576). Not above `PLEIADES_CONTEXT_CEILING`. |
+| `PLEIADES_CONTEXT_CEILING` | `131072` | Largest context, in tokens, a worker loads for a model (512 to 4194304). |
+| `PLEIADES_GPU_THERMAL_LIMIT_C` | `85` | GPU temperature (50 to 110 Celsius) at which a worker stops taking new jobs. |
+| `PLEIADES_VRAM_RESUME_MARGIN_GB` | `0.5` | GiB (0 to 32) above the reserve that free video memory must reach before a degraded worker takes jobs again. |
+| `PLEIADES_GPU_RESUME_MARGIN_C` | `5` | Degrees (0 to 40) below the thermal limit that the temperature must reach before a degraded worker takes jobs again. |
+| `PLEIADES_FAILURE_COOLDOWN_SECONDS` | `300` | Seconds (10 to 86400) a model gets no jobs on a worker after a runtime failure. |
+| `PLEIADES_WORKER_SETTLE_SECONDS` | `30` | Seconds (0 to 3600) a worker waits after it starts before it takes jobs. |
 | `PLEIADES_SSO_REDIRECT_URI` | empty | Redirect URI registered at the OIDC provider. Empty: derived from the address the browser used. |
 | `PLEIADES_SSO_ROLES_CLAIM` | `roles` | Claim of the ID token that lists the roles checked against `PLEIADES_SSO_REQUIRED_ROLE`. |
+A worker safety setting (the eight `PLEIADES_VRAM_*`, `PLEIADES_CONTEXT_CEILING`, `PLEIADES_GPU_*`, `PLEIADES_FAILURE_COOLDOWN_SECONDS` and `PLEIADES_WORKER_SETTLE_SECONDS` rows above) outside its range stops the gateway at start, and the error names the setting. Workers report `safety_event` messages; the gateway keeps the 200 most recent per worker in `worker_safety_events`.
+
 Rocket Web has one related setting: `API_KEY_DEFAULT_EXPIRY_DAYS` (Admin Settings > General, 0 to 3650, 0 for no expiry), which sets the expiry of new keys. Rocket Web finds the gateway for the revocation signal in the first entry of `OPENAI_API_BASE_URLS` and `OPENAI_API_KEYS` and needs no extra setting.
 
 ## Residual risk: a second account

@@ -53,7 +53,7 @@ def test_claim_eligible_skips_an_excluded_worker():
     from server.scheduler.queue import claim_eligible  # noqa: PLC0415
 
     base = dict(
-        job_model="m", job_user_id="u", owner_user_id=None, sharing=None, fit_status="fits", catalog_state="active"
+        job_model="m", job_user_id="u", owner_user_id=None, sharing="shared", fit_status="fits", catalog_state="active"
     )
     assert claim_eligible(**base, worker_id="w1", excluded_workers=["w2"]) is True
     assert claim_eligible(**base, worker_id="w1", excluded_workers=["w1"]) is False

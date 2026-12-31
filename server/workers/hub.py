@@ -204,6 +204,8 @@ class _Row:
     capabilities: frozenset[str] = frozenset()
     runtimes: list[dict[str, Any]] = field(default_factory=list)
     inventory: dict[tuple[str, str], Optional[int]] = field(default_factory=dict)  # (model, runtime) -> size
+    safety_state: str = "ok"
+    safety: dict[str, Any] = field(default_factory=dict)  # the last ``safety`` object of a heartbeat
 
 
 class MemoryWorkerStateStore:
@@ -269,6 +271,8 @@ class MemoryWorkerStateStore:
             row.hardware = beat.hardware
         if beat.security is not None:
             row.security = beat.security
+        if beat.safety is not None and "state" in beat.safety:
+            row.safety_state, row.safety = beat.safety["state"], dict(beat.safety)
         if beat.loaded_models is not None:
             for (name, _), info in row.models.items():
                 info["loaded"] = name in beat.loaded_models
@@ -468,6 +472,14 @@ class PostgresWorkerStateStore:
             ).first()
             if row is None:
                 return False
+            if beat.safety is not None and "state" in beat.safety:
+                conn.execute(
+                    text(
+                        'UPDATE "pleiades"."workers" SET safety_state = :state, safety_updated_at = :now '
+                        "WHERE id = :id"
+                    ),
+                    {"state": beat.safety["state"], "now": now, "id": worker_id},
+                )
             if beat.loaded_models is not None:
                 conn.execute(
                     text(
@@ -751,9 +763,12 @@ class WorkerHub:
         clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
         hello_timeout: float = HELLO_TIMEOUT_SECONDS,
         fit: Any = None,
+        safety_events: Any = None,
     ) -> None:
         # ``fit``: a ``FitService``. Without it the hub stores and sends no Fit_Status.
         self._fit = fit
+        # ``safety_events``: a ``SafetyEventStore``. Without it ``safety_event`` messages are accepted and dropped.
+        self._safety_events = safety_events
         self._registry = registry
         self._store = store
         self.heartbeat_interval = float(heartbeat_interval)
@@ -1255,10 +1270,20 @@ class WorkerHub:
                 await self._model_call("on_remove_result", worker_id, removed)
             elif kind == proto.AGENT_UPDATE_STATUS:
                 await self._update_call("on_update_status", worker_id, proto.parse_agent_update_status(message))
+            elif kind == proto.SAFETY_EVENT:
+                await self._safety_event(worker_id, proto.parse_safety_event(message))
             elif kind == proto.HELLO:
                 raise ProtocolError("hello was already received")
             else:
                 logger.debug("worker %s sent an unknown message type", worker_id)
+
+    async def _safety_event(self, worker_id: str, event: proto.SafetyEvent) -> None:
+        if self._safety_events is None:
+            return
+        try:
+            await self._safety_events.record(worker_id, event, self._clock())
+        except Exception:  # noqa: BLE001 - a storage failure must not drop the worker
+            logger.exception("safety event could not be stored")
 
     async def _models_changed(self, worker_id: str, models: tuple[proto.AnnouncedModel, ...]) -> None:
         """The worker applied an allocation: store its new models and refresh the catalog and the router."""
@@ -1339,11 +1364,12 @@ def catalog_policy_provider(
     auto_update_enabled: bool = True,
     update_check_seconds: Optional[int] = None,
     update_bound_seconds: Optional[int] = None,
+    safety: Optional[Mapping[str, Any]] = None,
 ) -> PolicyProvider:
     """``policy`` body from a ``CatalogService``: the state and limits of every model.
 
-    ``registry_mirror`` (a host name, never a credential), ``auto_update_enabled`` and the two Auto_Update timings
-    are sent to every worker.
+    ``registry_mirror`` (a host name, never a credential), ``auto_update_enabled``, the two Auto_Update timings and
+    the ``safety`` settings object are sent to every worker.
     """
 
     async def provide(worker: WorkerIdentity) -> dict[str, Any]:  # noqa: ARG001
@@ -1362,6 +1388,7 @@ def catalog_policy_provider(
             auto_update_enabled=auto_update_enabled,
             update_check_seconds=update_check_seconds,
             update_bound_seconds=update_bound_seconds,
+            safety=safety,
         )
 
     return provide

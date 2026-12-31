@@ -547,8 +547,11 @@ def policy_body(
     auto_update_enabled: bool = True,
     update_check_seconds: Optional[int] = None,
     update_bound_seconds: Optional[int] = None,
+    safety: Optional[Mapping[str, Any]] = None,
 ) -> dict[str, Any]:
     """Body of the ``policy`` message. ``registry_mirror`` is a host name only, never a credential.
+
+    ``safety`` is the flat object of the safety settings (``SafetyConfig.policy_object``); it is omitted when unset.
 
     ``update_check_seconds`` (how often the agent reads the Bundle_Manifest) and ``update_bound_seconds`` (how long
     an updated agent may take to connect before the install rolls back) are sent only when the Gateway sets them;
@@ -561,6 +564,8 @@ def policy_body(
         body["update_check_seconds"] = int(update_check_seconds)
     if update_bound_seconds is not None:
         body["update_bound_seconds"] = int(update_bound_seconds)
+    if safety:
+        body["safety"] = dict(safety)
     return body
 
 

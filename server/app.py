@@ -101,6 +101,7 @@ from server.workers.pause_routes import build_worker_router as build_pause_worke
 from server.workers.personal import PersonalCodeMiddleware
 from server.workers.personal import build_router as build_personal_router
 from server.workers.registry import WorkerRegistry
+from server.workers.safety import PostgresSafetyEventStore, SafetyConfig
 from server.workers.registry import build_router as build_workers_router
 from server.workers.worker_settings import WorkerSettingsService
 from server.workers.worker_settings import build_router as build_worker_settings_router
@@ -463,6 +464,7 @@ def main() -> None:
     identities: Optional[IdentityStore] = None
     workers = WorkerRegistry.from_env()
     registry_settings = RegistrySettings.from_env()  # refuses to start with an invalid mirror host
+    safety_config = SafetyConfig.from_env()  # refuses to start with a safety setting out of range
     registry_reader = RegistryReader.from_settings(registry_settings)
     push_service: Optional[ModelPushService] = None
     agent_updates: Optional[AgentUpdateService] = None
@@ -512,7 +514,9 @@ def main() -> None:
                 auto_update_enabled=auto_update_enabled_from_env(),
                 update_check_seconds=update_check_seconds_from_env(),
                 update_bound_seconds=update_bound_seconds_from_env(),
+                safety=safety_config.policy_object(),
             ),
+            safety_events=PostgresSafetyEventStore(database_url),
             on_announce=catalog_announcer(catalog_service, PostgresWorkerOwners(database_url)),
             on_change=models.sync,
             on_benchmark=benchmark_recorder(benchmarks),

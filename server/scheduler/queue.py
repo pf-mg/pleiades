@@ -99,8 +99,8 @@ def claim_eligible(
     is_owner = bool(owner) and requester == owner
     if job_model.startswith(OWN_GPU_PREFIX):
         return is_owner
-    # ``None`` means the caller has no sharing information (legacy rows); any known or unknown string is judged by the allow-list.
-    if sharing is not None and not serves_cluster(sharing) and not is_owner:
+    # Fail closed: ``None`` and any unknown value are treated like ``private``.
+    if not serves_cluster(sharing) and not is_owner:
         return False
     return catalog_state != PENDING_APPROVAL
 
