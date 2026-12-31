@@ -152,3 +152,41 @@ def test_missing_manifest_answers_503(tmp_path):
         response = client.get(path)
         assert response.status_code == 503
         assert "bundles_unavailable" in response.text
+
+
+def test_manifest_lists_installers_with_hash_of_served_bytes(tmp_path):
+    import hashlib
+    import json
+
+    bundles = tmp_path / "bundles"
+    bundles.mkdir()
+    (bundles / "manifest.json").write_text(json.dumps({"version": "1.0.0", "bundles": []}), "utf-8")
+    ca, server = _cert("Example CA"), _cert("example.test")
+    (tmp_path / "platform-ca.crt").write_bytes(ca)
+    (tmp_path / "server.crt").write_bytes(server)
+    app = FastAPI()
+    app.include_router(build_router(tls_dir=tmp_path, admin_dependency=lambda: "admin", env={
+        "PLEIADES_WORKER_PUBLIC_URL": "https://example.test:4001",
+        "PLEIADES_WORKER_BUNDLES_DIR": str(bundles),
+    }))
+    client = TestClient(app)
+    manifest = client.get("/worker-bundles/manifest.json").json()
+    assert manifest["version"] == "1.0.0"
+    assert [i["file"] for i in manifest["installers"]] == ["install.ps1", "install.sh"]
+    for entry in manifest["installers"]:
+        body = client.get("/" + entry["file"]).content
+        assert entry["sha256"] == hashlib.sha256(body).hexdigest()
+        assert entry["size"] == len(body)
+
+
+def test_manifest_has_no_installers_without_public_url(tmp_path):
+    import json
+
+    bundles = tmp_path / "bundles"
+    bundles.mkdir()
+    (bundles / "manifest.json").write_text(json.dumps({"version": "1.0.0", "bundles": []}), "utf-8")
+    app = FastAPI()
+    app.include_router(build_router(tls_dir=tmp_path, admin_dependency=lambda: "admin", env={
+        "PLEIADES_WORKER_BUNDLES_DIR": str(bundles),
+    }))
+    assert "installers" not in TestClient(app).get("/worker-bundles/manifest.json").json()
