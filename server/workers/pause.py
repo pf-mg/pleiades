@@ -12,6 +12,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Final, Mapping, Optional, Union
 
 ALLOWED_PAUSE_SECONDS: Final[tuple[int, ...]] = (1800, 3600, 7200, 14400, 28800)
+MIN_PAUSE_SECONDS: Final[int] = 1800
 MAX_PAUSE_SECONDS: Final[int] = 28800
 PAUSED_BY_OWNER: Final = "owner"
 PAUSED_BY_ADMIN: Final = "admin"
@@ -42,10 +43,10 @@ class PauseError:
 
 
 def validate_pause_duration(seconds: object) -> Union[int, PauseError]:
-    """The value when it is an ``int`` of the fixed list. ``None`` and every other value are refused with a code."""
+    """The value when it is an ``int`` from 30 minutes to 8 hours inclusive. ``None`` and every other value are refused with a code."""
     if seconds is None:
         return PauseError(PAUSE_DURATION_REQUIRED)
-    if isinstance(seconds, bool) or not isinstance(seconds, int) or seconds not in ALLOWED_PAUSE_SECONDS:
+    if isinstance(seconds, bool) or not isinstance(seconds, int) or not MIN_PAUSE_SECONDS <= seconds <= MAX_PAUSE_SECONDS:
         return PauseError(INVALID_PAUSE_DURATION)
     return seconds
 
@@ -175,6 +176,7 @@ __all__ = [
     "PauseApplied",
     "PauseRefusal",
     "MAX_PAUSE_SECONDS",
+    "MIN_PAUSE_SECONDS",
     "PauseError",
     "PauseState",
     "PauseStatus",

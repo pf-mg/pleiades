@@ -30,7 +30,7 @@ ACTION_STARTED: Final = "worker.pause_started"
 ACTION_ENDED: Final = "worker.pause_ended"
 MESSAGES: Final[Mapping[str, str]] = {
     pausing.PAUSE_DURATION_REQUIRED: "A pause needs a duration: 30m, 1h, 2h, 4h or 8h.",
-    pausing.INVALID_PAUSE_DURATION: "The duration must be 30m, 1h, 2h, 4h or 8h (1800, 3600, 7200, 14400 or 28800 seconds).",
+    pausing.INVALID_PAUSE_DURATION: "The duration must be between 30 minutes and 8 hours (1800 to 28800 seconds).",
     pausing.ALREADY_PAUSED: "The worker is already paused.",
     pausing.PAUSE_SET_BY_ADMIN: "An administrator paused this worker. Only an administrator can end the pause.",
     pausing.WORKER_NOT_FOUND: "No worker has this id.",

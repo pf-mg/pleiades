@@ -154,3 +154,16 @@ The license analysis, with sources and the legal review notice, is in [license.m
 **Decision.** The version of the Worker_Bundles and of `manifest.json` is `version` in `worker/pyproject.toml`, and it must equal `VERSION` in `worker/cli/agent.py` (the Agent_Version). `scripts/build-worker-bundle.py` refuses to build when they differ, and a test checks it. Versions have up to four numeric components compared as numbers; an unparseable text is never newer. The auto-update build is `1.1.0`. Every change that has to reach the fleet raises both numbers. Two decisions follow: an attempt is made once per version, and a `failed` or `rolled_back` version is not tried again until the manifest names a higher one.
 
 **Consequences.** Forgetting to raise the number means the fleet does not update, which the Panel shows as no "outdated" workers. A worker from the build before `1.1.0` has no updater and is installed again once. The same text of this decision is in [operations.md](operations.md#worker-auto-update).
+
+## ADR 17: Distributed inference Workers: no LiteLLM routing, Auto in the gateway, GPU only
+
+**Context.** The `distributed-inference-workers` spec adds a managed runtime, External Backends, a video memory planner and an Auto model that can choose among Worker and backend models. Pleiades already owns scheduling through its job queue, leases, preemption and quotas. LiteLLM offers its own retries, fallbacks and routing strategies, which would act without knowing the Pleiades state.
+
+**Decision.**
+
+- **LiteLLM retries, fallbacks and routing strategies stay off for Pleiades models.** The gateway configuration keeps `num_retries: 0` and sets no `fallbacks` and no `routing_strategy` for them. The Pleiades provider decides where a request runs and what happens on failure. A retry or fallback made by LiteLLM could send a request to a model the policy or the quota did not admit, or repeat a job that already has a lease.
+- **Auto stays in the Gateway.** The Auto_Router remains a keyword classifier inside the gateway. It does not move to a Worker or to a separate service. A change to the classifier is decided from the Auto_Evaluation_Report, which compares it with fixed-tier baselines using recorded Auto_Decision data.
+- **Workers are GPU only.** A model is accepted only when it fits fully in NVIDIA video memory. There is no CPU or partial offload placement, and no CPU or Vulkan value for `fit_basis`. A Worker without a usable NVIDIA GPU advertises no model.
+- **This spec supersedes `worker-vram-safety`.** The planner, context choice, admission, state machine, retry guard and events of that held spec are absorbed here and made runtime-neutral. `worker-vram-safety` is not executed, and its migration number 0017 is reused by this spec.
+
+**Consequences.** Failure handling and re-dispatch exist in one place, the Pleiades broker, so a request cannot be served twice by two layers. Changing LiteLLM routing for these models needs a new decision. CPU-only machines cannot serve models. Work planned under `worker-vram-safety` is tracked only in `distributed-inference-workers`.

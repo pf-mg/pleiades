@@ -3,7 +3,7 @@
 Every message is one JSON object with a ``type``. This module only validates and normalizes
 what a worker sends. It does not touch the network or the database.
 
-worker -> server: ``hello``, ``heartbeat``, ``ready``, ``chunk``, ``done``, ``error``, ``preempted``.
+worker -> server: ``hello``, ``heartbeat``, ``ready``, ``chunk``, ``done``, ``error``, ``preempted``, ``safety_event``.
 server -> worker: ``assign``, ``cancel``, ``preempt``, ``policy``, ``model_fit``, ``model_push``, ``model_push_cancel``,
 ``model_remove``.
 
@@ -27,7 +27,11 @@ import math
 from dataclasses import dataclass, field
 from typing import Any, Mapping, Optional
 
-SUPPORTED_RUNTIMES = ("ollama", "vllm")
+SUPPORTED_RUNTIMES = ("ollama", "vllm", "llamacpp")
+MODEL_STATES = ("serving", "loaded", "authorized", "installed", "unavailable")
+FIT_BASES = ("gpu",)  # GPU only: no CPU or Vulkan value exists
+SAFETY_STATES = ("ok", "degraded", "cooldown")
+MAX_SAFETY_DETAIL_BYTES = 4096
 MODES = ("strict", "warn_only")
 MAX_MESSAGE_BYTES = 4 * 1024 * 1024
 MAX_MODELS = 500
@@ -53,6 +57,7 @@ CANCEL = "cancel"
 PREEMPT = "preempt"
 POLICY = "policy"
 MODEL_FIT = "model_fit"  # server -> worker: the VRAM each model needs on this worker and the usable VRAM
+SAFETY_EVENT = "safety_event"  # worker -> server: ``{kind, model?, detail?}``; optional, ignored by a server that predates it
 ERROR_MODEL_OFFLOADED = "model_offloaded"  # ``error`` code: the model spilled out of GPU memory (retryable)
 MAX_BYTES = 10**15
 
@@ -150,6 +155,10 @@ class AnnouncedModel:
     capabilities: Mapping[str, bool] = field(default_factory=dict)
     vram_gb: Optional[float] = None
     size_bytes: Optional[int] = None  # runtime-reported size, used for a provisional VRAM figure
+    format: Optional[str] = None  # for example ``gguf``
+    context_loaded: Optional[int] = None  # context length the loaded model was started with
+    fit_basis: Optional[str] = None  # ``gpu`` or absent
+    state: Optional[str] = None  # one of MODEL_STATES, or absent (an unknown value is dropped)
 
 
 @dataclass(frozen=True)
@@ -180,6 +189,86 @@ class Hello:
     hardware: dict[str, Any]
     capabilities: frozenset[str] = frozenset()
     installed: Optional[tuple["InstalledModel", ...]] = None  # Installed_Inventory; None when the worker sent none
+    runtime_info: tuple["RuntimeInfo", ...] = ()  # details of the runtimes, when the worker sent objects
+
+
+@dataclass(frozen=True)
+class RuntimeInfo:
+    """One runtime of ``hello.runtimes`` (an object form; a bare name gives only ``name``)."""
+
+    name: str
+    version: Optional[str] = None
+    managed: Optional[bool] = None
+    backend: Optional[str] = None
+    status: Optional[str] = None
+
+
+@dataclass(frozen=True)
+class SafetyEvent:
+    kind: str
+    model: Optional[str] = None
+    detail: Mapping[str, Any] = field(default_factory=dict)
+
+
+def parse_runtimes(raw: Any) -> tuple[tuple[str, ...], tuple[RuntimeInfo, ...]]:
+    """``hello.runtimes``: a list of names or a list of objects. Unsupported runtimes are dropped, not errors."""
+    if raw is None:
+        return (), ()
+    if not isinstance(raw, list):
+        raise ProtocolError("runtimes must be a list")
+    infos: dict[str, RuntimeInfo] = {}
+    for item in raw[:MAX_MODELS]:
+        if isinstance(item, str):
+            item = {"name": item}
+        if not isinstance(item, Mapping):
+            raise ProtocolError("each runtime must be a name or an object")
+        name = item.get("name")
+        if not isinstance(name, str) or name not in SUPPORTED_RUNTIMES:
+            continue
+        managed = item.get("managed")
+        infos.setdefault(
+            name,
+            RuntimeInfo(
+                name,
+                _text(item.get("version"), "version", limit=MAX_VERSION_LENGTH),
+                managed if isinstance(managed, bool) else None,
+                _text(item.get("backend"), "backend", limit=50),
+                _text(item.get("status"), "status", limit=50),
+            ),
+        )
+    return tuple(infos), tuple(infos.values())
+
+
+def clean_safety(raw: Any) -> Optional[dict[str, Any]]:
+    """The optional ``safety`` object of ``heartbeat`` and ``policy``: ``{state, ...}``. Unknown fields are dropped."""
+    if raw is None:
+        return None
+    if not isinstance(raw, Mapping):
+        raise ProtocolError("safety must be an object")
+    result: dict[str, Any] = {}
+    state = raw.get("state")
+    if state is not None:
+        if state not in SAFETY_STATES:
+            raise ProtocolError("safety state must be one of: " + ", ".join(SAFETY_STATES))
+        result["state"] = state
+    for key in ("free_vram_gb", "reserve_gb", "resume_gb", "cooldown_seconds"):
+        value = _number(raw.get(key), key)
+        if value is not None:
+            result[key] = value
+    return result
+
+
+def parse_safety_event(message: Mapping[str, Any]) -> SafetyEvent:
+    detail = message.get("detail") or {}
+    if not isinstance(detail, Mapping):
+        raise ProtocolError("detail must be an object")
+    if len(json.dumps(detail, default=str)) > MAX_SAFETY_DETAIL_BYTES:
+        raise ProtocolError("detail is too large")
+    return SafetyEvent(
+        _text(message.get("kind"), "kind", limit=100, required=True) or "",
+        _text(message.get("model"), "model", limit=MAX_NAME),
+        dict(detail),
+    )
 
 
 def missing_capabilities(hello: "Hello") -> tuple[str, ...]:
@@ -216,6 +305,7 @@ class Heartbeat:
     security: Optional[dict[str, Any]]
     security_warning: Optional[str]
     loaded: Optional[tuple[LoadedModel, ...]] = None  # None: an older worker that does not report residency
+    safety: Optional[dict[str, Any]] = None
 
 
 @dataclass(frozen=True)
@@ -396,6 +486,8 @@ def _model(raw: Any) -> AnnouncedModel:
     if not isinstance(caps, Mapping):
         raise ProtocolError("capabilities must be an object")
     context = raw.get("context_window")
+    loaded_context = raw.get("context_loaded")
+    fit_basis, state = raw.get("fit_basis"), raw.get("state")
     return AnnouncedModel(
         name=_text(raw.get("name"), "model name", limit=MAX_NAME, required=True) or "",
         runtime=runtime,
@@ -408,6 +500,10 @@ def _model(raw: Any) -> AnnouncedModel:
         capabilities={str(k): bool(v) for k, v in list(caps.items())[:20] if isinstance(v, bool)},
         vram_gb=_number(raw.get("vram_gb"), "vram_gb"),
         size_bytes=_optional_bytes(raw.get("size_bytes"), "size_bytes"),
+        format=_text(raw.get("format"), "format", limit=50),
+        context_loaded=None if loaded_context is None else _integer(loaded_context, "context_loaded", minimum=1, maximum=10**8),
+        fit_basis=fit_basis if fit_basis in FIT_BASES else None,
+        state=state if state in MODEL_STATES else None,
     )
 
 
@@ -589,19 +685,18 @@ def parse_hello(message: Mapping[str, Any]) -> Hello:
     mode = message.get("mode", "strict")
     if mode not in MODES:
         raise ProtocolError("mode must be strict or warn_only")
-    runtimes_raw = message.get("runtimes") or []
-    if not isinstance(runtimes_raw, list):
-        raise ProtocolError("runtimes must be a list")
+    runtime_names, runtime_info = parse_runtimes(message.get("runtimes"))
     return Hello(
         worker_id=_text(message.get("worker_id"), "worker_id"),
         version=_text(message.get("version"), "version", limit=50) or "",
-        runtimes=tuple(r for r in dict.fromkeys(runtimes_raw) if r in SUPPORTED_RUNTIMES),
+        runtimes=runtime_names,
         models=tuple(models.values()),
         security=clean_security(message.get("security")),
         mode=mode,
         hardware=clean_hardware(message.get("hardware")),
         capabilities=parse_capabilities(message.get("capabilities")),
         installed=parse_installed(message.get("installed")),
+        runtime_info=runtime_info,
     )
 
 
@@ -617,6 +712,7 @@ def parse_heartbeat(message: Mapping[str, Any]) -> Heartbeat:
         security=clean_security(message["security"]) if message.get("security") is not None else None,
         security_warning=_text(warning, "security_warning", limit=500) if isinstance(warning, str) else None,
         loaded=parse_loaded(message.get("loaded")),
+        safety=clean_safety(message.get("safety")),
     )
 
 
@@ -673,9 +769,11 @@ def parse_job_event(message: Mapping[str, Any], worker_id: str) -> JobEvent:
     job_id = _text(message.get("job_id"), "job_id", limit=100, required=True) or ""
     data: dict[str, Any]
     if kind == CHUNK:
-        delta, reasoning = message.get("delta", ""), message.get("reasoning_delta", "")
+        delta = message.get("delta", "")
+        # ``reasoning`` is the name the runtime contract uses; ``reasoning_delta`` is the older name.
+        reasoning = message.get("reasoning_delta", message.get("reasoning", ""))
         if not isinstance(delta, str) or not isinstance(reasoning, str):
-            raise ProtocolError("delta and reasoning_delta must be strings")
+            raise ProtocolError("delta and reasoning must be strings")
         data = {"seq": _integer(message.get("seq"), "seq", minimum=0, maximum=2**31 - 1), "delta": delta, "reasoning_delta": reasoning}
         calls = message.get("tool_calls")
         if calls is not None:

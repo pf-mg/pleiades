@@ -20,7 +20,7 @@ OFFSETS = st.floats(min_value=-3e8, max_value=3e8, allow_nan=False, allow_infini
 ANY_VALUE = st.one_of(
     st.none(), st.booleans(), st.integers(min_value=-(10**6), max_value=10**6), st.floats(allow_nan=True),
     st.text(max_size=8), st.lists(st.integers(), max_size=2), st.sampled_from(ALLOWED),
-    st.integers(min_value=28801, max_value=10**9), st.sampled_from([0, -1800, 1799, 1801, 1800.0, "1800", "1h"]),
+    st.integers(min_value=28801, max_value=10**9), st.integers(min_value=1790, max_value=1810), st.sampled_from([0, -1800, 1800.0, "1800", "1h"]),
 )  # fmt: skip
 
 
@@ -28,9 +28,9 @@ ANY_VALUE = st.one_of(
 # **Validates: Requirements 24.1, 24.3, 24.5**
 @_SETTINGS
 @given(ANY_VALUE)
-def test_a_duration_is_accepted_exactly_when_it_is_an_integer_of_the_fixed_list(value):
+def test_a_duration_is_accepted_exactly_when_it_is_an_integer_from_30_minutes_to_8_hours(value):
     result = server.validate_pause_duration(value)
-    valid = isinstance(value, int) and not isinstance(value, bool) and value in ALLOWED
+    valid = isinstance(value, int) and not isinstance(value, bool) and server.MIN_PAUSE_SECONDS <= value <= server.MAX_PAUSE_SECONDS
     if valid:
         assert result == value
         return
