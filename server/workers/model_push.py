@@ -29,6 +29,7 @@ from typing import Any, Awaitable, Callable, Iterable, Literal, Mapping, Optiona
 
 from server.audit import AuditEvent, AuditSink, log_sink
 from server.governance.allocation import ACTIVE, ADMIN, OWNER, PENDING_OWNER, Allocation, parse_hardware
+from server.governance.model_id import PublicModelId, derive, format as format_public_id
 from server.governance.fit import FITS, TOO_LARGE, UNKNOWN_VRAM, FitStatus, required_vram_gb
 from server.privacy.log_filter import redact_text
 from server.workers import protocol as proto
@@ -71,6 +72,7 @@ class ModelReference:
     namespace: Optional[str]
     name: str
     tag: Optional[str]
+    kind: Literal["ollama", "gguf", "huggingface"] = "ollama"
 
     def __str__(self) -> str:
         return self.raw
@@ -89,6 +91,38 @@ def parse_model_reference(raw: object) -> Optional[ModelReference]:
     if match is None:
         return None
     return ModelReference(raw, match.group("namespace"), match.group("name"), match.group("tag"))
+
+
+_HF_SEGMENT = r"[A-Za-z0-9][A-Za-z0-9._-]*"
+_HF_PREFIX = r"(?:(?:https://)?(?:hf\.co|huggingface\.co)/)"
+_HUGGING_FACE = re.compile(
+    rf"{_HF_PREFIX}?(?P<namespace>{_HF_SEGMENT})/(?P<name>{_HF_SEGMENT})(?::(?P<tag>{_HF_SEGMENT}))?"
+)
+_GGUF_FILE = re.compile(rf"(?P<name>{_HF_SEGMENT}\.gguf)", re.IGNORECASE)
+
+
+def parse_gguf_or_hf_reference(raw: object) -> Optional[ModelReference]:
+    """A GGUF file name (``Qwen3-8B-Q4_K_M.gguf``) or a Hugging Face repository (``org/repo[:quant]``, with or
+    without the ``hf.co/`` prefix) that the Ollama Reference_Format does not cover, or ``None`` (Requirement 8.4)."""
+    if not isinstance(raw, str) or not raw or len(raw) > REFERENCE_MAX_LENGTH or ".." in raw:
+        return None
+    match = _GGUF_FILE.fullmatch(raw)
+    if match is not None:
+        return ModelReference(raw, None, match.group("name"), None, "gguf")
+    match = _HUGGING_FACE.fullmatch(raw)
+    if match is None:
+        return None
+    return ModelReference(raw, match.group("namespace"), match.group("name"), match.group("tag"), "huggingface")
+
+
+def resolve_model_reference(raw: object) -> Optional[ModelReference]:
+    """The Ollama Reference_Format first, then a GGUF file name or a Hugging Face repository."""
+    return parse_model_reference(raw) or parse_gguf_or_hf_reference(raw)
+
+
+def derive_public_model_id(reference: Union[str, ModelReference]) -> Optional[PublicModelId]:
+    """The Public_Model_Id of a reference, or ``None`` when its name lacks family, size or quantization."""
+    return derive(str(reference))
 
 
 def is_cloud_reference(reference: Union[str, ModelReference]) -> bool:
@@ -449,9 +483,11 @@ class PushTransport(Protocol):
 
 def canonical_reference(reference: str) -> str:
     """The name Ollama lists for a reference: no ``library/`` namespace and an explicit tag (``latest`` by default)."""
-    ref = parse_model_reference(reference)
+    ref = resolve_model_reference(reference)
     if ref is None:
         return reference
+    if ref.kind != "ollama":
+        return ref.raw
     namespace = "" if ref.namespace in (None, "library") else f"{ref.namespace}/"
     return f"{namespace}{ref.name}:{ref.tag or 'latest'}"
 
@@ -650,7 +686,7 @@ class ModelPushService:
             "agent_version": snap.agent_version,
             "owner_user_id": snap.owner_user_id,
         }
-        ref = parse_model_reference(reference)
+        ref = resolve_model_reference(reference)
         if ref is None:
             return PreflightResult(verdict="refused", code=INVALID_MODEL_REFERENCE, **base)
         refusal = self._worker_refusal(snap)
@@ -707,8 +743,8 @@ class ModelPushService:
         return PreflightResult(verdict="accepted", warnings=verdict.warnings, **figures, **base)
 
     async def _read_registry(self, reference: str) -> tuple[Optional[RegistryMetadata], str]:
-        if not self._registry.enabled:
-            return None, "disabled"
+        if not self._registry.enabled or parse_model_reference(reference) is None:
+            return None, "disabled"  # the registry knows Ollama names, not GGUF files or Hugging Face repositories
         result = await self._registry.lookup(reference)
         if isinstance(result, RegistryError):
             if result.code == MODEL_NOT_FOUND:
@@ -812,7 +848,7 @@ class ModelPushService:
             "worker_id": worker_id, "model": safe_reference(reference), "agent_version": snap.agent_version,
             "owner_user_id": snap.owner_user_id, "storage_reserve_bytes": self._settings.storage_reserve_bytes,
         }  # fmt: skip
-        ref = parse_model_reference(reference)
+        ref = resolve_model_reference(reference)
         code: Optional[str] = INVALID_MODEL_REFERENCE if ref is None else self._worker_refusal(snap)
         details: dict[str, Any] = {}
         if code is None and ref is not None:
@@ -919,15 +955,27 @@ class ModelPushService:
         """A model the Catalog does not know enters it as ``pending_approval`` with the estimate marked provisional
         (Requirement 6.5). A known model is left as it is. The Allocation is never touched (Requirement 2.12)."""
         try:
-            ref = parse_model_reference(op.model)
-            if ref is None or await self._catalog.state_of(ref.raw) is not None:
+            ref = resolve_model_reference(op.model)
+            if ref is None:
+                return
+            # A GGUF file or a Hugging Face repository is published under its Public_Model_Id (Requirements 8.1, 8.4).
+            public = derive_public_model_id(ref) if ref.kind != "ollama" else None
+            name = format_public_id(public) if public is not None else ref.raw
+            if await self._catalog.state_of(name) is not None:
                 return
             meta, _ = await self._read_registry(ref.raw)
             estimate = None if meta is None else estimate_vram(meta, self._overhead)
             await self._catalog.announce(
-                ref.raw, OLLAMA, vram_gb=None if estimate is None else estimate.gb, size_bytes=size_bytes,
-                worker_id=worker_id,
+                name, OLLAMA, vram_gb=None if estimate is None else estimate.gb, size_bytes=size_bytes,
+                worker_id=worker_id, family=None if public is None else public.family,
+                quantization=None if public is None else public.quantization,
             )  # fmt: skip
+            if ref.kind != "ollama" and public is None:
+                # Requirement 8.5: the model stays pending_approval and an administrator must give the identifier.
+                await self._record(
+                    "worker.model_public_id_required", worker_id, op.requested_by, "", "success",
+                    self._details(op, await self._owner_of(worker_id), model=safe_reference(ref.raw)),
+                )  # fmt: skip
         except Exception:  # noqa: BLE001 - the push is done; the worker announces the model on its own too
             logger.exception("a pushed model could not be registered in the Catalog")
 
