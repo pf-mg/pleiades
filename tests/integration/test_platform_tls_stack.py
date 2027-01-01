@@ -15,6 +15,7 @@ import asyncio
 import hashlib
 import importlib.util
 import json
+import os
 import secrets
 import shutil
 import socket
@@ -37,6 +38,27 @@ SUBNET = "192.0.2.0/24"
 PROXY_ADDRESS = "192.0.2.250"  # fixed address far from the ones Docker hands out to the other containers
 HOST = "127.0.0.1"
 CA_PASSPHRASE = secrets.token_urlsafe(16)
+
+
+_DOCKER_ENV_KEEP = {
+    "PATH", "SYSTEMROOT", "COMSPEC", "PATHEXT", "WINDIR", "TEMP", "TMP", "TMPDIR",
+    "USERPROFILE", "HOME", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "PROGRAMFILES",
+    "USER", "USERNAME", "XDG_RUNTIME_DIR", "SSH_AUTH_SOCK",
+}
+
+
+def _docker_env() -> dict[str, str]:
+    """Environment for docker compose that does not depend on the developer's shell.
+
+    Compose gives process variables priority over ``--env-file``, so an inherited PLEIADES_*, LITELLM_* or
+    DATABASE_* value (for example one loaded from a repo-root .env by litellm) would override the test's own
+    stack.env. Only what docker itself needs is kept.
+    """
+    return {
+        k: v
+        for k, v in os.environ.items()
+        if k.upper() in _DOCKER_ENV_KEEP or k.upper().startswith("DOCKER_")
+    }
 
 
 def _docker_available() -> bool:
@@ -87,7 +109,9 @@ class Stack:
             "-f", str(DEPLOY / "docker-compose.yml"), "-f", str(self.work / "override.yml"),
             *args,
         ]
-        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=check)
+        return subprocess.run(
+            cmd, capture_output=True, text=True, timeout=timeout, check=check, env=_docker_env()
+        )
 
 
 def _write_stack_files(work: Path, tls_dir: Path, ports: dict[str, int]) -> None:

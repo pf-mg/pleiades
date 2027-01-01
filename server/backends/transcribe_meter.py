@@ -12,6 +12,7 @@ from collections.abc import Mapping
 
 DEFAULT_TOKENS_PER_SECOND = 10.0
 DEFAULT_MIN_BYTES_PER_SECOND = 4000
+MAX_WEIGHTED_TOKENS = 2**63 - 1  # largest value a BIGINT counter holds
 
 
 def _positive_float(value: str | None, default: float) -> float:
@@ -38,7 +39,10 @@ def seconds_to_weighted_tokens(seconds: float, rate: float | None = None) -> int
         rate = tokens_per_second()
     if not math.isfinite(seconds) or seconds <= 0 or rate <= 0:
         return 0
-    return math.ceil(seconds * rate)
+    product = seconds * rate
+    if not math.isfinite(product):
+        return MAX_WEIGHTED_TOKENS  # the product overflowed: a huge cap keeps the result finite and monotonic
+    return min(math.ceil(product), MAX_WEIGHTED_TOKENS)
 
 
 def estimate_seconds(size_bytes: int, bytes_per_second: float | None = None) -> float:
