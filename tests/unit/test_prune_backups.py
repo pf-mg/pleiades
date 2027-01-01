@@ -104,6 +104,8 @@ def test_symbolic_links_are_not_followed_or_deleted(tmp_path):
         (inside / "linked-folder").symlink_to(victim_dir, target_is_directory=True)
     except (OSError, NotImplementedError):
         pytest.skip("symbolic links are not available")
+    if os.utime not in os.supports_follow_symlinks:
+        pytest.skip("os.utime cannot change a symbolic link here")
     os.utime(inside / "link.dump", (NOW - 900 * DAY, NOW - 900 * DAY), follow_symlinks=False)
     code, text = report(inside, apply=True, recursive=True)
     assert code == 0

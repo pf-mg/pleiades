@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 
 import httpx
+import pytest
 
 from server.auth.custom_auth import parse_addresses
 from server.identity.revocation import PATH, KeyRevocationMiddleware
@@ -124,6 +125,7 @@ def test_signal_reaches_the_cache_that_the_gateway_entry_point_reads():
     """The revocation route and ``custom_auth`` (the chat routes) must share one Key_Cache (Requirement 9.2)."""
     from types import SimpleNamespace
 
+    pytest.importorskip("litellm")
     from server.auth import custom_auth as module
     from server.auth.key_status import KeyCache, KeyStatusClient
     from server.config import GatewayConfig

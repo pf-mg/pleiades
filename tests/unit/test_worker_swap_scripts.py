@@ -279,7 +279,7 @@ def test_the_agent_stages_the_bundle_and_the_helper_swaps_it_and_either_confirms
 # --- Linux helper -----------------------------------------------------------------------------
 
 
-@pytest.mark.skipif(shutil.which("bash") is None, reason="bash not available")
+@pytest.mark.skipif(shutil.which("bash") is None or sys.platform == "win32", reason="bash not available")
 def test_the_shell_helper_has_valid_syntax_and_is_ascii_with_lf_endings():
     data = SH.read_bytes()
     data.decode("ascii")

@@ -4,6 +4,7 @@ import functools
 import inspect
 import json
 import os
+import pathlib
 import socket
 import stat
 import sys
@@ -206,6 +207,6 @@ async def test_a_second_server_cannot_take_the_same_pipe():
 
 
 def test_no_tcp_listener_in_the_module():
-    source = open(local_api.__file__, encoding="utf-8").read()
+    source = pathlib.Path(local_api.__file__).read_text(encoding="utf-8")
     assert "AF_INET" not in source and "start_server(" not in source and "socket.socket" not in source
     assert socket  # the module under test never opens a TCP port

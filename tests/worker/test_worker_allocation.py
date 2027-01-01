@@ -155,6 +155,7 @@ def ollama():
     server = FakeOllama()
     yield server
     server.shutdown()
+    server.server_close()
 
 
 @pytest.fixture()

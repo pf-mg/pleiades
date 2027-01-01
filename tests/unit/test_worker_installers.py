@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -66,7 +67,7 @@ def test_powershell_has_no_previous_worker_mode():
         assert removed not in text
 
 
-@pytest.mark.skipif(shutil.which("bash") is None, reason="bash not available")
+@pytest.mark.skipif(shutil.which("bash") is None or sys.platform == "win32", reason="bash not available")
 def test_install_sh_syntax():
     result = subprocess.run(["bash", "-n"], input=SH.read_bytes(), capture_output=True, timeout=60)
     assert result.returncode == 0, result.stderr.decode(errors="replace")
