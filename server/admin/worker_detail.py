@@ -132,6 +132,8 @@ class WorkerDetailService:
             ),
             "installed_known": inventory is not None,
             "pending_allocations": [{"model": a.model, "requested_by": a.requested_by} for a in pending],
+            # The runtime the Admin chose per allocated model; a model without an entry follows the Worker's preference.
+            "allocation_runtimes": {a.model: a.runtime for a in active if getattr(a, "runtime", "")},
             "active_push": push_progress(await self._operations.active_push(worker_id)),
             "operations": [op.body() for op in operations],
             "update_attempts": attempts,

@@ -348,6 +348,7 @@ def replace_allocation(
     *,
     worker_id: str = "",
     requested_by: str = "",
+    runtimes: Optional[Mapping[str, str]] = None,
 ) -> tuple[Allocation, ...]:
     """The Allocation rows of a worker after a change by ``actor`` (``"admin"`` or ``"owner"``).
 
@@ -360,7 +361,10 @@ def replace_allocation(
         raise ValueError("actor must be 'admin' or 'owner'")
     rows = tuple(current)
     owner_worker = worker_id or (rows[0].worker_id if rows else "")
-    return tuple(Allocation(owner_worker, model, requested_by, ACTIVE) for model in sorted(set(requested)))
+    chosen = runtimes or {}
+    return tuple(
+        Allocation(owner_worker, model, requested_by, ACTIVE, chosen.get(model, "")) for model in sorted(set(requested))
+    )
 
 
 def pending_models(current: Iterable[Allocation]) -> tuple[str, ...]:

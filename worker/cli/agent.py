@@ -24,6 +24,7 @@ from runtimes.base import ModelMemory, RuntimeStreamError
 from runtimes.llamacpp import LlamaCppAdapter
 from runtimes.manager import RuntimeManager
 from runtimes.ollama import OllamaRuntime
+from runtimes.preference import choose_runtime
 from runtimes.registry import RuntimeRegistry
 from runtimes.vllm import VllmRuntime
 
@@ -328,6 +329,7 @@ class Agent:
         self._last_error = ""
         self._benchmark_task: Optional[asyncio.Task] = None
         self._allocation: Optional[set[str]] = None  # models the server allocated; None: not managed
+        self._allocation_runtimes: dict[str, str] = {}  # runtime the Admin named per model; absent: the Worker's preference
         self._allocation_task: Optional[asyncio.Task] = None
         self._security: dict[str, Any] = {"runtimes": {}}
         self._model_fit: dict[str, Any] = {}  # latest ``model_fit`` message from the gateway
@@ -1284,12 +1286,17 @@ class Agent:
             return
         try:
             wanted: Optional[dict[str, dict[str, Any]]] = None
+            named: dict[str, str] = {}
             if message.get("managed"):
                 wanted = {}
                 for item in message.get("models") or []:
                     if isinstance(item, dict) and isinstance(item.get("model"), str) and item["model"].strip():
                         args = item.get("vllm_args")
-                        wanted[item["model"].strip()] = dict(args) if isinstance(args, dict) else {}
+                        name = item["model"].strip()
+                        wanted[name] = dict(args) if isinstance(args, dict) else {}
+                        if isinstance(item.get("runtime"), str) and item["runtime"].strip():
+                            named[name] = item["runtime"].strip()
+            self._allocation_runtimes = named
             self._allocation = None if wanted is None else set(wanted)
             for adapter in self._reporting_adapters():  # an allocated model that was already resident is the Worker's own
                 adopt = getattr(adapter, "adopt", None)
@@ -1320,12 +1327,16 @@ class Agent:
                 await refuse_cloud_model(settings.ollama_url, model)  # before the resolve check: an installed cloud entry is not ready
             if registry.resolve(model) is None and registry.resolve(f"{model}:latest") is None:
                 runtime = self._runtime_for(model, arguments)
+                if runtime is None:  # the named runtime cannot serve here, or none can
+                    return {"model": model, "status": FAILED, "code": "runtime_not_available"}
                 check_source(model, runtime, settings.model_sources)
                 async with self._pull_lock:  # a Model_Push and an Allocation pull never download together
                     if runtime == "ollama":
                         await pull_ollama_model(settings.ollama_url, model)
-                    else:
+                    elif runtime == "vllm":
                         await self._vllm.start(model, arguments)
+                    else:  # llama.cpp model download comes with its model management
+                        return {"model": model, "status": FAILED, "code": "runtime_not_available"}
                 self._hardware_dirty = True
                 await asyncio.to_thread(registry.refresh)
             if registry.resolve(model) is None and registry.resolve(f"{model}:latest") is None:
@@ -1341,12 +1352,25 @@ class Agent:
             logger.warning("model %s could not be prepared: %s", model, code)
             return {"model": model, "status": FAILED, "code": code}
 
-    def _runtime_for(self, model: str, arguments: dict[str, Any]) -> str:
-        """Ollama or vLLM for a model that is not served yet: the configured runtime, else vLLM only for a profile with arguments."""
+    def _runtime_for(self, model: str, arguments: dict[str, Any]) -> Optional[str]:
+        """The runtime for a model that is not served yet, or ``None`` when the runtime the allocation names cannot serve.
+
+        The allocation may name a runtime. Otherwise the Worker prefers llama.cpp, then Ollama, then vLLM among the
+        runtimes that can take a download now: llama.cpp once its adapter can install models, Ollama in the modes
+        ``auto`` and ``ollama``, vLLM in mode ``vllm`` or in ``auto`` when vLLM is there and the profile has arguments
+        (or the allocation names vLLM).
+        """
         mode = self.settings.runtime
-        if mode in ("ollama", "vllm"):
-            return mode
-        return "vllm" if arguments and self._vllm.available() else "ollama"
+        named = self._allocation_runtimes.get(model)
+        can: set[str] = set()
+        if mode in ("auto", "ollama"):
+            can.add("ollama")
+        if mode == "vllm" or (mode == "auto" and self._vllm.available() and (arguments or named == "vllm")):
+            can.add("vllm")
+        llama = self._manager.adapter(self._llamacpp.name)
+        if llama is not None and _can(llama, INSTALL_CAPABILITY):
+            can.add(self._llamacpp.name)
+        return choose_runtime(can, named)
 
     async def _stop_unallocated(self) -> None:
         """Stop the vLLM processes of models that left the allocation, when no job uses them."""

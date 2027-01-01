@@ -16,6 +16,7 @@ import os
 import re
 import shutil
 import tarfile
+import time
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -133,6 +134,19 @@ def get_current(root: Path) -> Path | None:
     return target if name and target.is_dir() else None
 
 
+def _replace_dir(src: Path, dst: Path, attempts: int = 10, delay: float = 0.5, sleep: Callable[[float], None] = time.sleep) -> None:
+    """``os.replace`` that retries for a few seconds: on Windows an antivirus scan of the new executable can hold a
+    handle for a moment after the start check, and the rename then fails with access denied."""
+    for attempt in range(attempts):
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError:
+            if attempt == attempts - 1:
+                raise
+            sleep(delay)
+
+
 def _switch_current(root: Path, version_name: str) -> None:
     tmp = root / (CURRENT_POINTER + ".tmp")
     tmp.write_text(version_name, encoding="utf-8")
@@ -177,7 +191,7 @@ def install(
         if not start_check(staging):
             raise StartCheckError(f"start check failed for {version_name}")
         shutil.rmtree(final, ignore_errors=True)
-        os.replace(staging, final)
+        _replace_dir(staging, final)
     except BaseException:
         shutil.rmtree(staging, ignore_errors=True)
         raise

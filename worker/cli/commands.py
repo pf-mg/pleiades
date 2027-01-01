@@ -642,6 +642,23 @@ def cmd_default_runtime(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_runtime(args: argparse.Namespace) -> int:
+    """``runtime install llamacpp``: install the pinned, hash-verified llama.cpp build for this machine's NVIDIA driver."""
+    from runtimes.llamacpp_install import InstallError
+    from runtimes.llamacpp_setup import SetupRefused, install_llamacpp
+
+    root = Path(args.root) if args.root else state.state_dir() / "llamacpp"
+    try:
+        print("Installing llama.cpp (pinned build, SHA-256 checked) ...")
+        version = install_llamacpp(root)
+    except SetupRefused as exc:
+        return _fail(f"llama.cpp was not installed: {exc}.")
+    except (InstallError, OSError) as exc:
+        return _fail(f"llama.cpp was not installed: {exc}. The worker keeps using the runtimes it detects.")
+    print(f"llama.cpp {version.name} is installed in {root}.")
+    return 0
+
+
 def _name_value(items: Optional[list[str]]) -> dict[str, str]:
     """``NAME=VALUE`` arguments to a dict. An argument without ``=`` is ignored."""
     pairs: dict[str, str] = {}
@@ -756,6 +773,11 @@ def build_parser() -> argparse.ArgumentParser:
     bench.add_argument("--max-tokens", type=int, help="limit of generated tokens per request (default: from the prompt set)")
     bench.add_argument("--no-upload", action="store_true", help="only print the result")
     bench.set_defaults(func=cmd_benchmark)
+    runtime_cmd = sub.add_parser("runtime", help="install the llama.cpp runtime (the default runtime of the worker)")
+    runtime_cmd.add_argument("action", choices=("install",))
+    runtime_cmd.add_argument("name", choices=("llamacpp",))
+    runtime_cmd.add_argument("--root", help="install folder (default: <state folder>/llamacpp)")
+    runtime_cmd.set_defaults(func=cmd_runtime)
     default_runtime = sub.add_parser("default-runtime", help="use this runtime unless one was already chosen (used by the installer)")
     default_runtime.add_argument("runtime", choices=("auto", "ollama", "vllm"))
     default_runtime.set_defaults(func=cmd_default_runtime)

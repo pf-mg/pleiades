@@ -5,6 +5,7 @@ import {
   bytesPercent,
   canInstall,
   checkReference,
+  AUTO_RUNTIME,
   initialAllocation,
   measurementSummary,
   modelSuggestions,
@@ -114,9 +115,10 @@ describe("allocation draft", () => {
     { model: "b", allocated: false, runtime: null },
   ] as DetailModel[];
 
-  it("starts from the allocated models with their runtime or the default", () => {
-    expect(initialAllocation(rows, "ollama")).toEqual([{ model: "a", runtime: "vllm" }]);
-    expect(initialAllocation([{ ...rows[0], runtime: null }], "ollama")).toEqual([{ model: "a", runtime: "ollama" }]);
+  it("starts from the allocated models with the runtime the admin chose, else the Worker preference", () => {
+    expect(initialAllocation(rows, { a: "vllm" })).toEqual([{ model: "a", runtime: "vllm" }]);
+    expect(initialAllocation(rows)).toEqual([{ model: "a", runtime: AUTO_RUNTIME }]);
+    expect(AUTO_RUNTIME).toBe("");
   });
 
   it("adds, removes and changes the runtime of one model", () => {

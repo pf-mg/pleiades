@@ -19,7 +19,13 @@
        lives in %LOCALAPPDATA%\Pleiades\worker.
        -Mode system (needs an elevated session): the task starts at boot as SYSTEM, with no user logged in, and the
        worker (app and state) lives in %ProgramData%\Pleiades\worker, readable only by SYSTEM and Administrators.
-    5. Ollama (skipped with -NoOllama or when a runtime already answers). Installed but not answering: start it
+    5. llama.cpp, the default runtime (skipped with -NoLlamaCpp): runs "pleiades-worker.exe -m cli runtime install
+       llamacpp", which installs the official build pinned by the worker (CUDA 12 or 13 by the NVIDIA driver), downloaded
+       over HTTPS and checked against its pinned SHA-256, under <state folder>\llamacpp of the mode. It needs an NVIDIA
+       driver. Without one, or when the download fails, the installer says so and goes on: the worker stays
+       installed and uses the runtimes it detects (Ollama, vLLM). Run the same command later to retry.
+    6. Ollama (skipped with -NoOllama, when a runtime already answers or when llama.cpp was installed and Ollama is
+       not). Installed but not answering: start it
        hidden. Not installed: download the installer from the Gateway (about 2 GB), check size and SHA-256
        against the Runtime_Manifest and the Authenticode signature (Valid, signer "Ollama Inc."), install it
        silently for the current user and wait for 127.0.0.1:11434. Any failure here leaves the worker
@@ -63,6 +69,8 @@ param(
     [string] $ServerPin = '{{SERVER_PIN}}',
     [switch] $Uninstall,
     [switch] $Unregister,
+    # Do not install llama.cpp, the default runtime.
+    [switch] $NoLlamaCpp,
     # Do not install or start Ollama.
     [switch] $NoOllama,
     # With -Uninstall or -Unregister: also remove Ollama (models and user data are kept).
@@ -266,6 +274,20 @@ function Register-WorkerTask {
     Start-ScheduledTask -TaskName $TaskName
 }
 
+# Step 5: llama.cpp, the default runtime. The worker CLI picks the build for the NVIDIA driver and checks the SHA-256.
+# A failure here never undoes the worker installation; it returns $false and the worker uses the runtimes it detects.
+function Install-LlamaCpp {
+    try {
+        Write-Host ''
+        Write-Host 'Installing llama.cpp, the default runtime (pinned build, SHA-256 checked; this can take several minutes) ...'
+        if ((Invoke-WorkerCli -Arguments @('runtime', 'install', 'llamacpp')) -eq 0) { return $true }
+        Write-Host 'llama.cpp was not installed (no NVIDIA driver, or the download failed). The worker stays installed and uses the runtimes it detects (Ollama, vLLM).'
+    } catch {
+        Write-Host "llama.cpp step failed: $($_.Exception.Message) The worker stays installed and uses the runtimes it detects (Ollama, vLLM)."
+    }
+    Write-Host "To retry: `$env:PLEIADES_WORKER_HOME = '$StateDir'; & '$WorkerExe' -m cli runtime install llamacpp"
+    return $false
+}
 # Step 5: a local runtime must answer, otherwise the worker has nothing to serve.
 function Test-Runtime {
     $ollama = if ($env:OLLAMA_URL) { $env:OLLAMA_URL.TrimEnd('/') } else { 'http://127.0.0.1:11434' }
@@ -1052,18 +1074,25 @@ $wasRegistered = Test-Registered
 Install-Bundle
 $workerName = $env:COMPUTERNAME
 if (-not $wasRegistered) { $workerName = Register-Worker }
-# The worker uses Ollama on Windows. A runtime saved earlier (for example vllm) is kept; the environment variable
-# PLEIADES_WORKER_RUNTIME still overrides the saved value.
-if ((Invoke-WorkerCli -Arguments @('default-runtime', 'ollama')) -ne 0) {
-    Write-Host 'The local runtime setting could not be saved; the worker will probe Ollama and vLLM.'
+# The worker detects its runtimes (llama.cpp first, then Ollama, then vLLM). A runtime saved earlier (for example
+# ollama) is kept; the environment variable PLEIADES_WORKER_RUNTIME still overrides the saved value.
+if ((Invoke-WorkerCli -Arguments @('default-runtime', 'auto')) -ne 0) {
+    Write-Host 'The local runtime setting could not be saved; the worker will detect its runtimes.'
 }
 Register-WorkerTask
 
 Write-Host ''
 Write-Host "Pleiades worker '$workerName' installed in $AppDir and running as the scheduled task '$TaskName' (mode: $Mode)."
-# Step 5: Ollama. A failure here never undoes the worker installation.
+# Step 5: llama.cpp.
+$llamaReady = $false
+if ($NoLlamaCpp) { Write-Host 'llama.cpp was skipped (-NoLlamaCpp).' }
+else { $llamaReady = Install-LlamaCpp }
+# Step 6: Ollama. A failure here never undoes the worker installation.
 try {
     $plan = Get-OllamaPlan -Answering:(Test-Runtime) -Installed:(Test-OllamaInstalled) -NoOllama:$NoOllama
+    # llama.cpp is the runtime now: Ollama is not downloaded for a worker that already has it. An Ollama that is
+    # installed or answering is still detected and used.
+    if ($llamaReady -and $plan -eq 'install') { $plan = 'llamacpp' }
     # $ollamaFresh: this run started or restarted Ollama after the tuning was applied (the probe may run).
     $ollamaFresh = $false
     $tuning = $null
@@ -1084,6 +1113,9 @@ try {
             } else {
                 Write-Host 'Ollama could not be started. Start it from the Start menu; the worker connects as soon as it answers.'
             }
+        }
+        'llamacpp' {
+            Write-Host 'llama.cpp is the runtime of this worker; Ollama was not installed. If you install Ollama later, the worker detects it.'
         }
         'install' {
             Write-Host 'No local runtime answered. Installing Ollama from the Gateway (about 2 GB download, this can take several minutes).'

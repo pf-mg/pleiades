@@ -284,6 +284,39 @@ def test_allocation_is_stored_and_a_refused_one_reports_required_and_available_v
     assert any(e.action == "worker_allocation.set" for e in events.events)
 
 
+def test_allocation_runtime_is_optional_and_empty_means_the_worker_preference():
+    client, catalog, usage, *_ = make_client()
+    run(seed(catalog, usage))
+    run(_approve(catalog, "llama3:8b"))
+    ok = client.put("/pleiades/admin/workers/w1/allocation", json={"models": [{"model": "llama3:8b"}]})
+    assert ok.status_code == 200
+    assert ok.json()["allocations"] == [{"model": "llama3:8b", "state": "active", "requested_by": "admin@example", "runtime": ""}]
+    # The Worker gets no runtime key, so it decides by its own preference.
+    assert run(client.allocations.worker_body("w1"))["models"] == [{"model": "llama3:8b", "vllm_args": {}}]
+    assert client.get("/pleiades/admin/allocations").json()["workers"][0]["reported_runtimes"] == ["ollama"]
+
+
+def test_allocation_runtime_must_be_one_the_worker_reports_and_is_stored_and_sent():
+    client, catalog, usage, _events, _audit, reader = make_client()
+    run(seed(catalog, usage))
+    run(_approve(catalog, "llama3:8b"))
+    run(
+        catalog.save_profile(
+            ModelProfile("llama3:8b", "admin", family="llama", vram_gb={"ollama": 6, "llamacpp": 6}, tier=2, multiplier=2.0),
+            actor="admin",
+        )
+    )
+    body = {"models": [{"model": "llama3:8b", "runtime": "llamacpp"}]}
+    refused = client.put("/pleiades/admin/workers/w1/allocation", json=body)
+    assert refused.status_code == 400  # the worker reported only ollama
+    reader.rows[0]["models"].append({"model": "other", "runtime": "llamacpp", "loaded": False, "max_concurrency": 1})
+    ok = client.put("/pleiades/admin/workers/w1/allocation", json=body)
+    assert ok.status_code == 200 and ok.json()["allocations"][0]["runtime"] == "llamacpp"
+    assert run(client.allocations.worker_body("w1"))["models"][0]["runtime"] == "llamacpp"
+    listing = client.get("/pleiades/admin/allocations").json()["workers"][0]
+    assert listing["allocations"][0]["runtime"] == "llamacpp"
+
+
 def test_quotas_list_use_by_window_with_local_use_apart():
     client, catalog, usage, *_ = make_client()
     run(seed(catalog, usage))

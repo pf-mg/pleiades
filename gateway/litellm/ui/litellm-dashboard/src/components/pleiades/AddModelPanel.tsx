@@ -12,6 +12,7 @@ import {
   canInstall,
   checkReference,
   findOperation,
+  AUTO_RUNTIME,
   initialAllocation,
   modelSuggestions,
   needsConfirmation,
@@ -179,7 +180,7 @@ interface Props {
   onClose: () => void;
 }
 
-export default function AddModelPanel({ workerId, detail, runtimes, catalog, onClose }: Props) {
+export default function AddModelPanel({ workerId, detail, catalog, onClose }: Props) {
   const { t } = useTranslation();
   const cluster = usePleiadesQuery<Cluster>("/pleiades/admin/cluster");
   const curated = usePleiadesQuery<CuratedModels>("/pleiades/admin/curated-models");
@@ -212,10 +213,10 @@ export default function AddModelPanel({ workerId, detail, runtimes, catalog, onC
           setOperationId(outcome.operation?.id ?? null);
           setConfirming(false);
           if (mode !== "allocate") return;
-          const current = initialAllocation(detail.models, runtimes[0] ?? "ollama");
+          const current = initialAllocation(detail.models, detail.allocation_runtimes);
           const name = outcome.operation?.model ?? reference;
           if (current.some((entry) => entry.model === name)) return;
-          allocate.mutate({ method: "PUT", path: allocationPath(workerId), body: { models: [...current, { model: name, runtime: runtimes[0] ?? "ollama" }] } });
+          allocate.mutate({ method: "PUT", path: allocationPath(workerId), body: { models: [...current, { model: name, runtime: AUTO_RUNTIME }] } });
         },
       },
     );

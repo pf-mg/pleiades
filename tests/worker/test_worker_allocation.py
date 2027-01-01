@@ -313,3 +313,57 @@ def test_vllm_allocation_starts_and_stops_processes_with_the_profile_arguments(o
             await agent._vllm.stop_all()
 
     asyncio.run(go())
+
+
+# --- runtime choice: llama.cpp first, then Ollama, then vLLM, unless the allocation names one ---
+
+
+class _FakeLlamaCpp:
+    name = "llamacpp"
+
+    def __init__(self, caps):
+        self._caps = frozenset(caps)
+
+    def capabilities(self):
+        return self._caps
+
+
+def _with_llamacpp(agent, caps):
+    from cli.model_push import INSTALL_CAPABILITY  # noqa: F401 - the capability the choice looks for
+
+    adapter = _FakeLlamaCpp(caps)
+    agent._llamacpp = adapter
+    agent._manager = type("M", (), {"adapter": lambda self, name: adapter if name == "llamacpp" else None})()
+    return agent
+
+
+def test_runtime_choice_without_llamacpp_keeps_ollama_and_vllm_for_a_profile_with_arguments():
+    agent = make_agent("http://127.0.0.1:9", runtime="auto")
+    agent._manager = type("M", (), {"adapter": lambda self, name: None})()
+    assert agent._runtime_for("m", {}) == "ollama"
+    agent._allocation_runtimes = {"m": "llamacpp"}
+    assert agent._runtime_for("m", {}) is None  # the named runtime is not there
+
+
+def test_runtime_choice_prefers_llamacpp_when_it_can_install_and_an_allocation_can_name_another():
+    from cli.model_push import INSTALL_CAPABILITY
+
+    agent = _with_llamacpp(make_agent("http://127.0.0.1:9", runtime="auto"), {INSTALL_CAPABILITY})
+    assert agent._runtime_for("m", {}) == "llamacpp"
+    agent._allocation_runtimes = {"m": "ollama"}
+    assert agent._runtime_for("m", {}) == "ollama"
+    # A llama.cpp that cannot install yet is not a candidate, so Ollama keeps serving.
+    idle = _with_llamacpp(make_agent("http://127.0.0.1:9", runtime="auto"), set())
+    assert idle._runtime_for("m", {}) == "ollama"
+
+
+def test_an_allocation_item_names_its_runtime_and_it_is_forgotten_with_the_next_allocation(ollama):
+    async def go():
+        agent, ws = make_agent(ollama.url, runtime="ollama"), FakeSocket()
+        await agent._apply_allocation(ws, {"managed": True, "models": [{"model": "a", "runtime": "vllm"}, {"model": "b"}]})
+        assert agent._allocation_runtimes == {"a": "vllm"}
+        assert [o["code"] for o in ws.of("allocation_result")[0]["models"] if o["model"] == "a"] == ["runtime_not_available"]
+        await agent._apply_allocation(ws, {"managed": True, "models": [{"model": "b"}]})
+        assert agent._allocation_runtimes == {}
+
+    asyncio.run(go())

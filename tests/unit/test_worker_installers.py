@@ -246,14 +246,14 @@ def test_bundle_script_documents_the_windowless_exe():
     assert "python/pleiades-workerw.exe" in text
 
 
-def test_install_ps1_probes_only_ollama_and_defaults_the_runtime_to_ollama():
+def test_install_ps1_probes_only_ollama_and_defaults_the_runtime_to_auto():
     text = PS1_INSTALLER.read_text()
     code = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
     probe = code[code.index("function Test-Runtime {"):code.index("function Get-OllamaPlan {")]
     assert "api/version" in probe and "8001" not in probe and "vllm" not in probe.lower() and "/v1/models" not in probe
     # The saved setting is written after registration and before the task starts, and never overrides a choice.
-    assert "@('default-runtime', 'ollama')" in code
-    assert code.index("Register-Worker }") < code.index("@('default-runtime', 'ollama')") < code.index("\nRegister-WorkerTask\n")
+    assert "@('default-runtime', 'auto')" in code
+    assert code.index("Register-Worker }") < code.index("@('default-runtime', 'auto')") < code.index("\nRegister-WorkerTask\n")
 
 
 def test_default_runtime_command_keeps_an_existing_choice(tmp_path, monkeypatch):
@@ -366,3 +366,30 @@ def test_install_sh_uninstall_options_keep_or_remove_the_registration():
     assert '[ "$UNREGISTER" -eq 0 ] || keep=()' in block and "keep=(--keep-state)" in block
     assert 'rm -rf "$STATE_DIR"' in block and 'if [ "$UNREGISTER" -eq 1 ]; then' in block
     assert "add --unregister to remove it" in block
+
+
+# --- llama.cpp is the default runtime: installed by both installers, opt out, never fails the install ---
+
+
+def test_install_ps1_installs_llamacpp_by_default_after_the_task_and_never_fails_the_install():
+    code = _ps1_code()
+    assert "[switch] $NoLlamaCpp" in code
+    assert "@('runtime', 'install', 'llamacpp')" in code
+    body = code[code.index("function Install-LlamaCpp {"):code.index("function Test-Runtime {")]
+    assert "try {" in body and "catch {" in body and "return $false" in body and "throw" not in body
+    assert "PLEIADES_WORKER_HOME" in body  # the retry command names the state folder of the mode
+    # After the worker files and the task are in place, before the Ollama step; -NoLlamaCpp skips it.
+    assert code.index("\nRegister-WorkerTask\n") < code.index("Install-LlamaCpp }") < code.index("Get-OllamaPlan -Answering")
+    assert "if ($NoLlamaCpp)" in code
+    # Ollama is not downloaded for a worker that has llama.cpp.
+    assert "if ($llamaReady -and $plan -eq 'install') { $plan = 'llamacpp' }" in code
+
+
+def test_install_sh_installs_llamacpp_by_default_with_an_opt_out_and_never_fails_the_install():
+    text = SH.read_text()
+    assert "--no-llamacpp) NO_LLAMACPP=1" in text and "[--no-llamacpp]" in text
+    # The command sits in an if/elif condition, so a failure cannot stop the script under set -e.
+    assert "elif run_cli runtime install llamacpp; then" in text
+    assert text.index('"${SCTL[@]}" restart') < text.index("run_cli runtime install llamacpp")
+    assert text.index("run_cli runtime install llamacpp") < text.index("Worker '${WORKER_NAME}' is installed")
+    assert "cli runtime install llamacpp" in text.split("elif run_cli runtime install llamacpp; then", 1)[1].split("fi", 1)[0]

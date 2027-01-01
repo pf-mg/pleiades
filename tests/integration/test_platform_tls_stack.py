@@ -110,8 +110,18 @@ def _write_stack_files(work: Path, tls_dir: Path, ports: dict[str, int]) -> None
         f"""services:
   postgres:
     container_name: {PROJECT}-postgres
+    healthcheck:
+      start_period: 60s
+      interval: 5s
+      timeout: 10s
+      retries: 30
   gateway:
     container_name: {PROJECT}-gateway
+    # A loaded machine starts the gateway slowly. Generous health window so it is not declared unhealthy meanwhile.
+    healthcheck:
+      start_period: 300s
+      interval: 10s
+      retries: 30
   proxy:
     container_name: {PROJECT}-proxy
 networks:
@@ -124,6 +134,8 @@ volumes:
     name: {PROJECT}-caddy-data
   proxy-config:
     name: {PROJECT}-caddy-config
+  runtime-installers:
+    name: {PROJECT}-runtime-installers
 """,
         encoding="utf-8",
     )
@@ -194,17 +206,20 @@ def stack(tmp_path_factory):
         s.ca_tool, s.store, s.monkeypatch = ca_tool, store, mp
         s.bundle = tls_dir / "trust-bundle.pem"
 
-        up = s.compose("up", "-d", check=False)
+        # Leftovers of an interrupted run (same project name) would collide on names, network and subnet.
+        s.compose("down", "-v", "--remove-orphans", check=False)
+        up = s.compose("up", "-d", "--wait", "--wait-timeout", "420", check=False)
         if up.returncode != 0:
+            logs = s.compose("logs", "--no-color", "--tail", "80", check=False).stdout
             s.compose("down", "-v", "--remove-orphans", check=False)
             if "pull access denied" in up.stderr or "not found" in up.stderr or "unauthorized" in up.stderr:
                 pytest.skip(f"stack images are not available: {up.stderr.strip()[-200:]}")
-            pytest.fail(f"docker compose up failed:\n{up.stderr}")
+            pytest.fail(f"docker compose up failed:\n{up.stderr}\n--- container logs ---\n{logs}")
         try:
             def proxy_serves():
                 return _served_fingerprint(ports["admin"])
 
-            _wait(proxy_serves, 360, "the proxy to serve TLS on the panel port")
+            _wait(proxy_serves, 600, "the proxy to serve TLS on the panel port")
             yield s
         finally:
             logs = s.compose("logs", "--no-color", "--tail", "40", check=False).stdout

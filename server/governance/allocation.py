@@ -19,8 +19,9 @@ Choices where the specification is silent:
 * ``vram_gb`` of a profile is a number per runtime, or a mapping from quantization to number.
   A model with no profile, or with no VRAM figure for its runtime, cannot be validated. It
   makes the allocation refused and is listed in ``unknown``.
-* The table ``worker_allocations`` has no runtime column. The runtime is used for the check
-  only and is not stored.
+* ``worker_allocations.runtime`` holds the runtime the Admin chose for a model. Empty means the Worker
+  decides by its own preference (llama.cpp, then Ollama, then vLLM). The fit check uses the chosen
+  runtime, or the preferred one among the runtimes the worker reported.
 
 The module does not import the gateway, so it can be tested alone.
 """
@@ -255,6 +256,7 @@ class Allocation:
     model: str
     requested_by: str
     state: str = ACTIVE
+    runtime: str = ""  # empty: the Worker picks by its preference
 
 
 class AllocationStore(Protocol):
@@ -292,12 +294,12 @@ class PostgresAllocationStore:
         with self._engine.connect() as conn:
             rows = conn.execute(
                 text(
-                    'SELECT worker_id, model, requested_by, state FROM "pleiades"."worker_allocations" '
+                    'SELECT worker_id, model, requested_by, state, runtime FROM "pleiades"."worker_allocations" '
                     "WHERE worker_id = :w ORDER BY model"
                 ),
                 {"w": worker_id},
             )
-            return [Allocation(r.worker_id, r.model, r.requested_by, r.state) for r in rows]
+            return [Allocation(r.worker_id, r.model, r.requested_by, r.state, r.runtime or "") for r in rows]
 
     async def replace(self, worker_id: str, allocations: Sequence[Allocation]) -> None:
         await asyncio.to_thread(self._replace, worker_id, list(allocations))
@@ -310,10 +312,10 @@ class PostgresAllocationStore:
             for a in allocations:
                 conn.execute(
                     text(
-                        'INSERT INTO "pleiades"."worker_allocations" (worker_id, model, requested_by, state) '
-                        "VALUES (:w, :m, :by, :state)"
+                        'INSERT INTO "pleiades"."worker_allocations" (worker_id, model, requested_by, state, runtime) '
+                        "VALUES (:w, :m, :by, :state, :rt)"
                     ),
-                    {"w": worker_id, "m": a.model, "by": a.requested_by, "state": a.state},
+                    {"w": worker_id, "m": a.model, "by": a.requested_by, "state": a.state, "rt": a.runtime or None},
                 )
 
 
@@ -354,7 +356,11 @@ class AllocationService:
         return {
             "managed": True,
             "models": [
-                {"model": a.model, "vllm_args": dict(profiles[a.model].vllm_args) if a.model in profiles else {}}
+                {
+                    "model": a.model,
+                    "vllm_args": dict(profiles[a.model].vllm_args) if a.model in profiles else {},
+                    **({"runtime": a.runtime} if a.runtime else {}),  # absent: the Worker picks by preference
+                }
                 for a in rows
             ],
         }
@@ -394,6 +400,7 @@ class AllocationService:
         actor: str,
         actor_kind: str,
         origin_ip: str = "",
+        runtimes: Optional[Mapping[str, str]] = None,
     ) -> list[Allocation]:
         """Apply the policy, check the fit and store the allocation of a worker.
 
@@ -401,6 +408,7 @@ class AllocationService:
         (policy) or ``AllocationRefused`` (does not fit). The new rows are ``active`` at once for both
         actors. An Admin_Allocation on a worker with an Owner also discards every row that waited for the
         Owner (``pending_owner``), and the audit event names the Owner and the discarded models.
+        ``runtimes`` maps a model to the runtime the Admin chose; a model without an entry keeps the Worker's preference.
         """
         from server.workers.model_push import pending_models, replace_allocation  # noqa: PLC0415
 
@@ -413,7 +421,7 @@ class AllocationService:
         if not result.fits:
             raise AllocationRefused(result)
         before = await self._store.list_for(worker_id)
-        rows = list(replace_allocation(before, models, actor_kind, worker_id=worker_id, requested_by=actor))
+        rows = list(replace_allocation(before, models, actor_kind, worker_id=worker_id, requested_by=actor, runtimes=runtimes))
         await self._store.replace(worker_id, rows)
         details: dict[str, Any] = {"models": len(rows), "state": ACTIVE, "actor_kind": actor_kind}
         if actor_kind == ADMIN and worker.owner_user_id:

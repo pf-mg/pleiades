@@ -22118,6 +22118,7 @@
       "waitingOwner_one": "{{count}} model waits for the owner to accept.",
       "waitingOwner_other": "{{count}} models wait for the owner to accept.",
       "runtimeOf": "Runtime of {{model}}",
+      "runtimeAuto": "Worker preference (llama.cpp first)",
       "removeModel": "Remove {{model}} from {{worker}}",
       "refused": "The allocation was refused. It needs {{required}} GB of VRAM and the worker has {{available}} GB.",
       "unknown": "Models without a sheet or without a VRAM figure for the runtime: {{models}}.",

@@ -521,6 +521,7 @@ export interface WorkerDetail {
   models: DetailModel[];
   installed_known: boolean;
   pending_allocations: { model: string; requested_by: string }[];
+  allocation_runtimes?: Record<string, string>;
   active_push: ActivePush | null;
   operations: ModelOperation[];
   update_attempts: UpdateAttempt[];

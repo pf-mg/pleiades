@@ -15,7 +15,7 @@
 # Usage:
 #   install.sh [--server https://<server>:4001] [--runtime auto|ollama|vllm] [--name <name>]
 #              [--mode user|system] [--models a,b] [--ollama-url URL] [--vllm-url URL] [--prefix DIR] [--user NAME]
-#              [--ca-fingerprint SHA256] [--server-pin BASE64] [--yes|--no-system-trust]
+#              [--ca-fingerprint SHA256] [--server-pin BASE64] [--yes|--no-system-trust] [--no-llamacpp]
 #   install.sh --uninstall [--unregister]
 #
 # --mode system (default): a system unit that runs as a dedicated unprivileged user, files under
@@ -40,6 +40,12 @@
 # of the server public key, used as curl --pinnedpubkey for those downloads. Without a fingerprint the CA
 # must already be trusted. --yes skips the question; --no-system-trust never touches the system store.
 #
+# llama.cpp is the default runtime. After the worker files are in place the script runs
+# "python -m cli runtime install llamacpp": the official build pinned by the worker (CUDA 12 or 13 by the NVIDIA
+# driver), downloaded over HTTPS and checked against its pinned SHA-256, under the state folder of the mode. It needs
+# an NVIDIA driver; without one, or when the download fails, the script says so and goes on: the worker keeps using
+# the runtimes it detects (Ollama, vLLM). --no-llamacpp skips this step. Run the command again to retry.
+#
 # The vLLM API key, when the runtime needs one, is read from the PLEIADES_VLLM_API_KEY
 # environment variable and written to the service environment file (mode 0640).
 # The registration code and the worker token are never printed.
@@ -49,7 +55,7 @@ SERVICE="pleiades-worker"
 SERVER="" CODE="" NAME="" RUNTIME="" MODELS="" OLLAMA_URL="" VLLM_URL=""
 PREFIX="" MODE="system"
 SVC_USER="pleiades-worker"
-UNINSTALL=0 UNREGISTER=0
+UNINSTALL=0 UNREGISTER=0 NO_LLAMACPP=0
 CA_FINGERPRINT="${PLEIADES_CA_FINGERPRINT-}" SERVER_PIN="${PLEIADES_SERVER_PIN-}" ASSUME_YES=0 NO_SYSTEM_TRUST=0
 
 # Defaults the gateway injects when it serves this script (GET /install.sh). An option or the environment
@@ -81,6 +87,7 @@ while [ $# -gt 0 ]; do
         --server-pin) SERVER_PIN="${2:?}"; shift 2 ;;
         --yes) ASSUME_YES=1; shift ;;
         --no-system-trust) NO_SYSTEM_TRUST=1; shift ;;
+        --no-llamacpp) NO_LLAMACPP=1; shift ;;
         --uninstall) UNINSTALL=1; shift ;;
         --unregister) UNREGISTER=1; shift ;;
         -h|--help) sed -n '2,/^set -euo/p' "$0" | sed '$d'; exit 0 ;;
@@ -502,13 +509,25 @@ mv "${UNIT}.new" "$UNIT"
 "${SCTL[@]}" enable "${SERVICE}.service" >/dev/null
 "${SCTL[@]}" restart "${SERVICE}.service"
 
-# 6. Local runtime check: finish either way, never download one.
+# 6. llama.cpp, the default runtime. A failure here never fails the install: the worker keeps working with the
+# runtimes it detects, and the command below retries.
+LLAMACPP_READY=0
+if [ "$NO_LLAMACPP" -eq 1 ]; then
+    echo "llama.cpp was skipped (--no-llamacpp)."
+elif run_cli runtime install llamacpp; then
+    LLAMACPP_READY=1
+else
+    echo "warning: llama.cpp was not installed. The worker keeps using the runtimes it detects (Ollama, vLLM)." >&2
+    echo "To retry: env PLEIADES_WORKER_HOME=${STATE_DIR} ${PY} -m cli runtime install llamacpp" >&2
+fi
+
+# Local runtime check: finish either way, never download Ollama or vLLM.
 runtime_up=0
 curl -s -o /dev/null --max-time 3 "http://127.0.0.1:11434/api/version" && runtime_up=1
 if [ "$runtime_up" -eq 0 ]; then
     curl -s -o /dev/null --max-time 3 "${VLLM_URL:-http://127.0.0.1:8000}/v1/models" && runtime_up=1
 fi
-if [ "$runtime_up" -eq 0 ]; then
+if [ "$runtime_up" -eq 0 ] && [ "$LLAMACPP_READY" -eq 0 ]; then
     echo "No local runtime answered (vLLM on ${VLLM_URL:-http://127.0.0.1:8000}, Ollama on 127.0.0.1:11434)."
     echo "Install vLLM (docs/operations.md, \"Linux from a repository copy\") and start it on 127.0.0.1."
 fi

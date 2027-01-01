@@ -22120,6 +22120,7 @@
       "waitingOwner_other": "{{count}} modelos aguardam o dono aceitar.",
       "waitingOwner_many": "{{count}} modelos aguardam o dono aceitar.",
       "runtimeOf": "Runtime de {{model}}",
+      "runtimeAuto": "Preferência do Worker (llama.cpp primeiro)",
       "removeModel": "Remover {{model}} de {{worker}}",
       "refused": "A alocação foi recusada. Ela precisa de {{required}} GB de VRAM e o worker tem {{available}} GB.",
       "unknown": "Modelos sem ficha ou sem valor de VRAM para o runtime: {{models}}.",

@@ -65,8 +65,8 @@ describe("WorkerDetailScreen header and Models tab", () => {
     await waitFor(() => expect(calls(all, "PUT", /allocation$/)).toHaveLength(1));
     expect(calls(all, "PUT", /allocation$/)[0].body).toEqual({
       models: [
-        { model: "llama3:8b", runtime: "ollama" },
-        { model: "qwen3:8b", runtime: "ollama" },
+        { model: "llama3:8b", runtime: "" },
+        { model: "qwen3:8b", runtime: "" },
       ],
     });
   });
@@ -242,8 +242,8 @@ describe("AddModelPanel", () => {
     await waitFor(() => expect(calls(all, "PUT", /allocation$/)).toHaveLength(1));
     expect(calls(all, "PUT", /allocation$/)[0].body).toEqual({
       models: [
-        { model: "llama3:8b", runtime: "ollama" },
-        { model: "phi4:14b", runtime: "ollama" },
+        { model: "llama3:8b", runtime: "" },
+        { model: "phi4:14b", runtime: "" },
       ],
     });
   });

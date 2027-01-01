@@ -22118,6 +22118,7 @@
       "waitingOwner_one": "{{count}} 个模型在等待所有者接受。",
       "waitingOwner_other": "{{count}} 个模型在等待所有者接受。",
       "runtimeOf": "{{model}} 的运行时",
+      "runtimeAuto": "Worker 默认偏好（优先 llama.cpp）",
       "removeModel": "从 {{worker}} 移除 {{model}}",
       "refused": "分配被拒绝。它需要 {{required}} GB 显存，而该 Worker 有 {{available}} GB。",
       "unknown": "运行时缺少档案或显存数值的模型：{{models}}。",

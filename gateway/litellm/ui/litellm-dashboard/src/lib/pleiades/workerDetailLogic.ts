@@ -69,8 +69,9 @@ export interface AllocationDraftEntry {
   runtime: string;
 }
 
-export const initialAllocation = (models: readonly DetailModel[], defaultRuntime: string): AllocationDraftEntry[] =>
-  models.filter((row) => row.allocated).map((row) => ({ model: row.model, runtime: row.runtime ?? defaultRuntime }));
+export const AUTO_RUNTIME = "";
+export const initialAllocation = (models: readonly DetailModel[], chosen: Readonly<Record<string, string>> = {}): AllocationDraftEntry[] =>
+  models.filter((row) => row.allocated).map((row) => ({ model: row.model, runtime: chosen[row.model] ?? AUTO_RUNTIME }));
 
 export const toggleAllocation = (
   draft: readonly AllocationDraftEntry[],
