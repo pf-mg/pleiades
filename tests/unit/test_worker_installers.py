@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -66,7 +67,7 @@ def test_powershell_has_no_previous_worker_mode():
         assert removed not in text
 
 
-@pytest.mark.skipif(shutil.which("bash") is None, reason="bash not available")
+@pytest.mark.skipif(shutil.which("bash") is None or sys.platform == "win32", reason="bash not available")
 def test_install_sh_syntax():
     result = subprocess.run(["bash", "-n"], input=SH.read_bytes(), capture_output=True, timeout=60)
     assert result.returncode == 0, result.stderr.decode(errors="replace")
@@ -246,14 +247,14 @@ def test_bundle_script_documents_the_windowless_exe():
     assert "python/pleiades-workerw.exe" in text
 
 
-def test_install_ps1_probes_only_ollama_and_defaults_the_runtime_to_ollama():
+def test_install_ps1_probes_only_ollama_and_defaults_the_runtime_to_auto():
     text = PS1_INSTALLER.read_text()
     code = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
     probe = code[code.index("function Test-Runtime {"):code.index("function Get-OllamaPlan {")]
     assert "api/version" in probe and "8001" not in probe and "vllm" not in probe.lower() and "/v1/models" not in probe
     # The saved setting is written after registration and before the task starts, and never overrides a choice.
-    assert "@('default-runtime', 'ollama')" in code
-    assert code.index("Register-Worker }") < code.index("@('default-runtime', 'ollama')") < code.index("\nRegister-WorkerTask\n")
+    assert "@('default-runtime', 'auto')" in code
+    assert code.index("Register-Worker }") < code.index("@('default-runtime', 'auto')") < code.index("\nRegister-WorkerTask\n")
 
 
 def test_default_runtime_command_keeps_an_existing_choice(tmp_path, monkeypatch):
@@ -274,3 +275,122 @@ def test_default_runtime_command_keeps_an_existing_choice(tmp_path, monkeypatch)
 
     monkeypatch.setenv("PLEIADES_WORKER_RUNTIME", "vllm")
     assert RuntimeSettings.from_env(state.load_config()).runtime == "vllm"
+
+# --- Install modes (user, system), tuning off by default, environment-only code ---
+
+
+def _ps1_code() -> str:
+    text = PS1_INSTALLER.read_text()
+    return "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
+
+
+@pytest.mark.skipif(_powershell() is None, reason="PowerShell not available")
+def test_install_ps1_parses_and_declares_mode_and_tuning_parameters():
+    script = (
+        f"$e=$null; $ast=[Management.Automation.Language.Parser]::ParseFile('{PS1_INSTALLER}',[ref]$null,[ref]$e);"
+        "if ($e) { $e | % Message; exit 1 };"
+        "$ast.ParamBlock.Parameters | % { $_.Name.VariablePath.UserPath + ':' + $_.StaticType.Name };"
+        "$ast.ParamBlock.Parameters | ? { $_.Name.VariablePath.UserPath -eq 'Mode' } | % { $_.Attributes } | "
+        "? { $_.TypeName.Name -eq 'ValidateSet' } | % { $_.PositionalArguments | % { 'set=' + $_.Value } }"
+    )
+    result = subprocess.run([_powershell(), "-NoProfile", "-Command", script], capture_output=True, text=True, timeout=60)
+    assert result.returncode == 0, result.stdout + result.stderr
+    lines = result.stdout.split()
+    assert "Mode:String" in lines and "OllamaTuning:SwitchParameter" in lines
+    assert "set=user" in lines and "set=system" in lines
+
+
+def test_install_ps1_modes_pick_the_task_trigger_principal_and_folder():
+    code = _ps1_code()
+    assert "[ValidateSet('user', 'system')] [string] $Mode = 'user'" in code
+    assert "Join-Path $env:ProgramData 'Pleiades\\worker'" in code and "Join-Path $env:LOCALAPPDATA 'Pleiades\\worker'" in code
+    task = code[code.index("function Register-WorkerTask {"):code.index("function Test-Runtime {")]
+    system, user = task.split("} else {", 1)
+    assert "New-ScheduledTaskTrigger -AtStartup" in system
+    assert "-UserId 'SYSTEM' -LogonType ServiceAccount" in system
+    assert "New-ScheduledTaskTrigger -AtLogOn" in user and "-RunLevel Limited" in user and "AtStartup" not in user
+    # System mode is refused without elevation, before anything is changed.
+    assert "if ($Mode -eq 'system' -and -not (Test-Elevated))" in code
+    assert code.index("-not (Test-Elevated))") < code.index("Save-TrustBundle -Url $Server -Directory")
+
+
+def test_install_ps1_ollama_tuning_is_off_unless_requested():
+    code = _ps1_code()
+    assert "[switch] $OllamaTuning" in code
+    body = code[code.index("function Invoke-TuningStep {"):]
+    assert body.index("if (-not $OllamaTuning)") < body.index("Get-NvidiaInfo")
+    # The only caller of the plan and the write functions is the tuning step behind that gate.
+    assert code.count("Invoke-TuningPlan -Nvidia") == 1 and code.count("Set-TuningVariables -Plan") == 1
+
+
+def test_install_ps1_registration_code_travels_only_in_the_environment():
+    import re
+
+    code = _ps1_code()
+    assert "$env:PLEIADES_CODE = $plain" in code
+    assert not re.search(r"--code|-Code\b|\$Code\b", code)
+    register = code[code.index("function Register-Worker {"):code.index("function Register-WorkerTask {")]
+    assert "'register', '--server'" in register and "$plain" not in register.split("Invoke-WorkerCli", 1)[1].split("\n", 1)[0]
+    assert not re.search(r"Write-Host[^\n]*\$(plain|env:PLEIADES_CODE)", register)
+
+
+def test_install_sh_modes_and_user_unit_contract():
+    text = SH.read_text()
+    assert "--mode) MODE=" in text and "--mode must be user or system" in text
+    # User mode: no root, a "systemd --user" unit, the lingering report with the command to enable it.
+    assert "systemctl --user" in text and "WantedBy=default.target" in text
+    assert "--mode user must run as the account" in text
+    assert "loginctl show-user" in text and "enable-linger" in text and "report_linger" in text
+    assert "PLEIADES_WORKER_INSTALL_MODE=user" in text  # lets the agent know it may update itself
+    # The system unit keeps its dedicated user and hardening; sudo is only for the system mode.
+    assert "User=${SVC_USER}" in text and "ProtectSystem=strict" in text
+    assert '[ "$MODE" = "user" ] || [ "$(id -u)" -eq 0 ] || reexec_with_sudo' in text
+    # The user unit holds no secret on the command line and listens on no port.
+    assert "ListenStream" not in text
+
+
+def test_install_ps1_uninstall_options_keep_or_remove_the_registration():
+    code = _ps1_code()
+    branch = code[code.index("if ($Uninstall -or $Unregister) {"):code.index("Save-TrustBundle -Url $Server")]
+    # -Unregister revokes first; plain -Uninstall keeps the state folder.
+    assert "if ($Unregister -and (Test-Registered))" in branch and "@('unregister')" in branch
+    assert "$cliArguments = @('uninstall')" in branch
+    assert "if (-not $Unregister) { $cliArguments += '--keep-state' }" in branch
+    assert "-Unregister to remove it as well" in branch
+
+
+def test_install_sh_uninstall_options_keep_or_remove_the_registration():
+    text = SH.read_text()
+    start = text.index('if [ "$UNINSTALL" -eq 1 ]; then')
+    block = text[start:text.index('[ -n "$SERVER" ] || die', start)]
+    assert "--uninstall) UNINSTALL=1" in text and "--unregister) UNREGISTER=1" in text
+    assert '[ "$UNREGISTER" -eq 0 ] || keep=()' in block and "keep=(--keep-state)" in block
+    assert 'rm -rf "$STATE_DIR"' in block and 'if [ "$UNREGISTER" -eq 1 ]; then' in block
+    assert "add --unregister to remove it" in block
+
+
+# --- llama.cpp is the default runtime: installed by both installers, opt out, never fails the install ---
+
+
+def test_install_ps1_installs_llamacpp_by_default_after_the_task_and_never_fails_the_install():
+    code = _ps1_code()
+    assert "[switch] $NoLlamaCpp" in code
+    assert "@('runtime', 'install', 'llamacpp')" in code
+    body = code[code.index("function Install-LlamaCpp {"):code.index("function Test-Runtime {")]
+    assert "try {" in body and "catch {" in body and "return $false" in body and "throw" not in body
+    assert "PLEIADES_WORKER_HOME" in body  # the retry command names the state folder of the mode
+    # After the worker files and the task are in place, before the Ollama step; -NoLlamaCpp skips it.
+    assert code.index("\nRegister-WorkerTask\n") < code.index("Install-LlamaCpp }") < code.index("Get-OllamaPlan -Answering")
+    assert "if ($NoLlamaCpp)" in code
+    # Ollama is not downloaded for a worker that has llama.cpp.
+    assert "if ($llamaReady -and $plan -eq 'install') { $plan = 'llamacpp' }" in code
+
+
+def test_install_sh_installs_llamacpp_by_default_with_an_opt_out_and_never_fails_the_install():
+    text = SH.read_text()
+    assert "--no-llamacpp) NO_LLAMACPP=1" in text and "[--no-llamacpp]" in text
+    # The command sits in an if/elif condition, so a failure cannot stop the script under set -e.
+    assert "elif run_cli runtime install llamacpp; then" in text
+    assert text.index('"${SCTL[@]}" restart') < text.index("run_cli runtime install llamacpp")
+    assert text.index("run_cli runtime install llamacpp") < text.index("Worker '${WORKER_NAME}' is installed")
+    assert "cli runtime install llamacpp" in text.split("elif run_cli runtime install llamacpp; then", 1)[1].split("fi", 1)[0]

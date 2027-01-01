@@ -12,15 +12,21 @@ import { FIELD_CLASS, Section } from "./PleiadesShared";
 import { useNow } from "./useNow";
 import { usePanelFormats } from "./usePanelFormats";
 import WorkerErrorNote from "./WorkerErrorNote";
+import WorkerSafetySection from "./WorkerSafetySection";
+import { WorkerScheduleSection, WorkerScopeSection } from "./WorkerScopeSection";
+import WorkerTokenSection from "./WorkerTokenSection";
 import { PauseIndicator } from "./PauseIndicator";
 
 function UseScope({ worker }: { worker: DetailWorker }) {
   const { t } = useTranslation();
   if (!worker.owner_user_id || !worker.use_scope) return <Badge variant="secondary">{t("pleiades.fleet.clusterBadge")}</Badge>;
   return (
-    <p className="text-sm" data-testid="use-scope">
-      {t("pleiades.detail.settings.useScope", { scope: t(`pleiades.useScope.${worker.use_scope}`) })}
-    </p>
+    <div className="flex flex-col gap-1">
+      <p className="text-sm" data-testid="use-scope">
+        {t("pleiades.detail.settings.useScope", { scope: t(`pleiades.useScope.${worker.use_scope}`) })}
+      </p>
+      <p className="text-xs text-muted-foreground">{t("pleiades.workerAdmin.useScopeNote")}</p>
+    </div>
   );
 }
 
@@ -199,11 +205,28 @@ function Facts({ worker }: { worker: DetailWorker }) {
 export default function WorkerSettingsTab({ data, fetchedAt, onRemoved }: { data: WorkerDetail; fetchedAt: number; onRemoved: () => void }) {
   const { t } = useTranslation();
   const worker = data.worker;
+  const revoked = worker.state === "revoked";
   return (
     <div className="flex flex-col gap-6">
       <Section id="settings-scope" title={t("pleiades.detail.settings.scopeTitle")}>
         <UseScope worker={worker} />
       </Section>
+      <Section id="settings-safety" title={t("pleiades.workerAdmin.safety.title")}>
+        <WorkerSafetySection worker={worker} />
+      </Section>
+      {!revoked && (
+        <>
+          <Section id="settings-model-scope" title={t("pleiades.workerAdmin.scope.title")}>
+            <WorkerScopeSection workerId={worker.id} knownModels={data.models.map((row) => row.model)} />
+          </Section>
+          <Section id="settings-schedule" title={t("pleiades.workerAdmin.schedule.title")}>
+            <WorkerScheduleSection workerId={worker.id} />
+          </Section>
+          <Section id="settings-token" title={t("pleiades.workerAdmin.token.title")}>
+            <WorkerTokenSection worker={worker} />
+          </Section>
+        </>
+      )}
       <Section id="settings-pause" title={t("pleiades.detail.settings.pauseTitle")}>
         <PauseControls worker={worker} fetchedAt={fetchedAt} />
       </Section>

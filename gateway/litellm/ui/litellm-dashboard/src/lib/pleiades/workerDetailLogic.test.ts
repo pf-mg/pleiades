@@ -5,6 +5,10 @@ import {
   bytesPercent,
   canInstall,
   checkReference,
+  checkRevision,
+  isHuggingFaceReference,
+  revisionBody,
+  AUTO_RUNTIME,
   initialAllocation,
   measurementSummary,
   modelSuggestions,
@@ -71,6 +75,31 @@ describe("checkReference", () => {
   });
 });
 
+const COMMIT = "0123456789abcdef0123456789abcdef01234567";
+describe("Hugging Face references and revisions", () => {
+  it.each([
+    ["hf.co/acme/tiny-gguf:Q4_K_M", "valid"],
+    ["huggingface.co/Acme/Tiny.gguf", "valid"],
+    ["hf.co/acme/../x", "invalid"],
+    ["hf.co/acme/tiny/x", "invalid"],
+    ["hf.co/acme/tiny-gguf-cloud", "cloud"],
+  ])("classifies %j as %s", (raw, expected) => {
+    expect(checkReference(raw)).toBe(expected);
+  });
+  it("needs a 40-character hexadecimal commit id only for a Hugging Face reference", () => {
+    expect(isHuggingFaceReference("qwen3:8b")).toBe(false);
+    expect(checkRevision("qwen3:8b", "")).toBe("not_needed");
+    expect(checkRevision("hf.co/acme/tiny", "")).toBe("empty");
+    expect(checkRevision("hf.co/acme/tiny", "main")).toBe("invalid");
+    expect(checkRevision("hf.co/acme/tiny", COMMIT.slice(0, 39))).toBe("invalid");
+    expect(checkRevision("hf.co/acme/tiny", `${COMMIT.slice(0, 39)}g`)).toBe("invalid");
+    expect(checkRevision("hf.co/acme/tiny", COMMIT)).toBe("valid");
+  });
+  it("sends the commit id in lower case, and only for a Hugging Face reference", () => {
+    expect(revisionBody("hf.co/acme/tiny", ` ${COMMIT.toUpperCase()} `)).toBe(COMMIT);
+    expect(revisionBody("qwen3:8b", COMMIT)).toBeUndefined();
+  });
+});
 describe("modelSuggestions", () => {
   const sources = { catalog: ["qwen3:8b", "llama3"], cluster: ["qwen3:8b", "mistral"], curated: ["qwen3:8b", "gemma3"] };
 
@@ -114,9 +143,10 @@ describe("allocation draft", () => {
     { model: "b", allocated: false, runtime: null },
   ] as DetailModel[];
 
-  it("starts from the allocated models with their runtime or the default", () => {
-    expect(initialAllocation(rows, "ollama")).toEqual([{ model: "a", runtime: "vllm" }]);
-    expect(initialAllocation([{ ...rows[0], runtime: null }], "ollama")).toEqual([{ model: "a", runtime: "ollama" }]);
+  it("starts from the allocated models with the runtime the admin chose, else the Worker preference", () => {
+    expect(initialAllocation(rows, { a: "vllm" })).toEqual([{ model: "a", runtime: "vllm" }]);
+    expect(initialAllocation(rows)).toEqual([{ model: "a", runtime: AUTO_RUNTIME }]);
+    expect(AUTO_RUNTIME).toBe("");
   });
 
   it("adds, removes and changes the runtime of one model", () => {

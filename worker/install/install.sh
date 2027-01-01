@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installs the Pleiades Worker on Linux as the systemd service "pleiades-worker".
+# Installs the Pleiades Worker on Linux as the systemd service "pleiades-worker" (system or user mode).
 #
 # The worker opens one outbound WebSocket to the server and listens on no port. It runs as a dedicated
 # system user from a self-contained Worker_Bundle (relocatable CPython plus the worker code and its
@@ -14,11 +14,18 @@
 #
 # Usage:
 #   install.sh [--server https://<server>:4001] [--runtime auto|ollama|vllm] [--name <name>]
-#              [--models a,b] [--ollama-url URL] [--vllm-url URL] [--prefix DIR] [--user NAME]
-#              [--ca-fingerprint SHA256] [--server-pin BASE64] [--yes|--no-system-trust]
+#              [--mode user|system] [--models a,b] [--ollama-url URL] [--vllm-url URL] [--prefix DIR] [--user NAME]
+#              [--ca-fingerprint SHA256] [--server-pin BASE64] [--yes|--no-system-trust] [--no-llamacpp]
 #   install.sh --uninstall [--unregister]
 #
-# When it does not run as root the script runs itself again through sudo (the registration code and the
+# --mode system (default): a system unit that runs as a dedicated unprivileged user, files under
+# /opt/pleiades-worker, state in /var/lib/pleiades-worker. --mode user: a "systemd --user" unit of the account that
+# runs the script (no root, no sudo), files under ~/.local/share/pleiades-worker, state under
+# ~/.local/state/pleiades-worker. A user unit stops at logout unless lingering is enabled; the script reports it and
+# prints the command to enable it (it never enables it). User mode is also where the worker updates itself on
+# Linux, because the system install belongs to root.
+#
+# In system mode, when it does not run as root the script runs itself again through sudo (the registration code and the
 # certificate settings go by environment, never by command line). Re-running updates the bundle and
 # restarts the service without asking for a code when the machine is already registered.
 #
@@ -33,6 +40,12 @@
 # of the server public key, used as curl --pinnedpubkey for those downloads. Without a fingerprint the CA
 # must already be trusted. --yes skips the question; --no-system-trust never touches the system store.
 #
+# llama.cpp is the default runtime. After the worker files are in place the script runs
+# "python -m cli runtime install llamacpp": the official build pinned by the worker (CUDA 12 or 13 by the NVIDIA
+# driver), downloaded over HTTPS and checked against its pinned SHA-256, under the state folder of the mode. It needs
+# an NVIDIA driver; without one, or when the download fails, the script says so and goes on: the worker keeps using
+# the runtimes it detects (Ollama, vLLM). --no-llamacpp skips this step. Run the command again to retry.
+#
 # The vLLM API key, when the runtime needs one, is read from the PLEIADES_VLLM_API_KEY
 # environment variable and written to the service environment file (mode 0640).
 # The registration code and the worker token are never printed.
@@ -40,9 +53,9 @@ set -euo pipefail
 
 SERVICE="pleiades-worker"
 SERVER="" CODE="" NAME="" RUNTIME="" MODELS="" OLLAMA_URL="" VLLM_URL=""
-PREFIX="/opt/pleiades-worker"
+PREFIX="" MODE="system"
 SVC_USER="pleiades-worker"
-UNINSTALL=0 UNREGISTER=0
+UNINSTALL=0 UNREGISTER=0 NO_LLAMACPP=0
 CA_FINGERPRINT="${PLEIADES_CA_FINGERPRINT-}" SERVER_PIN="${PLEIADES_SERVER_PIN-}" ASSUME_YES=0 NO_SYSTEM_TRUST=0
 
 # Defaults the gateway injects when it serves this script (GET /install.sh). An option or the environment
@@ -68,11 +81,13 @@ while [ $# -gt 0 ]; do
         --ollama-url) OLLAMA_URL="${2:?}"; shift 2 ;;
         --vllm-url) VLLM_URL="${2:?}"; shift 2 ;;
         --prefix) PREFIX="${2:?}"; shift 2 ;;
+        --mode) MODE="${2:?}"; shift 2 ;;
         --user) SVC_USER="${2:?}"; shift 2 ;;
         --ca-fingerprint) CA_FINGERPRINT="${2:?}"; shift 2 ;;
         --server-pin) SERVER_PIN="${2:?}"; shift 2 ;;
         --yes) ASSUME_YES=1; shift ;;
         --no-system-trust) NO_SYSTEM_TRUST=1; shift ;;
+        --no-llamacpp) NO_LLAMACPP=1; shift ;;
         --uninstall) UNINSTALL=1; shift ;;
         --unregister) UNREGISTER=1; shift ;;
         -h|--help) sed -n '2,/^set -euo/p' "$0" | sed '$d'; exit 0 ;;
@@ -92,16 +107,33 @@ case "$SERVER" in
             || die "--server must be an https:// URL (http:// only for localhost)." ;;
     *) die "--server must be an https:// URL." ;;
 esac
+case "$MODE" in user|system) ;; *) die "--mode must be user or system." ;; esac
+if [ "$MODE" = "user" ]; then
+    [ "$(id -u)" -ne 0 ] || die "--mode user must run as the account that will own the worker, not as root. Use --mode system for a service."
+    [ -n "${HOME-}" ] || die "HOME is not set."
+    DATA_ROOT="${HOME}/.local/share/${SERVICE}"
+    [ -n "$PREFIX" ] || PREFIX="${DATA_ROOT}/app"
+    UNIT_DIR="${XDG_CONFIG_HOME:-${HOME}/.config}/systemd/user"
+    ENV_DIR="${XDG_CONFIG_HOME:-${HOME}/.config}/${SERVICE}"
+    STATE_DIR="${XDG_STATE_HOME:-${HOME}/.local/state}/${SERVICE}"
+    SCTL=(systemctl --user)
+    NO_SYSTEM_TRUST=1 # a user install cannot write the system store; the worker uses its own trust bundle
+    SVC_USER="$(id -un)"
+else
+    [ -n "$PREFIX" ] || PREFIX="/opt/pleiades-worker"
+    UNIT_DIR="/etc/systemd/system"
+    ENV_DIR="/etc/${SERVICE}"
+    STATE_DIR="/var/lib/${SERVICE}"
+    SCTL=(systemctl)
+fi
 case "$PREFIX" in /?*) ;; *) die "--prefix must be an absolute path." ;; esac
 # Values go into an environment file: refuse anything that could break a line.
 for value in "$SERVER" "$NAME" "$MODELS" "$OLLAMA_URL" "$VLLM_URL" "$PREFIX" "$SVC_USER"; do
     case "$value" in *[[:cntrl:]]*|*\"*|*\'*|*\\*|*" "*) die "invalid character in an option value." ;; esac
 done
 
-UNIT="/etc/systemd/system/${SERVICE}.service"
-ENV_DIR="/etc/${SERVICE}"
+UNIT="${UNIT_DIR}/${SERVICE}.service"
 ENV_FILE="${ENV_DIR}/worker.env"
-STATE_DIR="/var/lib/${SERVICE}"
 PY="${PREFIX}/python/bin/python3"
 
 WORK_TMP="" CA_TMP="" TRUST_BUNDLE_TMP=""
@@ -142,7 +174,7 @@ reexec_with_sudo() {
         bash "$script" "${args[@]+"${args[@]}"}" || status=$?
     exit "$status"
 }
-[ "$(id -u)" -eq 0 ] || reexec_with_sudo
+[ "$MODE" = "user" ] || [ "$(id -u)" -eq 0 ] || reexec_with_sudo
 
 as_root() { "$@"; }
 
@@ -243,13 +275,35 @@ fetch() { # fetch <path> <output file>
     curl "${args[@]}" -o "$2" "${SERVER%/}/$1"
 }
 
-run_cli() { # run_cli <command> [args]: the bundle python, as the service user
-    PLEIADES_WORKER_HOME="${STATE_DIR}" PYTHONDONTWRITEBYTECODE=1 \
-        runuser -p -u "$SVC_USER" -- "$PY" -m cli "$@"
+run_cli() { # run_cli <command> [args]: the bundle python, as the service user (the current account in user mode)
+    if [ "$MODE" = "user" ]; then
+        PLEIADES_WORKER_HOME="${STATE_DIR}" PYTHONDONTWRITEBYTECODE=1 "$PY" -m cli "$@"
+    else
+        PLEIADES_WORKER_HOME="${STATE_DIR}" PYTHONDONTWRITEBYTECODE=1 \
+            runuser -p -u "$SVC_USER" -- "$PY" -m cli "$@"
+    fi
+}
+
+# User mode: a user systemd manager must answer, and lingering decides whether the worker outlives a logout.
+require_user_manager() {
+    "${SCTL[@]}" show-environment >/dev/null 2>&1 \
+        || die "no systemd user session for this account (is XDG_RUNTIME_DIR set? log in on a console or through ssh, not su). Use --mode system for a service."
+}
+report_linger() {
+    local linger=""
+    if command -v loginctl >/dev/null 2>&1; then
+        linger="$(loginctl show-user "$(id -un)" --property=Linger --value 2>/dev/null || true)"
+    fi
+    case "$linger" in
+        yes) echo "Lingering is enabled: the worker keeps running after you log out and starts at boot." ;;
+        no) echo "Lingering is NOT enabled: the worker stops when your last session ends and starts only at login."
+            echo "To keep it running, ask an administrator to run: sudo loginctl enable-linger $(id -un)" ;;
+        *) echo "Lingering could not be read. To keep the worker running after logout: sudo loginctl enable-linger $(id -un)" ;;
+    esac
 }
 
 if [ "$UNINSTALL" -eq 1 ]; then
-    systemctl disable --now "${SERVICE}.service" 2>/dev/null || true
+    "${SCTL[@]}" disable --now "${SERVICE}.service" 2>/dev/null || true
     if [ "$UNREGISTER" -eq 1 ] && [ -x "$PY" ] && [ -s "${STATE_DIR}/worker.token" ] && id "$SVC_USER" >/dev/null 2>&1; then
         run_cli unregister || echo "warning: the server could not be reached; the token is removed from this machine only." >&2
     fi
@@ -259,14 +313,18 @@ if [ "$UNINSTALL" -eq 1 ]; then
         PLEIADES_WORKER_HOME="${STATE_DIR}" PYTHONDONTWRITEBYTECODE=1 "$PY" -m cli uninstall "${keep[@]+"${keep[@]}"}" || true
     fi
     rm -f "$UNIT"
-    systemctl daemon-reload
+    "${SCTL[@]}" daemon-reload 2>/dev/null || true
     rm -rf "${PREFIX}/python" "${PREFIX}/venv" "${PREFIX}/app"
     rmdir "$PREFIX" 2>/dev/null || true
+    if [ "$MODE" = "user" ]; then
+        rm -rf "${PREFIX}.staged" "${PREFIX}.rollback" "${PREFIX}.failed" "${DATA_ROOT}/update"
+        rmdir "$DATA_ROOT" 2>/dev/null || true
+    fi
     rm -f "$ENV_FILE"
     rmdir "$ENV_DIR" 2>/dev/null || true
     if [ "$UNREGISTER" -eq 1 ]; then
         rm -rf "$STATE_DIR"
-        ! id "$SVC_USER" >/dev/null 2>&1 || userdel "$SVC_USER" 2>/dev/null || true
+        [ "$MODE" = "user" ] || ! id "$SVC_USER" >/dev/null 2>&1 || userdel "$SVC_USER" 2>/dev/null || true
         echo "Service, files and registration removed."
     else
         echo "Service and files removed. The registration (${STATE_DIR}) was kept; add --unregister to remove it."
@@ -280,7 +338,8 @@ command -v tar >/dev/null 2>&1 || die "tar is required."
 command -v sha256sum >/dev/null 2>&1 || die "sha256sum is required."
 
 prepare_platform_trust
-command -v runuser >/dev/null 2>&1 || die "runuser (util-linux) is required."
+[ "$MODE" = "user" ] || command -v runuser >/dev/null 2>&1 || die "runuser (util-linux) is required."
+[ "$MODE" != "user" ] || require_user_manager
 [ "$(uname -m)" = "x86_64" ] || die "only x86_64 (linux-x64) is supported."
 WORK_TMP="$(mktemp -d)"
 
@@ -309,7 +368,7 @@ NEEDS_REGISTRATION=1
 [ ! -s "${STATE_DIR}/worker.token" ] || NEEDS_REGISTRATION=0
 
 # 1. Stop a running worker, replace the bundle.
-systemctl stop "${SERVICE}.service" 2>/dev/null || true
+"${SCTL[@]}" stop "${SERVICE}.service" 2>/dev/null || true
 install -d -m 0755 "$PREFIX"
 STAGE="$(mktemp -d "${PREFIX}/.stage.XXXXXX")"
 trap 'rm -rf "$STAGE"; cleanup' EXIT
@@ -317,20 +376,25 @@ tar -xzf "$WORK_TMP/bundle.tar.gz" -C "$STAGE" --no-same-owner
 [ -x "$STAGE/python/bin/python3" ] || die "the bundle has no python/bin/python3."
 rm -rf "${PREFIX}/python" "${PREFIX}/venv" "${PREFIX}/app"
 mv "$STAGE/python" "${PREFIX}/python"
-chown -R root:root "${PREFIX}/python"
+[ "$MODE" = "user" ] || chown -R root:root "${PREFIX}/python"
 [ -x "$PY" ] || die "the installed bundle has no ${PY}."
 
 # 2. Service user without a login shell, and its state directory.
-if ! id "$SVC_USER" >/dev/null 2>&1; then
-    useradd --system --home-dir "$STATE_DIR" --shell /usr/sbin/nologin "$SVC_USER"
-fi
-install -d -m 0700 -o "$SVC_USER" -g "$SVC_USER" "$STATE_DIR"
-if [ -n "$TRUST_BUNDLE_TMP" ]; then
-    install -m 0644 -o "$SVC_USER" -g "$SVC_USER" "$TRUST_BUNDLE_TMP" "${STATE_DIR}/trust-bundle.pem"
+if [ "$MODE" = "user" ]; then
+    install -d -m 0700 "$STATE_DIR"
+    if [ -n "$TRUST_BUNDLE_TMP" ]; then install -m 0644 "$TRUST_BUNDLE_TMP" "${STATE_DIR}/trust-bundle.pem"; fi
+else
+    if ! id "$SVC_USER" >/dev/null 2>&1; then
+        useradd --system --home-dir "$STATE_DIR" --shell /usr/sbin/nologin "$SVC_USER"
+    fi
+    install -d -m 0700 -o "$SVC_USER" -g "$SVC_USER" "$STATE_DIR"
+    if [ -n "$TRUST_BUNDLE_TMP" ]; then
+        install -m 0644 -o "$SVC_USER" -g "$SVC_USER" "$TRUST_BUNDLE_TMP" "${STATE_DIR}/trust-bundle.pem"
+    fi
 fi
 
 # 3. Environment file, readable by the service user only. Kept unless a setting is given.
-install -d -m 0750 -o root -g "$SVC_USER" "$ENV_DIR"
+if [ "$MODE" = "user" ]; then install -d -m 0700 "$ENV_DIR"; else install -d -m 0750 -o root -g "$SVC_USER" "$ENV_DIR"; fi
 if [ ! -f "$ENV_FILE" ] || [ -n "$RUNTIME$MODELS$OLLAMA_URL$VLLM_URL" ]; then
     (
         umask 077
@@ -343,8 +407,12 @@ if [ ! -f "$ENV_FILE" ] || [ -n "$RUNTIME$MODELS$OLLAMA_URL$VLLM_URL" ]; then
             [ -z "${PLEIADES_VLLM_API_KEY-}" ] || echo "PLEIADES_VLLM_API_KEY=${PLEIADES_VLLM_API_KEY}"
         } > "${ENV_FILE}.new"
     )
-    chown "root:${SVC_USER}" "${ENV_FILE}.new"
-    chmod 0640 "${ENV_FILE}.new"
+    if [ "$MODE" = "user" ]; then
+        chmod 0600 "${ENV_FILE}.new"
+    else
+        chown "root:${SVC_USER}" "${ENV_FILE}.new"
+        chmod 0640 "${ENV_FILE}.new"
+    fi
     mv "${ENV_FILE}.new" "$ENV_FILE"
 fi
 
@@ -387,8 +455,29 @@ else
     echo "Already registered; updating the worker and keeping the current registration."
 fi
 
-# 5. systemd unit.
-cat > "${UNIT}.new" <<EOF
+# 5. systemd unit. System mode: a hardened unit that runs as the service user. User mode: a "systemd --user" unit of
+# this account (the user manager cannot order itself after system units, so there is no network-online.target).
+install -d -m 0755 "$UNIT_DIR"
+if [ "$MODE" = "user" ]; then
+    cat > "${UNIT}.new" <<EOF
+[Unit]
+Description=Pleiades Worker (user)
+
+[Service]
+Type=simple
+Environment=PLEIADES_WORKER_INSTALL_MODE=user
+EnvironmentFile=${ENV_FILE}
+ExecStart=${PY} -m cli run
+Restart=always
+RestartSec=10
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=default.target
+EOF
+else
+    cat > "${UNIT}.new" <<EOF
 [Unit]
 Description=Pleiades Worker
 Wants=network-online.target
@@ -412,24 +501,42 @@ RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 [Install]
 WantedBy=multi-user.target
 EOF
+fi
 chmod 0644 "${UNIT}.new"
 mv "${UNIT}.new" "$UNIT"
 
-systemctl daemon-reload
-systemctl enable "${SERVICE}.service" >/dev/null
-systemctl restart "${SERVICE}.service"
+"${SCTL[@]}" daemon-reload
+"${SCTL[@]}" enable "${SERVICE}.service" >/dev/null
+"${SCTL[@]}" restart "${SERVICE}.service"
 
-# 6. Local runtime check: finish either way, never download one.
+# 6. llama.cpp, the default runtime. A failure here never fails the install: the worker keeps working with the
+# runtimes it detects, and the command below retries.
+LLAMACPP_READY=0
+if [ "$NO_LLAMACPP" -eq 1 ]; then
+    echo "llama.cpp was skipped (--no-llamacpp)."
+elif run_cli runtime install llamacpp; then
+    LLAMACPP_READY=1
+else
+    echo "warning: llama.cpp was not installed. The worker keeps using the runtimes it detects (Ollama, vLLM)." >&2
+    echo "To retry: env PLEIADES_WORKER_HOME=${STATE_DIR} ${PY} -m cli runtime install llamacpp" >&2
+fi
+
+# Local runtime check: finish either way, never download Ollama or vLLM.
 runtime_up=0
 curl -s -o /dev/null --max-time 3 "http://127.0.0.1:11434/api/version" && runtime_up=1
 if [ "$runtime_up" -eq 0 ]; then
     curl -s -o /dev/null --max-time 3 "${VLLM_URL:-http://127.0.0.1:8000}/v1/models" && runtime_up=1
 fi
-if [ "$runtime_up" -eq 0 ]; then
+if [ "$runtime_up" -eq 0 ] && [ "$LLAMACPP_READY" -eq 0 ]; then
     echo "No local runtime answered (vLLM on ${VLLM_URL:-http://127.0.0.1:8000}, Ollama on 127.0.0.1:11434)."
     echo "Install vLLM (docs/operations.md, \"Linux from a repository copy\") and start it on 127.0.0.1."
 fi
 
 echo "Worker '${WORKER_NAME}' is installed and the service '${SERVICE}' is running."
 echo "Next step: choose its models (Allocations in the panel, or: python -m cli allocation set <models>, as the service user)."
-echo "Logs: journalctl -u ${SERVICE} -f. Status: runuser -u ${SVC_USER} -- env PLEIADES_WORKER_HOME=${STATE_DIR} ${PY} -m cli status"
+if [ "$MODE" = "user" ]; then
+    echo "Logs: journalctl --user -u ${SERVICE} -f. Status: env PLEIADES_WORKER_HOME=${STATE_DIR} ${PY} -m cli status"
+    report_linger
+else
+    echo "Logs: journalctl -u ${SERVICE} -f. Status: runuser -u ${SVC_USER} -- env PLEIADES_WORKER_HOME=${STATE_DIR} ${PY} -m cli status"
+fi

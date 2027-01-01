@@ -9,7 +9,7 @@ import json
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Literal, Mapping, Sequence
+from typing import Any, Literal, Mapping, MutableMapping, Sequence
 
 from . import state
 
@@ -100,13 +100,20 @@ def first_chunk_verdict(seconds: float, limit: float = FIRST_CHUNK_LIMIT_SECONDS
 
 @dataclass(frozen=True)
 class TuningRecord:
-    """What the Installer wrote: variable name -> value, and the Defender exclusion path when it added one."""
+    """What the Installer wrote: variable name -> value, and the Defender exclusion path when it added one.
+
+    ``previous`` holds, for each recorded variable that had a value before the change, that value. A recorded variable
+    that is absent from ``previous`` did not exist before, so reverting it removes it.
+    """
 
     variables: dict[str, str] = field(default_factory=dict)
     defender_exclusion: str | None = None
+    previous: dict[str, str] = field(default_factory=dict)
 
     def to_json(self) -> dict[str, Any]:
         data: dict[str, Any] = {"variables": dict(self.variables)}
+        if self.previous:
+            data["previous"] = dict(self.previous)
         if self.defender_exclusion is not None:
             data["defender_exclusion"] = self.defender_exclusion
         return data
@@ -123,7 +130,11 @@ def read_record(path: Path) -> TuningRecord:
     raw = data.get("variables")
     variables = {k: v for k, v in raw.items() if isinstance(k, str) and isinstance(v, str)} if isinstance(raw, dict) else {}
     exclusion = data.get("defender_exclusion")
-    return TuningRecord(variables, exclusion if isinstance(exclusion, str) else None)
+    raw_prev = data.get("previous")
+    previous = (
+        {k: v for k, v in raw_prev.items() if k in variables and isinstance(v, str)} if isinstance(raw_prev, dict) else {}
+    )
+    return TuningRecord(variables, exclusion if isinstance(exclusion, str) else None, previous)
 
 
 def write_record(path: Path, record: TuningRecord) -> None:
@@ -133,3 +144,44 @@ def write_record(path: Path, record: TuningRecord) -> None:
 
 def record_path() -> Path:
     return state.state_dir() / TUNING_FILE
+
+
+def apply_change_set(
+    env: MutableMapping[str, str], changes: Mapping[str, str], opt_in: bool, record: TuningRecord | None = None
+) -> TuningRecord:
+    """Write ``changes`` into ``env`` only when the user opted in, and return the record that reverts them.
+
+    Without the opt-in nothing is written and the record is returned unchanged. Only Tuning_Variables are written.
+    A variable that an earlier run already recorded keeps its first ``previous`` value, so one revert restores the
+    state from before any tuning.
+    """
+    record = record or TuningRecord()
+    if not opt_in:
+        return record
+    variables = dict(record.variables)
+    previous = dict(record.previous)
+    for name, value in changes.items():
+        if name not in TUNING_VARIABLES:
+            continue
+        if name not in variables and name in env:
+            previous[name] = env[name]
+        env[name] = value
+        variables[name] = value
+    return TuningRecord(variables, record.defender_exclusion, previous)
+
+
+def revert_change_set(env: MutableMapping[str, str], record: TuningRecord) -> TuningRecord:
+    """Undo the recorded changes. A variable whose value is no longer the recorded one was changed by the owner and is
+    left alone. Returns the record of what was not reverted."""
+    kept: dict[str, str] = {}
+    kept_previous: dict[str, str] = {}
+    for name, value in record.variables.items():
+        if env.get(name) != value:
+            kept[name] = value
+            if name in record.previous:
+                kept_previous[name] = record.previous[name]
+        elif name in record.previous:
+            env[name] = record.previous[name]
+        else:
+            del env[name]
+    return TuningRecord(kept, record.defender_exclusion, kept_previous)

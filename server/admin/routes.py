@@ -67,6 +67,7 @@ from server.governance.catalog import (
     UnknownModel,
     VramRequired,
 )
+from server.governance.fit import preferred_runtime
 from server.quotas.limits import QuotaService
 from server.workers.model_operations import ModelOperation
 from server.workers.pause import active_pause
@@ -101,7 +102,8 @@ class ProfileIn(BaseModel):
 
 class AllocationItemIn(BaseModel):
     model: str = Field(min_length=1, max_length=200)
-    runtime: str
+    # Empty: the Worker picks by its preference (llama.cpp, Ollama, vLLM).
+    runtime: str = Field(default="", max_length=40)
 
 
 class AllocationIn(BaseModel):
@@ -203,6 +205,13 @@ def build_router(
 
     def origin(request: Request) -> str:
         return request.client.host if request.client else ""
+
+    def _reported_runtimes(worker: dict[str, Any]) -> frozenset[str]:
+        """Runtimes the worker reported: its ``hello`` when it is connected, plus the runtimes of the models it announced."""
+        names = {m["runtime"] for m in worker.get("models") or [] if m.get("runtime")}
+        if hub is not None and hasattr(hub, "runtimes_of"):
+            names |= set(hub.runtimes_of(worker["id"]))
+        return frozenset(names & set(SUPPORTED_RUNTIMES))
 
     # -- cluster --
 
@@ -386,8 +395,10 @@ def build_router(
                         "owner_email": w["owner_email"],
                         "vram_total_gb": hardware.total_gb,
                         "vram_free_gb": hardware.free_gb,
+                        "reported_runtimes": sorted(_reported_runtimes(w)),
                         "allocations": [
-                            {"model": a.model, "state": a.state, "requested_by": a.requested_by} for a in rows
+                            {"model": a.model, "state": a.state, "requested_by": a.requested_by, "runtime": a.runtime}
+                            for a in rows
                         ],
                         "announced": [
                             {
@@ -410,14 +421,28 @@ def build_router(
         async def set_allocation(
             worker_id: str, body: AllocationIn, request: Request, actor: str = Depends(admin_dependency)
         ) -> dict[str, Any]:
+            worker_row = next((w for w in await reader.workers(_since(30)) if w["id"] == worker_id), None)
+            reported = _reported_runtimes(worker_row) if worker_row is not None else frozenset()
             items = []
+            chosen: dict[str, str] = {}
             for item in body.models:
-                if item.runtime not in SUPPORTED_RUNTIMES:
+                runtime = item.runtime.strip()
+                if runtime and runtime not in SUPPORTED_RUNTIMES:
                     raise _bad_request("Unknown runtime.")
-                items.append(AllocationItem(item.model.strip(), item.runtime))
+                if runtime and reported and runtime not in reported:
+                    raise _bad_request("The worker does not report this runtime.")
+                name = item.model.strip()
+                if runtime:
+                    chosen[name] = runtime
+                items.append(AllocationItem(name, runtime or preferred_runtime(reported)))
             try:
                 rows = await allocations.set_allocation(
-                    worker_id, items, actor=actor, actor_kind="admin", origin_ip=origin(request)
+                    worker_id,
+                    items,
+                    actor=actor,
+                    actor_kind="admin",
+                    origin_ip=origin(request),
+                    runtimes=chosen,
                 )
             except UnknownWorker:
                 raise HTTPException(404, detail={"code": "not_found", "message": "Worker not found."}) from None
@@ -449,7 +474,10 @@ def build_router(
                 ) from None
             return {
                 "worker_id": worker_id,
-                "allocations": [{"model": a.model, "state": a.state, "requested_by": a.requested_by} for a in rows],
+                "allocations": [
+                    {"model": a.model, "state": a.state, "requested_by": a.requested_by, "runtime": a.runtime}
+                    for a in rows
+                ],
             }
 
     # -- quotas --

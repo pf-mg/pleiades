@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { usePleiadesQuery } from "@/lib/pleiades/api";
 import type { AutoChoices } from "@/lib/pleiades/types";
+import { modelLabel } from "@/lib/pleiades/modelLabel";
 import { FIELD_CLASS, Field, QueryBoundary, Section, useNumberFormat } from "./PleiadesShared";
 
 const PERIODS = [7, 30, 90] as const;
@@ -41,7 +42,7 @@ function Distribution({ data }: { data: AutoChoices }) {
         />
       </Section>
       <Section id="auto-model" title={t("pleiades.auto.byModel")}>
-        <Bars label={t("pleiades.auto.byModel")} rows={data.by_model.map((r) => ({ key: r.model, label: r.model, count: r.count }))} />
+        <Bars label={t("pleiades.auto.byModel")} rows={data.by_model.map((r) => ({ key: r.model, label: modelLabel(r.model), count: r.count }))} />
       </Section>
       <Section id="auto-detail" title={t("pleiades.auto.detail")}>
         <Table>
@@ -57,7 +58,7 @@ function Distribution({ data }: { data: AutoChoices }) {
             {data.choices.map((row) => (
               <TableRow key={`${row.tier}/${row.model}/${row.downgraded}`}>
                 <TableCell>{t(`pleiades.tiers.${row.tier}` as ParseKeys)}</TableCell>
-                <TableCell>{row.model}</TableCell>
+                <TableCell>{modelLabel(row.model)}</TableCell>
                 <TableCell>{row.downgraded ? t("pleiades.common.yes") : t("pleiades.common.no")}</TableCell>
                 <TableCell>{number(row.count)}</TableCell>
               </TableRow>

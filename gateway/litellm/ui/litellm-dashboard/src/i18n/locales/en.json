@@ -10255,7 +10255,8 @@
   },
   "themeToggle": {
     "switchToLight": "Switch to light mode",
-    "switchToDark": "Switch to dark mode"
+    "switchToDark": "Switch to dark mode",
+    "darkMode": "Dark mode"
   },
   "mcpOAuthFlow": {
     "resumeFailed": "Failed to resume OAuth flow. Please retry.",
@@ -21848,6 +21849,7 @@
       "models": "Model catalog",
       "quotas": "Quotas",
       "auto": "Auto choices",
+      "backends": "Backends",
       "access": "IP allowlist",
       "audit": "Audit log",
       "fleet": "Workers"
@@ -21857,6 +21859,7 @@
       "models": "Model sheets, states and reasons, where each model is installed and fits, and its measurements.",
       "quotas": "Use of each person in each window, limits per person and the use of personal workers.",
       "auto": "How the Auto model chose, by level and by model.",
+      "backends": "Servers that run models for the organization: their addresses, state and models, and which models are approved.",
       "access": "Addresses allowed to reach this panel and the administration routes.",
       "audit": "Who did what, filtered by person, action and period.",
       "fleet": "Who each worker is and what you can do with it: state, hardware, models, downloads, pauses and removal."
@@ -22115,6 +22118,7 @@
       "waitingOwner_one": "{{count}} model waits for the owner to accept.",
       "waitingOwner_other": "{{count}} models wait for the owner to accept.",
       "runtimeOf": "Runtime of {{model}}",
+      "runtimeAuto": "Worker preference (llama.cpp first)",
       "removeModel": "Remove {{model}} from {{worker}}",
       "refused": "The allocation was refused. It needs {{required}} GB of VRAM and the worker has {{available}} GB.",
       "unknown": "Models without a sheet or without a VRAM figure for the runtime: {{models}}.",
@@ -22221,6 +22225,53 @@
       "downgraded": "Moved to a lower level",
       "count": "Choices"
     },
+    "backends": {
+      "list": "Backends",
+      "empty": "No backend is registered.",
+      "add": "Add a backend",
+      "addBackendForm": "Add a backend",
+      "name": "Name",
+      "addBackend": "Add the backend",
+      "removeBackend": "Remove backend {{name}}",
+      "noInstances": "This backend has no instance yet.",
+      "addInstanceForm": "Add an instance to {{name}}",
+      "editInstanceForm": "Edit the instance {{url}}",
+      "kind": "Kind",
+      "kinds": { "chat": "Chat", "ocr": "OCR", "speech": "Speech" },
+      "baseUrl": "Base URL",
+      "concurrency": "Concurrent requests",
+      "apiKey": "API key",
+      "newApiKey": "New API key",
+      "removeKey": "Remove the stored key",
+      "keyStored": "Key stored",
+      "keyNone": "No key",
+      "instanceState": { "available": "Available", "unavailable": "Unavailable" },
+      "addInstance": "Add the instance",
+      "insecureTitle": "Unencrypted channel",
+      "insecureBadge": "Unencrypted (http)",
+      "insecureBody": "{{url}} uses http, so requests, answers and the API key travel without encryption. Use an https address.",
+      "inFlight": "In flight",
+      "lastProbe": "Last probe",
+      "lastError": "Last error: {{error}}",
+      "breakerOpen": "Circuit open: no request is sent to this instance until a probe succeeds.",
+      "syncNow": "Sync now",
+      "syncNowFor": "Sync models of {{url}} now",
+      "editInstance": "Edit {{url}}",
+      "removeInstance": "Remove {{url}}",
+      "syncDone": "Models read: {{added}} new, {{removed}} removed.",
+      "syncFailed": "The models could not be read: {{error}}",
+      "noModels": "This instance lists no model.",
+      "blockReason": "Reason to block a model",
+      "context": "Context",
+      "approve": "Approve",
+      "block": "Block",
+      "approveModel": "Approve {{model}}",
+      "blockModel": "Block {{model}}",
+      "confirmTitle": "Confirm the removal",
+      "confirmBackend": "Remove the backend {{name}} with all its instances? Their models leave the offer.",
+      "confirmInstance": "Remove the instance {{url}}? Its models leave the offer.",
+      "confirmRemove": "Remove it"
+    },
     "access": {
       "list": "Allowed addresses",
       "add": "Add an address",
@@ -22311,6 +22362,9 @@
       "model_not_allowed": "The Catalog does not allow {{model}}. Approve it in the Model catalog first.",
       "model_not_found": "The registry does not know {{model}}. Check the name and the tag.",
       "registry_unreachable": "The model registry could not be reached. Try again in a few minutes.",
+      "invalid_revision": "The revision must be the 40-character commit id of the model repository.",
+      "hf_file_ambiguous": "More than one GGUF file matches the reference. Give the exact file name.",
+      "hf_hash_unavailable": "Hugging Face does not publish a SHA-256 for this file at this revision, so it cannot be verified.",
       "model_allocated": "{{model}} is allocated to this worker. Turn its allocation off and save before removing it.",
       "model_busy": "{{model}} is serving jobs right now. Try again when it is idle.",
       "model_source_not_allowed": "The Gateway settings do not allow this download source.",
@@ -22472,6 +22526,10 @@
         },
         "alreadyInstalled": "This model is already installed on this worker.",
         "checking": "Checking the fit...",
+        "revisionLabel": "Revision (commit id)",
+        "revisionPlaceholder": "For example 0123456789abcdef0123456789abcdef01234567",
+        "revisionHelp": "The 40-character commit id of the Hugging Face repository. A branch name or a short id is not accepted. The Gateway reads the file size and SHA-256 at this revision, and the worker checks the download against them.",
+        "resolvedSize": "Size read at revision {{revision}}: {{size}}",
         "modeLegend": "What to do after the download",
         "mode": {
           "install": "Install only",
@@ -22553,6 +22611,82 @@
     "opKind": {
       "push": "Install",
       "removal": "Removal"
+    },
+    "workerAdmin": {
+      "useScopeNote": "The owner changes this setting from the Worker. The Panel shows it and does not change it.",
+      "safety": {
+        "title": "Safety",
+        "state": "Safety state",
+        "states": {
+          "ok": "OK",
+          "degraded": "Degraded, no new jobs",
+          "cooldown": "Cooling down after a failure"
+        },
+        "updatedAt": "Reported at {{when}}",
+        "neverReported": "No state reported yet",
+        "recent": "Recent safety events",
+        "noEvents": "This Worker reported no safety event.",
+        "when": "When",
+        "kind": "Event",
+        "detail": "Details"
+      },
+      "scope": {
+        "title": "Model scope",
+        "form": "Model scope of the Worker",
+        "help": "Choose which models this Worker may serve for the cluster and how many requests of each model it may run at once. Only changed rows are saved.",
+        "empty": "The Worker has no model yet. Type a model name to add one.",
+        "authorized": "Authorized",
+        "concurrency": "Concurrent requests",
+        "notSet": "Not set",
+        "authorizeSwitch": "Authorize {{model}} on this Worker",
+        "noLimit": "No limit",
+        "concurrencyFor": "Concurrent requests of {{model}}",
+        "concurrencyInvalid": "Concurrent requests must be a whole number from 1 to 1024, or empty for no limit.",
+        "newModel": "Model name to add",
+        "addModel": "Add model",
+        "duplicate": "This model is already in the list.",
+        "save": "Save model scope"
+      },
+      "schedule": {
+        "title": "Availability schedule",
+        "form": "Availability schedule of the Worker",
+        "help": "Cluster jobs go to this Worker only inside these windows. Times are in UTC, written as HH:MM, and a window ends at 24:00 at the latest. With no window there is no schedule.",
+        "empty": "No schedule. The Worker is available at any time.",
+        "window": "Window {{n}}",
+        "weekdayOf": "Weekday of window {{n}}",
+        "startOf": "Start of window {{n}} (UTC)",
+        "endOf": "End of window {{n}} (UTC)",
+        "remove": "Remove window {{n}}",
+        "weekdays": {
+          "0": "Monday",
+          "1": "Tuesday",
+          "2": "Wednesday",
+          "3": "Thursday",
+          "4": "Friday",
+          "5": "Saturday",
+          "6": "Sunday"
+        },
+        "issues": {
+          "invalid_time": "Use a time like 08:30.",
+          "end_before_start": "The end must be after the start.",
+          "overlap": "This window overlaps another window of the same day."
+        },
+        "add": "Add window",
+        "save": "Save schedule"
+      },
+      "token": {
+        "title": "Worker token",
+        "help": "Rotation sends a new token to the connected Worker. The new token is never shown here. The old token keeps working during the overlap. Leave a field empty to use the Gateway default. To revoke the Worker, use Remove below.",
+        "overlapHours": "Overlap (hours)",
+        "expiresInHours": "New token expires in (hours)",
+        "rotate": "Rotate token",
+        "hoursInvalid": "Use a number of hours above 0 and below one year, or leave the field empty.",
+        "done": "Token rotated. The old token works until {{when}}.",
+        "expiresAt": "The new token expires at {{when}}.",
+        "confirmTitle": "Rotate the token of {{worker}}?",
+        "confirmText": "The Worker must be connected to receive the new token. If it is offline, the Gateway refuses the rotation and nothing changes.",
+        "confirm": "Rotate"
+      }
     }
   }
 }

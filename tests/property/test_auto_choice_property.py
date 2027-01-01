@@ -115,3 +115,99 @@ def test_session_model_changes_only_when_the_previous_one_is_unavailable(steps, 
             previous = resolution.model
 
     asyncio.run(scenario())
+
+
+# --- Worker and backend candidates together (17.1, 17.3, 17.4, 17.5, 17.6, 19.3) ---
+
+from server.backends.dispatcher import BackendOffer
+
+
+class _Offers:
+    def __init__(self, offers):
+        self._offers = offers
+
+    async def offers(self):
+        return self._offers
+
+
+@st.composite
+def pools(draw):
+    workers = draw(st.lists(st.tuples(st.integers(1, 4), st.sets(st.sampled_from(CAPS))), max_size=3))
+    backends = draw(
+        st.lists(
+            st.tuples(
+                st.integers(1, 4),
+                st.sets(st.sampled_from(CAPS)),
+                st.sampled_from(["chat", "ocr"]),
+                st.integers(1, 4),
+                st.integers(0, 6),
+                st.booleans(),  # available: an unavailable instance yields no offer
+            ),
+            max_size=4,
+        )
+    )
+    return workers, backends
+
+
+@settings(max_examples=60, deadline=None)
+@given(pool=pools(), tier_text=st.sampled_from(["what is the capital of france", "step by step, think through and compare and contrast the architecture of a distributed database"]))
+def test_auto_chooses_among_worker_and_backend_models(pool, tier_text):
+    workers, backends = pool
+
+    async def scenario():
+        service = CatalogService(MemoryCatalogStore(), _audit)
+        directory = MemoryWorkerDirectory()
+        catalog = ModelCatalog(service, directory)
+        offers_w, offers_b, spec = [], [], {}
+        for i, (tier, caps) in enumerate(workers):
+            name = f"w{i}"
+            await service.announce(name, "ollama")
+            await service.save_profile(
+                ModelProfile(model=name, updated_by="x", tier=tier, vram_gb={"ollama": 4.0}, capabilities={c: True for c in caps}),
+                actor="admin",
+            )
+            await service.set_state(name, ModelState.AVAILABLE, actor="admin", reason="t")
+            offers_w.append(WorkerOffer("w1", name, "ollama", True, True))
+            spec[name] = (tier, frozenset(caps), "worker")
+        for i, (tier, caps, kind, limit, in_flight, available) in enumerate(backends):
+            name = f"b{i}"
+            await service.announce(name, "vllm")
+            await service.save_profile(
+                ModelProfile(model=name, updated_by="x", tier=tier, capabilities={c: True for c in caps}, vram_gb={"vllm": 4.0}),
+                actor="admin",
+            )
+            await service.set_state(name, ModelState.AVAILABLE, actor="admin", reason="t")
+            if available:
+                offers_b.append(BackendOffer(name, frozenset({kind}), limit, in_flight))
+                spec[name] = (tier, frozenset(caps) | ({"ocr"} if kind == "ocr" else frozenset()), "backend")
+        directory.set_offers(offers_w)
+
+        async def load():
+            return {}
+
+        router = AutoRouter(catalog, service, load, MemoryDecisionStore(), backends=_Offers(offers_b))
+        candidates = await router.candidates()
+        by_model = {c.model: c for c in candidates}
+        # An unavailable instance contributes nothing; every offered model carries its profile data.
+        assert set(by_model) <= set(spec)
+        for c in candidates:
+            if spec[c.model][2] == "backend":
+                offer = next(o for o in offers_b if o.model == c.model)
+                assert (c.capacity, c.load) == (offer.capacity, offer.in_flight)
+                assert c.pressure == offer.in_flight / offer.capacity
+        assert {m for m in spec if spec[m][2] == "backend"} <= set(by_model)
+
+        resolution = await router.resolve("user", None, [{"role": "user", "content": tier_text}], {})
+        if resolution is None:
+            return
+        picked = by_model[resolution.model]
+        assert "ocr" not in picked.capabilities  # Auto never picks an OCR-only model for a chat request
+        assert picked.model in spec
+        adequate_free = [c for c in candidates if "ocr" not in c.capabilities and c.tier >= resolution.tier and c.free]
+        if adequate_free and not resolution.downgraded:
+            assert picked.tier >= resolution.tier
+            if picked.free:
+                assert picked.tier == min(c.tier for c in adequate_free)
+
+    asyncio.run(scenario())
+

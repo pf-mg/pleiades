@@ -2,7 +2,9 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import en from "./en.json";
+import esES from "./es-ES.json";
 import ptBR from "./pt-BR.json";
+import zhCN from "./zh-CN.json";
 
 type Tree = { [key: string]: string | Tree };
 
@@ -21,10 +23,14 @@ const sourceFiles = (dir: string): string[] =>
 
 describe("Pleiades screens texts", () => {
   const english = leaves(en.pleiades as Tree);
-  const portuguese = new Set(leaves(ptBR.pleiades as Tree).map(base));
 
-  it("are translated to Portuguese, key by key", () => {
-    expect(english.map(base).filter((key) => !portuguese.has(key))).toEqual([]);
+  it.each([
+    ["Portuguese", ptBR],
+    ["Spanish", esES],
+    ["Chinese", zhCN],
+  ])("are translated to %s, key by key", (_name, locale) => {
+    const translated = new Set(leaves(locale.pleiades as Tree).map(base));
+    expect(english.map(base).filter((key) => !translated.has(key))).toEqual([]);
   });
 
   it("are all used with a key that exists in English", () => {
@@ -51,10 +57,10 @@ describe("Pleiades screens texts", () => {
       expect(keys.filter((key) => !source.includes(`"${key}"`) && !shared.includes(`"${key}"`))).toEqual([]);
     });
 
-    it("translates the error codes it shows, including too_many_requests, in both languages", () => {
+    it.each([ptBR, esES, zhCN])("translates the error codes it shows, including too_many_requests, in every language", (locale) => {
       expect(en.pleiades.errors.too_many_requests).toBeTruthy();
-      expect(ptBR.pleiades.errors.too_many_requests).toBeTruthy();
-      expect(Object.keys(ptBR.pleiades.errors).sort()).toEqual(Object.keys(en.pleiades.errors).sort());
+      expect(locale.pleiades.errors.too_many_requests).toBeTruthy();
+      expect(Object.keys(locale.pleiades.errors).sort()).toEqual(Object.keys(en.pleiades.errors).sort());
     });
 
   });});

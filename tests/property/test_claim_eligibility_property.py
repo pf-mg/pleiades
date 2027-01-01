@@ -10,10 +10,13 @@
 from __future__ import annotations
 
 import inspect
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from hypothesis import given, settings, strategies as st
 
+from server.governance.model_catalog import serves_cluster
+from server.workers.pause import is_serving
 from server.scheduler.queue import OWN_GPU_PREFIX, claim_eligible
 
 _USER_IDS = st.sampled_from(
@@ -74,7 +77,7 @@ def test_matches_reference_model(args):
         expected = False
     elif own:
         expected = owner
-    elif args["sharing"] == "private" and not owner:
+    elif args["sharing"] != "shared" and not owner:
         expected = False
     else:
         expected = args["catalog_state"] != "pending_approval"
@@ -90,3 +93,43 @@ def test_default_extra_parameters_do_not_change_result(args):
     for name in _EXTRA:
         default = inspect.signature(claim_eligible).parameters[name].default
         assert claim_eligible(**args, **{name: default}) is base
+
+
+# Property 9: Cluster eligibility is an allow-list.
+# **Validates: Requirements 4.5, 7.2, 7.3, 7.6, 7.9, 7.10**
+_ANY_SHARING = st.one_of(st.none(), st.sampled_from(["private", "shared", "SHARED", "public", ""]), st.text(max_size=12))
+_NOW = datetime(2030, 1, 1, 12, 0, tzinfo=timezone.utc)
+
+
+@settings(max_examples=100, deadline=None)
+@given(
+    sharing=_ANY_SHARING,
+    state=st.sampled_from(["online", "offline", "draining", "revoked"]),
+    pause_offset=st.one_of(st.none(), st.integers(min_value=-3600, max_value=3600)),
+    authorized=st.booleans(),
+    fit_status=_FIT,
+    is_owner=st.booleans(),
+)
+def test_cluster_eligibility_is_an_allow_list(sharing, state, pause_offset, authorized, fit_status, is_owner):
+    paused_until = None if pause_offset is None else _NOW + timedelta(seconds=pause_offset)
+    serving = is_serving(state, paused_until, _NOW)
+    assert serving is (state == "online" and (pause_offset is None or pause_offset <= 0))
+
+    # Only the literal ``shared`` serves the cluster; None and unknown values never do.
+    assert serves_cluster(sharing) is (sharing == "shared")
+
+    owner_id = "0f6f3a52-8d1e-4b6c-9a1a-3f1f6a2b7c01"
+    requester = owner_id if is_owner else "0f6f3a52-8d1e-4b6c-9a1a-3f1f6a2b7c02"
+    eligible = serving and claim_eligible(
+        job_model="llama3:8b",
+        job_user_id=requester,
+        owner_user_id=owner_id,
+        sharing=sharing,
+        fit_status=fit_status,
+        # An unauthorized model is held in ``pending_approval``.
+        catalog_state="approved" if authorized else "pending_approval",
+    )
+    expected = serving and fit_status == "fits" and authorized and (sharing == "shared" or is_owner)
+    assert eligible is expected
+    if sharing != "shared" and not is_owner:
+        assert eligible is False

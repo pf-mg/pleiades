@@ -179,7 +179,8 @@ On Windows the bundle uses the official python.org embeddable package, unchanged
 
 | Option | Windows (`install.ps1`) | Linux (`install.sh`) |
 |---|---|---|
-| Choose the runtime | n.a. (Ollama; see "Runtime on Windows" below) | `--runtime auto\|ollama\|vllm` |
+| Choose the runtime | n.a. (`auto`; see "Runtime on Windows" below) | `--runtime auto\|ollama\|vllm` |
+| Do not install llama.cpp | `-NoLlamaCpp` | `--no-llamacpp` |
 | Do not install or start Ollama | `-NoOllama` | n.a. |
 | Remove the worker, keep the registration | `-Uninstall` | `--uninstall` |
 | Remove the worker and revoke the registration | `-Uninstall -Unregister` | `--uninstall --unregister` |
@@ -192,7 +193,11 @@ On Windows, options need the script block form: `& ([scriptblock]::Create((irm h
 
 **Ollama on Windows.** After the worker is installed, `install.ps1` handles Ollama unless `-NoOllama` is given or Ollama already answers on 127.0.0.1:11434 (only Ollama is probed; vLLM and port 8001 are not). If Ollama is installed but not answering, the Installer starts it hidden. If it is not installed, the Installer downloads the Ollama installer from the Gateway (`/runtime-installers/ollama/`, about 2 GB, so it can take several minutes; progress prints every 10 seconds), checks its size and SHA-256 against the Runtime_Manifest, then checks the Authenticode signature: the status must be `Valid` and the signer must be `Ollama Inc.`. A file that fails either check is deleted and not run. Ollama is then installed silently for the current user (no window, no administrator rights), the Installer applies the tuning described in [Ollama tuning on Windows](#ollama-tuning-on-windows) (including `OLLAMA_MAX_LOADED_MODELS=1`), and waits up to 60 seconds for `/api/version`. When any of this fails, the worker stays installed, the cause is printed, and the Installer shows the manual step (install Ollama from https://ollama.com/download; the worker starts serving as soon as Ollama runs). The temporary download folder is always removed. After a successful install the Installer refreshes `PATH` of the current PowerShell session, so `ollama` works at once when the script ran in that session; in any other terminal that was already open, the message "Open a new terminal to use the ollama command (for example: `ollama list`)" applies, because a terminal keeps the `PATH` it started with.
 
-**Runtime on Windows.** Windows workers use Ollama. The Installer saves `"runtime": "ollama"` in `%LOCALAPPDATA%\Pleiades\worker\gateway\worker.json` through `pleiades-worker.exe -m cli default-runtime ollama`, so the agent does not probe vLLM on port 8001. Installing again over an existing install adds that value only when the file has no `runtime` key. Any value already saved (`vllm`, `ollama` or `auto`) is kept. `PLEIADES_WORKER_RUNTIME` in the environment of the worker still overrides the file. vLLM on Windows works only through WSL2 or Docker, with `PLEIADES_WORKER_RUNTIME=vllm` and `PLEIADES_VLLM_URL` pointing at the endpoint. The worker logs "Runtime not available" and "No local runtime available" once per outage, and again only after the runtime answered and went down again. Real errors are logged every time.
+**llama.cpp, the default runtime.** After the worker files are in place, both installers run `python -m cli runtime install llamacpp` (Windows: `pleiades-worker.exe -m cli runtime install llamacpp`) unless `-NoLlamaCpp` or `--no-llamacpp` is given. The command reads the NVIDIA driver with `nvidia-smi`, picks the CUDA 13 build from driver 580 and the CUDA 12 build from driver 525, downloads the llama archive and the CUDA runtime archive of the release tag in `worker/runtimes/llamacpp_pin.json` over verified HTTPS (redirects must stay on HTTPS, 2 GiB limit per file), checks each against the pinned SHA-256 (a mismatch deletes the file and nothing is extracted), extracts side by side under `<state folder>/llamacpp/versions`, runs `llama-server --version` (30 seconds) and only then switches `<state folder>/llamacpp/current`. The state folder is `%LOCALAPPDATA%\Pleiades\worker\gateway` (user mode) or `%ProgramData%\Pleiades\worker\gateway` (system mode) on Windows, and `~/.local/state/pleiades-worker` or `/var/lib/pleiades-worker` on Linux. It needs an NVIDIA driver: without one, or with a driver older than 525, the command refuses before any download. A failure never fails the installer; it prints the cause and the command to retry (run it again with `PLEIADES_WORKER_HOME` set to the state folder). Running it again with the same pin changes nothing; a new pin installs a new version next to the old ones, which are not removed. `python -m cli runtime install llamacpp --root <folder>` installs somewhere else.
+
+**Which runtime serves a model.** When several runtimes can serve, the worker prefers llama.cpp, then Ollama, then vLLM. The administrator can choose the runtime per model in the allocation (Workers, Models tab, the runtime list next to the allocation switch; `PUT /pleiades/admin/workers/<id>/allocation` with `{"models": [{"model": "...", "runtime": "llamacpp"}]}`). An empty or missing `runtime` means the worker's preference. The gateway refuses a runtime the worker does not report (400). A runtime named for a worker that cannot serve it ends as `runtime_not_available` in the allocation result. Ollama and vLLM stay supported: the worker uses them when they answer.
+
+**Runtime on Windows.** The Installer saves `"runtime": "auto"` in `%LOCALAPPDATA%\Pleiades\worker\gateway\worker.json` through `pleiades-worker.exe -m cli default-runtime auto`, so the agent detects llama.cpp, Ollama and vLLM. When llama.cpp was installed and Ollama is not, the Installer does not download Ollama; an Ollama that is installed or answering is still used. Installing again over an existing install adds that value only when the file has no `runtime` key. Any value already saved (`vllm`, `ollama` or `auto`) is kept, so a worker installed before this change with `"runtime": "ollama"` does not discover llama.cpp until you change the value to `auto` (or set `PLEIADES_WORKER_RUNTIME=auto`). `PLEIADES_WORKER_RUNTIME` in the environment of the worker still overrides the file. vLLM on Windows works only through WSL2 or Docker, with `PLEIADES_WORKER_RUNTIME=vllm` and `PLEIADES_VLLM_URL` pointing at the endpoint. The worker logs "Runtime not available" and "No local runtime available" once per outage, and again only after the runtime answered and went down again. Real errors are logged every time.
 
 **Update a worker on Windows.** Running the install command again is enough: the Installer stops the task, replaces the app folder with the new bundle, keeps the registration (no code is asked) and the models, and starts the task again. `-Uninstall` first is not needed.
 
@@ -242,7 +247,9 @@ Capabilities are compared by their integer major and minor parts (`9.0` is lower
 - It treats this as normal operation: info-level log lines, no error, no failed job and no degraded state sent to the Gateway.
 - `pleiades-worker.exe -m cli status` prints "Ollama in use by the Owner", the model names and the seconds left until Pleiades takes the GPU back.
 
-The worker takes the GPU back (a *swap*) when all of this holds: the Owner has been idle for 600 seconds (`OWNER_IDLE_SECONDS`, the Owner_Idle_Limit), no allocated model is busy, at least 300 seconds (`MIN_SWAP_INTERVAL_SECONDS`, the Min_Swap_Interval) passed since the last swap, and no Pause is active. The swap unloads every foreign model, then loads again the models that were resident just before the first foreign model appeared (limited to models still in the allocation), through the same plan and GPU-only check as a job. While it runs, `capacity` stays 0; when it ends, `ready` carries the real capacity at the next control cycle. If a model to restore is refused or ends up partly in RAM, the worker unloads it, logs one warning and does not retry before the Min_Swap_Interval; it reports no error to the Gateway. The minimum interval stops the worker flapping between the Owner's model and the allocated model. Outside a swap nothing is preloaded: with no foreign model, an allocated model that is not loaded stays unloaded until the next job needs it. Both numbers are constants in `worker/cli/owner_use.py`, not settings. After the worker restarts, a foreign model that is already loaded waits one full Owner_Idle_Limit.
+**This unloading is opt-in.** By default the worker never unloads a model it did not load: the Owner's model keeps the GPU, `ready` carries capacity 0, and nothing else happens. The Owner turns the swap on with `PLEIADES_OWNER_UNLOAD=1` (or `owner_unload` in `worker.json`) and can change the idle time with `PLEIADES_OWNER_IDLE_SECONDS` (default 600). The Ollama adapter refuses to unload a model the worker did not load unless that switch is on.
+
+The worker takes the GPU back (a *swap*) when the switch is on and all of this holds: the Owner has been idle for 600 seconds (`OWNER_IDLE_SECONDS`, the Owner_Idle_Limit; `PLEIADES_OWNER_IDLE_SECONDS` changes it), no allocated model is busy, at least 300 seconds (`MIN_SWAP_INTERVAL_SECONDS`, the Min_Swap_Interval) passed since the last swap, and no Pause is active. The swap unloads every foreign model, then loads again the models that were resident just before the first foreign model appeared (limited to models still in the allocation), through the same plan and GPU-only check as a job. While it runs, `capacity` stays 0; when it ends, `ready` carries the real capacity at the next control cycle. If a model to restore is refused or ends up partly in RAM, the worker unloads it, logs one warning and does not retry before the Min_Swap_Interval; it reports no error to the Gateway. The minimum interval stops the worker flapping between the Owner's model and the allocated model. Outside a swap nothing is preloaded: with no foreign model, an allocated model that is not loaded stays unloaded until the next job needs it. The Min_Swap_Interval is a constant in `worker/cli/owner_use.py`, not a setting. After the worker restarts, a foreign model that is already loaded waits one full Owner_Idle_Limit.
 
 *How the worker sees that the Owner is active.* Any of these restarts the idle clock: a foreign model appears that was not in the previous poll; the `expires_at` of a foreign model changes between two polls (a client that sets a finite keep-alive refreshes it on each request); the utilization of any GPU is at least 5 percent while no Pleiades job runs and no Pleiades load or unload is in progress. `expires_at` alone is not used as proof of idleness, because with `OLLAMA_KEEP_ALIVE=-1` it is a fixed far-future time and carries no activity. If `/api/ps` or the utilization cannot be read in a poll and a foreign model was loaded before, that poll counts as activity, so an unreadable state delays a swap and never causes an unload. Alternatives rejected: reading the Ollama server log for `[GIN]` request lines (depends on the log path and level of each installation); placing a proxy on the Ollama port (changes `OLLAMA_HOST` for the Owner's own tools); process CPU time (also counts the Pleiades jobs).
 
@@ -363,7 +370,7 @@ A model runs only on GPU memory. The gateway computes a fit status for every mod
 
 A Worker_Agent updates itself from the Worker_Bundle that the gateway serves. Nobody is asked anything and no window opens. Português: [worker-auto-update.pt-BR.md](pt-BR/worker-auto-update.pt-BR.md).
 
-**How a version is stamped.** The version of the bundles and of `manifest.json` is `version` in `worker/pyproject.toml`. It must equal `VERSION` in `worker/cli/agent.py`, which is the Agent_Version the agent reports in `hello`. `scripts/build-worker-bundle.py` stops with an error when the two differ, and `tests/worker/test_auto_update.py` checks the same. An agent updates only to a manifest version **higher** than its own, so a change that has to reach the workers raises both numbers in the same commit. This build is `1.1.0`; the build before auto-update was `1.0.0`. A version has up to four numeric components compared as numbers (`1.10.0` is newer than `1.9.9`, `1.1` equals `1.1.0`); anything else, such as `1.1.0-rc1`, is not a version and never counts as newer.
+**How a version is stamped.** The version of the bundles and of `manifest.json` is `version` in `worker/pyproject.toml`. It must equal `VERSION` in `worker/cli/agent.py`, which is the Agent_Version the agent reports in `hello`. `scripts/build-worker-bundle.py` stops with an error when the two differ, and `tests/worker/test_auto_update.py` checks the same. An agent updates only to a manifest version **higher** than its own, so a change that has to reach the workers raises both numbers in the same commit. This build is `1.1.1`; the build before auto-update was `1.0.0`. A version has up to four numeric components compared as numbers (`1.10.0` is newer than `1.9.9`, `1.1` equals `1.1.0`); anything else, such as `1.1.0-rc1`, is not a version and never counts as newer.
 
 **What the agent does (Windows).**
 
@@ -379,7 +386,9 @@ Each version is attempted once. A `failed` or `rolled_back` attempt blocks that 
 
 **Limits.**
 
-- Linux: the standard install belongs to root and the service user can neither rename it nor restart the unit, so the agent does not update itself there and the worker shows `outdated` until it is installed again with `install.sh`. `pleiades-worker-swap.sh` has the same steps as the PowerShell helper and works where the install folder is writable and the unit can be restarted, but nothing starts it yet; a root `ExecStartPre=+` hook in the unit is the next step.
+- Linux, `install.sh --mode user`: the agent updates itself with the same size, SHA-256 and layout checks as on Windows (there is no Authenticode on Linux). The account owns the app folder and the `systemd --user` unit, so the agent starts `pleiades-worker-swap.sh --user-manager` as a transient user unit (`systemd-run --user`); the helper swaps the folders, restarts the unit and rolls back when the new build does not connect in time.
+- Linux, `install.sh --mode system` (the default): the install belongs to root and the service user can neither rename it nor restart the unit, so the agent does not update itself and the worker shows `outdated` until it is installed again with `install.sh`.
+- A user unit stops at logout unless lingering is enabled. `install.sh --mode user` reports it and prints `sudo loginctl enable-linger <account>`; it never enables it.
 - The first update needs a worker that already contains this code. A worker installed from the build before `1.1.0` has to be installed again once.
 - A power loss between the two renames leaves no `app` folder; install the worker again.
 - The gateway closes an attempt that stayed `updating` when the next `hello` arrives (`current` if the version reached the target, `rolled_back` otherwise); no timer does it for a worker that never returns.
@@ -421,6 +430,7 @@ An administrator installs and removes models on a worker from the Workers page o
 | `PLEIADES_JOB_TIMEOUT_SECONDS` | `600` | Seconds a job may run before it fails. |
 | `PLEIADES_AUTO_CLASSIFY_MS` | `300` | Milliseconds the automatic model choice waits for the classifier. |
 | `PLEIADES_AUTO_DEFAULT_TIER` | `2` | Tier (1 to 4) used when the classifier does not answer. |
+| `PLEIADES_AUTO_MODEL_CLASSIFIER` | empty | Model id used by Auto to classify the request. Empty keeps the keyword classifier, which stays on unless the evaluation report shows that a model classifier has an advantage. |
 | `PLEIADES_SSO_SCOPE` | empty (`openid email profile`) | Scopes requested at the OIDC provider for the panel sign-in. |
 
 **Cluster page data.** `GET /pleiades/admin/overview?range=24h|7d|30d` feeds the cards, the four charts and the alerts. It uses SQL aggregation over `usage` and `jobs` (never the `payload` column), the index `usage (at)` from migrations `0013` and `0014`, and a 30-second cache for each range that is shared by every open Panel. There is no setting for it. A chart whose query fails is marked unavailable and the other sections still load.
@@ -432,6 +442,105 @@ An administrator installs and removes models on a worker from the Workers page o
 3. The Panel ships in the same gateway image (`deploy/Dockerfile.gateway`). Nothing else is deployed for it.
 
 **Acceptance run on one pilot worker.** Push a small model. Push one model with a Fit_Warning and an Override_Confirmation. Cancel one download. Remove the model. Check the audit log of each step. Check one Auto_Update. Pause the worker for 30 minutes, end the pause early from the Panel, and check the audit log.
+
+### Publishing a GGUF model for llama.cpp
+A llama.cpp worker downloads the GGUF file itself. llama.cpp's own `-hf` download is not used. The Gateway decides what may be downloaded, and the Worker checks the file before it loads it.
+1. **Name the model** as `hf.co/<owner>/<repo>:<file-or-quant>`, for example `hf.co/acme/tiny-gguf:Q4_K_M` or `hf.co/acme/tiny-gguf:tiny-Q4_K_M.gguf`. A quantization must match exactly one `.gguf` file of the repository. A split file (`-00001-of-0000N`) is not supported.
+2. **Pick a revision**: the 40-character commit id of the repository (a branch name or tag is refused), so the file cannot change after the approval.
+3. **Push it** with `POST /pleiades/admin/workers/{worker_id}/model-push` and the body `{"model": "hf.co/acme/tiny-gguf:Q4_K_M", "revision": "<commit id>"}`. To allocate a model without pushing it first, approve it once with `POST /pleiades/admin/model-artifacts` and the same body. The allocation then carries the approved figures.
+4. **What the Gateway does.** It reads the revision and the file list from the Hugging Face API (`/api/models/<owner>/<repo>/revision/<commit id>` and `/tree/<commit id>`), takes the SHA-256 (`lfs.oid`) and the size of the file, stores them in `pleiades.model_artifacts` (migration `0021`) and sends them to the Worker in the `model_push` and `allocation` messages. A file without an LFS hash, a missing file, several matching files or an unconfirmed commit id are refused with `hf_hash_unavailable`, `model_not_found`, `hf_file_ambiguous` and `invalid_revision`. A hash reported by a Worker is never used. `PLEIADES_HF_TOKEN` (optional, Gateway only) is sent to the Hugging Face API for a gated repository and is never logged.
+5. **What the Worker does.** It downloads `https://huggingface.co/<owner>/<repo>/resolve/<commit id>/<file>` over verified TLS and follows redirects only to `https`. It resumes an interrupted download with an HTTP `Range` request into `<file>.part`, checks the free disk before it starts (bytes left plus the reserve, as for an Ollama push), hashes the stream and renames the file into `<state>/llamacpp/models/<owner>__<repo>/<commit id>/<file>` only when the SHA-256 and the size match. On a mismatch it deletes the part file and reports `hash_mismatch`. The download shows in the push progress like an Ollama pull. For a gated repository the Worker reads a token from `PLEIADES_HF_TOKEN` in its own environment; the token goes to `huggingface.co` only, never to the redirect target, and is never logged.
+6. **Remove it** with `DELETE /pleiades/admin/workers/{worker_id}/models/{model}`. The Worker unloads the model and deletes the file, a leftover `.part` file and the record beside it. A model that is in the allocation or serving a job is refused (`model_allocated`, `model_busy`).
+7. **Context and slots.** When the allocation is applied, the Worker reads the layers, KV heads, embedding size and context length from the GGUF header and plans the largest context that fits the free video memory, using the model file size as weights, the number of slots as the model's concurrency limit, and the Gateway `context_ceiling` (per slot) from `policy.safety`. Without a readable header it estimates the KV cache as the file size divided by 4096 bytes per token. The context per slot is announced as `context_loaded`, and the model's own context length as `context_window`. If even the smallest context does not fit, the allocation reports `insufficient_vram`. The hello lists the downloaded GGUF models in `installed`.
+
+### Distributed inference: runtimes, states and External_Backend
+Português: [distributed-inference.pt-BR.md](pt-BR/distributed-inference.pt-BR.md). Design: [architecture.md](architecture.md#distributed-inference).
+**Runtimes.** A worker uses llama.cpp (managed by the Worker, GPU only), an Ollama that is already installed (detected, never managed), or vLLM on Linux. The Worker downloads only the llama.cpp tag pinned in `worker/runtimes/llamacpp_pin.json`, checks its SHA-256 and keeps the previous version beside it. A model that does not fit entirely in video memory is not loaded. With Ollama, the Worker does not unload a model it did not load, unless owner unloading is enabled.
+**Worker states.**
+| State | Values | What to do |
+|---|---|---|
+| Use scope | `private`, `shared` | `use-scope owner` is `private`, `use-scope cluster` is `shared`. |
+| Availability | `active`, `paused`, `offline`, `revoked` | `pause --for` (30 minutes to 8 hours) and `resume`. Revoke from the panel. |
+| Schedule | weekday and time ranges | Set in the Worker view. Outside it, only the owner's jobs run. |
+| Model scope | `authorized`, `not_authorized`, optional concurrency limit | Set per model in the Worker view. A shared worker with no authorized model serves no cluster job. |
+Upgrading copies the models of existing shared workers as `authorized`, so nothing changes until the owner edits the scope.
+**Rotate a worker token.** `POST /pleiades/admin/workers/<id>/rotate`. The worker saves the new token and the next connection with it ends the rotation. Both tokens work for up to `PLEIADES_TOKEN_ROTATION_OVERLAP_HOURS` (default 24).
+**Local_API and diagnostics.** On the worker machine, `python -m cli status --json` prints the status (through the Local_API, or from `status.json` when the agent is not running). `python -m cli doctor` checks the GPU and driver, each runtime, the Platform_CA trust, a TLS handshake and a `hello` dry run, and prints no secret. The Local_API is a named pipe (Windows) or a Unix socket (Linux) and opens no port.
+**Register an External_Backend.** In the panel, open Backends, create a backend and add one instance for each service: kind `chat`, `ocr` or `speech`, the `base_url`, an optional API key and the concurrency limit. Use a reserved example name such as `http://backend.example.test:8000/v1` in notes and tickets, never a real host. The gateway reads `/models` of each instance every `PLEIADES_BACKEND_SYNC_SECONDS`, publishes the real model names (ids in `PLEIADES_BACKEND_ALIAS_DENY` are dropped), and creates each model as `pending_approval`. Approve it as any other model, set `multiplier` and `max_input_tokens`, and it enters quotas and Auto.
+- **Failures.** A full instance answers at once with a busy error. After `PLEIADES_BACKEND_BREAKER_FAILURES` failures within `PLEIADES_BACKEND_BREAKER_WINDOW_SECONDS` the instance is `unavailable` and gets no request, and a probe every `PLEIADES_BACKEND_PROBE_SECONDS` brings it back after one success.
+- **OCR.** A model with the `ocr` capability answers only requests for it, and Auto never picks it for chat.
+- **Transcription.** `POST /v1/audio/transcriptions` with the client key. Files above `PLEIADES_STT_MAX_BYTES` are refused. Usage is the audio seconds times `PLEIADES_STT_TOKENS_PER_SECOND`; the seconds are estimated from the file size with `PLEIADES_STT_MIN_BYTES_PER_SECOND` and settled with the duration the backend reports.
+- **Unencrypted channel.** The instances are reached over plain `http` in this phase, so the prompt, the audio and the API key are not encrypted on the way. Keep the gateway and the instances on a network you control. The panel warns on every `http` instance. Enable HTTPS on the instance and change the `base_url` to `https` as soon as the organization allows; the certificate is verified, and the Platform_CA is also trusted.
+**Rollout order.** Deploy in this order, one step at a time, and only when the owner asks: 1) the gateway and its migrations (0017 to 0020), which keep accepting workers of version 1.1.0; 2) the External_Backend, then Auto with backend candidates; 3) the new Worker bundle, which workers take through auto-update; 4) the Rocket Desktop section and the reasoning display. A worker announcing `llamacpp` is accepted by a gateway that already has the new protocol. Roll back by deploying the previous image; the migrations are additive, so the older gateway ignores the new columns and tables.
+**Settings** (in `deploy/.env`, passed by `deploy/docker-compose.yml`): `PLEIADES_BACKEND_SYNC_SECONDS`, `PLEIADES_BACKEND_BREAKER_FAILURES`, `PLEIADES_BACKEND_BREAKER_WINDOW_SECONDS`, `PLEIADES_BACKEND_PROBE_SECONDS`, `PLEIADES_BACKEND_ALIAS_DENY`, `PLEIADES_STT_TOKENS_PER_SECOND`, `PLEIADES_STT_MAX_BYTES`, `PLEIADES_STT_MIN_BYTES_PER_SECOND`, `PLEIADES_TOKEN_ROTATION_OVERLAP_HOURS`.
+### Manual verification checklist (distributed inference)
+
+These checks need a physical NVIDIA GPU and cannot run in CI. Run them on a test machine and a test gateway, and record the date, the Worker version and the result of each step. In the steps, `<host>` is the address in `PLEIADES_WORKER_PUBLIC_URL`, for example `https://pleiades.example.test:4001`, and `<CODE>` is a fresh one-time registration code from the panel. Use reserved example names in notes and tickets, never a real host name or address. Set the code with `PLEIADES_CODE`, never on the command line.
+
+**Before you start.** Have a Windows 11 machine and a Linux x86_64 machine with systemd, each with an NVIDIA GPU and a current driver. Confirm that `nvidia-smi` lists the GPU. Create one registration code for each install below. Keep a GGUF model file of at most the video memory size on each machine.
+
+**1. Windows, user mode** (requirement 10.1, 10.3)
+1. In PowerShell without administrator rights: `$env:PLEIADES_CODE='pld_rc_<CODE>'; irm https://<host>:4001/install.ps1 | iex`.
+2. Expected: the Installer checks the bundle SHA-256 against the manifest, prints no code and no token, and finishes without a prompt for elevation.
+3. Expected: the Installer prints `Installing llama.cpp` and then `llama.cpp b<tag>-windows-cuda13 is installed` (`cuda12` for a driver from 525 to 579), and `%LOCALAPPDATA%\Pleiades\worker\gateway\llamacpp\current` names that version. Run the Installer again with `-NoLlamaCpp` on a second machine, or with the network to GitHub blocked: expected, it reports that llama.cpp was skipped or not installed, prints the retry command and still finishes with the worker running.
+4. Run `Get-ScheduledTask pleiades-worker`. Expected: the task exists, its trigger is "At log on" and its principal is your account with limited rights.
+5. Run `pleiades-worker.exe -m cli status --json` from `%LOCALAPPDATA%\Pleiades\worker\app\python`. Expected: `connected` is true and the runtimes list shows `llamacpp` for the GPU.
+6. In the panel, open the Worker view. Expected: the worker is `active` and `private` or `shared` as the code defines.
+7. Sign out and sign in again. Expected: the task starts the worker and the panel shows it `active` within one minute.
+8. Run the Installer again with `-Uninstall -Unregister`. Expected: the task and the folder `%LOCALAPPDATA%\Pleiades\worker` are removed, and the panel shows the worker `revoked`.
+
+**2. Windows, system mode** (requirement 10.4)
+1. In an elevated PowerShell: `$env:PLEIADES_CODE='pld_rc_<CODE>'; & ([scriptblock]::Create((irm https://<host>:4001/install.ps1))) -Mode system`.
+2. Expected: the Installer completes and places the app and the state under `%ProgramData%\Pleiades\worker`.
+3. Run `icacls "$env:ProgramData\Pleiades\worker"`. Expected: only SYSTEM and Administrators have write access, and ordinary users have no read access to the state.
+4. Run `Get-ScheduledTask pleiades-worker`. Expected: the trigger is "At startup" and the principal is SYSTEM.
+5. Restart the machine and do not sign in. Expected: the panel shows the worker `active` within two minutes.
+6. Uninstall from an elevated session with `-Mode system -Uninstall -Unregister`. Expected: the task and `%ProgramData%\Pleiades\worker` are removed.
+
+**3. Linux, user mode** (requirement 10.5)
+1. As an ordinary account, not root: `export PLEIADES_CODE=pld_rc_<CODE> && curl -fsSL https://<host>:4001/install.sh | bash -s -- --mode user`.
+2. Expected: the script refuses to run as root, creates a `systemd --user` unit and says whether lingering is enabled.
+3. Expected: `~/.local/state/pleiades-worker/llamacpp/current` names the pinned `linux-cuda12` or `linux-cuda13` build. With `--no-llamacpp` the script prints `llama.cpp was skipped (--no-llamacpp).` and still finishes.
+4. Run `systemctl --user status pleiades-worker`. Expected: `active (running)`. State is under `~/.local/state/pleiades-worker`.
+5. Log out with lingering off. Expected: the unit stops and the panel shows the worker `offline`. Enable lingering with `loginctl enable-linger <account>`, log out again and expect the worker to stay `active`.
+6. Remove it with `--mode user --uninstall --unregister`. Expected: the unit and the files are removed and the registration is revoked.
+
+**4. Linux, system mode** (requirement 10.6)
+1. As an account with `sudo`: `export PLEIADES_CODE=pld_rc_<CODE> && curl -fsSL https://<host>:4001/install.sh | bash -s -- --mode system`.
+2. Expected: the script asks for `sudo` only when it needs root and creates the unit `/etc/systemd/system/pleiades-worker.service`.
+3. Run `systemctl show pleiades-worker -p User`. Expected: a dedicated unprivileged user, not `root`. Files are under `/opt/pleiades-worker` and state under `/var/lib/pleiades-worker`.
+4. Run `ss -ltnp`. Expected: no listening TCP port belongs to the worker or to its `llama-server` other than `127.0.0.1` (requirements 2.2, 9.2).
+5. Reboot. Expected: the worker is `active` in the panel without any login.
+6. Remove it with `--mode system --uninstall --unregister`. Expected: unit, files and the dedicated user's state are removed and the registration is revoked.
+
+**5. 24-hour llama.cpp run** (requirements 2.1, 2.8)
+1. On one of the installed workers, allocate a GGUF model that fits in video memory and approve it. Expected: the model appears in the catalog and answers a test request.
+2. Send a steady load for 24 hours, for example one chat request every 30 seconds from a script with a client key, with some long prompts and some streamed answers.
+3. Every hour record `nvidia-smi` memory use, the worker process memory and the answer time of the last request.
+4. Expected at the end: no request failed except those you cancelled, video memory use returns to its starting level between requests, the worker memory does not grow without bound, and the log (`worker.log` or `journalctl -u pleiades-worker`) shows no repeated restart of the Llama_Server.
+5. Kill the `llama-server` process once during the run. Expected: the worker restarts it with a growing delay, reports the failure to the gateway, and requests succeed again after the restart.
+
+**6. Gateway restart** (requirement 9.2)
+1. With a worker `active` and a streamed request running, restart the gateway: `docker compose -f deploy/docker-compose.yml restart gateway`.
+2. Expected: the running request ends with an error and is not billed twice; the worker connection drops and the worker reconnects on its own with its saved token, with no new code.
+3. Expected: the panel shows the worker `active` again within the reconnect back-off, and a new request is served.
+4. Stop the gateway for five minutes, then start it. Expected: the worker logs the outage once, keeps no inbound port open, and reconnects without manual action.
+
+**7. GPU loss**
+1. With a worker serving a model on llama.cpp, make the GPU unavailable: on Linux unload the driver module or disable the device in the test machine; on Windows disable the display adapter in Device Manager. Do this only on a test machine.
+2. Expected: the worker reports the GPU as missing, announces no GPU model, and the gateway stops sending it jobs. A request already running ends with an error and the worker does not fall back to the CPU.
+3. Run `python -m cli doctor`. Expected: the GPU and driver check fails with a message that names the cause, and no secret is printed.
+4. Restore the GPU. Expected: the worker detects it, loads the model again and the panel shows the model available without a new registration.
+
+**8. Rocket Desktop install** (requirement 12.2)
+1. Open Rocket Desktop on a machine without a worker and open the "Pleiades Worker" section.
+2. Paste a registration code and start the installation. Expected: Desktop downloads the Installer, checks its hash against the signed manifest, and runs it with a file argument. A tampered Installer must be refused: replace the hash in a test build and expect an error and no run.
+3. Expected: the code reaches the Installer through an environment variable of the child process. In Task Manager or `ps`, the command line shows no code.
+4. Expected: the install mode is `user`. Choosing `system` shows the command to run with elevated rights and Desktop does not run it.
+5. Expected: the section shows the status, the models and the availability from the Local_API, and updates after you pause and resume the worker.
+6. Close Desktop. Expected: the worker keeps running and the panel still shows it `active`.
+
+**Result.** Record each section as passed or failed in the ticket for the release, with the Worker version, the gateway version and the llama.cpp tag from `worker/runtimes/llamacpp_pin.json`. A failed step blocks the rollout described under "Rollout order" above.
 
 ## Cutover: quota and identity migration
 
@@ -545,6 +654,14 @@ The gateway holds an estimate of each admitted request until it settles (see [A 
 | `PLEIADES_RESERVATION_TTL_SECONDS` | `900` | A reservation not settled by then expires and leaves the held total. A request that ends later is still charged. |
 | `PLEIADES_RESERVATION_DEFAULT_OUTPUT_TOKENS` | `2048` | Output tokens assumed when the request has no `max_tokens`. |
 | `PLEIADES_RESERVATION_MAX_OUTPUT_TOKENS` | `8192` | Largest output estimate a reservation may hold. |
+| `PLEIADES_STT_TOKENS_PER_SECOND` | `10` | Weighted_Tokens charged per second of transcribed audio (`server/backends/transcribe_meter.py`). |
+| `PLEIADES_STT_MIN_BYTES_PER_SECOND` | `4000` | Lowest bytes per second of audio. Admission divides the file size by it to estimate the seconds; settlement uses the duration the backend reports. |
+| `PLEIADES_STT_MAX_BYTES` | `26214400` | Largest audio file `/v1/audio/transcriptions` accepts (25 MiB). A larger file is refused with 413 before any backend is called. |
+| `PLEIADES_BACKEND_SYNC_SECONDS` | `60` | Seconds between reads of the `/models` endpoint of each Backend_Instance (`server/backends/sync.py`). A value that is not a positive number keeps the default. |
+| `PLEIADES_BACKEND_PROBE_SECONDS` | `30` | Seconds between probes of an unavailable Backend_Instance (`server/backends/dispatcher.py`). |
+| `PLEIADES_BACKEND_BREAKER_FAILURES` | `3` | Failures (timeout, connection error or 5xx) within the window that mark a Backend_Instance unavailable. |
+| `PLEIADES_BACKEND_BREAKER_WINDOW_SECONDS` | `60` | Length in seconds of the window in which those failures are counted. |
+| `PLEIADES_BACKEND_ALIAS_DENY` | empty (built-in list) | Comma separated patterns (`*` allowed) of model names a backend must not publish. The built-in list holds `default`, `llm`, `ocr`, `stt`, `chatgpt`, `gpt-*`, `whisper-1` and `gpt-4-vision-preview`. Setting it replaces that list. |
 | `PLEIADES_KEY_CACHE_SECONDS` | `30` (was 60) | Longest a validated personal key stays cached. It never outlives the key expiry. With the revocation signal it is only the bound when the signal is lost. |
 
 The gateway container receives only the variables that `deploy/docker-compose.yml` lists under `environment`, so a value in `deploy/.env` has no effect until the compose file passes it on with a line `NAME: ${NAME:-default}`. Every variable the gateway reads is passed on, except the four that must not be (the container path of the TLS folder, the paths of the curated model list and of the worker bundles, and `LITELLM_MASTER_KEY`, which the gateway derives from `PLEIADES_MASTER_KEY`). `tests/unit/test_compose_env_coverage.py` fails when the code reads a `PLEIADES_*` name that is neither in the compose file nor in that list. A compose file from before this change did not pass `PLEIADES_AUTO_UPDATE` and its two companions, so setting them in `deploy/.env` did nothing; they take effect after the gateway is recreated with the new compose file (`docker compose -f deploy/docker-compose.yml up -d gateway`). The switches of `server/egress.py` (`LITELLM_OFFLINE_MODE` and the others) are not passed on either: to turn one on, add the line to the `gateway` service yourself. A value that is not a positive integer falls back to the default.
@@ -563,8 +680,36 @@ Other settings of the gateway, all read from `deploy/.env` (defaults match `depl
 | `PLEIADES_RUNTIME_INSTALLERS_DIR` | `/var/lib/pleiades/runtime-installers` | Folder in the container where the Ollama installer is kept. It is the mount point of the `pleiades-runtime-installers` volume. |
 | `PLEIADES_WORKER_PORT` | `4001` | Port written in the install scripts when `PLEIADES_WORKER_PUBLIC_URL` is empty. Also the published worker port. |
 | `PLEIADES_WORKER_ALLOWED_RANGES` | empty | When set, the worker port accepts only these IPs or CIDR ranges. |
+| `PLEIADES_TOKEN_ROTATION_OVERLAP_HOURS` | `24` | Hours the old and the new Worker_Token both work after a rotation. |
+| `PLEIADES_VRAM_SYSTEM_RESERVE_GB` | `2` | Video memory (GiB, 0.5 to 64) a worker keeps free for the system and other programs. Sent to workers in the `policy` message. |
+| `PLEIADES_VRAM_MIN_CONTEXT` | `16384` | Smallest context, in tokens, a worker accepts to serve a model (512 to 1048576). Not above `PLEIADES_CONTEXT_CEILING`. |
+| `PLEIADES_CONTEXT_CEILING` | `131072` | Largest context, in tokens, a worker loads for a model (512 to 4194304). |
+| `PLEIADES_GPU_THERMAL_LIMIT_C` | `85` | GPU temperature (50 to 110 Celsius) at which a worker stops taking new jobs. |
+| `PLEIADES_VRAM_RESUME_MARGIN_GB` | `0.5` | GiB (0 to 32) above the reserve that free video memory must reach before a degraded worker takes jobs again. |
+| `PLEIADES_GPU_RESUME_MARGIN_C` | `5` | Degrees (0 to 40) below the thermal limit that the temperature must reach before a degraded worker takes jobs again. |
+| `PLEIADES_FAILURE_COOLDOWN_SECONDS` | `300` | Seconds (10 to 86400) a model gets no jobs on a worker after a runtime failure. |
+| `PLEIADES_WORKER_SETTLE_SECONDS` | `30` | Seconds (0 to 3600) a worker waits after it starts before it takes jobs. |
+| `PLEIADES_VRAM_SAFETY_FREE_GB` | `0.5` | Free video memory (GiB, 0.1 to 64) below which a worker stops taking jobs. Sent in `policy.safety` as `free_vram_safety_gb`. |
+| `PLEIADES_VRAM_RECOVERY_FREE_GB` | `1` | Free video memory (GiB, 0.1 to 64, above `PLEIADES_VRAM_SAFETY_FREE_GB`) a degraded worker must reach to recover. Sent as `free_vram_recovery_gb`. |
+| `PLEIADES_VRAM_RECOVERY_READINGS` | `3` | Consecutive readings (1 to 20) at or above the recovery value before the worker takes jobs again. Sent as `recovery_readings`. |
+| `PLEIADES_SAFETY_POLL_SECONDS` | `5` | Seconds (1 to 300) between the safety readings of a worker. Sent as `safety_poll_s`. |
 | `PLEIADES_SSO_REDIRECT_URI` | empty | Redirect URI registered at the OIDC provider. Empty: derived from the address the browser used. |
 | `PLEIADES_SSO_ROLES_CLAIM` | `roles` | Claim of the ID token that lists the roles checked against `PLEIADES_SSO_REQUIRED_ROLE`. |
+A worker safety setting (the eight `PLEIADES_VRAM_*`, `PLEIADES_CONTEXT_CEILING`, `PLEIADES_GPU_*`, `PLEIADES_FAILURE_COOLDOWN_SECONDS` and `PLEIADES_WORKER_SETTLE_SECONDS` rows above) outside its range stops the gateway at start, and the error names the setting. The same rule covers the four rows above that list a free video memory, readings or poll value. Workers report `safety_event` messages; the gateway keeps the 200 most recent per worker in `worker_safety_events`.
+
+**Worker-side safety settings.** A worker has the same thresholds as local settings, so it also protects itself when it has no gateway policy. Environment variables win over the `worker.json` file, and the gateway `policy.safety` object wins over both, field by field. A value outside its range is logged and ignored (the next source, then the default, applies); it never stops the worker.
+
+| Environment variable | `worker.json` key | Gateway `policy.safety` key | Default | Range |
+|---|---|---|---|---|
+| `PLEIADES_WORKER_VRAM_SAFETY_GB` | `vram_safety_gb` | `free_vram_safety_gb` | `0.5` | 0.1 to 64 GiB |
+| `PLEIADES_WORKER_VRAM_RECOVERY_GB` | `vram_recovery_gb` | `free_vram_recovery_gb` | `1` | 0.1 to 64 GiB, above the safety value |
+| `PLEIADES_WORKER_RECOVERY_READINGS` | `recovery_readings` | `recovery_readings` | `3` | 1 to 20 |
+| `PLEIADES_WORKER_SAFETY_POLL_SECONDS` | `safety_poll_seconds` | `safety_poll_s` | `5` | 1 to 300 seconds |
+| `PLEIADES_WORKER_THERMAL_LIMIT_C` | `thermal_limit_c` | `thermal_limit_c` | `85` | 50 to 110 Celsius |
+| `PLEIADES_WORKER_THERMAL_RESUME_MARGIN_C` | `thermal_resume_margin_c` | `resume_margin_c` | `5` | 0 to 40 Celsius |
+
+Each poll the worker reads the free video memory and the hottest GPU temperature with `nvidia-smi`. A temperature above the thermal limit makes the worker `degraded` (the event kind is `thermal_degraded`); it recovers only when the temperature is at or below the limit minus the resume margin and the free memory has been at or above the recovery value for the configured readings. A GPU that reports no temperature skips the thermal rule.
+
 Rocket Web has one related setting: `API_KEY_DEFAULT_EXPIRY_DAYS` (Admin Settings > General, 0 to 3650, 0 for no expiry), which sets the expiry of new keys. Rocket Web finds the gateway for the revocation signal in the first entry of `OPENAI_API_BASE_URLS` and `OPENAI_API_KEYS` and needs no extra setting.
 
 ## Residual risk: a second account
@@ -696,6 +841,18 @@ uv run --no-project python scripts/e2e-stack.py down
 ```
 
 `scripts/e2e-rocket-clients.py` starts a throwaway Rocket Web against the local gateway and the Keycloak. Use the e2e override only on a development machine.
+
+## Language and theme of the Panel
+
+The Panel offers four languages: English (United States, `en-US`), Portuguese (Brazil, `pt-BR`), Spanish (Spain, `es-ES`) and Chinese (Simplified, `zh-CN`). Texts, dates and numbers follow the language in use, and the `lang` attribute of the page is set to it.
+
+- **First language.** The Panel takes the first language of the browser list whose language subtag is one of the four. A region that is not supported matches by subtag (`pt-PT` gives `pt-BR`, `en-GB` gives `en-US`, `es-MX` gives `es-ES`, `zh-TW` gives `zh-CN`). When nothing matches, the Panel uses `en-US`.
+- **Store only a difference.** A choice in the language selector (header, next to the theme switch) is stored in `localStorage` (`pleiades_language`) only when it differs from the language the browser would give. Choosing the browser language again deletes the key. A stored value that is not one of the four is ignored and deleted.
+- **Theme.** The theme switch (sun and moon) follows the light or dark preference of the system until the user picks the opposite one. The choice is stored in `localStorage` (`theme`) with the same rule, and a small inline script applies it before the first paint.
+- **Translation review.** The Spanish and Chinese texts were produced by machine and need a native speaker. See [translation-review.md](translation-review.md).
+- **Supersedes.** This replaces the language rules of the feature `worker-model-push-and-panel` (Requirement 25 and Requirement 28: English and Portuguese only, Portuguese by default, Chinese removed). The Panel no longer defaults to Portuguese.
+
+Português: [language-theme-standardization.pt-BR.md](pt-BR/language-theme-standardization.pt-BR.md).
 
 ## Quality gates
 

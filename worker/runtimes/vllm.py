@@ -1,16 +1,23 @@
+import asyncio
 import json
 import logging
 import os
+from collections.abc import AsyncIterator
+from typing import Any
 
 import httpx
 
 from .base import (
     OUT_OF_MEMORY,
     SAMPLING_PARAMS,
+    Chunk,
     GenParams,
     GenResult,
     Message,
+    ModelEntry,
+    ModelMemory,
     RuntimeHealth,
+    RuntimeInfo,
     RuntimeStreamError,
     StreamEvent,
     is_out_of_memory,
@@ -33,6 +40,7 @@ class VllmRuntimeError(Exception):
 
 class VllmRuntime:
     name = "vllm"
+    managed = False
 
     def __init__(self, base_url: str | None = None, api_key: str | None = None, timeout: int = 120):
         self.base_url = (base_url or os.getenv("PLEIADES_VLLM_URL") or DEFAULT_VLLM_URL).rstrip("/")
@@ -136,6 +144,52 @@ class VllmRuntime:
         if not text and message.get("reasoning_content"):
             logger.warning("vllm returned reasoning_content without final content (max_tokens too low?)")
         return GenResult(text=text, raw=data)
+
+    # -- RuntimeAdapter contract. The legacy methods above and below stay as they are. --
+
+    async def discover(self) -> RuntimeInfo | None:
+        """``None`` when the server does not answer. vLLM is a detected runtime: the worker does not own its server."""
+        try:
+            await asyncio.to_thread(self._parse_models, self._request("GET", "/v1/models", PROBE_TIMEOUT_SECONDS))
+        except VllmRuntimeError:
+            return None
+        version = ""
+        try:
+            res = await asyncio.to_thread(self._request, "GET", "/version", PROBE_TIMEOUT_SECONDS)
+            version = str(res.json().get("version") or "")
+        except (VllmRuntimeError, ValueError, AttributeError):
+            pass
+        return RuntimeInfo(name=self.name, version=version, managed=self.managed)
+
+    async def catalog(self) -> list[ModelEntry]:
+        """vLLM serves its models already loaded; it reports neither context nor size here."""
+        names = await asyncio.to_thread(self.list_models)
+        return [ModelEntry(name=n, installed=True, loaded=True) for n in names]
+
+    async def load(self, model: str, plan: Any) -> None:
+        """vLLM loads a model when its server starts (allocation). Loading here only checks that it is served."""
+        if model not in await asyncio.to_thread(self.list_models):
+            raise VllmRuntimeError("runtime_unavailable", "model_not_served")
+
+    async def unload(self, model: str) -> None:
+        """vLLM cannot unload a model in place. Only the worker's own record of a started process is dropped."""
+        self.drop_managed(model)
+
+    async def memory(self) -> dict[str, ModelMemory]:
+        """vLLM does not report per-model memory."""
+        return {}
+
+    async def stream_chat(self, request: Any) -> AsyncIterator[Chunk]:
+        """``request`` has ``model``, ``messages``, and optionally ``params`` (dict), ``timeout`` and ``prefix``."""
+        get = request.get if isinstance(request, dict) else lambda k, d=None: getattr(request, k, d)
+        extra = {"prefix": get("prefix", "") or ""}
+        if get("timeout") is not None:
+            extra["timeout"] = get("timeout")
+        async for event in self.astream_chat(get("model"), get("messages"), get("params") or {}, **extra):
+            yield Chunk(content=event.delta, reasoning=event.reasoning_delta, finish_reason=event.finish_reason, usage=event.usage, tool_calls=event.tool_calls)
+
+    def capabilities(self) -> frozenset[str]:
+        return frozenset({"chat", "stream", "reasoning", "continue_final_message"})
 
     async def astream_chat(self, model: str, messages: list[Message], params: dict, timeout: float = 600, prefix: str = ""):
         """Yield ``StreamEvent`` from the OpenAI-compatible stream. Cancelling the task closes the connection.

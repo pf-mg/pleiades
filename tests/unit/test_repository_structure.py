@@ -74,7 +74,9 @@ def test_v0_prototype_files_are_gone():
     assert not [f for f in files if re.fullmatch(r"scripts/(start|test)-[^/]+\.sh", f)]
     assert not [f for f in files if f in ("docker-compose.yml", "scripts/stop.sh", "scripts/rotate-credentials.py")]
     assert not [f for f in files if f.startswith(("server/legacy/", "data/"))]
-    for name in ("headless", "local_api", "desktop_ui", "prompt_console"):
+    # The old HTTP local_api prototype is gone; the current worker/cli/local_api.py
+    # is a different module (named pipe / Unix socket), so it is not forbidden.
+    for name in ("headless", "desktop_ui", "prompt_console"):
         assert f"worker/cli/{name}.py" not in files
     assert (ROOT / "deploy" / "docker-compose.yml").is_file()
 

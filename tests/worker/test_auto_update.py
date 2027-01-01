@@ -734,3 +734,61 @@ def test_a_push_is_refused_with_a_code_while_an_update_drains():
     )
     asyncio.run(ops.refuse_push(None, {"type": "model_push", "model": "qwen3:8b"}, "worker_updating"))
     assert sent == [{"type": "model_push_result", "model": "qwen3:8b", "status": "failed", "code": "worker_updating"}]
+
+
+def test_the_linux_swap_helper_runs_as_its_own_user_unit_with_separate_arguments(h, monkeypatch):
+    calls = []
+    monkeypatch.setattr(au.shutil, "which", lambda name: "/usr/bin/systemd-run")
+    monkeypatch.setattr(subprocess, "run", lambda command, **kwargs: calls.append((command, kwargs)))
+    plan = au.SwapPlan(h.layout, NEW, 90, 4242, state.state_dir())
+    au.launch_linux_swap(plan)
+    command, kwargs = calls[0]
+    assert command[:3] == ["/usr/bin/systemd-run", "--user", "--quiet"] and "--collect" in command
+    script = Path(command[command.index("bash") + 1])
+    assert script.parent == h.layout.downloads and script.read_text("utf-8").startswith("#!/usr/bin/env bash")
+    for flag, value in (("--wait-pid", "4242"), ("--app", str(h.layout.app)), ("--staged", str(h.layout.staged)),
+                        ("--rollback", str(h.layout.rollback)), ("--failed", str(h.layout.failed)),
+                        ("--state", str(state.state_dir())), ("--target", NEW), ("--bound", "90"),
+                        ("--unit", "pleiades-worker.service")):  # fmt: skip
+        assert command[command.index(flag, command.index("bash")) + 1] == value
+    assert "--user-manager" in command and "--start-exe" not in command
+    assert kwargs.get("shell") is not True and kwargs["check"] is True
+
+
+def test_a_failed_systemd_run_is_a_swap_that_could_not_start(h, monkeypatch):
+    def failing(command, **kwargs):
+        raise subprocess.CalledProcessError(1, command)
+    monkeypatch.setattr(au.shutil, "which", lambda name: "/usr/bin/systemd-run")
+    monkeypatch.setattr(subprocess, "run", failing)
+    with pytest.raises(OSError):
+        au.launch_linux_swap(au.SwapPlan(h.layout, NEW, 90, 1, state.state_dir()))
+
+
+def test_the_linux_layout_is_found_only_where_the_account_can_rename_the_app_folder(tmp_path, monkeypatch):
+    monkeypatch.delenv("PLEIADES_WORKER_APP_DIR", raising=False)
+    monkeypatch.setattr(au, "_on_linux", lambda: True)
+    app = tmp_path / "share" / "app"
+    (app / "python" / "bin").mkdir(parents=True)
+    monkeypatch.setattr(au.sys, "executable", str(app / "python" / "bin" / "python3"))
+    layout = au.detect_layout()
+    assert layout is not None and layout.app == app and layout.staged == tmp_path / "share" / "app.staged"
+    monkeypatch.setattr(au.os, "access", lambda path, mode: False)  # the system install: owned by root
+    assert au.detect_layout() is None
+
+
+def test_the_linux_updater_runs_only_for_the_user_mode_install(tmp_path, monkeypatch):
+    app = tmp_path / "share" / "app"
+    (app / "python" / "bin").mkdir(parents=True)
+    monkeypatch.delenv("PLEIADES_WORKER_APP_DIR", raising=False)
+    monkeypatch.setattr(au, "_on_linux", lambda: True)
+    monkeypatch.setattr(au, "platform_tag", lambda *a, **k: "linux-x64")
+    monkeypatch.setattr(au.sys, "executable", str(app / "python" / "bin" / "python3"))
+    make = lambda: au.default_updater(  # noqa: E731
+        version="1.0", server_url="http://127.0.0.1:1", send=None, blocked=None, running_jobs=None,
+        set_draining=None, request_stop=None)
+    monkeypatch.delenv(au.INSTALL_MODE_ENV, raising=False)
+    assert make()._layout is None  # no marker: treated like the system install
+    monkeypatch.setenv(au.INSTALL_MODE_ENV, "user")
+    updater = make()
+    assert updater._layout is not None and updater._tag == "linux-x64"
+    assert updater._launch_swap is au.launch_linux_swap and updater._verify_signature(app) is None

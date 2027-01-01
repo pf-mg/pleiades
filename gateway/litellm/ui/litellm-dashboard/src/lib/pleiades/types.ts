@@ -473,6 +473,9 @@ export interface DetailWorker {
   vram: WorkerVram;
   agent: DetailAgent;
   pause: PauseInfo | null;
+  /** ok, degraded or cooldown. Absent on a Gateway that predates the safety state. */
+  safety_state?: string | null;
+  safety_updated_at?: string | null;
   active_jobs: number;
   capacity: number;
 }
@@ -518,6 +521,7 @@ export interface WorkerDetail {
   models: DetailModel[];
   installed_known: boolean;
   pending_allocations: { model: string; requested_by: string }[];
+  allocation_runtimes?: Record<string, string>;
   active_push: ActivePush | null;
   operations: ModelOperation[];
   update_attempts: UpdateAttempt[];
@@ -556,4 +560,91 @@ export interface PushOutcome {
 
 export interface CuratedModels {
   models: string[];
+}
+
+export type BackendKind = "chat" | "ocr" | "speech";
+export interface BackendModel {
+  model: string;
+  max_model_len: number | null;
+  state: string | null;
+  reason: string | null;
+}
+export interface BackendInstance {
+  id: string;
+  backend_id: string;
+  kind: BackendKind;
+  base_url: string;
+  concurrency_limit: number;
+  has_api_key: boolean;
+  insecure_channel: boolean;
+  state: "available" | "unavailable";
+  last_probe_at: string | null;
+  last_error: string | null;
+  in_flight: number;
+  breaker_open: boolean;
+  models: BackendModel[];
+}
+export interface Backend {
+  id: string;
+  name: string;
+  created_by: string;
+  created_at: string | null;
+  instances: BackendInstance[];
+}
+export interface Backends {
+  backends: Backend[];
+}
+export interface BackendSyncOutcome {
+  added: string[];
+  removed: string[];
+  kept: number;
+  error: string | null;
+}
+export interface BackendInstanceResult {
+  instance: BackendInstance;
+  sync: BackendSyncOutcome | null;
+}
+export interface WorkerSafetyEvent {
+  id: number;
+  kind: string;
+  model: string | null;
+  detail: Record<string, unknown>;
+  created_at: string | null;
+}
+
+/** `GET /pleiades/admin/workers/{id}/safety-events`: the latest events, newest first. */
+export interface WorkerSafetyEvents {
+  worker_id: string;
+  events: WorkerSafetyEvent[];
+  limit: number;
+}
+
+export type ModelAuthorization = "authorized" | "not_authorized";
+
+export interface ModelScopeEntry {
+  model: string;
+  authorization: ModelAuthorization;
+  max_concurrency: number | null;
+}
+
+/** A schedule window in UTC: weekday 0 (Monday) to 6 (Sunday), minutes of that day (end 1 to 1440). */
+export interface ScheduleWindow {
+  weekday: number;
+  start_minute: number;
+  end_minute: number;
+}
+
+/** `GET /pleiades/admin/workers/{id}/scope`: the model authorizations and the schedule. */
+export interface WorkerScope {
+  worker_id: string;
+  models: ModelScopeEntry[];
+  schedule: ScheduleWindow[];
+}
+
+/** `POST /pleiades/admin/workers/{id}/rotate`. The new token is never in the answer. */
+export interface RotateResult {
+  worker_id: string;
+  rotated: boolean;
+  overlap_ends_at: string;
+  expires_at: string | null;
 }

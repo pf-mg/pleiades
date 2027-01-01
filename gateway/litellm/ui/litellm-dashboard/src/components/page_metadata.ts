@@ -52,6 +52,7 @@ export const pageDescriptions: Record<string, ParseKeys> = {
   "pleiades-quotas": "pleiades.pages.quotas",
   "pleiades-auto": "pleiades.pages.auto",
   "pleiades-access": "pleiades.pages.access",
+  "pleiades-backends": "pleiades.pages.backends",
   "pleiades-audit": "pleiades.pages.audit",
 };
 

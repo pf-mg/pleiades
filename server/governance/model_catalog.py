@@ -59,6 +59,11 @@ MODEL_REQUEST_PATHS = frozenset(
 MAX_BUFFERED_BODY = 8 * 1024 * 1024
 
 
+def serves_cluster(sharing: Optional[str]) -> bool:
+    """Allow-list: only ``shared`` serves the cluster. ``private``, ``None`` and any unknown value do not."""
+    return sharing == SHARED
+
+
 @dataclass(frozen=True)
 class WorkerOffer:
     """One model announced by one worker, with the worker health and security."""
@@ -79,7 +84,7 @@ class WorkerOffer:
     @property
     def serves_cluster(self) -> bool:
         """A private worker serves its owner only, so a private worker without ``owner_user_id`` serves nobody."""
-        return self.sharing != PRIVATE
+        return serves_cluster(self.sharing)
 
 
 class WorkerDirectory(Protocol):
@@ -220,6 +225,7 @@ class ModelCatalog:
         self._directory = directory
         self._router_updater = router_updater
         self._can_use = can_use
+        self._backends: Optional[Any] = None
         self._lock = asyncio.Lock()
         self._offered: frozenset[str] = frozenset()
         self._last_miss_sync = 0.0
@@ -227,6 +233,11 @@ class ModelCatalog:
 
     async def _on_catalog_change(self, model: str) -> None:  # noqa: ARG002
         await self.sync()
+
+    def attach_backends(self, source: Any) -> None:
+        """Offer approved Backend_Models too. ``source.offers()`` yields one offer per model with an available
+        instance (``BackendDispatcher``), so ``pleiades/<model>`` and ``/v1/models`` list them and Auto can route to them."""
+        self._backends = source
 
     # -- computation --
 
@@ -236,6 +247,8 @@ class ModelCatalog:
         offers = [o for o in await self._directory.offers() if o.usable]
 
         cluster_models = {o.model for o in offers if o.serves_cluster}
+        if self._backends is not None:
+            cluster_models |= {o.model for o in await self._backends.offers()}
         items: list[CatalogItem] = []
         seen = {AUTO_MODEL}
         for name in sorted(cluster_models):

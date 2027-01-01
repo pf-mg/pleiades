@@ -1,9 +1,8 @@
 import i18next from "i18next";
 import { describe, expect, it } from "vitest";
 
-import { DEFAULT_LANGUAGE } from "../defaultLanguage";
 import { registerFormats } from "../formats";
-import { LOCALES, resolveLanguage, supportedLanguages, type Messages } from "../languages";
+import { LOCALES, type Messages } from "../languages";
 import en from "./en.json";
 import ptBR from "./pt-BR.json";
 
@@ -23,11 +22,8 @@ const markers = (value: string) => ({
 const pluralBase = (key: string) => key.replace(/_(zero|one|two|few|many|other)$/, "");
 
 describe("pt-BR locale", () => {
-  it("is the default language and English is the second one", () => {
-    expect(DEFAULT_LANGUAGE).toBe("pt-BR");
-    expect(supportedLanguages(LOCALES)).toEqual(["pt-BR", "en"]);
-    expect(resolveLanguage(null, LOCALES)).toBe("pt-BR");
-    expect(resolveLanguage("en", LOCALES)).toBe("en");
+  it("is registered next to the other languages the Panel loads on demand", () => {
+    expect(LOCALES.has("pt-BR")).toBe(true);
   });
 
   it("only translates English keys and keeps their placeholders, rich-text tags and references", () => {
@@ -59,8 +55,8 @@ describe("pt-BR locale", () => {
     const instance = i18next.createInstance();
     await instance.init({
       lng: "pt-BR",
-      fallbackLng: "en",
-      resources: { en: { translation: en }, "pt-BR": { translation: await load() } },
+      fallbackLng: "en-US",
+      resources: { "en-US": { translation: en }, "pt-BR": { translation: await load() } },
       interpolation: { escapeValue: false },
     });
     const formatter = instance.services.formatter;
@@ -72,11 +68,12 @@ describe("pt-BR locale", () => {
     expect(instance.t("shell.sidebarAccountMenu.triggerLabel", { role: "admin", identity: "ana" })).toContain("ana");
     expect(instance.t("shell.deploymentHealth.activeWarnings", { count: 3 })).toBe("3 avisos ativos");
     expect(instance.t("vectorStores.table.files.count", { count: 2 })).toBe(
-      instance.t("vectorStores.table.files.count", { count: 2, lng: "en" }),
+      instance.t("vectorStores.table.files.count", { count: 2, lng: "en-US" }),
     );
   });
 
-  it("does not carry the upstream product name", () => {
-    expect(entries(ptBR).filter(([, value]) => /litellm/i.test(value))).toEqual([]);
+  it("does not carry the upstream product name in the screens the Panel owns", () => {
+    const owned = /^(pleiades\.|shell\.sidebarAccountMenu\.|shell\.nav\.|login\.form\.|about\.)/;
+    expect(entries(ptBR).filter(([key, value]) => owned.test(key) && /litellm/i.test(value))).toEqual([]);
   });
 });

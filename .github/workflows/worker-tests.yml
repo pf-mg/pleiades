@@ -1,0 +1,57 @@
+name: worker-tests
+
+on:
+  push:
+    branches: [main, "feat/**"]
+    paths:
+      - "worker/**"
+      - "server/**"
+      - "tests/**"
+      - "pytest.ini"
+      - ".github/workflows/worker-tests.yml"
+  pull_request:
+    paths:
+      - "worker/**"
+      - "server/**"
+      - "tests/**"
+      - "pytest.ini"
+      - ".github/workflows/worker-tests.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: worker-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: unit tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: |
+            server/requirements.txt
+            worker/requirements.txt
+
+      - name: Install dependencies
+        run: >
+          python -m pip install --upgrade pip &&
+          python -m pip install
+          -r server/requirements.txt
+          -r worker/requirements.txt
+          pytest pytest-asyncio hypothesis httpx2
+
+      # Tests that need PostgreSQL or Docker skip themselves when those are absent.
+      - name: Run Worker and server unit tests
+        run: python -m pytest -W error -v tests/worker tests/server tests/unit tests/property

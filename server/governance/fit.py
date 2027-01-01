@@ -54,6 +54,16 @@ class FitResult:
     reason: str
 
 
+# The Worker serves a model on the first of these that it reports, unless the allocation names a runtime.
+RUNTIME_PREFERENCE: tuple[str, ...] = ("llamacpp", "ollama", "vllm")
+
+
+def preferred_runtime(available: Iterable[str]) -> str:
+    """The runtime the Worker prefers among ``available``; llama.cpp when nothing is known."""
+    have = set(available)
+    return next((r for r in RUNTIME_PREFERENCE if r in have), RUNTIME_PREFERENCE[0])
+
+
 @dataclass(frozen=True)
 class AllocationItem:
     model: str

@@ -328,6 +328,72 @@ The Worker_Agent only opens outbound connections, so a model push is a message o
 - **Overview_Data.** `GET /pleiades/admin/overview` returns the cards, the four chart series and the alerts. It is computed with SQL aggregation, cached for 30 seconds per range and limited to 64 KB. Alerts are derived by a pure function of current data and are not stored.
 - **Panel.** The Cluster page (`pleiades-cluster`) and the Workers page (`pleiades-fleet`) replace the menus Cluster, Measurements, Allocations and Worker codes. The Worker detail is the same page with `?worker=<id>` and the tabs Models, Measurements, Activity and Settings (`?tab=`). The Catalog rows link to the workers where a model is installed and fits. The removed keys have no redirect. Every Gateway error is a language-neutral code that the Panel shows through `pleiades.errors.<code>`.
 
+## Distributed inference
+Pleiades has two suppliers of models behind one LiteLLM provider (`pleiades`): Workers on user machines, and the External_Backend, an HTTP service that speaks the OpenAI protocol. Authentication, admission and metering hooks run before either path, so both suppliers are governed alike. Português: [distributed-inference.pt-BR.md](pt-BR/distributed-inference.pt-BR.md).
+```mermaid
+flowchart LR
+  C["Clients"] --> H["auth, admission, usage hooks"] --> A["Auto"] --> P["PleiadesProvider"]
+  P --> B["JobBroker + queue"] <== "WSS, outbound only" ==> W["Worker_Core"]
+  P --> D["BackendDispatcher"] --> E["External_Backend"]
+  W --> R["Runtime contract: llama.cpp, Ollama, vLLM"]
+  W --- L["Local_API"]
+```
+Rollout order and the compatibility rules are at the end of this section.
+### Runtime contract (Worker)
+The Worker_Core talks to a runtime only through a `RuntimeAdapter` (`worker/runtimes/base.py`): `discover`, `catalog`, `load`, `unload`, `memory`, `stream_chat` and `capabilities`. A stream chunk carries `content` and `reasoning` as separate fields.
+| Adapter | Managed by the Worker | Notes |
+|---|---|---|
+| `llamacpp` | Yes | One `llama-server` process per loaded model, on loopback, with a random port and a random key. All layers on the GPU, no CPU placement. The context is fixed at process start, so a context change restarts the process. |
+| `ollama` | No (detected) | The Worker uses an Ollama that is already installed. It never unloads a model it did not load, unless the owner enables owner unloading, and then only after the idle period. `num_gpu` stays 999. |
+| `vllm` | No | Linux only, unchanged apart from the contract. |
+- **llama.cpp pin.** The Worker downloads only the tag in `worker/runtimes/llamacpp_pin.json`, with a SHA-256 for each asset (CUDA 12 and CUDA 13 builds). It checks the hash before extracting, installs beside the current version, runs a start check and then switches a `current` pointer. It never asks for the latest release.
+- **GPU only.** The fit rule, the planner and the adapters accept only a full placement in NVIDIA video memory. `fit_basis` holds `gpu` and nothing else.
+- **VRAM planner** (`worker/cli/vram_planner.py`, pure, runtime-neutral). The budget is total video memory minus the reserve. A load is allowed only when the loaded models plus the planned model fit the budget. The planned size grows with the context and with the slots. The planner picks the largest supported context that fits, never shortens a request (a request above the loaded context is refused as `context_too_large`), and does not unload a resident model for idleness. A model that reports bytes outside video memory is unloaded and reported `unavailable` with the reason `offloaded`. A safety state (`ok`, `degraded`, `cooldown`) reads free video memory every 5 seconds, accepts no new job while `degraded`, and recovers only above a threshold higher than the one that triggered it.
+- **Wire changes are additive.** `hello.runtimes` accepts a list of names or a list of objects (`name`, `version`, `managed`, `backend`, `status`). `hello.models[]` gains optional `format`, `quantization`, `context_loaded`, `fit_basis` and `state`. `chunk` gains optional `reasoning`. The gateway ignores unknown message types and fields, accepts the runtime `llamacpp` before any bundle announces it, and keeps the `assign` fields. Workers of version 1.1.0 keep working.
+### Worker states
+A worker has four independent settings, and the gateway decides eligibility with an allow-list: a value the code does not know makes the worker ineligible.
+| Setting | Values | Effect |
+|---|---|---|
+| Sharing | `private`, `shared` | `private` serves only the owner. `shared` serves the cluster, with the owner's jobs first. |
+| Availability | `active`, `paused`, `offline`, `revoked` | Only `active` gets jobs. A pause lasts from 30 minutes to 8 hours and ends by itself or when the owner resumes. Revoking closes the connection and clears the token. |
+| Schedule | weekday and minute ranges (`worker_schedules`) | When a schedule exists, cluster jobs go to the worker only inside it. |
+| Model scope | `authorized`, `not_authorized` per model (`worker_model_scope`), with an optional concurrency limit | A shared worker serves a cluster job only for an authorized model, and never above its limit. |
+A worker is eligible for a cluster job on a model only when sharing is `shared`, availability is `active`, no pause is active, the instant is inside the schedule, the model is `authorized` and its fit status is `fits`. The helper `serves_cluster` (`server/governance/model_catalog.py`) holds this rule and the queue uses it. The migration that adds the scope copies the current models of existing shared workers as `authorized`, so behavior does not change on upgrade.
+### Model identifiers and token rotation
+- **Public_Model_Id.** A model has the same name on every worker: `family:size-quantization`, for example `qwen3:8b-q4_k_m`. The pure functions are in `server/governance/model_id.py`. When the identifier cannot be derived, the model is `pending_approval` until an administrator sets it.
+- **Token rotation.** A worker has up to two valid token hashes (`token_hash`, `next_token_hash`) with expiry times. `POST /pleiades/admin/workers/{id}/rotate` creates the next token, the worker receives it in a `token_rotate` message, and the first connection with the new token promotes it and clears the old hash. The overlap is bounded by `PLEIADES_TOKEN_ROTATION_OVERLAP_HOURS` (default 24).
+### External_Backend
+The External_Backend (`server/backends/`) is an HTTP service with an OpenAI-compatible API. The gateway reaches it; nothing connects to the gateway from it.
+| Module | Role |
+|---|---|
+| `registry.py` | Backends and instances (`external_backends`, `backend_instances`). The API key is stored encrypted with the existing secret helper. |
+| `client.py` | One HTTP client per instance. Sends `x-api-key` when a key exists, verifies the certificate on `https`, and also trusts the Platform_CA bundle. |
+| `sync.py` | Reads `/models` at each interval and reconciles `backend_models`. A listed id is published only when it is the real name of the served model: ids in the deny set of generic and market aliases (`PLEIADES_BACKEND_ALIAS_DENY`) are dropped, and when several ids share one `root` the first is kept. A 404 for a published name triggers one sync at once. |
+| `limiter.py` | In-flight counter per instance with the concurrency limit. A full limiter refuses at once and never waits. |
+| `health.py` | Circuit breaker. The instance becomes `unavailable` after N failures in a window, and `available` again after one successful probe. |
+| `dispatcher.py` | Finds the instance of a model, takes a limiter slot, calls the client, maps errors and releases the slot. |
+An instance has a kind: `chat`, `ocr` or `speech`. A backend model also has rows in `models` and `model_profiles`, which start as `pending_approval`, so approval, quotas and the panel work as for worker models. Auto reads approved backend models as candidates: the capacity is the concurrency limit, the load is the in-flight counter divided by it, an `unavailable` instance gives no candidate, and an OCR-only model is chosen only when the request asks for OCR.
+- **Reasoning.** `server/provider/reasoning.py` reads `reasoning_content`, `reasoning` or `thinking` from a delta and returns content and reasoning separately. Reasoning text never goes into `content`, and it counts as output in usage.
+- **OCR.** An OCR instance is a chat-style instance whose model has the `ocr` capability. The input limit is `max_input_tokens` of the profile, checked before the call.
+- **Transcription.** `POST /v1/audio/transcriptions` (`server/backends/transcribe.py`) runs authentication and admission, with seconds estimated from the file size and `PLEIADES_STT_MIN_BYTES_PER_SECOND`. It sends the multipart body to a speech instance and settles with the `duration` of the `verbose_json` answer. Weighted tokens are the seconds times `PLEIADES_STT_TOKENS_PER_SECOND`. The route is registered before the LiteLLM route of the same path. The audio is streamed and never written to disk. Files above `PLEIADES_STT_MAX_BYTES` are refused.
+- **Unencrypted channel.** In this phase the instances are reached over plain `http`. Traffic between the gateway and an instance, including the API key and the prompt, is not encrypted. The panel shows a warning for every `http` base URL. HTTPS and the API key are supported in code, and the channel stays unencrypted until the organization enables HTTPS on the instances.
+- **Settings.** `PLEIADES_BACKEND_SYNC_SECONDS`, `PLEIADES_BACKEND_BREAKER_FAILURES`, `PLEIADES_BACKEND_BREAKER_WINDOW_SECONDS`, `PLEIADES_BACKEND_PROBE_SECONDS`, `PLEIADES_BACKEND_ALIAS_DENY`, `PLEIADES_STT_TOKENS_PER_SECOND`, `PLEIADES_STT_MAX_BYTES`, `PLEIADES_STT_MIN_BYTES_PER_SECOND`.
+### Local_API
+The Worker offers a local control channel with no TCP port: a named pipe `\\.\pipe\pleiades-worker` on Windows (access for the current user and SYSTEM) and a Unix socket on Linux (`$XDG_RUNTIME_DIR/pleiades-worker.sock` in user mode, `/run/pleiades-worker/api.sock` in system mode with mode 0660 and the group `pleiades-worker`). It speaks JSON lines and offers `status`, `models`, `pause` and `resume`. `python -m cli status --json` calls it and falls back to `status.json`. `python -m cli doctor` checks `nvidia-smi`, the driver, each runtime, the Platform_CA trust, a TLS handshake and a `hello` dry run, with redacted output. Rocket Desktop uses the Local_API to show status, models and availability.
+### Rollout order
+Gateway and migrations first, the new Worker bundle second, the Rocket Desktop section last. Each milestone can be deployed alone, and nothing is deployed before the owner asks.
+| Milestone | Content |
+|---|---|
+| M0 | Decisions log entry, CI on Windows and Linux |
+| M1 | Server: allow-list eligibility, `llamacpp` accepted, migrations 0017 to 0019, Public_Model_Id, reasoning normalization, token rotation |
+| M2 | External_Backend: registry, sync, dispatcher, health, panel, quota |
+| M3 | Auto with backend candidates and the evaluation report |
+| M4 | Worker_Core refactor: runtime contract, Ollama detected, VRAM planner |
+| M5 | Managed llama.cpp adapter |
+| M6 | Installer modes, Local_API, `status --json`, `doctor`, Linux auto-update |
+| M7 | Rocket Desktop section and reasoning display, Rocket Web reasoning display |
+| M8 | Transcription route |
+Migrations are numbered, additive and reversible: 0017 `worker_safety`, 0018 `catalog_normalization`, 0019 `worker_scope_and_tokens`, 0020 `external_backends`. Because the gateway ignores what it does not know and accepts `llamacpp` early, an older worker keeps working while the gateway is upgraded first. The decision to keep LiteLLM retries, fallbacks and routing strategies off is in [decisions.md](decisions.md) (ADR 17).
 ## Credentials
 
 | Credential | Held by | Used for |
@@ -377,7 +443,7 @@ pleiades/
 ├── gateway/   LiteLLM v1.113.2 fork; every change is recorded in gateway/UPSTREAM.md
 ├── server/    Pleiades code loaded by the gateway: auth, provider, scheduler, quotas,
 │              workers, governance, privacy, audit, observability, admin, migrations
-├── worker/    worker agent: cli/, runtimes/ (Ollama, vLLM), install/ (Windows, Linux)
+├── worker/    worker agent: cli/, runtimes/ (llama.cpp, Ollama, vLLM), install/ (Windows, Linux)
 ├── deploy/    compose project, gateway Dockerfile, Caddyfile, .env.example
 ├── scripts/   tests, e2e checks, scanners, update-gateway
 ├── tests/     unit, property, integration and worker tests

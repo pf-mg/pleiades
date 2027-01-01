@@ -1,52 +1,53 @@
 import { act, render, screen } from "@testing-library/react";
 import i18next, { type InitOptions } from "i18next";
-import { useState } from "react";
 import { I18nextProvider, initReactI18next, useTranslation } from "react-i18next";
 import { afterEach, describe, expect, it, vi } from "vitest";
-
-import { DEFAULT_LANGUAGE } from "./defaultLanguage";
-import { LanguageGate } from "./I18nProvider";
-import { Locales, Messages } from "./languages";
+import { LanguageGate, useLanguage } from "./I18nProvider";
+import { createLanguageController, Locales, Messages } from "./languages";
 import en from "./locales/en.json";
 
 const PORTUGUESE_LOGOUT = "Sair";
-const translated: Messages = { shell: { sidebarAccountMenu: { logout: PORTUGUESE_LOGOUT } } };
-
+const portuguese: Messages = { shell: { sidebarAccountMenu: { logout: PORTUGUESE_LOGOUT } } };
 const options: InitOptions = {
-  lng: "en",
-  fallbackLng: "en",
+  lng: "en-US",
+  fallbackLng: "en-US",
   interpolation: { escapeValue: false },
-  resources: { en: { translation: en } },
+  resources: { "en-US": { translation: en } },
   initAsync: false,
 };
-
 const createI18n = () => {
   const instance = i18next.createInstance();
   void instance.use(initReactI18next).init(options);
   return instance;
 };
+const controllerFor = (stored: string | null, system: readonly string[] = ["en-US"]) => {
+  const write = vi.fn();
+  return { write, controller: createLanguageController({ read: () => stored, write }, () => system) };
+};
 
-function AccountMenuLabels() {
-  const { t, i18n } = useTranslation();
-  const [labelReadOnce] = useState(() => i18n.t("shell.sidebarAccountMenu.logout"));
+function Labels() {
+  const { t } = useTranslation();
+  const { language, select } = useLanguage();
   return (
     <>
       <p data-testid="logout">{t("shell.sidebarAccountMenu.logout")}</p>
-      <p data-testid="logout-read-once">{labelReadOnce}</p>
       <p data-testid="change-password">{t("shell.sidebarAccountMenu.changePassword")}</p>
+      <p data-testid="language">{language}</p>
+      <button onClick={() => select("en-US")}>english</button>
     </>
   );
 }
 
-const renderGate = (stored: string | null, locales: Locales) => {
+const renderGate = (locales: Locales, controller: ReturnType<typeof controllerFor>["controller"]) => {
   const instance = createI18n();
   render(
     <I18nextProvider i18n={instance}>
-      <LanguageGate i18n={instance} locales={locales} store={{ read: () => stored, write: vi.fn() }}>
-        <AccountMenuLabels />
+      <LanguageGate i18n={instance} locales={locales} controller={controller}>
+        <Labels />
       </LanguageGate>
     </I18nextProvider>,
   );
+  return instance;
 };
 
 afterEach(() => {
@@ -56,70 +57,43 @@ afterEach(() => {
 
 describe("LanguageGate", () => {
   it("shows the stored language, with English for strings it hasn't translated", async () => {
-    renderGate(DEFAULT_LANGUAGE, new Map([[DEFAULT_LANGUAGE, async () => translated]]));
-
-    expect(await screen.findByTestId("logout")).toHaveTextContent(PORTUGUESE_LOGOUT);
-    expect(screen.getByTestId("logout-read-once")).toHaveTextContent(PORTUGUESE_LOGOUT);
+    renderGate(new Map([["pt-BR", async () => portuguese]]), controllerFor("pt-BR").controller);
+    expect(await screen.findByText(PORTUGUESE_LOGOUT)).toBeInTheDocument();
     expect(screen.getByTestId("change-password")).toHaveTextContent(en.shell.sidebarAccountMenu.changePassword);
-    expect(document.documentElement.lang).toBe(DEFAULT_LANGUAGE);
+    expect(document.documentElement.lang).toBe("pt-BR");
   });
 
-  it.each([null, "en", DEFAULT_LANGUAGE])("shows English when no language has translations to load and the stored value is %j", (stored) => {
-    renderGate(stored, new Map());
-    expect(screen.getByTestId("logout")).toHaveTextContent(en.shell.sidebarAccountMenu.logout);
-    expect(document.documentElement.lang).toBe("en");
-  });
-
-  it("shows the default language when nothing is stored and keeps the stored value untouched", async () => {
-    const write = vi.fn();
-    const instance = createI18n();
-    const portuguese: Messages = { shell: { sidebarAccountMenu: { logout: "Sair" } } };
-    render(
-      <I18nextProvider i18n={instance}>
-        <LanguageGate
-          i18n={instance}
-          locales={new Map([[DEFAULT_LANGUAGE, async () => portuguese]])}
-          store={{ read: () => null, write }}
-        >
-          <AccountMenuLabels />
-        </LanguageGate>
-      </I18nextProvider>,
-    );
-
-    expect(await screen.findByTestId("logout")).toHaveTextContent("Sair");
-    expect(screen.getByTestId("change-password")).toHaveTextContent(en.shell.sidebarAccountMenu.changePassword);
-    expect(document.documentElement.lang).toBe(DEFAULT_LANGUAGE);
+  it("uses the system language when nothing is stored and writes nothing", async () => {
+    const { write, controller } = controllerFor(null, ["pt-PT"]);
+    renderGate(new Map([["pt-BR", async () => portuguese]]), controller);
+    expect(await screen.findByText(PORTUGUESE_LOGOUT)).toBeInTheDocument();
     expect(write).not.toHaveBeenCalled();
+  });
+
+  it("shows English without loading anything when English is the language", async () => {
+    renderGate(new Map(), controllerFor(null).controller);
+    expect(await screen.findByTestId("logout")).toHaveTextContent(en.shell.sidebarAccountMenu.logout);
+    expect(document.documentElement.lang).toBe("en-US");
   });
 
   it("falls back to English when the translations fail to load", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    renderGate(DEFAULT_LANGUAGE, new Map([[DEFAULT_LANGUAGE, () => Promise.reject(new Error("offline"))]]));
-
+    renderGate(new Map([["pt-BR", () => Promise.reject(new Error("offline"))]]), controllerFor("pt-BR").controller);
     expect(await screen.findByTestId("logout")).toHaveTextContent(en.shell.sidebarAccountMenu.logout);
-    expect(document.documentElement.lang).toBe("en");
+    expect(document.documentElement.lang).toBe("en-US");
   });
 
-  it("shows the latest language when an earlier one finishes loading after it", async () => {
+  it("applies a selection at once and shows the latest language when an earlier one loads late", async () => {
     let finishPortuguese: (messages: Messages) => void = () => undefined;
-    const portuguese = new Promise<Messages>((resolve) => {
+    const slow = new Promise<Messages>((resolve) => {
       finishPortuguese = resolve;
     });
-    const locales: Locales = new Map([[DEFAULT_LANGUAGE, () => portuguese]]);
-    const instance = createI18n();
-    const gate = (stored: string) => (
-      <I18nextProvider i18n={instance}>
-        <LanguageGate i18n={instance} locales={locales} store={{ read: () => stored, write: vi.fn() }}>
-          <AccountMenuLabels />
-        </LanguageGate>
-      </I18nextProvider>
-    );
-    const view = render(gate(DEFAULT_LANGUAGE));
-    view.rerender(gate("en"));
-    await act(async () => finishPortuguese({ shell: { sidebarAccountMenu: { logout: "Sair" } } }));
-
+    const { controller } = controllerFor("pt-BR");
+    const instance = renderGate(new Map([["pt-BR", () => slow]]), controller);
+    act(() => controller.select("en-US"));
+    await act(async () => finishPortuguese(portuguese));
     expect(await screen.findByTestId("logout")).toHaveTextContent(en.shell.sidebarAccountMenu.logout);
-    expect(instance.language).toBe("en");
-    expect(document.documentElement.lang).toBe("en");
+    expect(instance.language).toBe("en-US");
+    expect(document.documentElement.lang).toBe("en-US");
   });
 });

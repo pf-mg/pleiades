@@ -401,6 +401,7 @@ def test_an_allocation_pull_and_a_push_never_download_at_the_same_time(ollama, t
     async def go():
         agent = Agent("http://127.0.0.1:1", "t", "w", RuntimeSettings(ollama_url=ollama.url, vllm_url="http://127.0.0.1:9", runtime="ollama"))
         agent._registry = build_registry(agent.settings, agent._vllm_adapter)
+        await agent._manager.discover()  # the runtimes the push may use
         agent._security, agent._status = OK, lambda connected: None
         socket = Socket()
         agent._send = socket.send
@@ -523,6 +524,7 @@ def test_the_hello_reports_capabilities_version_inventory_and_disk_free(ollama):
     hello = seen["hello"]
     assert {"model_push", "auto_update", "timed_pause"} <= set(hello["capabilities"]) and tuple(hello["capabilities"]) == CAPABILITIES
     assert hello["version"]
+    assert [(r["name"], r["kind"], r["status"]) for r in hello["runtimes"]] == [("ollama", "detected", "available")]  # objects, from the Runtime_Manager
     assert hello["installed"] == [{"name": "a:latest", "size_bytes": 5}]
     assert isinstance(hello["hardware"]["disk_free_bytes"], int) and hello["hardware"]["disk_free_bytes"] > 0
 
@@ -568,3 +570,22 @@ def test_disk_free_reads_the_volume_of_the_models_folder(tmp_path):
 
     free = disk_free_bytes(tmp_path / "not" / "created" / "yet")
     assert isinstance(free, int) and free > 0
+
+
+def test_the_hello_reports_the_free_disk_of_each_runtime_and_the_llamacpp_folder_is_its_own(tmp_path, monkeypatch):
+    from cli import agent as agent_module
+    monkeypatch.setattr(agent_module, "disk_free_bytes", lambda folder=None: 7 if folder is not None else 99)
+    agent = object.__new__(agent_module.Agent)
+    agent._llamacpp = type("L", (), {"models_dir": tmp_path / "models"})()
+    assert agent._disk_figures(42) == {"ollama": 42, "llamacpp": 7}
+    assert agent._disk_figures(None) == {"llamacpp": 7}
+
+
+def test_the_hugging_face_token_comes_from_the_environment_then_the_settings_file(monkeypatch):
+    from cli.agent import RuntimeSettings
+    monkeypatch.delenv("PLEIADES_HF_TOKEN", raising=False)
+    assert RuntimeSettings.from_env({"hf_token": " from-file "}).hf_token == "from-file"
+    assert RuntimeSettings.from_env({"hf_token": 5}).hf_token == ""
+    monkeypatch.setenv("PLEIADES_HF_TOKEN", "from-env")
+    settings = RuntimeSettings.from_env({"hf_token": "from-file"})
+    assert settings.hf_token == "from-env" and "from-env" not in repr(settings)

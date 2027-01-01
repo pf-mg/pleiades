@@ -218,3 +218,44 @@ def test_personal_keys_do_not_authenticate_on_worker_routes():
                 assert r.status_code == 401
 
     run(go())
+
+
+def test_rotation_overlap_promotion_and_expiry():
+    clock = Clock()
+    registry, _ = make(clock)
+
+    async def go():
+        code = (await registry.create_code("admin")).code
+        reg = await registry.register(code, "w1")
+        rotation = await registry.rotate(reg.worker.id, overlap=timedelta(hours=1))
+        assert rotation is not None and rotation.token != reg.token
+        # Both tokens work during the overlap; the new one is flagged for promotion.
+        assert not (await registry.authenticate(reg.token)).uses_next_token
+        assert (await registry.authenticate(rotation.token)).uses_next_token
+        clock.now += timedelta(hours=2)
+        assert await registry.authenticate(reg.token) is None
+        assert await registry.authenticate(rotation.token) is not None
+        assert await registry.promote(await registry.authenticate(rotation.token))
+        assert not (await registry.authenticate(rotation.token)).uses_next_token
+        assert await registry.token_usable(reg.worker.id)
+        # An expiry on the current token, then revocation: nothing works.
+        await registry.set_token_expiry(reg.worker.id, clock.now + timedelta(minutes=1))
+        clock.now += timedelta(minutes=2)
+        assert await registry.authenticate(rotation.token) is None
+        assert not await registry.token_usable(reg.worker.id)
+        assert await registry.rotate("unknown") is None
+
+    run(go())
+
+
+def test_cancelled_rotation_restores_the_old_token():
+    registry, _ = make()
+
+    async def go():
+        reg = await registry.register((await registry.create_code("admin")).code, "w1")
+        rotation = await registry.rotate(reg.worker.id, overlap=timedelta(minutes=1))
+        await registry.cancel_rotation(rotation)
+        assert await registry.authenticate(rotation.token) is None
+        assert await registry.authenticate(reg.token) is not None
+
+    run(go())

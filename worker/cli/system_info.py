@@ -96,6 +96,34 @@ def gpu_utilization() -> Optional[tuple[float, ...]]:
     return tuple(values) if values else None
 
 
+def gpu_temperature_c() -> Optional[float]:
+    """Highest ``temperature.gpu`` (Celsius) over the NVIDIA GPUs, or ``None`` when it cannot be read."""
+    exe = shutil.which("nvidia-smi")
+    if not exe:
+        return None
+    try:
+        out = subprocess.run(
+            [exe, "--query-gpu=temperature.gpu", "--format=csv,noheader,nounits"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+            stdin=subprocess.DEVNULL,
+            creationflags=NO_WINDOW,
+        ).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    values: list[float] = []
+    for line in out.splitlines():
+        try:
+            value = float(line.strip())
+        except ValueError:
+            continue  # "[N/A]" on a GPU that reports no temperature
+        if value == value and 0 <= value <= 200:
+            values.append(value)
+    return max(values) if values else None
+
+
 def ollama_models_dir() -> Path:
     """The folder Ollama keeps its models in: ``OLLAMA_MODELS``, else the per-user default, else the Linux service one."""
     configured = os.environ.get("OLLAMA_MODELS", "").strip()

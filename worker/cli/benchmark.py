@@ -122,6 +122,25 @@ class BenchmarkReport:
         return {"model": self.model, "runtime": self.runtime, "levels": [r.as_row() for r in self.levels]}
 
 
+async def _stream(adapter: Any, model: str, messages: list[dict], params: dict):
+    """Stream one request through the runtime contract (``stream_chat``) and yield events with ``delta``,
+    ``reasoning_delta`` and ``usage``. An adapter that only has the older ``astream_chat`` is still accepted."""
+    if hasattr(adapter, "stream_chat"):
+        request = {"model": model, "messages": messages, "params": params, "timeout": REQUEST_TIMEOUT_SECONDS}
+        async for chunk in adapter.stream_chat(request):
+            yield _Event(chunk.content, chunk.reasoning, chunk.usage)
+        return
+    async for event in adapter.astream_chat(model, messages, params, timeout=REQUEST_TIMEOUT_SECONDS):
+        yield event
+
+
+@dataclass
+class _Event:
+    delta: str = ""
+    reasoning_delta: str = ""
+    usage: Optional[dict] = None
+
+
 async def _one_request(adapter: Any, model: str, prompt: str, max_tokens: int) -> tuple[float, int]:
     """Returns ``(time to first token in ms, completion tokens)``."""
     started = time.perf_counter()
@@ -129,7 +148,8 @@ async def _one_request(adapter: Any, model: str, prompt: str, max_tokens: int) -
     chunks = 0
     tokens = 0
     params = {"temperature": 0, "seed": 1, "max_tokens": max_tokens}
-    async for event in adapter.astream_chat(model, [{"role": "user", "content": prompt}], params, timeout=REQUEST_TIMEOUT_SECONDS):
+    messages = [{"role": "user", "content": prompt}]
+    async for event in _stream(adapter, model, messages, params):
         if event.delta or event.reasoning_delta:
             chunks += 1
             if first is None:

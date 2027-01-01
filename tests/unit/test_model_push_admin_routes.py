@@ -217,7 +217,7 @@ def test_a_worker_or_client_port_request_to_a_push_route_is_404_and_does_nothing
 
 def test_every_route_of_the_router_is_classified_as_admin(env):
     router = build_router(env.service._registry, service=env.service, admin_dependency=lambda: ADMIN)
-    assert len(router.routes) == 6
+    assert len(router.routes) == 7
     for route in router.routes:
         for method in route.methods - {"HEAD", "OPTIONS"}:
             assert route_class(route.path.replace("{model:path}", "a:1").replace("{worker_id}", "w1").replace("{operation_id}", "1"), method) == ADMIN_CLASS

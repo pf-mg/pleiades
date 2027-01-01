@@ -24,6 +24,8 @@ from server.admin.overview_routes import build_router as build_overview_router
 from server.admin.routes import build_router as build_panel_router
 from server.admin.worker_detail import WorkerDetailService
 from server.admin.worker_detail import build_router as build_worker_detail_router
+from server.admin.worker_safety_events import SafetyEventsService
+from server.admin.worker_safety_events import build_router as build_safety_events_router
 from server.admin.user_detail import user_detail
 from server.admin.routes import gateway_upstreams
 from server.audit import AuditSink, PostgresAuditLog, log_sink
@@ -59,6 +61,18 @@ from server.provider.auto_router import (
     PostgresLoadProbe,
     set_active_auto,
 )
+from server.backends.dispatcher import (
+    BackendDispatcher,
+    DispatcherSettings,
+    PostgresModelLocator,
+    catalog_max_input_tokens,
+    set_active_dispatcher,
+)
+from server.backends.registry import BackendRegistry, PostgresBackendStore
+from server.backends.routes import BackendAdminService
+from server.backends.transcribe import TranscriptionRouteMiddleware
+from server.backends.routes import build_admin_router as build_backend_admin_router
+from server.backends.sync import BackendSync, PostgresBackendModelStore, alias_deny
 from server.provider.broker import JobBroker, job_timeout_seconds, set_active_broker
 from server.quotas.admission import (
     AdmissionService,
@@ -90,6 +104,7 @@ from server.workers.benchmarks import BenchmarkStore, PostgresBenchmarkStore, be
 from server.workers.benchmarks import build_router as build_benchmarks_router
 from server.workers.install import DEFAULT_BUNDLES_DIR
 from server.workers.install import build_router as build_install_router
+from server.workers.hf_artifacts import HfResolver, PostgresArtifactStore
 from server.workers.model_push_routes import build_router as build_model_push_router
 from server.workers.model_operations import PostgresModelOperationStore
 from server.workers.model_push import ModelPushService, PushSettings
@@ -101,7 +116,11 @@ from server.workers.pause_routes import build_worker_router as build_pause_worke
 from server.workers.personal import PersonalCodeMiddleware
 from server.workers.personal import build_router as build_personal_router
 from server.workers.registry import WorkerRegistry
+from server.workers.safety import PostgresSafetyEventStore, SafetyConfig
 from server.workers.registry import build_router as build_workers_router
+from server.workers.scope import PostgresScopeStore, ScopeService
+from server.workers.scope import build_admin_router as build_scope_admin_router
+from server.workers.scope import build_worker_router as build_scope_worker_router
 from server.workers.worker_settings import WorkerSettingsService
 from server.workers.worker_settings import build_router as build_worker_settings_router
 
@@ -114,6 +133,7 @@ CLIENT_ROUTES: frozenset[tuple[str, str]] = frozenset(
     {
         ("POST", "/v1/chat/completions"),
         ("POST", "/chat/completions"),
+        ("POST", "/v1/audio/transcriptions"),
         ("GET", "/v1/models"),
         ("GET", "/models"),
         ("GET", "/v1/app-version"),
@@ -247,6 +267,8 @@ def install_pleiades(
     worker_detail: Optional[WorkerDetailService] = None,
     worker_settings: Optional[WorkerSettingsService] = None,
     pause_service: Optional[PauseService] = None,
+    scope_service: Optional[ScopeService] = None,
+    backend_service: Optional[BackendAdminService] = None,
 ) -> Any:
     """Attach the Pleiades middlewares to the gateway app. Call before the app starts.
 
@@ -266,6 +288,9 @@ def install_pleiades(
         app.add_middleware(ModelsRouteMiddleware, catalog=models, authenticate=authenticate)
     if quota is not None and authenticate is not None:
         app.add_middleware(QuotaRouteMiddleware, quota=quota, authenticate=authenticate)
+    if authenticate is not None:
+        # Added after the gateway app is built, so it runs ahead of the gateway route of the same path.
+        app.add_middleware(TranscriptionRouteMiddleware, authenticate=authenticate)
     if workers is not None and authenticate is not None:
         # A person with a key issues the registration code of their own GPU.
         app.add_middleware(
@@ -343,12 +368,20 @@ def install_pleiades(
         app.include_router(build_agent_update_router(agent_updates))
     if worker_detail is not None:
         app.include_router(build_worker_detail_router(worker_detail))
+    if panel_reader is not None:
+        app.include_router(build_safety_events_router(SafetyEventsService(panel_reader)))
     if worker_settings is not None:
         app.include_router(build_worker_settings_router(worker_settings))
     if pause_service is not None:
         app.include_router(build_pause_admin_router(pause_service))
         if workers is not None:
             app.include_router(build_pause_worker_router(workers, pause_service))
+    if scope_service is not None:
+        app.include_router(build_scope_admin_router(scope_service))
+        if workers is not None:
+            app.include_router(build_scope_worker_router(workers, scope_service))
+    if backend_service is not None:
+        app.include_router(build_backend_admin_router(backend_service))
     return app
 
 
@@ -463,12 +496,15 @@ def main() -> None:
     identities: Optional[IdentityStore] = None
     workers = WorkerRegistry.from_env()
     registry_settings = RegistrySettings.from_env()  # refuses to start with an invalid mirror host
+    safety_config = SafetyConfig.from_env()  # refuses to start with a safety setting out of range
     registry_reader = RegistryReader.from_settings(registry_settings)
     push_service: Optional[ModelPushService] = None
     agent_updates: Optional[AgentUpdateService] = None
     worker_detail: Optional[WorkerDetailService] = None
     worker_settings: Optional[WorkerSettingsService] = None
     pause_service: Optional[PauseService] = None
+    scope_service: Optional[ScopeService] = None
+    backend_service: Optional[BackendAdminService] = None
     database_url = os.environ.get("DATABASE_URL")
     if database_url:
         from server.auth.custom_auth import build_authenticator, install_authenticator  # noqa: PLC0415
@@ -494,8 +530,10 @@ def main() -> None:
             }
         interval = heartbeat_seconds()
         benchmarks = PostgresBenchmarkStore(database_url)
+        artifact_store = PostgresArtifactStore(database_url)  # approved Hugging Face GGUF revisions, hashes and sizes
         allocations = AllocationService(
-            catalog_service, PostgresHardwareDirectory(database_url), PostgresAllocationStore(database_url), audit
+            catalog_service, PostgresHardwareDirectory(database_url), PostgresAllocationStore(database_url), audit,
+            artifacts=artifact_store,
         )
 
         async def allocation_body(worker: Any) -> dict[str, Any]:
@@ -512,7 +550,9 @@ def main() -> None:
                 auto_update_enabled=auto_update_enabled_from_env(),
                 update_check_seconds=update_check_seconds_from_env(),
                 update_bound_seconds=update_bound_seconds_from_env(),
+                safety=safety_config.policy_object(),
             ),
+            safety_events=PostgresSafetyEventStore(database_url),
             on_announce=catalog_announcer(catalog_service, PostgresWorkerOwners(database_url)),
             on_change=models.sync,
             on_benchmark=benchmark_recorder(benchmarks),
@@ -530,6 +570,8 @@ def main() -> None:
             overhead=registry_settings.overhead,
             settings=PushSettings.from_env(),
             audit=audit,
+            hf=HfResolver(token=(os.environ.get("PLEIADES_HF_TOKEN") or "").strip() or None),
+            artifacts=artifact_store,
         )
         hub.attach_model_operations(push_service)
         agent_updates = AgentUpdateService(
@@ -541,6 +583,7 @@ def main() -> None:
         hub.attach_agent_updates(agent_updates)
         worker_settings = WorkerSettingsService(worker_store, push_service, workers.revoke, hub.drop_worker, audit=audit)
         pause_service = PauseService(worker_store, hub.pause_changed, audit=audit)
+        scope_service = ScopeService(PostgresScopeStore(database_url), worker_store, hub.rotate_token, audit=audit)
         allocations.add_listener(hub.send_allocation)
         catalog_service.add_listener(lambda _model: hub.broadcast_policy())
         fit_service = FitService(PostgresFitStore(database_url), catalog_service, PostgresHardwareDirectory(database_url))
@@ -575,6 +618,22 @@ def main() -> None:
                 reservations=reservations,
             )
         )
+        backend_registry = BackendRegistry(PostgresBackendStore(database_url))
+        backend_models = PostgresBackendModelStore(database_url)
+        backend_dispatcher = BackendDispatcher(
+            backend_registry,
+            PostgresModelLocator(database_url),
+            settings=DispatcherSettings.from_env(),
+            max_input_tokens_of=catalog_max_input_tokens(catalog_service),
+        )
+        set_active_dispatcher(backend_dispatcher)
+        models.attach_backends(backend_dispatcher)
+        background.append(backend_dispatcher.run)
+        backend_sync = BackendSync(backend_registry, backend_models, catalog_service, deny=alias_deny())
+        background.append(backend_sync.run_loop)
+        backend_service = BackendAdminService(
+            backend_registry, backend_models, backend_sync, catalog_service, backend_dispatcher, audit=audit
+        )
         set_active_auto(
             AutoRouter(
                 models,
@@ -582,6 +641,7 @@ def main() -> None:
                 PostgresLoadProbe(database_url),
                 PostgresDecisionStore(database_url),
                 AutoSettings.from_env(),
+                backends=backend_dispatcher,
             )
         )
         metrics = PostgresMetricsSource(database_url)
@@ -623,6 +683,8 @@ def main() -> None:
         worker_detail=worker_detail,
         worker_settings=worker_settings,
         pause_service=pause_service,
+        scope_service=scope_service,
+        backend_service=backend_service,
     )
     install_log_redaction()  # again: the gateway may have added handlers while loading
     if models is not None:

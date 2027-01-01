@@ -105,3 +105,29 @@ def test_hidden_commands_stay_out_of_help(capsys):
         commands.main(["--help"])
     out = capsys.readouterr().out
     assert "tuning-" not in out and "status" in out
+
+
+def test_change_set_is_opt_in():
+    env = {"OLLAMA_KEEP_ALIVE": "5m"}
+    record = ot.apply_change_set(env, {"OLLAMA_KEEP_ALIVE": "-1"}, opt_in=False)
+    assert env == {"OLLAMA_KEEP_ALIVE": "5m"} and record == ot.TuningRecord()
+
+
+def test_change_set_records_previous_values_and_reverts():
+    env = {"OLLAMA_KEEP_ALIVE": "5m", "PATH": "x"}
+    changes = {"OLLAMA_KEEP_ALIVE": "-1", "OLLAMA_MAX_LOADED_MODELS": "1", "PATH": "evil"}
+    record = ot.apply_change_set(env, changes, opt_in=True)
+    assert env["OLLAMA_MAX_LOADED_MODELS"] == "1" and env["PATH"] == "x"
+    assert record.previous == {"OLLAMA_KEEP_ALIVE": "5m"}
+    remaining = ot.revert_change_set(env, record)
+    assert env == {"OLLAMA_KEEP_ALIVE": "5m", "PATH": "x"} and remaining.variables == {}
+
+
+def test_revert_leaves_a_value_the_owner_changed(tmp_path):
+    env: dict[str, str] = {}
+    record = ot.apply_change_set(env, {"OLLAMA_KEEP_ALIVE": "-1"}, opt_in=True)
+    env["OLLAMA_KEEP_ALIVE"] = "10m"
+    path = tmp_path / "tuning.json"
+    ot.write_record(path, record)
+    remaining = ot.revert_change_set(env, ot.read_record(path))
+    assert env == {"OLLAMA_KEEP_ALIVE": "10m"} and remaining.variables == {"OLLAMA_KEEP_ALIVE": "-1"}

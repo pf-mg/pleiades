@@ -9,7 +9,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { PleiadesApiError, usePleiadesChange } from "@/lib/pleiades/api";
 import type { ParseKeys } from "i18next";
 import type { DetailModel, WorkerDetail } from "@/lib/pleiades/types";
-import { allocationChanged, allocationPath, initialAllocation, removeModelPath, setRuntime, toggleAllocation, type AllocationDraftEntry } from "@/lib/pleiades/workerDetailLogic";
+import { allocationChanged, allocationPath, AUTO_RUNTIME, initialAllocation, removeModelPath, setRuntime, toggleAllocation, type AllocationDraftEntry } from "@/lib/pleiades/workerDetailLogic";
 import FitStatusBadge from "./FitStatusBadge";
 import { FIELD_CLASS } from "./PleiadesShared";
 import { usePanelFormats } from "./usePanelFormats";
@@ -105,7 +105,8 @@ function ModelRow({ row, workerName, draft, runtimes, onToggle, onRuntime, onRem
           <Switch checked={draft !== undefined} onCheckedChange={onToggle} aria-label={t("pleiades.detail.models.allocatedSwitch", { model: row.model })} />
           <span className="text-xs">{draft !== undefined ? t("pleiades.detail.models.allocated") : t("pleiades.detail.models.notAllocated")}</span>
           {draft !== undefined && (
-            <select aria-label={t("pleiades.allocations.runtimeOf", { model: row.model })} className={`${FIELD_CLASS} w-28`} value={draft.runtime} onChange={(event) => onRuntime(event.target.value)}>
+            <select aria-label={t("pleiades.allocations.runtimeOf", { model: row.model })} className={`${FIELD_CLASS} w-40`} value={draft.runtime} onChange={(event) => onRuntime(event.target.value)}>
+              <option value={AUTO_RUNTIME}>{t("pleiades.allocations.runtimeAuto")}</option>
               {runtimes.map((runtime) => (
                 <option key={runtime} value={runtime}>
                   {runtime}
@@ -129,8 +130,7 @@ function ModelRow({ row, workerName, draft, runtimes, onToggle, onRuntime, onRem
 function ModelsTable({ workerId, data, runtimes }: { workerId: string; data: WorkerDetail; runtimes: string[] }) {
   const { t } = useTranslation();
   const change = usePleiadesChange();
-  const defaultRuntime = runtimes[0] ?? "ollama";
-  const saved = initialAllocation(data.models, defaultRuntime);
+  const saved = initialAllocation(data.models, data.allocation_runtimes);
   const [draft, setDraft] = useState<AllocationDraftEntry[]>(saved);
   const [removing, setRemoving] = useState<string | null>(null);
   const dirty = allocationChanged(draft, saved);
@@ -160,7 +160,7 @@ function ModelsTable({ workerId, data, runtimes }: { workerId: string; data: Wor
                   workerName={data.worker.name}
                   draft={draft.find((entry) => entry.model === row.model)}
                   runtimes={runtimes}
-                  onToggle={(on) => setDraft((current) => toggleAllocation(current, row.model, on, row.runtime ?? defaultRuntime))}
+                  onToggle={(on) => setDraft((current) => toggleAllocation(current, row.model, on, AUTO_RUNTIME))}
                   onRuntime={(runtime) => setDraft((current) => setRuntime(current, row.model, runtime))}
                   onRemove={() => setRemoving(row.model)}
                 />

@@ -249,3 +249,20 @@ def test_approved_model_leaves_the_request_list():
         return await service.list_requests()
 
     assert run(go()) == []
+
+
+def test_ocr_is_a_known_capability_and_announce_stores_backend_defaults():
+    from server.governance.catalog import CAPABILITIES
+
+    async def go():
+        catalog = CatalogService(MemoryCatalogStore())
+        await catalog.announce(
+            "reader-1", "backend", context_window=4096, capabilities={"ocr": True}, max_input_tokens=4096, multiplier=0.5
+        )
+        entry = await catalog.get("reader-1")
+        profile = await catalog.get_profile("reader-1")
+        assert entry.state is ModelState.PENDING_APPROVAL and entry.max_input_tokens == 4096
+        assert profile.capabilities == {"ocr": True} and profile.multiplier == 0.5
+
+    assert "ocr" in CAPABILITIES
+    asyncio.run(go())

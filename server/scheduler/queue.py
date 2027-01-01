@@ -41,6 +41,8 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Collection, Mapping, Optional
 
+from server.backends.limiter import has_room
+from server.governance.model_catalog import serves_cluster
 from server.scheduler import retry
 from server.workers.pause import not_paused_sql
 
@@ -98,7 +100,8 @@ def claim_eligible(
     is_owner = bool(owner) and requester == owner
     if job_model.startswith(OWN_GPU_PREFIX):
         return is_owner
-    if sharing == "private" and not is_owner:
+    # Fail closed: ``None`` and any unknown value are treated like ``private``.
+    if not serves_cluster(sharing) and not is_owner:
         return False
     return catalog_state != PENDING_APPROVAL
 
@@ -295,7 +298,7 @@ class PostgresJobQueue:
                     limits[row.model] = limits.get(row.model, 0) + max(1, int(row.max_concurrency or 1))
                     if row.catalog_state == PENDING_APPROVAL:
                         pending.add(row.model)
-            own_models = sorted(m for m, limit in limits.items() if running.get(m, 0) < limit)
+            own_models = sorted(m for m, limit in limits.items() if has_room(running.get(m, 0), limit))
             # A pending_approval model is served only as ``minha-gpu/<model>`` to its Owner.
             models = [m for m in own_models if m not in pending]
             if not own_models:
@@ -305,7 +308,7 @@ class PostgresJobQueue:
             # of that person go before all others.
             owner = (worker.owner_user_id or "").strip().lower()
             # Private without an owner serves nobody: ``(NOT :private OR :owner <> '' ...)`` below.
-            private = worker.sharing == "private"
+            private = not serves_cluster(worker.sharing)
             job = conn.execute(
                 text(
                     'SELECT id FROM "pleiades"."jobs" '
@@ -381,7 +384,7 @@ class PostgresJobQueue:
                     text(
                         'SELECT id, security, mode FROM "pleiades"."workers" '
                         "WHERE id = ANY(:ids) AND state = 'online' AND " + not_paused_sql("workers") + " "
-                        "AND sharing <> 'private'"
+                        "AND sharing = 'shared'"
                     ),
                     params,
                 )
@@ -414,7 +417,7 @@ class PostgresJobQueue:
             running = active.get(worker_id, {})
             if sum(running.values()) >= capacities[worker_id]:
                 continue
-            if any(running.get(name, 0) < limit for name, limit in per_model.items()):
+            if any(has_room(running.get(name, 0), limit) for name, limit in per_model.items()):
                 return True
         return False
 
@@ -529,7 +532,7 @@ class PostgresJobQueue:
                 limits.get(worker_id, {}),
                 running.get(worker_id, {}),
                 row.owner_user_id or None,
-                row.sharing == "private",
+                not serves_cluster(row.sharing),
             )
             for worker_id, row in workers.items()
         )

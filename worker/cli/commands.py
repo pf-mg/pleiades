@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import dataclasses
 import json
 import logging
 import os
@@ -19,7 +20,7 @@ from typing import Optional
 
 import httpx
 
-from . import ollama_tuning, state
+from . import doctor, local_api, ollama_tuning, state
 from .pause import (
     DURATION_TOKENS,
     format_remaining,
@@ -31,6 +32,7 @@ from .pause import (
 )
 from .agent import Agent, FatalError, RuntimeSettings, build_registry, security_reports
 from .benchmark import BenchmarkError, BenchmarkReport, run_benchmark
+from .benchmark_llama import llamacpp_target, run_llamacpp_benchmark
 from .logsetup import configure_logging
 from .procflags import NO_WINDOW
 from .proxy import force_loopback_no_proxy, server_proxy_url
@@ -391,11 +393,60 @@ def owner_use_line(status: dict) -> Optional[str]:
     return f"Ollama in use by the Owner: {', '.join(names)}, {max(0, int(seconds))} s until Pleiades takes the GPU back"
 
 
+def query_local_api(op: str, timeout: float = 3.0) -> Optional[dict]:
+    """The ``result`` of one Local_API operation, or ``None`` when the agent is not running or does not answer."""
+    request = json.dumps({"op": op}).encode() + b"\n"
+    try:
+        if os.name == "nt":
+            with open(local_api.pipe_name(), "r+b", buffering=0) as pipe:
+                pipe.write(request)
+                line = pipe.readline(local_api.MAX_LINE_BYTES)
+        else:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+                sock.settimeout(timeout)
+                sock.connect(str(local_api.socket_path()))
+                sock.sendall(request)
+                line = sock.makefile("rb").readline(local_api.MAX_LINE_BYTES)
+        answer = json.loads(line)
+    except (OSError, ValueError, AttributeError):
+        return None
+    result = answer.get("result") if isinstance(answer, dict) and answer.get("ok") else None
+    return result if isinstance(result, dict) else None
+
+
+def _status_json(config: dict) -> int:
+    """``status --json``: the Local_API when the agent runs, else ``status.json``. Never a token or a code."""
+    live = query_local_api("status")
+    source = "local_api" if live is not None else "status_file"
+    fields = live if live is not None else state.read_status()
+    payload = {
+        "registered": True,
+        "source": source,
+        "running": bool(fields),
+        "name": config.get("name"),
+        "worker_id": config.get("worker_id"),
+        "status": json.loads(doctor.redact(json.dumps(fields or {}), extra=[state.load_token() or ""])),
+    }
+    print(json.dumps(payload, sort_keys=True))
+    return 0
+
+
+def cmd_doctor(args: argparse.Namespace) -> int:
+    config = state.load_config()
+    settings = RuntimeSettings.from_env(config)
+    return doctor.run(config, {"ollama": settings.ollama_url, "vllm": settings.vllm_url})
+
+
 def cmd_status(args: argparse.Namespace) -> int:
     config = state.load_config()
     if not state.load_token():
-        print("Not registered.")
+        if getattr(args, "json", False):
+            print(json.dumps({"registered": False}))
+        else:
+            print("Not registered.")
         return 1
+    if getattr(args, "json", False):
+        return _status_json(config)
     status = state.read_status()
     record = state.load_pause()
     paused = pause_active(record, _local_now())
@@ -543,29 +594,39 @@ def cmd_benchmark(args: argparse.Namespace) -> int:
         return _fail("--levels needs at least one level, and each level must be 1 or more.")
     token, config = state.load_token(), state.load_config()
     settings = RuntimeSettings.from_env(config)
-    registry = build_registry(settings)
-    adapter = registry.resolve(args.model)
-    if adapter is None or not hasattr(adapter, "astream_chat"):
-        return _fail(f"model '{args.model}' is not served by a local runtime.")
-    report_security = security_reports(settings, registry)["runtimes"].get(adapter.name, {})
-    if settings.mode == "strict" and not report_security.get("ok", False):
-        return _fail(f"the {adapter.name} runtime is not safe to use ({'; '.join(report_security.get('issues') or [])}).")
+    try:
+        registry = build_registry(settings)
+        adapter = registry.resolve(args.model)
+    except ValueError:  # a runtime name the registry does not list (for example ``llamacpp``): only the GGUF models remain
+        registry, adapter = None, None
+    llama = None
+    if adapter is None or not (hasattr(adapter, "stream_chat") or hasattr(adapter, "astream_chat")):
+        llama = llamacpp_target(state.state_dir() / "llamacpp", args.model)  # a GGUF model the Worker installed itself
+        if llama is None:
+            return _fail(f"model '{args.model}' is not served by a local runtime.")
+    elif registry is not None:
+        report_security = security_reports(settings, registry)["runtimes"].get(adapter.name, {})
+        if settings.mode == "strict" and not report_security.get("ok", False):
+            return _fail(f"the {adapter.name} runtime is not safe to use ({'; '.join(report_security.get('issues') or [])}).")
     if not _wait_for_idle():
         return _fail("the worker has jobs in progress. Try again when it is idle.")
     try:
         with state.benchmark_lock():  # a running agent accepts no job while the lock exists
             if not _wait_for_idle():
                 return _fail("the worker has jobs in progress. Try again when it is idle.")
-            report = asyncio.run(
-                run_benchmark(
-                    adapter,
-                    args.model,
-                    levels=levels,
-                    prompt_count=args.prompts,
-                    max_tokens=args.max_tokens,
-                    progress=lambda message: print(message, file=sys.stderr),
+            progress = lambda message: print(message, file=sys.stderr)  # noqa: E731
+            if llama is not None:
+                report = asyncio.run(
+                    run_llamacpp_benchmark(
+                        llama, args.model, settings, levels=levels, prompt_count=args.prompts, max_tokens=args.max_tokens, progress=progress
+                    )
                 )
-            )
+            else:
+                report = asyncio.run(
+                    run_benchmark(
+                        adapter, args.model, levels=levels, prompt_count=args.prompts, max_tokens=args.max_tokens, progress=progress
+                    )
+                )
     except BenchmarkError as exc:
         return _fail(f"the benchmark failed ({exc.code}).")
     _print_benchmark(report)
@@ -589,6 +650,23 @@ def cmd_default_runtime(args: argparse.Namespace) -> int:
         print(f"Local runtime set to {args.runtime}.")
     else:
         print(f"Local runtime kept as {state.load_config().get('runtime')}.")
+    return 0
+
+
+def cmd_runtime(args: argparse.Namespace) -> int:
+    """``runtime install llamacpp``: install the pinned, hash-verified llama.cpp build for this machine's NVIDIA driver."""
+    from runtimes.llamacpp_install import InstallError
+    from runtimes.llamacpp_setup import SetupRefused, install_llamacpp
+
+    root = Path(args.root) if args.root else state.state_dir() / "llamacpp"
+    try:
+        print("Installing llama.cpp (pinned build, SHA-256 checked) ...")
+        version = install_llamacpp(root)
+    except SetupRefused as exc:
+        return _fail(f"llama.cpp was not installed: {exc}.")
+    except (InstallError, OSError) as exc:
+        return _fail(f"llama.cpp was not installed: {exc}. The worker keeps using the runtimes it detects.")
+    print(f"llama.cpp {version.name} is installed in {root}.")
     return 0
 
 
@@ -638,23 +716,23 @@ def cmd_tuning_record(args: argparse.Namespace) -> int:
     if args.action == "add":
         if not args.name or args.value is None:
             return _fail("'add' needs NAME and VALUE.")
-        record = ollama_tuning.TuningRecord({**record.variables, args.name: args.value}, record.defender_exclusion)
+        record = dataclasses.replace(record, variables={**record.variables, args.name: args.value})
         ollama_tuning.write_record(path, record)
     elif args.action == "remove-matching":
         current = _name_value(args.current)
         removed = {k: v for k, v in record.variables.items() if current.get(k) == v}
         changed = {k: v for k, v in record.variables.items() if k not in removed}
-        record = ollama_tuning.TuningRecord(changed, record.defender_exclusion)
+        record = dataclasses.replace(record, variables=changed, previous={k: v for k, v in record.previous.items() if k in changed})
         ollama_tuning.write_record(path, record)
         print(json.dumps({"removed": removed, "changed": changed}))
         return 0
     elif args.action == "set-defender":
         if not args.name:
             return _fail("'set-defender' needs the excluded folder.")
-        record = ollama_tuning.TuningRecord(record.variables, args.name)
+        record = dataclasses.replace(record, defender_exclusion=args.name)
         ollama_tuning.write_record(path, record)
     elif args.action == "clear-defender":
-        record = ollama_tuning.TuningRecord(record.variables, None)
+        record = dataclasses.replace(record, defender_exclusion=None)
         ollama_tuning.write_record(path, record)
     elif args.action == "delete":
         path.unlink(missing_ok=True)
@@ -706,6 +784,11 @@ def build_parser() -> argparse.ArgumentParser:
     bench.add_argument("--max-tokens", type=int, help="limit of generated tokens per request (default: from the prompt set)")
     bench.add_argument("--no-upload", action="store_true", help="only print the result")
     bench.set_defaults(func=cmd_benchmark)
+    runtime_cmd = sub.add_parser("runtime", help="install the llama.cpp runtime (the default runtime of the worker)")
+    runtime_cmd.add_argument("action", choices=("install",))
+    runtime_cmd.add_argument("name", choices=("llamacpp",))
+    runtime_cmd.add_argument("--root", help="install folder (default: <state folder>/llamacpp)")
+    runtime_cmd.set_defaults(func=cmd_runtime)
     default_runtime = sub.add_parser("default-runtime", help="use this runtime unless one was already chosen (used by the installer)")
     default_runtime.add_argument("runtime", choices=("auto", "ollama", "vllm"))
     default_runtime.set_defaults(func=cmd_default_runtime)
@@ -714,7 +797,10 @@ def build_parser() -> argparse.ArgumentParser:
     pause.add_argument("--for", dest="duration", metavar="|".join(DURATION_TOKENS), help="how long: " + ", ".join(DURATION_TOKENS))
     pause.set_defaults(func=cmd_pause)
     sub.add_parser("resume", help="end the pause now").set_defaults(func=cmd_resume)
-    sub.add_parser("status", help="show the local state").set_defaults(func=cmd_status)
+    status_cmd = sub.add_parser("status", help="show the local state")
+    status_cmd.add_argument("--json", action="store_true", help="print the state as one JSON object")
+    status_cmd.set_defaults(func=cmd_status)
+    sub.add_parser("doctor", help="check the GPU, the runtimes, the certificate trust and the gateway").set_defaults(func=cmd_doctor)
     unreg = sub.add_parser("unregister", help="revoke the token and forget this registration")
     unreg.add_argument("--local-only", action="store_true", help="only delete the local token")
     unreg.set_defaults(func=cmd_unregister)

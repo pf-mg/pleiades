@@ -1,15 +1,16 @@
 import { formatDateWithEnglishPattern } from "./formats";
 import i18n from "./i18n";
+import { FALLBACK_LANGUAGE } from "./resolve";
 
 const DATE = { year: "numeric", month: "short", day: "numeric" } as const;
 const TIME = { hour: "2-digit", minute: "2-digit" } as const;
 const TIMESTAMP = { ...DATE, ...TIME, second: "2-digit" } as const;
 
 export const displayDate = (date: Date, language = i18n.language): string =>
-  formatDateWithEnglishPattern(date, language, date.toLocaleDateString(), DATE);
+  formatDateWithEnglishPattern(date, language, date.toLocaleDateString(FALLBACK_LANGUAGE), DATE);
 
 export const displayTime = (date: Date, language = i18n.language): string =>
-  formatDateWithEnglishPattern(date, language, date.toLocaleTimeString(undefined, TIME), TIME);
+  formatDateWithEnglishPattern(date, language, date.toLocaleTimeString(FALLBACK_LANGUAGE, TIME), TIME);
 
 export const displayTimestamp = (date: Date, language = i18n.language, options?: Intl.DateTimeFormatOptions): string =>
-  formatDateWithEnglishPattern(date, language, date.toLocaleString(undefined, options), options ?? TIMESTAMP);
+  formatDateWithEnglishPattern(date, language, date.toLocaleString(FALLBACK_LANGUAGE, options), options ?? TIMESTAMP);

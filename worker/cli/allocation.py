@@ -203,6 +203,18 @@ async def pull_ollama_model(base_url: str, model: str, timeout: float = PULL_TIM
                     raise RuntimeError("pull_failed")
 
 
+async def install_through_contract(adapter: Any, model: str, artifact: Any = None) -> None:
+    """Install ``model`` with the runtime adapter's ``install_model`` (Requirement 1.5). The Worker never calls a runtime's API for it.
+
+    ``artifact`` is the revision, hash and size the Gateway resolved (GGUF models only). Raises what the adapter raises.
+    """
+    install = getattr(adapter, "install_model", None)
+    capabilities = getattr(adapter, "capabilities", None)
+    if install is None or (capabilities is not None and "install_model" not in capabilities()):
+        raise RuntimeError("pull_unsupported")
+    await install(model, artifact=artifact)
+
+
 @dataclass
 class _Process:
     popen: subprocess.Popen

@@ -39,7 +39,15 @@ from server.workers import protocol as proto
 from server.workers.cloud import drop_cloud_models
 from server.workers.model_push import WorkerSnapshot, is_cloud_reference
 from server.workers.protocol import BenchmarkResult, Heartbeat, Hello, JobEvent, ProtocolError
-from server.workers.registry import WORKER_ROUTE_PREFIX, WorkerIdentity, WorkerRegistry, bearer_token
+from server.workers.registry import (
+    ENROLL_AGAIN,
+    TOKEN_PREFIX,
+    WORKER_ROUTE_PREFIX,
+    Rotation,
+    WorkerIdentity,
+    WorkerRegistry,
+    bearer_token,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -52,10 +60,68 @@ PAUSE_SWEEP_SECONDS = 5.0
 CLOSE_POLICY = 1008
 CLOSE_REPLACED = 4000
 CLOSE_STALE = 4001
+CLOSE_ENROLL_AGAIN = 4003  # the Worker_Token expired, was revoked or rotated away: the worker must enroll again
 
 ONLINE = "online"
 PAUSED = "paused"
 OFFLINE = "offline"
+
+MODEL_INSERT = (
+    'INSERT INTO "pleiades"."worker_models" '
+    "(worker_id, model, runtime, loaded, max_concurrency, format, quantization, context_loaded, fit_basis, state) "
+    "VALUES (:id, :model, :runtime, :loaded, :mc, :format, :quant, :ctx, :fit, :state)"
+)
+
+
+def derive_model_state(*, loaded: bool, authorized: bool, fits: bool) -> str:
+    """Model_State of an installed model on one Worker (Requirement 6.2).
+
+    ``unavailable`` when it does not fit; ``serving`` only when loaded, authorized and fitting; otherwise
+    ``loaded``, ``authorized`` or ``installed`` in that order of precedence.
+    """
+    if not fits:
+        return "unavailable"
+    if loaded and authorized:
+        return "serving"
+    if loaded:
+        return "loaded"
+    if authorized:
+        return "authorized"
+    return "installed"
+
+
+def _model_state(m: proto.AnnouncedModel, authorized: bool) -> str:
+    return derive_model_state(loaded=m.loaded, authorized=authorized, fits=m.state != "unavailable")
+
+
+def _runtime_documents(hello: Hello) -> list[dict[str, Any]]:
+    """``hello.runtimes`` as stored: details when the worker sent objects, bare names otherwise. No endpoint address."""
+    by_name = {r.name: r for r in hello.runtime_info}
+    documents: list[dict[str, Any]] = []
+    for name in hello.runtimes:
+        doc: dict[str, Any] = {"name": name}
+        info = by_name.get(name)
+        if info is not None:
+            for key in ("version", "managed", "backend", "status"):
+                value = getattr(info, key)
+                if value is not None:
+                    doc[key] = value
+        documents.append(doc)
+    return documents
+
+
+def _model_rows(
+    worker_id: str, models: tuple[proto.AnnouncedModel, ...], authorized: frozenset[str]
+) -> list[dict[str, Any]]:
+    return [
+        {
+            "id": worker_id, "model": m.name, "runtime": m.runtime, "loaded": m.loaded, "mc": m.max_concurrency,
+            "format": m.format, "quant": m.quantization, "ctx": m.context_loaded, "fit": m.fit_basis or "gpu",
+            "state": _model_state(m, m.name in authorized),
+        }
+        for m in models
+    ]  # fmt: skip
+
 
 JobListener = Callable[[JobEvent], Awaitable[None]]
 PolicyProvider = Callable[[WorkerIdentity], Awaitable[dict[str, Any]]]
@@ -136,6 +202,10 @@ class _Row:
     models: dict[tuple[str, str], dict[str, Any]] = field(default_factory=dict)
     agent_version: Optional[str] = None
     capabilities: frozenset[str] = frozenset()
+    runtimes: list[dict[str, Any]] = field(default_factory=list)
+    inventory: dict[tuple[str, str], Optional[int]] = field(default_factory=dict)  # (model, runtime) -> size
+    safety_state: str = "ok"
+    safety: dict[str, Any] = field(default_factory=dict)  # the last ``safety`` object of a heartbeat
 
 
 class MemoryWorkerStateStore:
@@ -150,6 +220,7 @@ class MemoryWorkerStateStore:
         self.jobs: dict[str, dict[str, Any]] = {}
         self.revoked: set[str] = set()
         self.owners: dict[str, str] = {}  # worker id -> owner_user_id, for ``snapshot``
+        self.scope: dict[str, set[str]] = {}  # worker id -> authorized models; read only, like worker_model_scope
 
     def _requeue(self, worker_id: str) -> int:
         now = datetime.now(timezone.utc)
@@ -172,10 +243,24 @@ class MemoryWorkerStateStore:
         row.hardware, row.security, row.mode = hello.hardware, hello.security, hello.mode
         # What ``hello`` says replaces what was stored. ``disconnect`` leaves both alone (Requirement 1.2).
         row.agent_version, row.capabilities = hello.version or None, hello.capabilities
-        row.models = {
-            (m.name, m.runtime): {"loaded": m.loaded, "max_concurrency": m.max_concurrency} for m in hello.models
-        }
+        row.runtimes = _runtime_documents(hello)
+        row.models = self._model_info(worker_id, hello.models)
+        if hello.installed is not None:  # a hello without an inventory leaves the stored one alone
+            row.inventory = {(m.name, "ollama"): m.size_bytes for m in hello.installed if not is_cloud_reference(m.name)}
         return True
+
+    def _model_info(
+        self, worker_id: str, models: tuple[proto.AnnouncedModel, ...]
+    ) -> dict[tuple[str, str], dict[str, Any]]:
+        authorized = self.scope.get(worker_id, set())
+        return {
+            (m.name, m.runtime): {
+                "loaded": m.loaded, "max_concurrency": m.max_concurrency, "format": m.format,
+                "quantization": m.quantization, "context_loaded": m.context_loaded,
+                "fit_basis": m.fit_basis or "gpu", "state": _model_state(m, m.name in authorized),
+            }
+            for m in models
+        }  # fmt: skip
 
     async def heartbeat(self, worker_id: str, beat: Heartbeat, now: datetime) -> bool:
         row = self.rows.get(worker_id)
@@ -186,6 +271,8 @@ class MemoryWorkerStateStore:
             row.hardware = beat.hardware
         if beat.security is not None:
             row.security = beat.security
+        if beat.safety is not None and "state" in beat.safety:
+            row.safety_state, row.safety = beat.safety["state"], dict(beat.safety)
         if beat.loaded_models is not None:
             for (name, _), info in row.models.items():
                 info["loaded"] = name in beat.loaded_models
@@ -210,7 +297,7 @@ class MemoryWorkerStateStore:
     async def set_models(self, worker_id: str, models: tuple[proto.AnnouncedModel, ...]) -> None:
         row = self.rows.get(worker_id)
         if row is not None and row.state in (ONLINE, PAUSED):
-            row.models = {(m.name, m.runtime): {"loaded": m.loaded, "max_concurrency": m.max_concurrency} for m in models}
+            row.models = self._model_info(worker_id, models)
 
     async def disconnect(self, worker_id: str) -> int:
         row = self.rows.get(worker_id)
@@ -303,7 +390,7 @@ class PostgresWorkerStateStore:
                 text(
                     'UPDATE "pleiades"."workers" SET state = \'online\', last_heartbeat_at = :now, '
                     "hardware = CAST(:hw AS jsonb), security = CAST(:sec AS jsonb), mode = :mode, "
-                    "agent_version = :version, capabilities = CAST(:caps AS jsonb) "
+                    "agent_version = :version, capabilities = CAST(:caps AS jsonb), runtimes = CAST(:runtimes AS jsonb) "
                     "WHERE id = :id AND state <> 'revoked' RETURNING id"
                 ),
                 {
@@ -313,6 +400,7 @@ class PostgresWorkerStateStore:
                     "mode": hello.mode,
                     "version": hello.version or None,
                     "caps": json.dumps(sorted(hello.capabilities)),
+                    "runtimes": json.dumps(_runtime_documents(hello)),
                     "id": worker_id,
                 },
             ).first()
@@ -320,17 +408,46 @@ class PostgresWorkerStateStore:
                 return False
             conn.execute(text('DELETE FROM "pleiades"."worker_models" WHERE worker_id = :id'), {"id": worker_id})
             if hello.models:
-                conn.execute(
-                    text(
-                        'INSERT INTO "pleiades"."worker_models" (worker_id, model, runtime, loaded, max_concurrency) '
-                        "VALUES (:id, :model, :runtime, :loaded, :mc)"
-                    ),
-                    [
-                        {"id": worker_id, "model": m.name, "runtime": m.runtime, "loaded": m.loaded, "mc": m.max_concurrency}
-                        for m in hello.models
-                    ],
-                )
+                authorized = self._authorized(conn, worker_id)
+                conn.execute(text(MODEL_INSERT), _model_rows(worker_id, hello.models, authorized))
+            if hello.installed is not None:  # a hello without an inventory leaves the stored one alone
+                self._store_inventory(conn, worker_id, hello.installed)
         return True
+
+    @staticmethod
+    def _authorized(conn: Any, worker_id: str) -> frozenset[str]:
+        """Models the owner authorized. ``worker_model_scope`` is only read here, never written."""
+        from sqlalchemy import text  # noqa: PLC0415
+
+        rows = conn.execute(
+            text(
+                'SELECT model FROM "pleiades"."worker_model_scope" '
+                "WHERE worker_id = :id AND \"authorization\" = 'authorized'"
+            ),
+            {"id": worker_id},
+        )
+        return frozenset(r.model for r in rows)
+
+    @staticmethod
+    def _store_inventory(conn: Any, worker_id: str, installed: tuple[proto.InstalledModel, ...]) -> None:
+        """Replace the stored Installed_Inventory with the reported one. Rows survive disconnection."""
+        from sqlalchemy import text  # noqa: PLC0415
+
+        conn.execute(text('DELETE FROM "pleiades"."worker_inventory" WHERE worker_id = :id'), {"id": worker_id})
+        rows = [
+            {"id": worker_id, "model": m.name, "runtime": "ollama", "size": m.size_bytes}
+            for m in installed
+            if not is_cloud_reference(m.name)
+        ]
+        if rows:
+            conn.execute(
+                text(
+                    'INSERT INTO "pleiades"."worker_inventory" (worker_id, model, runtime, size_bytes) '
+                    "VALUES (:id, :model, :runtime, :size) ON CONFLICT (worker_id, model, runtime) "
+                    "DO UPDATE SET size_bytes = EXCLUDED.size_bytes, seen_at = now()"
+                ),
+                rows,
+            )
 
     async def heartbeat(self, worker_id: str, beat: Heartbeat, now: datetime) -> bool:
         return await asyncio.to_thread(self._heartbeat, worker_id, beat, now)
@@ -355,6 +472,14 @@ class PostgresWorkerStateStore:
             ).first()
             if row is None:
                 return False
+            if beat.safety is not None and "state" in beat.safety:
+                conn.execute(
+                    text(
+                        'UPDATE "pleiades"."workers" SET safety_state = :state, safety_updated_at = :now '
+                        "WHERE id = :id"
+                    ),
+                    {"state": beat.safety["state"], "now": now, "id": worker_id},
+                )
             if beat.loaded_models is not None:
                 conn.execute(
                     text(
@@ -421,16 +546,8 @@ class PostgresWorkerStateStore:
                 return
             conn.execute(text('DELETE FROM "pleiades"."worker_models" WHERE worker_id = :id'), {"id": worker_id})
             if models:
-                conn.execute(
-                    text(
-                        'INSERT INTO "pleiades"."worker_models" (worker_id, model, runtime, loaded, max_concurrency) '
-                        "VALUES (:id, :model, :runtime, :loaded, :mc)"
-                    ),
-                    [
-                        {"id": worker_id, "model": m.name, "runtime": m.runtime, "loaded": m.loaded, "mc": m.max_concurrency}
-                        for m in models
-                    ],
-                )
+                authorized = self._authorized(conn, worker_id)
+                conn.execute(text(MODEL_INSERT), _model_rows(worker_id, models, authorized))
 
     async def disconnect(self, worker_id: str) -> int:
         return await asyncio.to_thread(self._disconnect, worker_id)
@@ -646,9 +763,12 @@ class WorkerHub:
         clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
         hello_timeout: float = HELLO_TIMEOUT_SECONDS,
         fit: Any = None,
+        safety_events: Any = None,
     ) -> None:
         # ``fit``: a ``FitService``. Without it the hub stores and sends no Fit_Status.
         self._fit = fit
+        # ``safety_events``: a ``SafetyEventStore``. Without it ``safety_event`` messages are accepted and dropped.
+        self._safety_events = safety_events
         self._registry = registry
         self._store = store
         self.heartbeat_interval = float(heartbeat_interval)
@@ -763,8 +883,35 @@ class WorkerHub:
         session = self._sessions.get(worker_id)
         if session is None:
             return False
-        await session.close(CLOSE_POLICY, "worker revoked")
+        await session.close(CLOSE_ENROLL_AGAIN, ENROLL_AGAIN)
         return True
+
+    async def rotate_token(
+        self, worker_id: str, *, overlap: Optional[timedelta] = None, expires_in: Optional[timedelta] = None
+    ) -> Optional[Rotation]:
+        """Rotate the Worker_Token of a connected worker and send the new one in a ``token_rotate`` message.
+
+        ``None`` (and nothing changed) when the worker is not connected, is revoked, or the message could not be
+        sent: the token exists only in that message, so a rotation nobody received is undone. The caller audits
+        and must never log ``Rotation.token``.
+        """
+        session = self._sessions.get(worker_id)
+        if session is None:
+            return None
+        rotation = await self._registry.rotate(worker_id, overlap=overlap, expires_in=expires_in)
+        if rotation is None:
+            return None
+        message = proto.token_rotate_message(
+            rotation.token,
+            rotation.overlap_ends_at.isoformat(),
+            rotation.expires_at.isoformat() if rotation.expires_at else None,
+        )
+        try:
+            await session.send(message)
+        except Exception:  # noqa: BLE001 - the peer may be gone
+            await self._registry.cancel_rotation(rotation)
+            return None
+        return rotation
 
     def _remember_inventory(self, worker_id: str, installed: Optional[tuple[proto.InstalledModel, ...]]) -> None:
         if installed is None:
@@ -782,9 +929,12 @@ class WorkerHub:
         else:
             known.pop(model, None)
 
-    async def send_model_push(self, worker_id: str, model: str, mirror: Optional[str] = None) -> bool:
-        """Tell a worker to download ``model``. ``mirror`` is the Gateway's Registry_Mirror host, never a request value."""
-        return await self.send(worker_id, proto.model_push_message(model, mirror))
+    async def send_model_push(
+        self, worker_id: str, model: str, mirror: Optional[str] = None, artifact: Optional[Mapping[str, Any]] = None
+    ) -> bool:
+        """Tell a worker to download ``model``. ``mirror`` is the Gateway's Registry_Mirror host, never a request value.
+        ``artifact`` is what the Gateway resolved for a GGUF model (revision, file, SHA-256, size)."""
+        return await self.send(worker_id, proto.model_push_message(model, mirror, artifact))
 
     async def send_model_push_cancel(self, worker_id: str, model: str) -> bool:
         return await self.send(worker_id, proto.model_push_cancel_message(model))
@@ -909,8 +1059,21 @@ class WorkerHub:
                 await self._model_call("on_worker_disconnected", worker_id)
         if expired:
             await self._changed()
+        await self._close_expired_tokens()
         await self._model_call("sweep", self._clock())
         return expired
+
+    async def _close_expired_tokens(self) -> None:
+        """Close the connections whose Worker_Token expired while they were open (and has no valid successor)."""
+        for worker_id, session in list(self._sessions.items()):
+            try:
+                usable = await self._registry.token_usable(worker_id)
+            except Exception:  # noqa: BLE001 - a store failure must not drop the worker
+                logger.exception("token expiry check failed")
+                continue
+            if not usable:
+                logger.warning("worker %s token expired or revoked: closing", worker_id)
+                await session.close(CLOSE_ENROLL_AGAIN, ENROLL_AGAIN)
 
     async def run(self) -> None:
         """Sweep every heartbeat interval until cancelled. The first thing it does is the boot sweep of Model_Operations."""
@@ -941,8 +1104,17 @@ class WorkerHub:
 
     async def serve(self, websocket: WebSocket) -> None:
         """Handle one connection until it ends."""
-        worker = await self._registry.authenticate(bearer_token(websocket))
+        token = bearer_token(websocket)
+        worker = await self._registry.authenticate(token)
         if worker is None:
+            if token is not None and token.startswith(TOKEN_PREFIX):
+                # A Worker_Token that is expired, revoked, rotated away or unknown will never work again.
+                await websocket.accept()
+                await self._audit(
+                    AuditEvent("worker", "worker.connect", "-", _origin(websocket), "refused", {"code": "token_rejected"})
+                )
+                await websocket.close(code=CLOSE_ENROLL_AGAIN, reason=ENROLL_AGAIN)
+                return
             # Closing before accept answers the upgrade with 403.
             await websocket.close(code=CLOSE_POLICY)
             return
@@ -981,8 +1153,13 @@ class WorkerHub:
                 await self._store.disconnect(worker.id)
                 await self._model_call("on_worker_disconnected", worker.id)
             if not await self._store.connect(worker.id, hello, self._clock()):
-                await session.close(CLOSE_POLICY, "worker revoked")
+                await session.close(CLOSE_ENROLL_AGAIN, ENROLL_AGAIN)
                 return
+            if worker.uses_next_token and await self._registry.promote(worker):
+                # The worker saved the new token and used it: the old one stops working.
+                await self._audit(
+                    AuditEvent(worker.owner_user_id or "worker", "worker.token_promote", worker.id, _origin(websocket), "success")
+                )
             self._sessions[worker.id] = session
             registered = True
             self._installed.pop(worker.id, None)
@@ -1096,10 +1273,20 @@ class WorkerHub:
                 await self._model_call("on_remove_result", worker_id, removed)
             elif kind == proto.AGENT_UPDATE_STATUS:
                 await self._update_call("on_update_status", worker_id, proto.parse_agent_update_status(message))
+            elif kind == proto.SAFETY_EVENT:
+                await self._safety_event(worker_id, proto.parse_safety_event(message))
             elif kind == proto.HELLO:
                 raise ProtocolError("hello was already received")
             else:
                 logger.debug("worker %s sent an unknown message type", worker_id)
+
+    async def _safety_event(self, worker_id: str, event: proto.SafetyEvent) -> None:
+        if self._safety_events is None:
+            return
+        try:
+            await self._safety_events.record(worker_id, event, self._clock())
+        except Exception:  # noqa: BLE001 - a storage failure must not drop the worker
+            logger.exception("safety event could not be stored")
 
     async def _models_changed(self, worker_id: str, models: tuple[proto.AnnouncedModel, ...]) -> None:
         """The worker applied an allocation: store its new models and refresh the catalog and the router."""
@@ -1180,11 +1367,12 @@ def catalog_policy_provider(
     auto_update_enabled: bool = True,
     update_check_seconds: Optional[int] = None,
     update_bound_seconds: Optional[int] = None,
+    safety: Optional[Mapping[str, Any]] = None,
 ) -> PolicyProvider:
     """``policy`` body from a ``CatalogService``: the state and limits of every model.
 
-    ``registry_mirror`` (a host name, never a credential), ``auto_update_enabled`` and the two Auto_Update timings
-    are sent to every worker.
+    ``registry_mirror`` (a host name, never a credential), ``auto_update_enabled``, the two Auto_Update timings and
+    the ``safety`` settings object are sent to every worker.
     """
 
     async def provide(worker: WorkerIdentity) -> dict[str, Any]:  # noqa: ARG001
@@ -1203,6 +1391,7 @@ def catalog_policy_provider(
             auto_update_enabled=auto_update_enabled,
             update_check_seconds=update_check_seconds,
             update_bound_seconds=update_bound_seconds,
+            safety=safety,
         )
 
     return provide

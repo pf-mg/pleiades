@@ -290,6 +290,21 @@ def test_a_worker_without_ollama_is_refused(env):
     assert refused(env, "qwen3:8b").code == "runtime_not_supported"
 
 
+@pytest.mark.parametrize(
+    ("runtimes", "model", "code"),
+    [
+        (frozenset({"ollama"}), "Qwen3-8B-Q4_K_M.gguf", "runtime_not_supported"),
+        (frozenset({"llamacpp"}), "qwen3:8b", "runtime_not_supported"),
+        (frozenset({"openai_compatible"}), "qwen3:8b", "runtime_not_supported"),
+        (frozenset({"ollama", "llamacpp"}), "Qwen3-8B-Q4_K_M.gguf", "runtime_not_safe"),  # only ollama reported safe
+    ],
+)
+def test_the_reference_kind_picks_the_runtime_that_installs_it(env, runtimes, model, code):
+    env.transport.runtimes = runtimes
+    assert refused(env, model).code == code
+    assert env.transport.sent == []
+
+
 def test_an_unknown_worker_is_not_found(env):
     with pytest.raises(PushError) as caught:
         run(env.service.preflight("nobody", "qwen3:8b"))

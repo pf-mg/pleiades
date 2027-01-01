@@ -2,7 +2,9 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import en from "./en.json";
+import esES from "./es-ES.json";
 import ptBR from "./pt-BR.json";
+import zhCN from "./zh-CN.json";
 
 type Tree = { [key: string]: string | Tree };
 
@@ -15,7 +17,7 @@ const english = new Map(leaves(en.pleiades as Tree));
 const portuguese = new Map(leaves(ptBR.pleiades as Tree));
 
 const GATEWAY_ERROR_CODES = resolve(__dirname, "../../../../../../..", "server/admin/error_codes.py");
-const NEW_GROUPS = ["detail", "useScope", "opState", "opKind", "errors", "models", "fleet", "pause", "updateState", "cluster"];
+const NEW_GROUPS = ["detail", "useScope", "opState", "opKind", "errors", "models", "fleet", "pause", "updateState", "cluster", "backends", "workerAdmin"];
 
 const gatewayCodes = (): string[] => {
   const source = readFileSync(GATEWAY_ERROR_CODES, "utf8");
@@ -75,3 +77,22 @@ describe("Pleiades Panel text completeness", () => {
 
 });
 
+describe.each([
+  ["es-ES", esES],
+  ["zh-CN", zhCN],
+])("Pleiades Panel text completeness in %s", (_name, locale) => {
+  const translated = new Map(leaves(locale.pleiades as Tree));
+
+  it("holds every key of English, with the same placeholders and no empty text", () => {
+    const missing = [...english.keys()].filter((key) => !translated.has(key));
+    const mismatched = [...english].filter(([key, text]) => placeholders(text) !== placeholders(translated.get(key) ?? ""));
+    expect(missing).toEqual([]);
+    expect(mismatched.map(([key]) => key)).toEqual([]);
+    expect([...translated].filter(([, text]) => text.trim() === "").map(([key]) => key)).toEqual([]);
+  });
+
+  it("translates every Error_Code of the Gateway routes and worker_updating", () => {
+    const codes = [...gatewayCodes(), "worker_updating"];
+    expect(codes.filter((code) => !translated.get(`errors.${code}`)?.trim())).toEqual([]);
+  });
+});

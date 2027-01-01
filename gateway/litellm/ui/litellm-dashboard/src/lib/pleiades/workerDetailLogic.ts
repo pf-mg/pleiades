@@ -9,7 +9,23 @@ export const MAX_SUGGESTIONS = 8;
 export const ACTIVE_OPERATION_STATES: readonly string[] = ["requested", "downloading", "interrupted"];
 export const ADD_MODEL_FLAG = "1";
 
-export const isValidModelReference = (raw: string): boolean => REFERENCE.test(raw);
+const HF_SEGMENT = "[A-Za-z0-9][A-Za-z0-9._-]*";
+const HF_REFERENCE = new RegExp(`^(?:hf\\.co|huggingface\\.co)/${HF_SEGMENT}/${HF_SEGMENT}(?::${TAG})?$`);
+const REVISION = /^[0-9a-f]{40}$/i;
+/** A Hugging Face GGUF reference: `hf.co/<owner>/<repo>[:<file or quantization>]`. It needs a commit id (revision). */
+export const isHuggingFaceReference = (raw: string): boolean => HF_REFERENCE.test(raw) && !raw.includes("..");
+export const isValidModelReference = (raw: string): boolean => REFERENCE.test(raw) || isHuggingFaceReference(raw);
+export const isValidRevision = (raw: string): boolean => REVISION.test(raw);
+export type RevisionCheck = "not_needed" | "empty" | "invalid" | "valid";
+/** The commit id only matters for a Hugging Face reference: 40 hexadecimal characters, nothing shorter and no branch name. */
+export const checkRevision = (reference: string, revision: string): RevisionCheck => {
+  if (!isHuggingFaceReference(reference)) return "not_needed";
+  if (revision === "") return "empty";
+  return isValidRevision(revision) ? "valid" : "invalid";
+};
+/** The form the Gateway stores: lower case. `undefined` when the reference is not a Hugging Face one. */
+export const revisionBody = (reference: string, revision: string): string | undefined =>
+  isHuggingFaceReference(reference) ? revision.trim().toLowerCase() : undefined;
 
 export const isCloudReference = (raw: string): boolean => {
   const lower = raw.toLowerCase();
@@ -69,8 +85,9 @@ export interface AllocationDraftEntry {
   runtime: string;
 }
 
-export const initialAllocation = (models: readonly DetailModel[], defaultRuntime: string): AllocationDraftEntry[] =>
-  models.filter((row) => row.allocated).map((row) => ({ model: row.model, runtime: row.runtime ?? defaultRuntime }));
+export const AUTO_RUNTIME = "";
+export const initialAllocation = (models: readonly DetailModel[], chosen: Readonly<Record<string, string>> = {}): AllocationDraftEntry[] =>
+  models.filter((row) => row.allocated).map((row) => ({ model: row.model, runtime: chosen[row.model] ?? AUTO_RUNTIME }));
 
 export const toggleAllocation = (
   draft: readonly AllocationDraftEntry[],

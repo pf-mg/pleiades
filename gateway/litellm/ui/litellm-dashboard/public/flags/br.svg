@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 24" width="36" height="24">
+  <!-- Brazil. Hand-drawn geometry, 36x24 box. -->
+  <!-- Green field covers the whole box. -->
+  <rect width="36" height="24" fill="#009b3a"/>
+  <!-- Yellow rhombus: corners at the middle of each side, inset 3 from the left/right and 2.5 from top/bottom. -->
+  <polygon points="18,2.5 33,12 18,21.5 3,12" fill="#fedf00"/>
+  <!-- Blue disc centered at (18,12), radius 5.4. -->
+  <circle cx="18" cy="12" r="5.4" fill="#002776"/>
+  <!-- White band: a curve from (12.8,13.4) to (23.2,13.4) with control point (18,10.6), inside the disc. -->
+  <path d="M12.8 13.4 Q18 10.6 23.2 13.4" fill="none" stroke="#ffffff" stroke-width="0.9"/>
+</svg>

@@ -29,6 +29,7 @@ class PanelReader(Protocol):
 
     async def worker(self, worker_id: str, local_since: datetime) -> Optional[dict[str, Any]]: ...
 
+    async def safety_events(self, worker_id: str, limit: int) -> Optional[list[dict[str, Any]]]: ...
     async def worker_jobs(self, worker_id: str, limit: int) -> list[dict[str, Any]]: ...
 
     async def jobs(self, state: Optional[str], limit: int) -> list[dict[str, Any]]: ...
@@ -113,7 +114,7 @@ class PostgresPanelReader(OverviewQueries):
                     'SELECT w.id, w.name, w.state, w.last_heartbeat_at, w.hardware, w.security, w.mode, '
                     'w.owner_user_id::text AS owner_user_id, i.email AS owner_email, w.sharing, w.os, w.created_at, '
                     'w.agent_version, w.update_state, w.pause_started_at, w.pause_duration_seconds, w.paused_until, '
-                    'w.paused_by '
+                    'w.paused_by, w.safety_state, w.safety_updated_at '
                     'FROM "pleiades"."workers" w LEFT JOIN "pleiades"."identities" i ON i.user_id = w.owner_user_id '
                     f"{where} ORDER BY lower(w.name), w.id"
                 ),
@@ -194,6 +195,8 @@ class PostgresPanelReader(OverviewQueries):
                     "pause_duration_seconds": r.pause_duration_seconds,
                     "paused_until": iso(r.paused_until),
                     "paused_by": r.paused_by,
+                    "safety_state": r.safety_state,
+                    "safety_updated_at": iso(r.safety_updated_at),
                     "models": worker_models,
                     "active_jobs": active.get(r.id, 0),
                     "capacity": sum(m["max_concurrency"] for m in worker_models if m["loaded"]),
@@ -202,6 +205,29 @@ class PostgresPanelReader(OverviewQueries):
             )
         return out
 
+    # -- safety events --
+    async def safety_events(self, worker_id: str, limit: int) -> Optional[list[dict[str, Any]]]:
+        """The latest safety events of one worker, newest first, or ``None`` for an unknown worker."""
+        return await asyncio.to_thread(self._safety_events, worker_id, max(1, min(int(limit), 200)))
+
+    def _safety_events(self, worker_id: str, limit: int) -> Optional[list[dict[str, Any]]]:
+        from sqlalchemy import text  # noqa: PLC0415
+
+        with self._engine.connect() as conn:
+            known = conn.execute(text('SELECT 1 FROM "pleiades"."workers" WHERE id = :id'), {"id": worker_id}).first()
+            if known is None:
+                return None
+            rows = conn.execute(
+                text(
+                    'SELECT id, kind, model, detail, created_at FROM "pleiades"."worker_safety_events" '
+                    "WHERE worker_id = :id ORDER BY created_at DESC, id DESC LIMIT :limit"
+                ),
+                {"id": worker_id, "limit": limit},
+            ).all()
+        return [
+            {"id": r.id, "kind": r.kind, "model": r.model, "detail": r.detail or {}, "created_at": iso(r.created_at)}
+            for r in rows
+        ]
     # -- jobs --
 
     async def jobs(self, state: Optional[str], limit: int) -> list[dict[str, Any]]:

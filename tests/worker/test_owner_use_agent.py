@@ -120,9 +120,10 @@ def home(tmp_path, monkeypatch):
     monkeypatch.setattr(agent_module, "gpu_memory_gb", lambda: None)
 
 
-def make_agent(server, clock, allocation=("chat",)):
-    adapter = OllamaRuntime(server.url)
-    agent = Agent("https://s:4001", TOKEN, "box", RuntimeSettings(ollama_url=server.url, runtime="ollama"))
+def make_agent(server, clock, allocation=("chat",), opt_in=True):
+    # Unloading the Owner's models is opt-in (Requirement 3.3): the settings and the adapter both carry the switch.
+    adapter = OllamaRuntime(server.url, owner_unload_enabled=opt_in)
+    agent = Agent("https://s:4001", TOKEN, "box", RuntimeSettings(ollama_url=server.url, runtime="ollama", owner_unload=opt_in))
     agent._registry = RuntimeRegistry({"ollama": adapter}, mode="ollama")
     agent._announced = {"chat": "ollama"}
     agent.policy = {"chat": {"model": "chat", "state": "available"}}
@@ -183,6 +184,20 @@ def test_owner_loads_embedding_then_idle_limit_restores_the_chat_model():
         assert agent._owner_use is False and agent._owner_status is None
         assert ready_capacity(agent) == {"type": "ready", "capacity": 1, "paused": False}
     assert server.keep_alives() == [0]  # the only keep_alive the worker sent is the allowed unload
+
+
+def test_the_owners_models_stay_loaded_unless_the_owner_opted_in():
+    clock = Clock()
+    with FakeOllama(loaded=["chat"]) as server:
+        agent = make_agent(server, clock, opt_in=False)
+        poll(agent, clock)
+        server.load("embed")
+        poll(agent, clock, POLL_SECONDS)
+        poll(agent, clock, OWNER_IDLE_SECONDS * 2)  # far beyond the idle limit
+        poll(agent, clock, POLL_SECONDS)
+        assert set(server.loaded) == {"embed"} and server.unloads() == []
+        assert agent._owner_use is True  # the Owner still has the GPU: capacity stays 0
+    assert RuntimeSettings().owner_unload is False
 
 
 def test_owner_activity_before_the_limit_means_no_unload():

@@ -12,16 +12,26 @@
     3. Without a registration: read the registration code (PLEIADES_CODE, else a hidden prompt, three tries)
        and run "pleiades-worker.exe -m cli register". The code travels in the environment of the child
        process, never on a command line, and is never printed.
-    4. Register the scheduled task "pleiades-worker" (at logon, restart on failure) and start it. The task runs
+    4. Register the scheduled task "pleiades-worker" (restart on failure) and start it. The task runs
        pleiades-workerw.exe (windowless, no console window) and the agent logs to <state folder>\logs\worker.log;
        pleiades-worker.exe (console) is for the commands you run by hand.
-    5. Ollama (skipped with -NoOllama or when a runtime already answers). Installed but not answering: start it
+       -Mode user (default): the task starts at logon of the current user with limited rights, and the worker
+       lives in %LOCALAPPDATA%\Pleiades\worker.
+       -Mode system (needs an elevated session): the task starts at boot as SYSTEM, with no user logged in, and the
+       worker (app and state) lives in %ProgramData%\Pleiades\worker, readable only by SYSTEM and Administrators.
+    5. llama.cpp, the default runtime (skipped with -NoLlamaCpp): runs "pleiades-worker.exe -m cli runtime install
+       llamacpp", which installs the official build pinned by the worker (CUDA 12 or 13 by the NVIDIA driver), downloaded
+       over HTTPS and checked against its pinned SHA-256, under <state folder>\llamacpp of the mode. It needs an NVIDIA
+       driver. Without one, or when the download fails, the installer says so and goes on: the worker stays
+       installed and uses the runtimes it detects (Ollama, vLLM). Run the same command later to retry.
+    6. Ollama (skipped with -NoOllama, when a runtime already answers or when llama.cpp was installed and Ollama is
+       not). Installed but not answering: start it
        hidden. Not installed: download the installer from the Gateway (about 2 GB), check size and SHA-256
        against the Runtime_Manifest and the Authenticode signature (Valid, signer "Ollama Inc."), install it
        silently for the current user and wait for 127.0.0.1:11434. Any failure here leaves the worker
        installed and prints manual instructions.
-       With Ollama installed for the current user (and without -NoOllama) the installer also tunes Ollama for the
-       GPU: it asks the worker CLI for a plan (OLLAMA_KEEP_ALIVE=-1, OLLAMA_MAX_LOADED_MODELS=1 and, for a GPU that
+       Ollama tuning is off by default. With -OllamaTuning, Ollama installed for the current user (and without
+       -NoOllama) the installer also tunes Ollama for the GPU (user mode only): it asks the worker CLI for a plan (OLLAMA_KEEP_ALIVE=-1, OLLAMA_MAX_LOADED_MODELS=1 and, for a GPU that
        needs it, the cuda_v12 backend variables), writes only the user variables that have no value yet (an
        existing value is never overwritten), and restarts the Ollama of this user when it can, so the variables
        apply. Every variable it writes is listed in the Tuning_Record (<state folder>\tuning.json).
@@ -49,19 +59,28 @@
 [CmdletBinding()]
 param(
     [string] $Server = '{{WORKER_URL}}',
-    [string] $StateDir = (Join-Path $env:LOCALAPPDATA 'Pleiades\worker\gateway'),
+    # Default: <install folder>\gateway, where the install folder depends on -Mode (see below).
+    [string] $StateDir = '',
+    # user: scheduled task at logon, limited rights, files under %LOCALAPPDATA%. system: scheduled task at boot as
+    # SYSTEM, files under %ProgramData%; needs an elevated session.
+    [ValidateSet('user', 'system')] [string] $Mode = 'user',
     # Defaults injected by the gateway (GET /install.ps1). An unrendered copy keeps the placeholder, which is ignored.
     [string] $CaFingerprint = '{{CA_FINGERPRINT}}',
     [string] $ServerPin = '{{SERVER_PIN}}',
     [switch] $Uninstall,
     [switch] $Unregister,
+    # Do not install llama.cpp, the default runtime.
+    [switch] $NoLlamaCpp,
     # Do not install or start Ollama.
     [switch] $NoOllama,
     # With -Uninstall or -Unregister: also remove Ollama (models and user data are kept).
     [switch] $RemoveOllama,
     # Opt in: ask Windows Defender not to scan the Ollama folder in real time. Needs an elevated session; without
     # one, nothing is changed. Never added unless this switch is given.
-    [switch] $DefenderExclusion
+    [switch] $DefenderExclusion,
+    # Opt in: tune the Ollama user variables for the GPU (user mode only). Off by default: no Ollama variable is
+    # read for a plan or written without this switch.
+    [switch] $OllamaTuning
 )
 $ErrorActionPreference = 'Stop'
 if ($RemoveOllama -and -not ($Uninstall -or $Unregister)) {
@@ -110,7 +129,8 @@ function Save-TrustBundle {
             throw "The trust bundle does not contain the platform certificate with fingerprint $CaFingerprint."
         }
         [IO.File]::WriteAllBytes($temp, $bytes)
-        icacls $temp /inheritance:r /grant:r "${env:USERNAME}:(R,W)" | Out-Null
+        $owners = if ($Mode -eq 'system') { @('*S-1-5-18:(R,W)', '*S-1-5-32-544:(R,W)') } else { @("${env:USERNAME}:(R,W)") }
+        icacls $temp /inheritance:r /grant:r @owners | Out-Null
         Move-Item -Force $temp $target
     } finally {
         if (Test-Path $temp) { Remove-Item -Force $temp }
@@ -119,7 +139,9 @@ function Save-TrustBundle {
 }
 
 $TaskName = 'pleiades-worker'
-$InstallRoot = Join-Path $env:LOCALAPPDATA 'Pleiades\worker'
+# user: per-user folder. system: machine data folder, so the state does not depend on any user profile.
+$InstallRoot = if ($Mode -eq 'system') { Join-Path $env:ProgramData 'Pleiades\worker' } else { Join-Path $env:LOCALAPPDATA 'Pleiades\worker' }
+if (-not $StateDir) { $StateDir = Join-Path $InstallRoot 'gateway' }
 $AppDir = Join-Path $InstallRoot 'app'
 $WorkerExe = Join-Path $AppDir 'python\pleiades-worker.exe'
 # Windowless copy of the signed pythonw.exe: the scheduled task runs this one, so no console window ever opens.
@@ -228,20 +250,44 @@ function Register-Worker {
     throw 'Registration failed three times. Ask the Admin for a new code and run the installer again.'
 }
 
-# Step 4: scheduled task at logon of the current user, restarted on failure.
+# Step 4: scheduled task, restarted on failure. user: at logon of the current user, limited rights. system: at
+# boot, as SYSTEM.
 function Register-WorkerTask {
     $user = [Security.Principal.WindowsIdentity]::GetCurrent().Name
-    # The windowless exe: no console window at logon or when the installer starts the task.
-    $action = New-ScheduledTaskAction -Execute $WorkerExeW -Argument '-m cli run' -WorkingDirectory (Split-Path $WorkerExeW)
-    $trigger = New-ScheduledTaskTrigger -AtLogOn -User $user
+    if ($Mode -eq 'system') {
+        # SYSTEM has no %LOCALAPPDATA% of the Owner, so the state folder is handed to the worker through cmd's
+        # own environment. No secret is involved: the registration code is never part of this command.
+        $action = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument "/d /c set `"PLEIADES_WORKER_HOME=$StateDir`"&& `"$WorkerExeW`" -m cli run" `
+            -WorkingDirectory (Split-Path $WorkerExeW)
+        $trigger = New-ScheduledTaskTrigger -AtStartup
+        $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+    } else {
+        # The windowless exe: no console window at logon or when the installer starts the task.
+        $action = New-ScheduledTaskAction -Execute $WorkerExeW -Argument '-m cli run' -WorkingDirectory (Split-Path $WorkerExeW)
+        $trigger = New-ScheduledTaskTrigger -AtLogOn -User $user
+        $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
+    }
     $settings = New-ScheduledTaskSettingsSet -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) `
         -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Seconds 0)
-    $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
     Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Settings $settings -Principal $principal `
         -Description 'Pleiades worker agent' -Force | Out-Null
     Start-ScheduledTask -TaskName $TaskName
 }
 
+# Step 5: llama.cpp, the default runtime. The worker CLI picks the build for the NVIDIA driver and checks the SHA-256.
+# A failure here never undoes the worker installation; it returns $false and the worker uses the runtimes it detects.
+function Install-LlamaCpp {
+    try {
+        Write-Host ''
+        Write-Host 'Installing llama.cpp, the default runtime (pinned build, SHA-256 checked; this can take several minutes) ...'
+        if ((Invoke-WorkerCli -Arguments @('runtime', 'install', 'llamacpp')) -eq 0) { return $true }
+        Write-Host 'llama.cpp was not installed (no NVIDIA driver, or the download failed). The worker stays installed and uses the runtimes it detects (Ollama, vLLM).'
+    } catch {
+        Write-Host "llama.cpp step failed: $($_.Exception.Message) The worker stays installed and uses the runtimes it detects (Ollama, vLLM)."
+    }
+    Write-Host "To retry: `$env:PLEIADES_WORKER_HOME = '$StateDir'; & '$WorkerExe' -m cli runtime install llamacpp"
+    return $false
+}
 # Step 5: a local runtime must answer, otherwise the worker has nothing to serve.
 function Test-Runtime {
     $ollama = if ($env:OLLAMA_URL) { $env:OLLAMA_URL.TrimEnd('/') } else { 'http://127.0.0.1:11434' }
@@ -567,6 +613,14 @@ function Restart-OllamaIfPossible {
 # nothing could be planned (the cause is printed); the installation always goes on.
 function Invoke-TuningStep {
     $result = @{ Applied = $false; Written = @{}; CudaV12 = $false; Plan = $null }
+    if (-not $OllamaTuning) {
+        Write-Host 'Ollama tuning is off (add -OllamaTuning to tune Ollama for the GPU). No Ollama variable was changed.'
+        return $result
+    }
+    if ($Mode -eq 'system') {
+        Write-Host 'Ollama tuning skipped: it writes user variables of the current user, which the SYSTEM task does not read. No Ollama variable was changed.'
+        return $result
+    }
     $nvidia = Get-NvidiaInfo
     if (-not $nvidia.Ok) {
         Write-Host "Ollama tuning skipped: $($nvidia.Cause). No Ollama variable was changed."
@@ -977,6 +1031,11 @@ function Remove-Ollama {
     Write-Host 'Ollama models and the folder .ollama in your user profile were kept.'
 }
 
+# The machine folder and the SYSTEM task need administrator rights: stop before anything is changed.
+if ($Mode -eq 'system' -and -not (Test-Elevated)) {
+    throw '-Mode system needs an elevated session (run PowerShell as administrator). Nothing was changed.'
+}
+
 if ($Uninstall -or $Unregister) {
     if ($Unregister -and (Test-Registered)) {
         if (-not (Test-Path $WorkerExe)) { throw 'The worker is not installed here, so it cannot revoke its registration.' }
@@ -1005,23 +1064,35 @@ if ($Uninstall -or $Unregister) {
     return
 }
 
+if ($Mode -eq 'system') {
+    # SYSTEM runs the code in this folder, so only SYSTEM and Administrators may write or read it.
+    New-Item -ItemType Directory -Force $InstallRoot | Out-Null
+    icacls $InstallRoot /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' | Out-Null
+}
 Save-TrustBundle -Url $Server -Directory $StateDir
 $wasRegistered = Test-Registered
 Install-Bundle
 $workerName = $env:COMPUTERNAME
 if (-not $wasRegistered) { $workerName = Register-Worker }
-# The worker uses Ollama on Windows. A runtime saved earlier (for example vllm) is kept; the environment variable
-# PLEIADES_WORKER_RUNTIME still overrides the saved value.
-if ((Invoke-WorkerCli -Arguments @('default-runtime', 'ollama')) -ne 0) {
-    Write-Host 'The local runtime setting could not be saved; the worker will probe Ollama and vLLM.'
+# The worker detects its runtimes (llama.cpp first, then Ollama, then vLLM). A runtime saved earlier (for example
+# ollama) is kept; the environment variable PLEIADES_WORKER_RUNTIME still overrides the saved value.
+if ((Invoke-WorkerCli -Arguments @('default-runtime', 'auto')) -ne 0) {
+    Write-Host 'The local runtime setting could not be saved; the worker will detect its runtimes.'
 }
 Register-WorkerTask
 
 Write-Host ''
-Write-Host "Pleiades worker '$workerName' installed in $AppDir and running as the scheduled task '$TaskName'."
-# Step 5: Ollama. A failure here never undoes the worker installation.
+Write-Host "Pleiades worker '$workerName' installed in $AppDir and running as the scheduled task '$TaskName' (mode: $Mode)."
+# Step 5: llama.cpp.
+$llamaReady = $false
+if ($NoLlamaCpp) { Write-Host 'llama.cpp was skipped (-NoLlamaCpp).' }
+else { $llamaReady = Install-LlamaCpp }
+# Step 6: Ollama. A failure here never undoes the worker installation.
 try {
     $plan = Get-OllamaPlan -Answering:(Test-Runtime) -Installed:(Test-OllamaInstalled) -NoOllama:$NoOllama
+    # llama.cpp is the runtime now: Ollama is not downloaded for a worker that already has it. An Ollama that is
+    # installed or answering is still detected and used.
+    if ($llamaReady -and $plan -eq 'install') { $plan = 'llamacpp' }
     # $ollamaFresh: this run started or restarted Ollama after the tuning was applied (the probe may run).
     $ollamaFresh = $false
     $tuning = $null
@@ -1042,6 +1113,9 @@ try {
             } else {
                 Write-Host 'Ollama could not be started. Start it from the Start menu; the worker connects as soon as it answers.'
             }
+        }
+        'llamacpp' {
+            Write-Host 'llama.cpp is the runtime of this worker; Ollama was not installed. If you install Ollama later, the worker detects it.'
         }
         'install' {
             Write-Host 'No local runtime answered. Installing Ollama from the Gateway (about 2 GB download, this can take several minutes).'

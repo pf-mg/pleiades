@@ -18,7 +18,7 @@ import time
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Mapping, Optional, Protocol, Sequence
 
-from server.governance.catalog import CatalogService
+from server.governance.catalog import CatalogService, ModelState
 from server.governance.model_catalog import ModelCatalog
 from server.provider.auto import AutoSettings, Needs, classify
 from server.workers.pause import serving_sql
@@ -30,6 +30,7 @@ MAX_AFFINITY_ENTRIES = 10_000
 SESSION_HEADER = "x-pleiades-session-id"
 ROUTED_HEADER = "x-pleiades-routed-model"
 AUTO_MODEL = "auto"
+OCR = "ocr"
 REQUESTED_MODEL_KEY = "pleiades_requested_model"
 ROUTED_KEY = "pleiades_routed_model"
 
@@ -60,7 +61,8 @@ class Choice:
 
 def choose(tier: int, needs: Needs, candidates: Sequence[Candidate]) -> Optional[Choice]:
     required = frozenset(needs.capabilities())
-    fit = [c for c in candidates if required <= c.capabilities]
+    # An OCR model is never a general chat choice: Auto takes it only when the request asks for OCR (19.3).
+    fit = [c for c in candidates if required <= c.capabilities and (OCR in required or OCR not in c.capabilities)]
     adequate = [c for c in fit if c.tier >= tier]
     if adequate:
         return Choice(min(adequate, key=lambda c: (not c.free, c.tier, c.pressure, c.model)), False)
@@ -196,6 +198,9 @@ class PostgresLoadProbe:
         return {model: (loads.get(model, 0), slots) for model, slots in capacities.items()}
 
 
+class BackendSource(Protocol):
+    """``BackendDispatcher`` satisfies it: one offer per model with an available chat or OCR instance."""
+    async def offers(self) -> Sequence[Any]: ...
 @dataclass(frozen=True)
 class Resolution:
     model: str
@@ -213,7 +218,9 @@ class AutoRouter:
         decisions: DecisionStore,
         settings: AutoSettings = AutoSettings(),
         affinity: Optional[AffinityCache] = None,
+        backends: Optional[BackendSource] = None,
     ) -> None:
+        self._backends = backends
         self._models = models
         self._catalog = catalog
         self._load = load
@@ -226,8 +233,10 @@ class AutoRouter:
         profiles = {p.model: p for p in await self._catalog.list_profiles()}
         loads = await self._load()
         found: list[Candidate] = []
+        # The catalog lists backend models too; they get their capacity and load from the backend offer below.
+        backend_models = {o.model for o in await self._backends.offers()} if self._backends is not None else set()
         for item in snapshot.cluster:
-            if item.model is None:
+            if item.model is None or item.model in backend_models:
                 continue
             profile = profiles.get(item.model)
             load, capacity = loads.get(item.model, (0, 1))
@@ -239,6 +248,39 @@ class AutoRouter:
                     capabilities=frozenset(name for name, on in (profile.capabilities if profile else {}).items() if on),
                     capacity=capacity,
                     load=load,
+                )
+            )
+        found.extend(await self._backend_candidates(profiles, {c.model for c in found}, {c.public for c in found}))
+        return found
+    async def _backend_candidates(
+        self, profiles: Mapping[str, Any], taken_models: set[str], taken_names: set[str]
+    ) -> list[Candidate]:
+        """Approved Backend_Models with an available instance (17.1, 17.6). Tier and capabilities come from the
+        profile (17.2). Capacity is the sum of the concurrency limits and load the in-flight count (17.3)."""
+        if self._backends is None:
+            return []
+        entries = {e.model: e for e in await self._catalog.list_models()}
+        found: list[Candidate] = []
+        for offer in await self._backends.offers():
+            entry = entries.get(offer.model)
+            if entry is None or entry.state is not ModelState.AVAILABLE or offer.model in taken_models:
+                continue
+            public = (entry.alias or offer.model).strip() or offer.model
+            if public in taken_names or public == AUTO_MODEL:
+                continue
+            taken_names.add(public)
+            profile = profiles.get(offer.model)
+            capabilities = {name for name, on in (profile.capabilities if profile else {}).items() if on}
+            if OCR in offer.kinds:
+                capabilities.add(OCR)
+            found.append(
+                Candidate(
+                    model=offer.model,
+                    public=public,
+                    tier=profile.tier if profile else 1,
+                    capabilities=frozenset(capabilities),
+                    capacity=max(offer.capacity, 1),
+                    load=offer.in_flight,
                 )
             )
         return found
@@ -272,7 +314,14 @@ class AutoRouter:
         if pinned is None:
             return None
         required = frozenset(needs.capabilities())
-        found = next((c for c in candidates if c.model == pinned and required <= c.capabilities), None)
+        found = next(
+            (
+                c
+                for c in candidates
+                if c.model == pinned and required <= c.capabilities and (OCR in required or OCR not in c.capabilities)
+            ),
+            None,
+        )
         return Choice(found, found.tier < tier) if found else None
 
 

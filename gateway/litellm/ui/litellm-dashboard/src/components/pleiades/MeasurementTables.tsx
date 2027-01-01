@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { fastestWorker, groupBenchmarks } from "@/lib/pleiades/logic";
 import type { Benchmark } from "@/lib/pleiades/types";
+import { modelLabel } from "@/lib/pleiades/modelLabel";
 import { usePanelFormats } from "./usePanelFormats";
 
 function Cell({ b }: { b: Benchmark | undefined }) {
@@ -37,7 +38,7 @@ export default function MeasurementTables({ benchmarks }: { benchmarks: readonly
     <>
       {groups.map((group) => (
         <div key={group.model} className="flex flex-col gap-2">
-          <h3 className="font-medium">{group.model}</h3>
+          <h3 className="font-medium">{modelLabel(group.model)}</h3>
           <div className="overflow-x-auto">
             <Table>
               <TableHeader>

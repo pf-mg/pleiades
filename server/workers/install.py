@@ -7,7 +7,8 @@
   scripts; ``GET /install.sh`` and ``GET /install.ps1`` serve them on the worker port (404 while
   ``PLEIADES_WORKER_PUBLIC_URL`` is empty).
 * ``GET /worker-bundles/manifest.json`` and ``GET /worker-bundles/<file>`` serve the Worker_Bundles from
-  ``PLEIADES_WORKER_BUNDLES_DIR`` (default ``/app/worker-bundles``), only files named in the manifest.
+  ``PLEIADES_WORKER_BUNDLES_DIR`` (default ``/app/worker-bundles``), only files named in the manifest. The manifest also lists ``installers`` (``install.ps1``, ``install.sh``) with the
+  SHA-256 and size of the rendered scripts, computed when the manifest is served.
 * ``GET /pleiades/admin/workers/bootstrap-commands`` returns them for the panel.
 """
 
@@ -216,7 +217,7 @@ def build_router(
     async def trust_bundle() -> Response:
         return Response(_read(directory / "trust-bundle.pem"), media_type="application/x-pem-file")
 
-    def _installer(name: str) -> Response:
+    def _render(name: str) -> bytes:
         public_url = (environ.get("PLEIADES_WORKER_PUBLIC_URL") or "").strip()
         if not public_url:
             raise HTTPException(404, detail={
@@ -233,7 +234,10 @@ def build_router(
             body = render_installer(script, public_url, fingerprint, pin)
         except (BootstrapError, ValueError) as exc:
             raise HTTPException(503, detail={"code": "installer_unavailable", "message": f"The installer cannot be rendered: {str(exc)[:160]}"}) from None
-        return Response(body.encode("utf-8"), media_type="text/plain; charset=utf-8", headers={"Cache-Control": "no-store"})
+        return body.encode("utf-8")
+
+    def _installer(name: str) -> Response:
+        return Response(_render(name), media_type="text/plain; charset=utf-8", headers={"Cache-Control": "no-store"})
 
     @router.get("/install.sh")
     async def install_sh() -> Response:
@@ -260,6 +264,23 @@ def build_router(
     @router.get(BUNDLES_MANIFEST_PATH)
     async def bundles_manifest() -> Response:
         raw, _ = _manifest()
+        # The installers are rendered per gateway (URL, CA fingerprint, pin), so their SHA-256 and size are
+        # computed here, from the exact bytes GET /install.* serves. Without a rendered installer: no list.
+        installers = []
+        for file, template in (("install.ps1", INSTALL_PS1), ("install.sh", INSTALL_SH)):
+            try:
+                body = _render(template)
+            except HTTPException:
+                installers = []
+                break
+            installers.append({"file": file, "sha256": hashlib.sha256(body).hexdigest(), "size": len(body)})
+        if installers:
+            try:
+                manifest = json.loads(raw)
+                manifest["installers"] = installers
+                raw = json.dumps(manifest, indent=2).encode("utf-8") + b"\n"
+            except (ValueError, TypeError):
+                pass
         return Response(raw, media_type="application/json", headers={"Cache-Control": "no-cache"})
 
     @router.get(BUNDLES_PREFIX + "{name}")

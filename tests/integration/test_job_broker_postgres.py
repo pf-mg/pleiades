@@ -154,7 +154,7 @@ def test_streams_exactly_what_the_worker_generated(env):
         send(ws, type="chunk", job_id=assign["job_id"], seq=2, delta="lo")
         send(ws, type="done", job_id=assign["job_id"], finish_reason="stop", usage={"prompt_tokens": 7, "completion_tokens": 3})
         pieces = result.result(timeout=10)
-    assert pieces == [Delta("", "think "), Delta("Hel", ""), Delta("lo", ""), Finished("stop", 7, 3, reg.worker.id)]
+    assert pieces == [Delta("", "think "), Delta("Hel", ""), Delta("lo", ""), Finished("stop", 7, 3, reg.worker.id, text_bytes=5, reasoning_bytes=6)]
     job = env.job()
     assert job.state == "done" and job.usage == {"prompt_tokens": 7, "completion_tokens": 3, "finish_reason": "stop"}
 
@@ -171,7 +171,7 @@ def test_events_from_another_worker_are_ignored(env):
         send(ws, type="chunk", job_id=assign["job_id"], seq=0, delta="real")
         send(ws, type="done", job_id=assign["job_id"], finish_reason="stop", usage={"prompt_tokens": 1, "completion_tokens": 1})
         pieces = result.result(timeout=10)
-    assert pieces == [Delta("real", ""), Finished("stop", 1, 1, owner.worker.id)]
+    assert pieces == [Delta("real", ""), Finished("stop", 1, 1, owner.worker.id, text_bytes=4)]
 
 
 def test_error_before_output_is_retried_by_the_queue(env):
@@ -235,7 +235,7 @@ def test_worker_lost_after_output_resumes_on_another_worker_without_repeating_te
         send(other, type="done", job_id=resumed["job_id"], finish_reason="stop", usage={"prompt_tokens": 6, "completion_tokens": 3})
         pieces = result.result(timeout=10)
     assert [p.text for p in pieces[:-1]] == ["partial", " text", " and the rest"]
-    assert pieces[-1] == Finished("stop", 4, 5, second.worker.id)
+    assert pieces[-1] == Finished("stop", 4, 5, second.worker.id, text_bytes=25)
     assert env.checkpoints() == []
 
 

@@ -146,7 +146,7 @@ def test_a_time_sent_by_the_caller_is_never_read(stack):
         (None, "pause_duration_required", 400),
         ({}, "pause_duration_required", 400),
         ({"duration_seconds": None}, "pause_duration_required", 400),
-        ({"duration_seconds": 2700}, "invalid_pause_duration", 400),
+        ({"duration_seconds": 1799}, "invalid_pause_duration", 400),
         ({"duration_seconds": 32400}, "invalid_pause_duration", 400),
         ({"duration_seconds": 0}, "invalid_pause_duration", 400),
         ({"duration_seconds": -1800}, "invalid_pause_duration", 400),

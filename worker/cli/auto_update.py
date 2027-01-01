@@ -21,8 +21,10 @@ One update, in order:
    accepted it (the first ``policy``). Without it, the helper puts the previous build back and writes
    ``update-result.json``, which the restored agent reports as ``rolled_back``.
 
-The user is never asked anything and no window opens. On Linux the standard install is owned by root and the
-service user can neither rename it nor restart the unit, so the updater does nothing there (see
+The user is never asked anything and no window opens. On Linux the updater works for the ``install.sh --mode user``
+install: the account owns the app folder and the ``systemd --user`` unit, the bundle is a ``tar.gz`` checked the same
+way (size, SHA-256, layout) and the helper is ``swap/pleiades-worker-swap.sh``. The system install is owned by root
+and the service user can neither rename it nor restart the unit, so the updater does nothing there (see
 ``docs/operations.md``).
 
 Everything the updater touches from outside (HTTP, the clock, the swap, the signature check, the agent's busy
@@ -328,8 +330,16 @@ class Layout:
         return cls(app, root, root / f"{app.name}.staged", root / f"{app.name}.rollback", root / f"{app.name}.failed", root / "update")
 
 
+def _on_linux() -> bool:
+    return sys.platform.startswith("linux")
+
+
 def detect_layout() -> Optional[Layout]:
     """The install this process runs from: ``<app>/python/pleiades-workerw.exe`` (Windows bundle). ``None`` elsewhere.
+
+    On Linux the bundle layout is ``<app>/python/bin/python3`` (``install.sh --mode user`` puts ``<app>`` under
+    ``~/.local/share/pleiades-worker``). It counts only when the account can rename ``<app>`` and write beside it:
+    the system install belongs to root, so there the answer is ``None`` and the agent does not update itself.
 
     ``PLEIADES_WORKER_APP_DIR`` names the folder explicitly (tests).
     """
@@ -339,6 +349,10 @@ def detect_layout() -> Optional[Layout]:
     exe = Path(sys.executable)
     if exe.parent.name == "python" and exe.name.lower() in ("pleiades-worker.exe", "pleiades-workerw.exe"):
         return Layout.for_app(exe.parent.parent)
+    if _on_linux() and exe.parent.name == "bin" and exe.parent.parent.name == "python":
+        app = exe.parent.parent.parent
+        if os.access(app, os.W_OK | os.X_OK) and os.access(app.parent, os.W_OK | os.X_OK):
+            return Layout.for_app(app)
     return None
 
 
@@ -378,6 +392,53 @@ def launch_windows_swap(plan: SwapPlan) -> None:
     flags = NO_WINDOW | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
     subprocess.Popen(  # noqa: S603 - fixed program, arguments are separate values
         command, cwd=str(layout.root), creationflags=flags, close_fds=True,
+        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )  # fmt: skip
+
+
+LINUX_UNIT = "pleiades-worker.service"
+LINUX_HELPER_NAME = "pleiades-worker-swap.sh"
+INSTALL_MODE_ENV = "PLEIADES_WORKER_INSTALL_MODE"  # set to ``user`` by the ``systemd --user`` unit of install.sh
+
+
+def linux_swap_command(plan: SwapPlan, script: Path) -> list[str]:
+    """Arguments of ``pleiades-worker-swap.sh`` for a ``systemd --user`` install (one value per argument)."""
+    layout = plan.layout
+    return [
+        "bash", str(script), "--wait-pid", str(plan.wait_pid), "--app", str(layout.app), "--staged", str(layout.staged),
+        "--rollback", str(layout.rollback), "--failed", str(layout.failed), "--state", str(plan.state_dir),
+        "--target", plan.target, "--bound", str(plan.bound_seconds), "--unit", LINUX_UNIT, "--user-manager",
+    ]  # fmt: skip
+
+
+def launch_linux_swap(plan: SwapPlan) -> None:
+    """Start the Linux swap helper so that it outlives the agent. Raises ``OSError`` when it cannot start.
+
+    The agent runs in the cgroup of its unit and systemd kills what is left there when the agent exits, so the helper
+    starts as its own transient user unit (``systemd-run --user``). Without ``systemd-run`` it falls back to a new
+    session, which only survives where the unit does not kill its cgroup.
+    """
+    source = Path(__file__).parent / "swap" / LINUX_HELPER_NAME
+    helper_dir = plan.layout.downloads
+    helper_dir.mkdir(parents=True, exist_ok=True)
+    script = helper_dir / LINUX_HELPER_NAME  # outside the app folder, which the helper renames
+    shutil.copyfile(source, script)
+    script.chmod(0o700)
+    command = linux_swap_command(plan, script)
+    runner = shutil.which("systemd-run")
+    if runner:
+        unit = f"pleiades-worker-swap-{plan.wait_pid}"
+        try:
+            subprocess.run(  # noqa: S603 - fixed program, arguments are separate values
+                [runner, "--user", "--quiet", "--collect", "--unit", unit, *command],
+                cwd=str(plan.layout.root), check=True, timeout=30, stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            )  # fmt: skip
+            return
+        except (subprocess.SubprocessError, OSError) as exc:
+            raise OSError("systemd-run could not start the swap helper") from exc
+    subprocess.Popen(  # noqa: S603
+        command, cwd=str(plan.layout.root), start_new_session=True, close_fds=True,
         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
     )  # fmt: skip
 
@@ -710,11 +771,24 @@ class AutoUpdater:
 def default_updater(
     *, version: str, server_url: str, send, blocked, running_jobs, set_draining, request_stop
 ) -> AutoUpdater:
-    """The updater of a real agent: Windows installs only, SHA-256 and Authenticode checks, the PowerShell helper."""
+    """The updater of a real agent.
+
+    Windows: SHA-256 check, Authenticode check, the PowerShell helper. Linux: the same size, SHA-256 and layout checks
+    (Authenticode has no Linux equivalent; the manifest travels over the verified TLS connection) and the shell
+    helper, for the ``--mode user`` install only. A system install is owned by root, so ``detect_layout`` and the
+    install mode keep the updater idle there.
+    """
     layout, tag = detect_layout(), platform_tag()
-    supported = layout is not None and tag == "windows-x64" and os.name == "nt"
+    windows = layout is not None and tag == "windows-x64" and os.name == "nt"
+    linux = (
+        layout is not None and tag == "linux-x64" and _on_linux()
+        and os.environ.get(INSTALL_MODE_ENV) == "user"
+    )  # fmt: skip
+    supported = windows or linux
     return AutoUpdater(
         version=version, send=send, blocked=blocked, running_jobs=running_jobs, set_draining=set_draining,
         request_stop=request_stop, fetcher=HttpFetcher(server_url), layout=layout if supported else None,
-        tag=tag if supported else None, verify_signature=windows_signature_error,
+        tag=tag if supported else None,
+        launch_swap=launch_linux_swap if linux else launch_windows_swap,
+        verify_signature=(lambda staged: None) if linux else windows_signature_error,
     )  # fmt: skip

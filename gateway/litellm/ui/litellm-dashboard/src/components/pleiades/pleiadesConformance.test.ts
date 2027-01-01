@@ -15,6 +15,10 @@ const FILES = [
   "../../lib/pleiades/logic.ts",
   "../../lib/pleiades/types.ts",
   "../../i18n/formats.ts",
+  "../common/ThemeSwitch.tsx",
+  "../common/LanguageBadge.tsx",
+  "../common/LanguageSelector.tsx",
+  "../../theme/ThemeProvider.tsx",
 ];
 const read = (file: string) => readFileSync(join(__dirname, file), "utf8");
 
@@ -99,7 +103,7 @@ describe("color helper", () => {
   });
 });
 
-const SOURCES = ["PauseIndicator.tsx", "ClusterCards.tsx", "ClusterCharts.tsx", "WorkerParts.tsx", "WorkersScreen.tsx", "WorkerDetailScreen.tsx", "WorkerSettingsTab.tsx", "FitStatusBadge.tsx", "AddModelPanel.tsx", "PushBanner.tsx"];
+const SOURCES = ["PauseIndicator.tsx", "ClusterCards.tsx", "ClusterCharts.tsx", "WorkerParts.tsx", "WorkersScreen.tsx", "WorkerDetailScreen.tsx", "WorkerSettingsTab.tsx", "FitStatusBadge.tsx", "AddModelPanel.tsx", "PushBanner.tsx", "../common/ThemeSwitch.tsx", "../common/LanguageBadge.tsx", "../common/LanguageSelector.tsx"];
 const TEXT_ON_CARD = ["card-foreground", "foreground", "muted-foreground", "popover-foreground"];
 const MARKS_ON_CARD = ["chart-1", "chart-2", "chart-3", "chart-4", "primary", "destructive", "muted-foreground"];
 const TEXT_ON_FILL: [string, string][] = [

@@ -101,8 +101,8 @@ def test_the_database_refuses_a_bad_pause(database_url):
     )  # fmt: skip
     # A deadline of 9 hours with a listed duration is refused by the cap.
     assert _refused(engine, **{**GOOD, "paused_until": "now() + interval '9 hours'"})
-    # Durations outside the fixed list, including 0 and a negative value.
-    for seconds in ("60", "0", "-1800", "5400", "28801"):
+    # Durations outside 1800-28800 seconds (migration 0019 relaxed the fixed list), including 0 and a negative value.
+    for seconds in ("60", "0", "-1800", "1799", "28801"):
         assert _refused(engine, **{**GOOD, "pause_duration_seconds": seconds}), seconds
     # A pauser that is neither owner nor admin.
     assert _refused(engine, **{**GOOD, "paused_by": "'worker'"})
@@ -114,7 +114,7 @@ def test_the_database_refuses_a_bad_pause(database_url):
         assert conn.execute(text("SELECT paused_until FROM pleiades.workers")).scalar_one() is None
 
     # Each listed duration, up to and including 8 hours, and a full clear are accepted.
-    for seconds in (1800, 3600, 7200, 14400, 28800):
+    for seconds in (1800, 3600, 5400, 7200, 14400, 28800):
         assert not _refused(
             engine, **{**GOOD, "pause_duration_seconds": str(seconds), "paused_until": f"now() + interval '{seconds} seconds'"}
         ), seconds  # fmt: skip
