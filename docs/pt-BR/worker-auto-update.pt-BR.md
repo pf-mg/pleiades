@@ -6,7 +6,7 @@ O Worker_Agent se atualiza sozinho a partir do Worker_Bundle que o Gateway serve
 
 ## Como a versão é carimbada
 
-A versão dos bundles e do `manifest.json` é o campo `version` de `worker/pyproject.toml`. Ela precisa ser igual a `VERSION` em `worker/cli/agent.py`, que é a Agent_Version enviada no `hello`. O `scripts/build-worker-bundle.py` para com erro quando os dois números diferem, e `tests/worker/test_auto_update.py` confere o mesmo. O agente só se atualiza para uma versão do manifesto **maior** que a sua. Por isso, uma mudança que precisa chegar aos workers sobe os dois números no mesmo commit. Esta versão é a `1.1.0`; a anterior à atualização automática era a `1.0.0`. Uma versão tem até quatro componentes numéricos, comparados como números (`1.10.0` é mais nova que `1.9.9`, `1.1` é igual a `1.1.0`). Qualquer outro texto, como `1.1.0-rc1`, não é versão e nunca conta como mais nova.
+A versão dos bundles e do `manifest.json` é o campo `version` de `worker/pyproject.toml`. Ela precisa ser igual a `VERSION` em `worker/cli/agent.py`, que é a Agent_Version enviada no `hello`. O `scripts/build-worker-bundle.py` para com erro quando os dois números diferem, e `tests/worker/test_auto_update.py` confere o mesmo. O agente só se atualiza para uma versão do manifesto **maior** que a sua. Por isso, uma mudança que precisa chegar aos workers sobe os dois números no mesmo commit. Esta versão é a `1.1.1`; a anterior à atualização automática era a `1.0.0`. Uma versão tem até quatro componentes numéricos, comparados como números (`1.10.0` é mais nova que `1.9.9`, `1.1` é igual a `1.1.0`). Qualquer outro texto, como `1.1.0-rc1`, não é versão e nunca conta como mais nova.
 
 ## O que o agente faz (Windows)
 

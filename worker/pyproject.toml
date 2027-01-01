@@ -1,6 +1,6 @@
 [project]
 name = "pleiades-worker"
-version = "1.2.0"
+version = "1.1.1"
 description = "Pleiades Worker (runs next to the local model runtime)"
 requires-python = ">=3.11"
 dependencies = [

@@ -95,7 +95,7 @@ WS_PATH = "/pleiades/worker/ws"
 # The Agent_Version. It equals ``version`` in worker/pyproject.toml, which is the version of the Worker_Bundle in
 # the Bundle_Manifest (scripts/build-worker-bundle.py refuses to build when they differ). A change that must reach the
 # fleet raises this number: an agent updates itself only to a version higher than its own.
-VERSION = "1.2.0"
+VERSION = "1.1.1"
 # What this build supports. The Gateway refuses a ``hello`` that lacks any of the first three (``agent_too_old``); the others are optional and extra names are accepted.
 CAPABILITIES = (
     "model_push",
