@@ -45,9 +45,10 @@ class Node:
         return answer["ok"]
 
     def close(self) -> None:
-        assert self.process.stdin is not None
+        assert self.process.stdin is not None and self.process.stdout is not None
         self.process.stdin.close()
         self.process.wait(timeout=10)
+        self.process.stdout.close()
 
 
 @pytest.fixture(scope="module")
