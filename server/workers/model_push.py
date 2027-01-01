@@ -33,6 +33,14 @@ from server.governance.model_id import PublicModelId, derive, format as format_p
 from server.governance.fit import FITS, TOO_LARGE, UNKNOWN_VRAM, FitStatus, required_vram_gb
 from server.privacy.log_filter import redact_text
 from server.workers import protocol as proto
+from server.workers.hf_artifacts import (
+    ArtifactStore,
+    HfArtifact,
+    HfResolveError,
+    HfResolver,
+    INVALID_REVISION,
+    valid_revision,
+)
 from server.workers.model_operations import ModelOperation, ModelOperationStore, PushInProgress
 from server.workers.model_registry import (
     GIB,
@@ -215,6 +223,7 @@ def push_preflight_verdict(
     *,
     has_gpu: bool = True,
     downloadable: bool = True,
+    allow_gguf: bool = False,
 ) -> PreflightVerdict:
     """Combine the checks of a push in the documented order.
 
@@ -224,10 +233,11 @@ def push_preflight_verdict(
     4. the disk: no figure (``disk_unknown``) or too little (``insufficient_disk``);
     5. the fit: a Fit_Warning needs an Override_Confirmation for each warning, else ``OverrideRequired``.
 
+    ``allow_gguf`` also accepts a GGUF file name or a Hugging Face reference (a push to llama.cpp).
     ``catalog_state`` is a Catalog state (a string or an enum) or ``None`` for a model the Catalog does not
     know. ``disk`` is ``None`` when the worker could not report its free disk.
     """
-    ref = parse_model_reference(reference)
+    ref = resolve_model_reference(reference) if allow_gguf else parse_model_reference(reference)
     if ref is None:
         return Refused(INVALID_MODEL_REFERENCE)
     if is_cloud_reference(ref) or not downloadable:
@@ -483,7 +493,9 @@ class PushTransport(Protocol):
 
     def installed_models(self, worker_id: str) -> Optional[frozenset[str]]: ...
 
-    async def send_model_push(self, worker_id: str, model: str, mirror: Optional[str] = None) -> bool: ...
+    async def send_model_push(
+        self, worker_id: str, model: str, mirror: Optional[str] = None, artifact: Optional[Mapping[str, Any]] = None
+    ) -> bool: ...
 
     async def send_model_push_cancel(self, worker_id: str, model: str) -> bool: ...
 
@@ -598,8 +610,13 @@ def _reported_ok(security: Mapping[str, Any], names: Iterable[str] = (OLLAMA,)) 
     return any(isinstance(runtimes.get(n), Mapping) and runtimes[n].get("ok") is True for n in names)
 
 
-def _disk_free(hardware: Mapping[str, Any]) -> Optional[int]:
-    value = hardware.get("disk_free_bytes")
+def _disk_free(hardware: Mapping[str, Any], runtime: Optional[str] = None) -> Optional[int]:
+    """Free disk of the volume the model goes to: the figure of ``runtime`` when the worker reports one, else the
+    single figure an older worker sends (the Ollama volume)."""
+    by_runtime = hardware.get("disk_free_by_runtime")
+    value = by_runtime.get(runtime) if runtime is not None and isinstance(by_runtime, Mapping) else None
+    if not (isinstance(value, int) and not isinstance(value, bool) and value >= 0):
+        value = hardware.get("disk_free_bytes")
     return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
 
 
@@ -623,7 +640,11 @@ class ModelPushService:
         settings: Optional[PushSettings] = None,
         audit: AuditSink = log_sink,
         clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
+        hf: Optional[HfResolver] = None,
+        artifacts: Optional[ArtifactStore] = None,
     ) -> None:
+        self._hf = hf
+        self._artifacts = artifacts
         self._workers = workers
         self._ops = operations
         self._transport = transport
@@ -685,6 +706,8 @@ class ModelPushService:
         overrides: Iterable[str] = (),
         *,
         for_push: bool = False,
+        revision: Optional[str] = None,
+        artifact: Optional[HfArtifact] = None,
     ) -> PreflightResult:
         """Run the Push_Preflight. Raises ``PushError(worker_not_found)`` for an unknown worker only.
 
@@ -706,6 +729,11 @@ class ModelPushService:
         ref = resolve_model_reference(reference)
         if ref is None:
             return PreflightResult(verdict="refused", code=INVALID_MODEL_REFERENCE, **base)
+        if artifact is None and revision is not None and ref.kind != "ollama":
+            try:
+                artifact = await self.resolve_artifact(ref.raw, revision)
+            except PushError as error:
+                return PreflightResult(verdict="refused", code=error.code, **base)
         refusal = self._worker_refusal(snap, ref)
         details: dict[str, Any] = {"agent_version": snap.agent_version or "unknown"} if refusal == AGENT_TOO_OLD else {}
         installed = self._transport.installed_models(worker_id) if refusal is None else None
@@ -734,9 +762,14 @@ class ModelPushService:
         has_gpu = bool(hardware.gpus)
         usable = hardware.usable_gb(self._settings.gpu_reserve_gb)
         estimate = await self._estimate(ref.raw, meta)
+        if estimate is None and artifact is not None:
+            # A GGUF file is loaded whole: its size plus about 10 % for the KV cache and the fixed overhead.
+            estimate = VramEstimate(round(artifact.size / GIB * 1.1 + self._overhead.fixed_gib, 3), "registry")
         fit = fit_status(estimate, usable, has_gpu)
-        disk_free = _disk_free(snap.hardware)
-        download = meta.download_bytes if meta is not None else None
+        able = self._transport.runtimes_of(worker_id)
+        target = next((r for r in PUSH_RUNTIMES[ref.kind] if r in able), None)
+        disk_free = _disk_free(snap.hardware, target)  # the volume of the runtime that installs the model
+        download = meta.download_bytes if meta is not None else (artifact.size if artifact is not None else None)
         disk = None if disk_free is None else disk_verdict(download or 0, disk_free, self._settings.storage_reserve_bytes)
         figures: dict[str, Any] = dict(
             fit_status=fit, download_bytes=download, vram_gb=None if estimate is None else estimate.gb,
@@ -747,7 +780,7 @@ class ModelPushService:
             return PreflightResult(verdict="refused", code=refusal, details=details, **figures, **base)
         verdict = push_preflight_verdict(
             ref.raw, state_name, fit, disk, confirmed, has_gpu=has_gpu,
-            downloadable=True if meta is None else meta.downloadable,
+            downloadable=True if meta is None else meta.downloadable, allow_gguf=ref.kind != "ollama",
         )  # fmt: skip
         if isinstance(verdict, Refused):
             return PreflightResult(verdict="refused", code=verdict.code, **figures, **base)
@@ -777,17 +810,57 @@ class ModelPushService:
             return VramEstimate(figure, "profile")
         return None if meta is None else estimate_vram(meta, self._overhead)
 
+    # -- Hugging Face artifacts --
+
+    async def resolve_artifact(self, reference: object, revision: object) -> Optional[HfArtifact]:
+        """The artifact of a GGUF reference at ``revision``, resolved from the Hugging Face API (never from a Worker).
+
+        ``None`` for an Ollama reference and for a bare GGUF file name (it has no repository to read). Raises ``PushError``
+        with ``invalid_revision`` (no or bad commit id), ``model_not_found``, ``hf_file_ambiguous``,
+        ``hf_hash_unavailable`` or ``registry_unreachable``.
+        """
+        ref = resolve_model_reference(reference)
+        if ref is None or ref.kind != "huggingface":
+            return None
+        if not valid_revision(revision):
+            raise PushError(INVALID_REVISION)
+        if self._hf is None:
+            raise PushError("registry_unreachable")
+        try:
+            return await self._hf.resolve(ref.raw, str(revision))
+        except HfResolveError as exc:
+            raise PushError(exc.code) from None
+
+    async def approve_artifact(self, reference: object, revision: object, *, actor: str = "") -> HfArtifact:
+        """Resolve and store the artifact of a model, so an allocation can send it to a Worker without a push."""
+        artifact = await self.resolve_artifact(reference, revision)
+        if artifact is None:
+            raise PushError(INVALID_MODEL_REFERENCE)
+        if self._artifacts is not None:
+            await self._artifacts.put(str(reference), artifact, actor)
+        return artifact
+
     # -- push --
 
     async def push(
-        self, worker_id: str, reference: object, overrides: Iterable[str] = (), *, actor: str, origin_ip: str = ""
+        self,
+        worker_id: str,
+        reference: object,
+        overrides: Iterable[str] = (),
+        *,
+        actor: str,
+        origin_ip: str = "",
+        revision: Optional[str] = None,
     ) -> PushOutcome:
         """Preflight again (authoritative), create the operation and send ``model_push``.
 
         Raises ``PushError`` with the refusal code. A refusal is stored as a ``preflight_refused`` operation and
         audited; ``override_required`` is not (the Panel asks the Admin and sends the request again).
+        A Hugging Face GGUF reference needs ``revision`` (a commit id): the Gateway resolves the file, its SHA-256
+        and its size from Hugging Face, stores them and sends them to the worker.
         """
-        result = await self.preflight(worker_id, reference, overrides, for_push=True)
+        artifact = await self.resolve_artifact(reference, revision)
+        result = await self.preflight(worker_id, reference, overrides, for_push=True, artifact=artifact)
         if result.verdict == "override_required":
             raise PushError(OVERRIDE_REQUIRED, {"warnings": list(result.pending_warnings), **result.figures()})
         if result.verdict == "refused":
@@ -795,6 +868,11 @@ class ModelPushService:
             raise PushError(result.code or INVALID_MODEL_REFERENCE, {**result.details, **result.figures()})
         if result.already_installed:
             return PushOutcome("already_installed")
+        ref = resolve_model_reference(reference)
+        if ref is not None and ref.kind == "gguf":
+            # A bare file name names no repository: there is nothing to download and no hash to check.
+            await self._refuse(replace(result, verdict="refused", code=INVALID_MODEL_REFERENCE), actor, origin_ip, kind="push")
+            raise PushError(INVALID_MODEL_REFERENCE, result.figures())
         model = str(reference)
         try:
             op = await self._ops.begin_push(
@@ -804,13 +882,17 @@ class ModelPushService:
             lost = replace(result, verdict="refused", code=PUSH_IN_PROGRESS, details={"model": busy.operation.model})
             await self._refuse(lost, actor, origin_ip, kind="push")
             raise PushError(PUSH_IN_PROGRESS, {"model": busy.operation.model, "operation_id": busy.operation.id}) from None
+        if artifact is not None and self._artifacts is not None:
+            await self._artifacts.put(model, artifact, actor)
         await self._record(
             "worker.model_push_requested", worker_id, actor, origin_ip, "success",
             self._details(
-                op, result.owner_user_id, warnings=list(result.warnings), override=op.override, **result.figures()
+                op, result.owner_user_id, warnings=list(result.warnings), override=op.override,
+                revision=None if artifact is None else artifact.revision,
+                sha256=None if artifact is None else artifact.sha256, **result.figures(),
             ),
         )  # fmt: skip
-        if not await self._transport.send_model_push(worker_id, model, self._registry.mirror):
+        if not await self._send_push(worker_id, model, artifact):
             # The worker dropped between the check and the send: the push waits for it like any interrupted push.
             op = await self._transition(op, PushEvent("disconnect")) or op
         return PushOutcome("started", op)
@@ -1027,10 +1109,20 @@ class ModelPushService:
             return
         if saved.state == "failed":
             await self._fail_push_audit(saved)
-        elif saved.state == "requested" and not await self._transport.send_model_push(
-            worker_id, saved.model, self._registry.mirror
-        ):
+        elif saved.state == "requested" and not await self._send_push(worker_id, saved.model, await self._stored_artifact(saved.model)):
             await self._transition(saved, PushEvent("disconnect"))
+
+    async def _stored_artifact(self, model: str) -> Optional[HfArtifact]:
+        ref = resolve_model_reference(model)
+        if self._artifacts is None or ref is None or ref.kind == "ollama":
+            return None
+        return await self._artifacts.get(model)
+
+    async def _send_push(self, worker_id: str, model: str, artifact: Optional[HfArtifact]) -> bool:
+        """Send ``model_push``. ``artifact`` goes only when there is one, so a transport without the argument still works."""
+        if artifact is None:
+            return await self._transport.send_model_push(worker_id, model, self._registry.mirror)
+        return await self._transport.send_model_push(worker_id, model, self._registry.mirror, artifact.to_wire())
 
     def _since_interruption(self, op: ModelOperation) -> float:
         since = op.interrupted_at or op.started_at

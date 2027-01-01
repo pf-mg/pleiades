@@ -33,6 +33,7 @@ from .base import (
 )
 from .llamacpp_args import LOOPBACK_HOST, build_llama_server_args, redact_args, restart_delay
 from .llamacpp_install import get_current
+from .model_fetch import HfArtifact, ModelFetcher, installed_models, remove_reference
 
 logger = logging.getLogger(__name__)
 
@@ -157,8 +158,12 @@ class LlamaCppAdapter:
         start_timeout: float = START_TIMEOUT_SECONDS,
         max_restarts: int = MAX_RESTARTS,
         on_failure: Callable[[str, str], None] | None = None,
+        fetcher: ModelFetcher | None = None,
     ):
         self.root = Path(root)
+        self.models_dir = self.root / "models"  # <owner>__<repo>/<revision>/<file>, see ``model_fetch``
+        self.fetcher = fetcher or ModelFetcher(self.models_dir)
+        self._plans: dict[str, Any] = {}  # model -> LlamaLoadPlan chosen from the allocation (``set_plan``)
         self._spawn, self._http, self._gpu_apps = spawn, http, gpu_apps
         self._pick_port, self._make_key = pick_port, make_key
         self._sleep, self._clock = sleep, clock
@@ -186,7 +191,7 @@ class LlamaCppAdapter:
         return RuntimeInfo(NAME, version=current.name if current else "", managed=True, backend="cuda", status=STATUS_AVAILABLE)
 
     def capabilities(self) -> frozenset[str]:
-        return frozenset({"chat", "stream", "reasoning", "vram_report"})
+        return frozenset({"chat", "stream", "reasoning", "vram_report", "install_model"})
 
     # -- lifecycle -------------------------------------------------------
     def _launch(self, model: str, plan: Any, failures: int = 0) -> _Server:
@@ -225,7 +230,51 @@ class LlamaCppAdapter:
                     raise RuntimeStreamError("runtime_start_timeout", retryable=True)
                 await self._sleep(0.5)
 
+    # -- model management ------------------------------------------------
+    async def install_model(self, model: str, *, artifact: Any = None, progress: Callable[[int, int], None] | None = None) -> str:
+        """Download and verify the GGUF file of ``model`` (a ``hf.co/...`` reference). Raises ``FetchError``. Returns the path."""
+        item = artifact if isinstance(artifact, HfArtifact) else HfArtifact.from_wire(artifact)
+        path = await self.fetcher.fetch(item, model, progress)
+        return str(path)
+
+    def is_installed(self, model: str, artifact: Any = None) -> bool:
+        """Whether ``model`` is on disk: the given revision when an artifact is given, else any revision."""
+        if artifact is not None:
+            item = artifact if isinstance(artifact, HfArtifact) else HfArtifact.from_wire(artifact)
+            return self.fetcher.is_installed(item)
+        return self.model_path(model) is not None
+
+    def model_path(self, model: str, artifact: Any = None) -> str | None:
+        """The file of ``model``: the given revision when an artifact is given, else the newest installed one."""
+        if artifact is not None:
+            item = artifact if isinstance(artifact, HfArtifact) else HfArtifact.from_wire(artifact)
+            return str(item.path(self.models_dir)) if self.fetcher.is_installed(item) else None
+        for item in installed_models(self.models_dir):
+            if item.reference == model:
+                return str(item.path)
+        return None
+
+    def installed(self) -> list[tuple[str, int]]:
+        """``(reference, size in bytes)`` of every installed model, for the installed inventory."""
+        return [(i.reference, i.size) for i in installed_models(self.models_dir)]
+
+    def set_plan(self, model: str, plan: Any) -> None:
+        self._plans[model] = plan
+
+    def plan_for(self, model: str) -> Any:
+        return self._plans.get(model)
+
+    async def remove_model(self, model: str) -> int:
+        """Stop the server of ``model`` and delete its files. Returns the number of files removed."""
+        await self.unload(model)
+        self._plans.pop(model, None)
+        return await asyncio.to_thread(remove_reference, self.models_dir, model)
+
     async def load(self, model: str, plan: Any) -> LoadResult:
+        if plan is None:
+            plan = self._plans.get(model)  # the plan built when the allocation was applied
+        if plan is None:
+            raise RuntimeStreamError("runtime_model_not_planned", retryable=False)
         async with self._lock:
             existing = self._servers.get(model)
             context = int(_field(plan, "context"))
@@ -311,7 +360,7 @@ class LlamaCppAdapter:
     # -- state -----------------------------------------------------------
     async def catalog(self) -> list[ModelEntry]:
         memory = await self.memory()
-        return [
+        entries = [
             ModelEntry(
                 name=model, installed=True, loaded=True, context=server.context,
                 size_bytes=server.weights_bytes, memory=memory.get(model),
@@ -319,6 +368,15 @@ class LlamaCppAdapter:
             for model, server in self._servers.items()
             if not server.failed and server.process.poll() is None
         ]
+        live = {e.name for e in entries}
+        for name, size in await asyncio.to_thread(self.installed):  # on disk, not in memory
+            if name not in live:
+                plan = self._plans.get(name)
+                entries.append(ModelEntry(
+                    name=name, installed=True, loaded=False, size_bytes=size,
+                    context=int(_field(plan, "context")) if plan is not None else None,
+                ))
+        return entries
 
     async def memory(self) -> dict[str, ModelMemory]:
         """Video memory per loaded model: the server must answer, and ``nvidia-smi`` gives the bytes."""

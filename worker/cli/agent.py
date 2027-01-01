@@ -22,6 +22,9 @@ from websockets.exceptions import ConnectionClosed, InvalidStatus
 
 from runtimes.base import ModelMemory, RuntimeStreamError
 from runtimes.llamacpp import LlamaCppAdapter
+from runtimes.llamacpp_plan import DEFAULT_CEILING as DEFAULT_CONTEXT_CEILING
+from runtimes.llamacpp_plan import DEFAULT_MIN_CONTEXT, PlanError, build_load_plan
+from runtimes.model_fetch import FetchError, ModelFetcher
 from runtimes.manager import RuntimeManager
 from runtimes.ollama import OllamaRuntime
 from runtimes.preference import choose_runtime
@@ -41,20 +44,22 @@ from .allocation import (
     check_source,
     parse_command,
     parse_sources,
-    pull_ollama_model,
+    install_through_contract,
     refuse_cloud_model,
 )
 from .model_push import (
+    DEFAULT_DISK_FLOOR_BYTES,
     INSTALL_CAPABILITY,
     ModelOperations,
     find_installed,
     installed_inventory,
     push_refusal,
+    reference_kind,
     valid_mirror,
 )
 from .gpu_only import OFFLOADED_REASON, fits_fully_in_vram, loaded_model_action, serving_decision
 from .gpu_planner import effective_usable_gb, plan_load, reported_free_gb
-from .vram_planner import INSUFFICIENT_VRAM, fits
+from .vram_planner import INSUFFICIENT_VRAM, fits, vram_budget
 from .vram_policy import SafetyConfig, SafetyMachine
 from .benchmark import BenchmarkError, run_benchmark
 from .proxy import server_proxy_url
@@ -74,7 +79,7 @@ from .owner_use import (
     update_activity,
 )
 from .safety_settings import SafetySettings
-from .system_info import collect_hardware, gpu_memory_gb, gpu_temperature_c, gpu_utilization
+from .system_info import collect_hardware, disk_free_bytes, disk_free_bytes, gpu_memory_gb, gpu_temperature_c, gpu_utilization
 from .tls import (
     TLS_FAILURE_WAIT_SECONDS,
     InsecureServerUrlError,
@@ -137,6 +142,7 @@ class RuntimeSettings:
     ollama_url: str = "http://127.0.0.1:11434"
     vllm_url: str = "http://127.0.0.1:8001"
     vllm_api_key: str = field(default="", repr=False)
+    hf_token: str = field(default="", repr=False)  # Hugging Face token for gated GGUF repositories; never logged
     runtime: str = "auto"  # auto, ollama or vllm
     mode: str = "strict"  # strict or warn_only
     max_concurrency: int = 1  # default per model
@@ -176,6 +182,7 @@ class RuntimeSettings:
             ollama_url=pick("OLLAMA_URL", "ollama_url", cls.ollama_url),
             vllm_url=pick("PLEIADES_VLLM_URL", "vllm_url", cls.vllm_url),
             vllm_api_key=os.environ.get("PLEIADES_VLLM_API_KEY", ""),
+            hf_token=(os.environ.get("PLEIADES_HF_TOKEN") or "").strip() or _saved_text(config.get("hf_token")),
             runtime=str(pick("PLEIADES_WORKER_RUNTIME", "runtime", "auto")).lower(),
             mode=str(pick("PLEIADES_WORKER_MODE", "mode", "strict")).lower(),
             max_concurrency=max(1, min(MAX_CONCURRENCY, concurrency)),
@@ -189,6 +196,9 @@ class RuntimeSettings:
         )
 
 
+def _saved_text(value: Any) -> str:
+    """A text setting from the settings file, or an empty string."""
+    return value.strip() if isinstance(value, str) else ""
 def _model_concurrency(env: Optional[str], saved: Any) -> dict[str, int]:
     """``model=limit`` pairs from the environment (comma separated) or the saved settings. Bad entries are dropped."""
     pairs: list[tuple[str, Any]] = []
@@ -331,6 +341,11 @@ class Agent:
         self._allocation: Optional[set[str]] = None  # models the server allocated; None: not managed
         self._allocation_runtimes: dict[str, str] = {}  # runtime the Admin named per model; absent: the Worker's preference
         self._allocation_task: Optional[asyncio.Task] = None
+        self._allocation_artifacts: dict[str, Any] = {}  # approved revision, hash and size per GGUF model (from the Gateway)
+        self._allocation_slots: dict[str, int] = {}  # the allocation's max concurrency per model: the llama.cpp slots
+        self._llama_contexts: dict[str, tuple[int, Optional[int]]] = {}  # model -> (context per slot, model window) announced
+        self._context_ceiling = DEFAULT_CONTEXT_CEILING  # ``policy.safety.context_ceiling``
+        self._min_context = DEFAULT_MIN_CONTEXT  # ``policy.safety.min_context``
         self._security: dict[str, Any] = {"runtimes": {}}
         self._model_fit: dict[str, Any] = {}  # latest ``model_fit`` message from the gateway
         self._load_lock = asyncio.Lock()  # one load plan at a time
@@ -359,6 +374,7 @@ class Agent:
             unload=self._unload_model,
             is_loaded=self._model_loaded,
             refusal_for=self._push_refusal,
+            llama=self._llama_adapter,
         )
         # Owner-use rule (spec worker-ollama-runtime-tuning, Requirements 9 to 12). The clock is injectable for tests.
         self._clock = time.monotonic
@@ -373,7 +389,12 @@ class Agent:
         self._vllm_adapter = VllmRuntime(settings.vllm_url, settings.vllm_api_key or None)
         self._vllm = VllmProcesses(self._vllm_adapter, settings.vllm_command, settings.vllm_start_timeout)
         self._ollama = build_ollama(settings)
-        self._llamacpp = LlamaCppAdapter(state.state_dir() / "llamacpp", on_failure=self._runtime_failed)
+        llama_root = state.state_dir() / "llamacpp"
+        fetcher = ModelFetcher(  # the Worker downloads GGUF files itself; the token (gated repositories) is never logged
+            llama_root / "models", token=lambda: (os.environ.get("PLEIADES_HF_TOKEN") or "").strip() or settings.hf_token or None,
+            disk_floor_bytes=DEFAULT_DISK_FLOOR_BYTES,
+        )
+        self._llamacpp = LlamaCppAdapter(llama_root, on_failure=self._runtime_failed, fetcher=fetcher)
         wanted = {"ollama": [self._ollama], "vllm": [self._vllm_adapter]}.get(settings.runtime)
         self._manager = RuntimeManager(wanted if wanted is not None else [self._ollama, self._vllm_adapter, self._llamacpp])
         # Safety state of the free video memory (Requirement 5.8) and the ``safety_event`` messages waiting to be sent.
@@ -688,14 +709,22 @@ class Agent:
                 continue
             for entry in entries:
                 name = entry.name
-                if name in seen or not entry.loaded or not announceable(name) or (self.settings.models and name not in self.settings.models):
+                if name in seen or not announceable(name) or (self.settings.models and name not in self.settings.models):
                     continue
-                if self._allocation is not None and not _allocated(name, self._allocation):
+                allocated = self._allocation is not None and _allocated(name, self._allocation)
+                if not entry.loaded and not (entry.installed and allocated):
+                    continue  # an allocated model on disk is announced before its first load
+                if self._allocation is not None and not allocated:
                     continue
                 seen.add(name)
-                item: dict[str, Any] = {"name": name, "runtime": adapter.name, "loaded": True, "max_concurrency": self.settings.limit_for(name)}
+                item: dict[str, Any] = {"name": name, "runtime": adapter.name, "loaded": entry.loaded, "max_concurrency": self.settings.limit_for(name)}
                 if entry.size_bytes > 0:
                     item["size_bytes"] = entry.size_bytes
+                planned = self._llama_contexts.get(name)
+                if planned is not None and adapter.name == self._llamacpp.name:
+                    item["context_loaded"] = planned[0]  # tokens a request may use: the plan's context per slot
+                    if planned[1]:
+                        item["context_window"] = planned[1]
                 models.append(item)
         self._announced = {m["name"]: m["runtime"] for m in models}
         return models
@@ -730,6 +759,7 @@ class Agent:
     def _apply_safety_policy(self, policy: Any) -> None:
         """Apply ``policy.safety`` over the local settings (the Gateway value wins). Never raises."""
         try:
+            self._read_context_limits(policy)
             values = self.settings.safety.with_policy(policy)
             if values == self._safety_settings:
                 return
@@ -965,9 +995,28 @@ class Agent:
                 logger.warning("model %s is not entirely in GPU memory; it was unloaded", name)
                 self._emit(OFFLOADED_REASON, name, {"runtime": adapter.name, "offloaded_bytes": m.offloaded_bytes})
 
+    def _disk_figures(self, ollama_free: Optional[int]) -> dict[str, int]:
+        """Free bytes of the volume each runtime stores its models on (llama.cpp has its own folder)."""
+        figures: dict[str, int] = {}
+        if ollama_free is not None:
+            figures["ollama"] = ollama_free
+        llama = disk_free_bytes(self._llamacpp.models_dir)
+        if llama is not None:
+            figures["llamacpp"] = llama
+        return figures
+    def _disk_figures(self, ollama_free: Optional[int]) -> dict[str, int]:
+        """Free bytes of the volume each runtime stores its models on (llama.cpp has its own folder)."""
+        figures: dict[str, int] = {}
+        if ollama_free is not None:
+            figures["ollama"] = ollama_free
+        llama = disk_free_bytes(self._llamacpp.models_dir)
+        if llama is not None:
+            figures["llamacpp"] = llama
+        return figures
     async def _hardware(self) -> dict[str, Any]:
         """Hardware report whose free VRAM adds back the VRAM held by Resident_Models (allocated models only)."""
         hardware = await asyncio.to_thread(collect_hardware)
+        hardware["disk_free_by_runtime"] = await asyncio.to_thread(self._disk_figures, hardware.get("disk_free_bytes"))
         loaded = await self._ollama_loaded()
         allocation = self._allocation
         resident = sum(
@@ -1223,12 +1272,17 @@ class Agent:
     def _installed_inventory(self, registry: RuntimeRegistry) -> Optional[list[dict[str, Any]]]:
         """The Installed_Inventory from the last listing of the runtime that installs models, or ``None`` when none answered."""
         adapter = next((a for a in registry.active_runtimes() if _can(a, INSTALL_CAPABILITY)), None)
-        if adapter is None:
-            return None
-        sizes: dict[str, int] = getattr(adapter, "model_sizes", {}) or {}
-        remote = getattr(adapter, "cloud_models", None) or frozenset()
-        names = registry.models_for(adapter.name)
-        return installed_inventory([{"name": n, "size": sizes.get(n), **({"remote_host": "cloud"} if n in remote else {})} for n in names])
+        found: Optional[list[dict[str, Any]]] = None
+        if adapter is not None:
+            sizes: dict[str, int] = getattr(adapter, "model_sizes", {}) or {}
+            remote = getattr(adapter, "cloud_models", None) or frozenset()
+            names = registry.models_for(adapter.name)
+            found = installed_inventory([{"name": n, "size": sizes.get(n), **({"remote_host": "cloud"} if n in remote else {})} for n in names])
+        llama = self._llama_adapter()  # the GGUF models the Worker downloaded itself
+        if llama is not None and hasattr(llama, "installed"):
+            gguf = installed_inventory([{"name": n, "size": s} for n, s in llama.installed()])
+            found = (found or []) + gguf
+        return found
 
     def _update_blocked(self) -> bool:
         """An Active_Push, an allocation download or a measurement runs: an update waits for it."""
@@ -1269,6 +1323,19 @@ class Agent:
             adapter = self._manager.adapter(self._announced[model])
         return adapter
 
+    def _llama_adapter(self):
+        """The llama.cpp adapter when it is present on this machine and can install models, else ``None``."""
+        adapter = self._manager.adapter(self._llamacpp.name)
+        return adapter if adapter is not None and _can(adapter, INSTALL_CAPABILITY) else None
+
+    def _read_context_limits(self, policy: Any) -> None:
+        """The Gateway context ceiling and minimum context from ``policy.safety``. A bad value keeps the current one."""
+        safety = policy if isinstance(policy, dict) else {}
+        for key, attr in (("context_ceiling", "_context_ceiling"), ("min_context", "_min_context")):
+            value = safety.get(key)
+            if isinstance(value, int) and not isinstance(value, bool) and value >= 1:
+                setattr(self, attr, value)
+
     def _push_refusal(self, model: str) -> Optional[str]:
         """``runtime_not_supported`` when no runtime found on this machine can install this kind of reference."""
         installable = {a.name for a in self._manager.active() if _can(a, INSTALL_CAPABILITY)}
@@ -1287,6 +1354,8 @@ class Agent:
         try:
             wanted: Optional[dict[str, dict[str, Any]]] = None
             named: dict[str, str] = {}
+            artifacts: dict[str, Any] = {}
+            slots: dict[str, int] = {}
             if message.get("managed"):
                 wanted = {}
                 for item in message.get("models") or []:
@@ -1296,7 +1365,14 @@ class Agent:
                         wanted[name] = dict(args) if isinstance(args, dict) else {}
                         if isinstance(item.get("runtime"), str) and item["runtime"].strip():
                             named[name] = item["runtime"].strip()
+                        if isinstance(item.get("artifact"), dict):
+                            artifacts[name] = item["artifact"]
+                        count = item.get("max_concurrency")
+                        if isinstance(count, int) and not isinstance(count, bool) and count >= 1:
+                            slots[name] = count
             self._allocation_runtimes = named
+            self._allocation_artifacts = artifacts
+            self._allocation_slots = slots
             self._allocation = None if wanted is None else set(wanted)
             for adapter in self._reporting_adapters():  # an allocated model that was already resident is the Worker's own
                 adopt = getattr(adapter, "adopt", None)
@@ -1323,19 +1399,22 @@ class Agent:
         settings = self.settings
         try:
             await asyncio.to_thread(registry.refresh)
-            if self._runtime_for(model, arguments) == "ollama":
+            chosen = self._runtime_for(model, arguments, llama_ok=reference_kind(model) != "ollama")
+            if chosen == self._llamacpp.name:
+                return await self._ensure_llama_model(model)
+            if chosen == "ollama":
                 await refuse_cloud_model(settings.ollama_url, model)  # before the resolve check: an installed cloud entry is not ready
             if registry.resolve(model) is None and registry.resolve(f"{model}:latest") is None:
-                runtime = self._runtime_for(model, arguments)
+                runtime = chosen
                 if runtime is None:  # the named runtime cannot serve here, or none can
                     return {"model": model, "status": FAILED, "code": "runtime_not_available"}
                 check_source(model, runtime, settings.model_sources)
                 async with self._pull_lock:  # a Model_Push and an Allocation pull never download together
                     if runtime == "ollama":
-                        await pull_ollama_model(settings.ollama_url, model)
+                        await install_through_contract(self._ollama, model)  # Requirement 1.5: the runtime contract, not Ollama's API
                     elif runtime == "vllm":
                         await self._vllm.start(model, arguments)
-                    else:  # llama.cpp model download comes with its model management
+                    else:
                         return {"model": model, "status": FAILED, "code": "runtime_not_available"}
                 self._hardware_dirty = True
                 await asyncio.to_thread(registry.refresh)
@@ -1345,6 +1424,12 @@ class Agent:
         except AllocationRefusedError as exc:
             logger.warning("model %s refused: %s", model, exc.code)
             return {"model": model, "status": REFUSED, "code": exc.code}
+        except FetchError as exc:
+            logger.warning("model %s could not be downloaded: %s", model, exc.code)
+            return {"model": model, "status": FAILED, "code": exc.code}
+        except PlanError as exc:
+            logger.warning("model %s does not fit the video memory: %s", model, exc.code)
+            return {"model": model, "status": FAILED, "code": exc.code}
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # noqa: BLE001
@@ -1352,7 +1437,53 @@ class Agent:
             logger.warning("model %s could not be prepared: %s", model, code)
             return {"model": model, "status": FAILED, "code": code}
 
-    def _runtime_for(self, model: str, arguments: dict[str, Any]) -> Optional[str]:
+    async def _ensure_llama_model(self, model: str) -> dict[str, Any]:
+        """A GGUF model for llama.cpp: check the source, let the adapter download and verify it, then build the load plan.
+
+        The revision, hash and size come from the Gateway (``artifact`` of the allocation). llama.cpp's own download is not used.
+        """
+        adapter = self._llama_adapter()
+        if adapter is None:
+            return {"model": model, "status": FAILED, "code": "runtime_not_available"}
+        check_source(model, adapter.name, self.settings.model_sources)
+        artifact = self._allocation_artifacts.get(model)
+        if artifact is None and not adapter.is_installed(model):
+            return {"model": model, "status": FAILED, "code": "artifact_required"}
+        if artifact is None or not adapter.is_installed(model, artifact):
+            async with self._pull_lock:  # a Model_Push and an Allocation pull never download together
+                await install_through_contract(adapter, model, artifact)
+            self._hardware_dirty = True
+        path = adapter.model_path(model, artifact)
+        if path is None:
+            return {"model": model, "status": FAILED, "code": "model_not_available"}
+        planned = await self._plan_llama(adapter, model, path)
+        adapter.set_plan(model, planned.plan)
+        window = None
+        try:
+            from runtimes.gguf_meta import read_gguf_file  # noqa: PLC0415
+
+            window = await asyncio.to_thread(lambda: read_gguf_file(path).context_length)
+        except Exception:  # noqa: BLE001 - the window is informative only
+            window = None
+        self._llama_contexts[model] = (planned.per_slot_context, window)
+        return {"model": model, "status": READY}
+
+    async def _plan_llama(self, adapter, model: str, path: str):
+        """``LlamaLoadPlan`` from the video memory the Worker may use, the allocation's slots and the Gateway context ceiling."""
+        gpu = await asyncio.to_thread(gpu_memory_gb)
+        free = 0 if gpu is None else int(gpu[1] * _GIB)
+        try:
+            held = (await adapter.memory()).get(model)  # a model that is already loaded holds memory that is free for its own reload
+        except Exception:  # noqa: BLE001
+            held = None
+        total = free + (held.vram_bytes if held is not None else 0)
+        budget = vram_budget(total, self._safety_settings.safety_free_bytes)
+        slots = self._allocation_slots.get(model) or self.settings.limit_for(model)
+        return await asyncio.to_thread(
+            lambda: build_load_plan(path, budget_bytes=budget, slots=slots, ceiling=self._context_ceiling, min_context=self._min_context)
+        )
+
+    def _runtime_for(self, model: str, arguments: dict[str, Any], llama_ok: bool = True) -> Optional[str]:
         """The runtime for a model that is not served yet, or ``None`` when the runtime the allocation names cannot serve.
 
         The allocation may name a runtime. Otherwise the Worker prefers llama.cpp, then Ollama, then vLLM among the
@@ -1368,7 +1499,7 @@ class Agent:
         if mode == "vllm" or (mode == "auto" and self._vllm.available() and (arguments or named == "vllm")):
             can.add("vllm")
         llama = self._manager.adapter(self._llamacpp.name)
-        if llama is not None and _can(llama, INSTALL_CAPABILITY):
+        if llama_ok and llama is not None and _can(llama, INSTALL_CAPABILITY):
             can.add(self._llamacpp.name)
         return choose_runtime(can, named)
 
@@ -1406,11 +1537,15 @@ class Agent:
         model = str(message.get("model") or "")
         self._last_capacity = None  # ready 0 on the next control tick, so the server stops assigning
         try:
-            adapter = self._registry.resolve(model) if self._registry and model in self._announced else None
-            if adapter is None or not hasattr(adapter, "astream_chat"):
+            adapter = self._adapter_for(model) if self._registry and model in self._announced else None
+            if adapter is None or not (hasattr(adapter, "stream_chat") or hasattr(adapter, "astream_chat")):
                 raise BenchmarkError("model_not_available")
             while self._jobs:  # jobs in progress finish first
                 await asyncio.sleep(CONTROL_POLL_SECONDS)
+            if adapter.name == self._llamacpp.name:  # a managed runtime loads the model on request: do it before the warm-up
+                failure = await self._load_checked(adapter, "", model)
+                if failure is not None:
+                    raise BenchmarkError(str(failure.get("code") or "runtime_unavailable"))
             report = await run_benchmark(
                 adapter, model, prompt_count=_env_int("PLEIADES_BENCHMARK_PROMPTS"), max_tokens=_env_int("PLEIADES_BENCHMARK_MAX_TOKENS")
             )

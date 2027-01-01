@@ -570,3 +570,22 @@ def test_disk_free_reads_the_volume_of_the_models_folder(tmp_path):
 
     free = disk_free_bytes(tmp_path / "not" / "created" / "yet")
     assert isinstance(free, int) and free > 0
+
+
+def test_the_hello_reports_the_free_disk_of_each_runtime_and_the_llamacpp_folder_is_its_own(tmp_path, monkeypatch):
+    from cli import agent as agent_module
+    monkeypatch.setattr(agent_module, "disk_free_bytes", lambda folder=None: 7 if folder is not None else 99)
+    agent = object.__new__(agent_module.Agent)
+    agent._llamacpp = type("L", (), {"models_dir": tmp_path / "models"})()
+    assert agent._disk_figures(42) == {"ollama": 42, "llamacpp": 7}
+    assert agent._disk_figures(None) == {"llamacpp": 7}
+
+
+def test_the_hugging_face_token_comes_from_the_environment_then_the_settings_file(monkeypatch):
+    from cli.agent import RuntimeSettings
+    monkeypatch.delenv("PLEIADES_HF_TOKEN", raising=False)
+    assert RuntimeSettings.from_env({"hf_token": " from-file "}).hf_token == "from-file"
+    assert RuntimeSettings.from_env({"hf_token": 5}).hf_token == ""
+    monkeypatch.setenv("PLEIADES_HF_TOKEN", "from-env")
+    settings = RuntimeSettings.from_env({"hf_token": "from-file"})
+    assert settings.hf_token == "from-env" and "from-env" not in repr(settings)

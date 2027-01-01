@@ -8,6 +8,11 @@
 * A push and the pull of an Allocation share one lock (``Agent._pull_lock``), so a worker never runs two
   downloads at the same time. Jobs keep running while a push downloads.
 
+* A Hugging Face GGUF reference (``hf.co/<owner>/<repo>:<file-or-quant>``) goes to the llama.cpp adapter, not to Ollama.
+  The Gateway sends the approved revision with the SHA-256 and the size it resolved (the ``artifact`` of the message).
+  The adapter downloads the file itself (``runtimes.model_fetch``), verifies it and installs it. Progress and results
+  use the same messages as an Ollama push. Removal deletes the files.
+
 Nothing here logs prompts or answers. Only model names, host names and error codes are logged.
 """
 from __future__ import annotations
@@ -20,6 +25,8 @@ import time
 from typing import Any, Awaitable, Callable, Mapping, Optional
 
 import httpx
+
+from runtimes.model_fetch import FetchError, HfArtifact
 
 from .allocation import cloud_names, is_cloud_model
 from .system_info import disk_free_bytes
@@ -50,6 +57,7 @@ PULL_FAILED = "pull_failed"
 RUNTIME_UNAVAILABLE = "runtime_unavailable"
 RUNTIME_NOT_SUPPORTED = "runtime_not_supported"  # no installed runtime can install this kind of reference
 REMOVE_FAILED = "remove_failed"
+ARTIFACT_REQUIRED = "artifact_required"  # a GGUF push without the revision, hash and size the Gateway resolves
 
 _SEGMENT = r"[a-z0-9][a-z0-9._-]*"
 _TAG = r"[A-Za-z0-9][A-Za-z0-9._-]*"
@@ -88,6 +96,14 @@ def push_refusal(model: Any, installable: Any) -> Optional[str]:
     """``runtime_not_supported`` when none of the runtimes for the kind of ``model`` is in ``installable`` (names of runtimes that can install models)."""
     wanted = PUSH_RUNTIMES[reference_kind(model)]
     return None if any(name in installable for name in wanted) else RUNTIME_NOT_SUPPORTED
+
+
+def reference_matches(model: str, artifact: HfArtifact) -> bool:
+    """A ``hf.co/<owner>/<repo>[:selector]`` reference names the repository of its artifact. A bare GGUF file name has no repository."""
+    if reference_kind(model) != "huggingface":
+        return True
+    parts = model[len("hf.co/"):].split(":", 1)[0].split("/")
+    return len(parts) == 2 and (parts[0].lower(), parts[1].lower()) == (artifact.owner.lower(), artifact.repo.lower())
 
 
 def valid_mirror(raw: Any) -> bool:
@@ -163,6 +179,7 @@ class ModelOperations:
         unload: Optional[Callable[[str], Awaitable[None]]] = None,
         is_loaded: Optional[Callable[[str], Awaitable[bool]]] = None,
         refusal_for: Optional[Callable[[str], Optional[str]]] = None,
+        llama: Callable[[], Any] = lambda: None,
         disk_free: Callable[[], Optional[int]] = disk_free_bytes,
         disk_floor_bytes: int = DEFAULT_DISK_FLOOR_BYTES,
         stall_seconds: float = STALL_SECONDS,
@@ -174,6 +191,8 @@ class ModelOperations:
         self._is_busy, self._is_allocated = is_busy, is_allocated
         self._registry_mirror, self._on_change = registry_mirror, on_change
         self._unload, self._is_loaded = unload, is_loaded
+        self._llama = llama  # the llama.cpp adapter when it is present: it installs and removes GGUF models
+        self._llama = llama  # the llama.cpp adapter when it is present: it installs and removes GGUF models
         self._refusal_for = refusal_for  # an error code when no installed runtime can install the reference, else ``None``
         self._disk_free, self._floor = disk_free, disk_floor_bytes
         self._stall, self._timeout, self._interval = stall_seconds, timeout_seconds, progress_interval
@@ -236,7 +255,7 @@ class ModelOperations:
         model = message.get("model") if isinstance(message.get("model"), str) else ""
         try:
             try:
-                await self._pull(ws, model, message.get("mirror"))
+                await self._pull(ws, model, message.get("mirror"), message.get("artifact"))
             except PushFailed as exc:
                 logger.warning("push of %s failed: %s", model[:MAX_NAME], exc.code)
                 await self._finish_push(ws, model, "failed", exc.code)
@@ -254,11 +273,14 @@ class ModelOperations:
             self._cancelling = False
             self._push = None
 
-    async def _pull(self, ws, model: str, mirror: Any) -> None:
+    async def _pull(self, ws, model: str, mirror: Any, artifact: Any = None) -> None:
         # The runtime check, the Reference_Format, cloud, source and disk checks are repeated here, whatever the Gateway checked.
         refusal = self._refusal_for(model) if self._refusal_for is not None else None
         if refusal is not None:
             raise PushFailed(refusal)
+        if reference_kind(model) != "ollama":
+            await self._pull_artifact(ws, model, artifact)
+            return
         if not valid_reference(model):
             raise PushFailed(INVALID_MODEL_REFERENCE)
         if is_cloud_model(model):
@@ -274,6 +296,49 @@ class ModelOperations:
         self._check_disk(0)
         async with self._lock:  # one download at a time: a push and an Allocation pull never run together
             await self._pull_locked(ws, model, host)
+
+    async def _pull_artifact(self, ws, model: str, raw: Any) -> None:
+        """A GGUF push: the llama.cpp adapter downloads, hashes and installs the file. Only the Gateway\x27s hash is trusted."""
+        adapter = self._llama()
+        if adapter is None or not hasattr(adapter, "install_model"):
+            raise PushFailed(RUNTIME_NOT_SUPPORTED)
+        if raw is None:
+            raise PushFailed(ARTIFACT_REQUIRED)
+        try:
+            artifact = HfArtifact.from_wire(raw)
+        except FetchError as exc:
+            raise PushFailed(exc.code) from None
+        if not reference_matches(model, artifact):
+            raise PushFailed(INVALID_MODEL_REFERENCE)
+        if adapter.is_installed(model, artifact):
+            await self._finish_push(ws, model, "completed", size_of=model)
+            return
+        state = {"done": 0, "total": artifact.size}
+
+        def progress(done: int, total: int) -> None:
+            state["done"], state["total"] = done, total
+
+        async with self._lock:  # one download at a time, like an Ollama push
+            logger.info("push: downloading %s at revision %s", model, artifact.revision[:12])
+            task = asyncio.ensure_future(adapter.install_model(model, artifact=artifact, progress=progress))
+            start = time.monotonic()
+            last = -1
+            try:
+                while not task.done():
+                    await asyncio.wait({task}, timeout=self._interval)
+                    if state["done"] != last:
+                        last = state["done"]
+                        await self._send(ws, {"type": "model_push_progress", "model": model, "bytes_done": last, "bytes_total": state["total"]})
+                    if not task.done() and time.monotonic() - start > self._timeout:
+                        raise PushFailed(TIMEOUT)
+                await task
+            except FetchError as exc:
+                raise PushFailed(exc.code) from None
+            finally:
+                if not task.done():
+                    task.cancel()
+                    await asyncio.gather(task, return_exceptions=True)
+        await self._finish_push(ws, model, "completed", size_of=model)
 
     def _source(self, mirror: Any) -> Optional[str]:
         """The host to download from: ``None`` for ``ollama.com``, else the Registry_Mirror the Gateway announced."""
@@ -359,6 +424,7 @@ class ModelOperations:
             entries = await self._tags()
         except Exception:  # noqa: BLE001 - the result still goes out, without an inventory
             pass
+        entries = entries + self._gguf_entries()
         extra: dict[str, Any] = {}
         if entries:
             extra["installed"] = installed_inventory(entries)
@@ -392,7 +458,48 @@ class ModelOperations:
             logger.exception("removal failed")
             await self._remove_result(ws, model, "failed", REMOVE_FAILED)
 
+    def _gguf_entries(self) -> list[dict[str, Any]]:
+        """The GGUF models the llama.cpp adapter holds, shaped like ``/api/tags`` entries."""
+        adapter = self._llama()
+        if adapter is None or not hasattr(adapter, "installed"):
+            return []
+        return [{"name": name, "size": size} for name, size in adapter.installed()]
+
+    async def _remove_artifact(self, ws, model: str) -> None:
+        """Remove a GGUF model: same refusals as an Ollama removal, then the adapter deletes the files."""
+        adapter = self._llama()
+        if adapter is None or not hasattr(adapter, "remove_model"):
+            raise PushFailed(RUNTIME_NOT_SUPPORTED)
+        if self.pushing() == model:
+            raise PushFailed(PUSH_IN_PROGRESS)
+        self._removing.add(model)
+        try:
+            if model not in [name for name, _ in adapter.installed()]:
+                await self._remove_result(ws, model, "completed", installed=installed_inventory(await self._inventory()))
+                return
+            if self._is_allocated(model):
+                raise PushFailed(MODEL_ALLOCATED)
+            if self._is_busy(model):
+                raise PushFailed(MODEL_BUSY)
+            await adapter.remove_model(model)  # unloads the server, then deletes the file, the part file and the record
+            logger.info("removed model %s", model)
+            await self._remove_result(ws, model, "completed", installed=installed_inventory(await self._inventory()))
+            if self._on_change is not None:
+                await self._on_change(ws)
+        finally:
+            self._removing.discard(model)
+
+    async def _inventory(self) -> list[dict[str, Any]]:
+        try:
+            tags = await self._tags()
+        except Exception:  # noqa: BLE001 - Ollama may be absent
+            tags = []
+        return tags + self._gguf_entries()
+
     async def _remove(self, ws, model: str) -> None:
+        if reference_kind(model) != "ollama":
+            await self._remove_artifact(ws, model)
+            return
         if not valid_reference(model):
             raise PushFailed(INVALID_MODEL_REFERENCE)
         pushing = self.pushing()

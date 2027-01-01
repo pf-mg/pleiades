@@ -929,9 +929,12 @@ class WorkerHub:
         else:
             known.pop(model, None)
 
-    async def send_model_push(self, worker_id: str, model: str, mirror: Optional[str] = None) -> bool:
-        """Tell a worker to download ``model``. ``mirror`` is the Gateway's Registry_Mirror host, never a request value."""
-        return await self.send(worker_id, proto.model_push_message(model, mirror))
+    async def send_model_push(
+        self, worker_id: str, model: str, mirror: Optional[str] = None, artifact: Optional[Mapping[str, Any]] = None
+    ) -> bool:
+        """Tell a worker to download ``model``. ``mirror`` is the Gateway's Registry_Mirror host, never a request value.
+        ``artifact`` is what the Gateway resolved for a GGUF model (revision, file, SHA-256, size)."""
+        return await self.send(worker_id, proto.model_push_message(model, mirror, artifact))
 
     async def send_model_push_cancel(self, worker_id: str, model: str) -> bool:
         return await self.send(worker_id, proto.model_push_cancel_message(model))

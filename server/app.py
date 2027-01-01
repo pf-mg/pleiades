@@ -104,6 +104,7 @@ from server.workers.benchmarks import BenchmarkStore, PostgresBenchmarkStore, be
 from server.workers.benchmarks import build_router as build_benchmarks_router
 from server.workers.install import DEFAULT_BUNDLES_DIR
 from server.workers.install import build_router as build_install_router
+from server.workers.hf_artifacts import HfResolver, PostgresArtifactStore
 from server.workers.model_push_routes import build_router as build_model_push_router
 from server.workers.model_operations import PostgresModelOperationStore
 from server.workers.model_push import ModelPushService, PushSettings
@@ -529,8 +530,10 @@ def main() -> None:
             }
         interval = heartbeat_seconds()
         benchmarks = PostgresBenchmarkStore(database_url)
+        artifact_store = PostgresArtifactStore(database_url)  # approved Hugging Face GGUF revisions, hashes and sizes
         allocations = AllocationService(
-            catalog_service, PostgresHardwareDirectory(database_url), PostgresAllocationStore(database_url), audit
+            catalog_service, PostgresHardwareDirectory(database_url), PostgresAllocationStore(database_url), audit,
+            artifacts=artifact_store,
         )
 
         async def allocation_body(worker: Any) -> dict[str, Any]:
@@ -567,6 +570,8 @@ def main() -> None:
             overhead=registry_settings.overhead,
             settings=PushSettings.from_env(),
             audit=audit,
+            hf=HfResolver(token=(os.environ.get("PLEIADES_HF_TOKEN") or "").strip() or None),
+            artifacts=artifact_store,
         )
         hub.attach_model_operations(push_service)
         agent_updates = AgentUpdateService(

@@ -74,7 +74,7 @@ MAX_ALLOCATION_MODELS = 64
 ALLOCATION_STATUSES = ("ready", "refused", "failed")
 
 
-MODEL_PUSH = "model_push"  # server -> worker: ``{model, mirror?}``
+MODEL_PUSH = "model_push"  # server -> worker: ``{model, mirror?, artifact?}``
 MODEL_PUSH_PROGRESS = "model_push_progress"  # worker -> server: ``{model, bytes_done, bytes_total}``
 MODEL_PUSH_RESULT = "model_push_result"  # worker -> server: ``{model, status, code?, size_bytes?}``
 MODEL_PUSH_CANCEL = "model_push_cancel"  # server -> worker: ``{model}``
@@ -446,6 +446,11 @@ def clean_hardware(raw: Any) -> dict[str, Any]:
     disk_free = _optional_bytes(raw.get("disk_free_bytes"), "disk_free_bytes")
     if disk_free is not None:
         result["disk_free_bytes"] = disk_free
+    # Free space of the volume that stores the models of each runtime (for llama.cpp, its own models folder).
+    by_runtime = raw.get("disk_free_by_runtime")
+    if isinstance(by_runtime, Mapping):
+        figures = {r: _optional_bytes(by_runtime.get(r), "disk_free_by_runtime") for r in SUPPORTED_RUNTIMES}
+        result["disk_free_by_runtime"] = {r: v for r, v in figures.items() if v is not None}
     return result
 
 
@@ -569,11 +574,16 @@ def policy_body(
     return body
 
 
-def model_push_message(model: str, mirror: Optional[str] = None) -> dict[str, Any]:
-    """Server -> worker ``model_push``. The registry host is the Gateway's Registry_Mirror, never a request value."""
+def model_push_message(model: str, mirror: Optional[str] = None, artifact: Optional[Mapping[str, Any]] = None) -> dict[str, Any]:
+    """Server -> worker ``model_push``. The registry host is the Gateway's Registry_Mirror, never a request value.
+
+    ``artifact`` is the revision, file, SHA-256 and size the Gateway resolved from Hugging Face for a GGUF model.
+    """
     message: dict[str, Any] = {"type": MODEL_PUSH, "model": model}
     if mirror:
         message["mirror"] = mirror
+    if artifact:
+        message["artifact"] = dict(artifact)
     return message
 
 

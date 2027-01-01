@@ -279,6 +279,15 @@ class OllamaRuntime:
     def capabilities(self) -> frozenset[str]:
         return frozenset({"chat", "stream", "reasoning", "tools", "continue_final_message", "install_model", "vram_report"})
 
+    async def install_model(self, model: str, *, artifact: Any = None, progress: Any = None) -> None:
+        """Pull ``model`` through this Ollama (the ``install_model`` capability). Skipped when it is installed.
+
+        Raises ``AllocationRefusedError("cloud_model")`` for a Cloud_Model. ``artifact`` does not apply to Ollama.
+        """
+        from cli.allocation import pull_ollama_model  # noqa: PLC0415 - late: cli.allocation imports the runtimes
+
+        await pull_ollama_model(self.base_url, model)
+
     def generate(self, model: str, messages: list[dict[str, str]], params: GenParams) -> GenResult:
         with httpx.Client(timeout=params.timeout_seconds or self.timeout, trust_env=False) as client:
             res = client.post(

@@ -187,6 +187,30 @@ describe("AddModelPanel", () => {
     expect(screen.queryByTestId("override-step")).not.toBeInTheDocument();
   });
 
+  it("asks for the commit id of a Hugging Face model, validates it, shows the resolved size and sends it with the push", async () => {
+    const commit = "0123456789abcdef0123456789abcdef01234567";
+    const all = stubFetch(
+      respond(workerDetail(), (call) => {
+        if (call.method === "POST" && /preflight$/.test(call.url)) return { body: preflight({ model: "hf.co/acme/tiny-gguf:Q4_K_M", download_bytes: 5 * 1024 ** 3 }) };
+        if (call.method === "POST" && /model-push$/.test(call.url)) return { body: { status: "accepted", operation: OPERATION } };
+        return undefined;
+      }),
+    );
+    render(open);
+    await type("hf.co/acme/tiny-gguf:Q4_K_M");
+    const field = await screen.findByLabelText("Revision (commit id)");
+    await userEvent.type(field, "main");
+    expect(await screen.findByText(/40-character commit id of the model repository/)).toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 450));
+    expect(calls(all, "POST", /preflight$/)).toHaveLength(0);
+    await userEvent.clear(field);
+    await userEvent.type(field, commit.toUpperCase());
+    expect(await screen.findByTestId("resolved-size")).toHaveTextContent("5 GB");
+    expect(calls(all, "POST", /preflight$/)[0].body).toEqual({ model: "hf.co/acme/tiny-gguf:Q4_K_M", override: [], revision: commit });
+    await userEvent.click(screen.getByRole("button", { name: "Install" }));
+    await waitFor(() => expect(calls(all, "POST", /model-push$/)).toHaveLength(1));
+    expect(calls(all, "POST", /model-push$/)[0].body).toEqual({ model: "hf.co/acme/tiny-gguf:Q4_K_M", override: [], revision: commit });
+  });
   it("requires a confirmation before the push call when the model is too large", async () => {
     const warning = preflight({ verdict: "override_required", code: "override_required", pending_warnings: ["too_large"], fit_status: "too_large", vram: { gb: 48, source: "profile" } });
     const all = stubFetch(

@@ -81,10 +81,10 @@ export const useWorkerDetail = (workerId: string) =>
     retry: false,
   });
 
-export const usePreflight = (workerId: string, model: string, enabled: boolean) =>
+export const usePreflight = (workerId: string, model: string, enabled: boolean, revision?: string) =>
   useQuery<PushPreflight, PleiadesApiError>({
-    queryKey: ["pleiades", "preflight", workerId, model],
-    queryFn: () => pleiadesFetch<PushPreflight>("POST", preflightPath(workerId), { model, override: [] }),
+    queryKey: ["pleiades", "preflight", workerId, model, revision ?? null],
+    queryFn: () => pleiadesFetch<PushPreflight>("POST", preflightPath(workerId), { model, override: [], ...(revision ? { revision } : {}) }),
     enabled,
     retry: false,
     staleTime: 10_000,

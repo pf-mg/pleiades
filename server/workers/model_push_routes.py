@@ -51,6 +51,14 @@ class PushIn(BaseModel):
 
     model: str = Field(min_length=1, max_length=300)
     override: list[str] = Field(default_factory=list, max_length=10)
+    revision: Optional[str] = Field(default=None, max_length=64)  # Hugging Face commit id of a GGUF model
+
+
+class ArtifactIn(BaseModel):
+    """Body of the approval of a Hugging Face GGUF model: the reference and the commit id to use."""
+
+    model: str = Field(min_length=1, max_length=300)
+    revision: str = Field(min_length=1, max_length=64)
 
 
 def lookup_body(reference: str, meta: RegistryMetadata, overhead: OverheadConfig) -> dict[str, Any]:
@@ -131,7 +139,7 @@ def build_router(
     @router.post("/workers/{worker_id}/model-push/preflight")
     async def preflight(worker_id: str, body: PushIn, actor: str = Depends(admin_dependency)) -> dict[str, Any]:
         try:
-            result = await service.preflight(worker_id, body.model.strip(), body.override)
+            result = await service.preflight(worker_id, body.model.strip(), body.override, revision=body.revision)
         except PushError as error:
             raise _push_error(error) from None
         return result.body()
@@ -142,7 +150,7 @@ def build_router(
     ) -> dict[str, Any]:
         try:
             outcome = await service.push(
-                worker_id, body.model.strip(), body.override, actor=actor, origin_ip=origin(request)
+                worker_id, body.model.strip(), body.override, actor=actor, origin_ip=origin(request), revision=body.revision
             )
         except PushError as error:
             raise _push_error(error) from None
@@ -150,6 +158,15 @@ def build_router(
             "status": outcome.status,
             "operation": None if outcome.operation is None else outcome.operation.body(),
         }
+
+    @router.post("/model-artifacts")
+    async def approve_artifact(body: ArtifactIn, actor: str = Depends(admin_dependency)) -> dict[str, Any]:
+        """Resolve a Hugging Face GGUF model at a commit id and store its file, SHA-256 and size for the allocations."""
+        try:
+            artifact = await service.approve_artifact(body.model.strip(), body.revision.strip(), actor=actor)
+        except PushError as error:
+            raise _push_error(error) from None
+        return {"model": body.model.strip(), "artifact": artifact.to_wire()}
 
     @router.post("/workers/{worker_id}/model-push/{operation_id}/cancel")
     async def cancel(

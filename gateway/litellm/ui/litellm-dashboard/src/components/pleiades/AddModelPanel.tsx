@@ -11,13 +11,16 @@ import {
   bytesToGigabytes,
   canInstall,
   checkReference,
+  checkRevision,
   findOperation,
+  isHuggingFaceReference,
   AUTO_RUNTIME,
   initialAllocation,
   modelSuggestions,
   needsConfirmation,
   overrideBody,
   pushPath,
+  revisionBody,
   type SuggestionSource,
 } from "@/lib/pleiades/workerDetailLogic";
 import FitStatusBadge from "./FitStatusBadge";
@@ -72,7 +75,33 @@ function Picker({ text, onText, sources }: { text: string; onText: (value: strin
   );
 }
 
-function Preview({ preflight }: { preflight: PushPreflight }) {
+function RevisionField({ value, onChange, check }: { value: string; onChange: (value: string) => void; check: ReturnType<typeof checkRevision> }) {
+  const { t } = useTranslation();
+  return (
+    <div className="flex flex-col gap-2" data-testid="revision-field">
+      <label htmlFor="add-model-revision" className="text-xs font-medium text-muted-foreground">
+        {t("pleiades.detail.add.revisionLabel")}
+      </label>
+      <input
+        id="add-model-revision"
+        className={FIELD_CLASS}
+        value={value}
+        autoComplete="off"
+        spellCheck={false}
+        maxLength={64}
+        aria-invalid={check === "invalid"}
+        aria-describedby="add-model-revision-help"
+        placeholder={t("pleiades.detail.add.revisionPlaceholder")}
+        onChange={(event) => onChange(event.target.value)}
+      />
+      <p id="add-model-revision-help" className="text-xs text-muted-foreground">
+        {t("pleiades.detail.add.revisionHelp")}
+      </p>
+      {check === "invalid" && <CodeNote code="invalid_revision" details={{}} />}
+    </div>
+  );
+}
+function Preview({ preflight, revision }: { preflight: PushPreflight; revision?: string }) {
   const { t } = useTranslation();
   const formats = usePanelFormats();
   const warnings = [...new Set([...preflight.warnings, ...preflight.pending_warnings])];
@@ -119,6 +148,11 @@ function Preview({ preflight }: { preflight: PushPreflight }) {
             </li>
           ))}
         </ul>
+      )}
+      {revision && preflight.download_bytes !== null && (
+        <p className="text-sm" data-testid="resolved-size">
+          {t("pleiades.detail.add.resolvedSize", { size: formats.gigabytes(bytesToGigabytes(preflight.download_bytes)), revision: revision.slice(0, 12) })}
+        </p>
       )}
       {preflight.already_installed && <p className="text-sm">{t("pleiades.detail.add.alreadyInstalled")}</p>}
     </div>
@@ -187,14 +221,20 @@ export default function AddModelPanel({ workerId, detail, catalog, onClose }: Pr
   const push = usePleiadesChange<PushOutcome>();
   const allocate = usePleiadesChange();
   const [text, setText] = useState("");
+  const [revisionText, setRevisionText] = useState("");
   const [mode, setMode] = useState<Mode>("install");
   const [confirming, setConfirming] = useState(false);
   const [operationId, setOperationId] = useState<number | null>(null);
   const reference = text.trim();
   const debounced = useDebounced(reference, DEBOUNCE_MS);
   const check = checkReference(reference);
-  const settled = debounced === reference && checkReference(debounced) === "valid";
-  const preflight = usePreflight(workerId, debounced, settled && operationId === null);
+  const revisionCheck = checkRevision(reference, revisionText.trim());
+  const revision = revisionBody(reference, revisionText);
+  const debouncedRevision = useDebounced(revision, DEBOUNCE_MS);
+  const needsRevision = isHuggingFaceReference(reference);
+  const revisionReady = revisionCheck === "not_needed" || revisionCheck === "valid";
+  const settled = debounced === reference && debouncedRevision === revision && checkReference(debounced) === "valid" && revisionReady;
+  const preflight = usePreflight(workerId, debounced, settled && operationId === null, debouncedRevision);
   const sources: Record<SuggestionSource, readonly string[]> = {
     catalog: catalog?.models.map((entry) => entry.model) ?? [],
     cluster: [...new Set((cluster.data?.workers ?? []).flatMap((worker) => worker.models.map((model) => model.model)))],
@@ -207,7 +247,7 @@ export default function AddModelPanel({ workerId, detail, catalog, onClose }: Pr
   const start = (confirmed: boolean) => {
     if (!verdict) return;
     push.mutate(
-      { method: "POST", path: pushPath(workerId), body: { model: reference, override: overrideBody(verdict, confirmed) } },
+      { method: "POST", path: pushPath(workerId), body: { model: reference, override: overrideBody(verdict, confirmed), ...(revision ? { revision } : {}) } },
       {
         onSuccess: (outcome) => {
           setOperationId(outcome.operation?.id ?? null);
@@ -249,15 +289,16 @@ export default function AddModelPanel({ workerId, detail, catalog, onClose }: Pr
       {operationId === null && (
         <>
           <Picker text={text} onText={changeText} sources={sources} />
+          {needsRevision && <RevisionField value={revisionText} onChange={(value) => { setRevisionText(value); setConfirming(false); }} check={revisionCheck} />}
           {check === "invalid" && <CodeNote code="invalid_model_reference" details={{}} />}
           {check === "cloud" && <CodeNote code="cloud_model" details={{ model: reference }} />}
-          {check === "valid" && !verdict && (
+          {check === "valid" && revisionReady && !verdict && (
             <p className="text-sm text-muted-foreground" role="status">
               {preflight.isError ? "" : t("pleiades.detail.add.checking")}
             </p>
           )}
           {check === "valid" && preflight.isError && settled && <WorkerErrorNote error={preflight.error} />}
-          {verdict && <Preview preflight={verdict} />}
+          {verdict && <Preview preflight={verdict} revision={revision} />}
           {verdict?.verdict === "refused" && verdict.code && <CodeNote code={verdict.code} details={{ ...verdict.details, model: verdict.model, download_bytes: verdict.download_bytes, disk_free_bytes: verdict.disk_free_bytes, storage_reserve_bytes: verdict.storage_reserve_bytes, agent_version: verdict.agent_version }} />}
           {verdict && canInstall(verdict) && !confirming && (
             <fieldset className="flex flex-wrap gap-4">

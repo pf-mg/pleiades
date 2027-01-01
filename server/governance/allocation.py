@@ -331,7 +331,9 @@ class AllocationService:
         audit: AuditSink = log_sink,
         *,
         reserve_gb: float = 0.0,
+        artifacts: Any = None,
     ) -> None:
+        self._artifacts = artifacts  # ``ArtifactStore``: the approved Hugging Face revision, hash and size per GGUF model
         self._catalog = catalog
         self._hardware = hardware
         self._store = store
@@ -353,17 +355,28 @@ class AllocationService:
         if not rows:
             return {"managed": False, "models": []}
         profiles = await self._profiles()
-        return {
-            "managed": True,
-            "models": [
-                {
-                    "model": a.model,
-                    "vllm_args": dict(profiles[a.model].vllm_args) if a.model in profiles else {},
-                    **({"runtime": a.runtime} if a.runtime else {}),  # absent: the Worker picks by preference
-                }
-                for a in rows
-            ],
-        }
+        items: list[dict[str, Any]] = []
+        for a in rows:
+            item: dict[str, Any] = {
+                "model": a.model,
+                "vllm_args": dict(profiles[a.model].vllm_args) if a.model in profiles else {},
+                **({"runtime": a.runtime} if a.runtime else {}),  # absent: the Worker picks by preference
+            }
+            artifact = await self._artifact_of(a.model)
+            if artifact is not None:
+                item["artifact"] = artifact  # revision, file, SHA-256 and size resolved by the Gateway, never by a Worker
+            items.append(item)
+        return {"managed": True, "models": items}
+
+    async def _artifact_of(self, model: str) -> Optional[dict[str, Any]]:
+        if self._artifacts is None or not model.lower().startswith(("hf.co/", "huggingface.co/")):
+            return None
+        try:
+            found = await self._artifacts.get(model)
+        except Exception:  # noqa: BLE001 - the allocation still goes out; the worker reports artifact_required
+            logger.exception("artifact of %s could not be read", model)
+            return None
+        return None if found is None else found.to_wire()
 
     async def _notify(self, worker_id: str) -> None:
         for listener in self._listeners:

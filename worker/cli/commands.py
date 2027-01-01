@@ -32,6 +32,7 @@ from .pause import (
 )
 from .agent import Agent, FatalError, RuntimeSettings, build_registry, security_reports
 from .benchmark import BenchmarkError, BenchmarkReport, run_benchmark
+from .benchmark_llama import llamacpp_target, run_llamacpp_benchmark
 from .logsetup import configure_logging
 from .procflags import NO_WINDOW
 from .proxy import force_loopback_no_proxy, server_proxy_url
@@ -593,29 +594,39 @@ def cmd_benchmark(args: argparse.Namespace) -> int:
         return _fail("--levels needs at least one level, and each level must be 1 or more.")
     token, config = state.load_token(), state.load_config()
     settings = RuntimeSettings.from_env(config)
-    registry = build_registry(settings)
-    adapter = registry.resolve(args.model)
-    if adapter is None or not hasattr(adapter, "astream_chat"):
-        return _fail(f"model '{args.model}' is not served by a local runtime.")
-    report_security = security_reports(settings, registry)["runtimes"].get(adapter.name, {})
-    if settings.mode == "strict" and not report_security.get("ok", False):
-        return _fail(f"the {adapter.name} runtime is not safe to use ({'; '.join(report_security.get('issues') or [])}).")
+    try:
+        registry = build_registry(settings)
+        adapter = registry.resolve(args.model)
+    except ValueError:  # a runtime name the registry does not list (for example ``llamacpp``): only the GGUF models remain
+        registry, adapter = None, None
+    llama = None
+    if adapter is None or not (hasattr(adapter, "stream_chat") or hasattr(adapter, "astream_chat")):
+        llama = llamacpp_target(state.state_dir() / "llamacpp", args.model)  # a GGUF model the Worker installed itself
+        if llama is None:
+            return _fail(f"model '{args.model}' is not served by a local runtime.")
+    elif registry is not None:
+        report_security = security_reports(settings, registry)["runtimes"].get(adapter.name, {})
+        if settings.mode == "strict" and not report_security.get("ok", False):
+            return _fail(f"the {adapter.name} runtime is not safe to use ({'; '.join(report_security.get('issues') or [])}).")
     if not _wait_for_idle():
         return _fail("the worker has jobs in progress. Try again when it is idle.")
     try:
         with state.benchmark_lock():  # a running agent accepts no job while the lock exists
             if not _wait_for_idle():
                 return _fail("the worker has jobs in progress. Try again when it is idle.")
-            report = asyncio.run(
-                run_benchmark(
-                    adapter,
-                    args.model,
-                    levels=levels,
-                    prompt_count=args.prompts,
-                    max_tokens=args.max_tokens,
-                    progress=lambda message: print(message, file=sys.stderr),
+            progress = lambda message: print(message, file=sys.stderr)  # noqa: E731
+            if llama is not None:
+                report = asyncio.run(
+                    run_llamacpp_benchmark(
+                        llama, args.model, settings, levels=levels, prompt_count=args.prompts, max_tokens=args.max_tokens, progress=progress
+                    )
                 )
-            )
+            else:
+                report = asyncio.run(
+                    run_benchmark(
+                        adapter, args.model, levels=levels, prompt_count=args.prompts, max_tokens=args.max_tokens, progress=progress
+                    )
+                )
     except BenchmarkError as exc:
         return _fail(f"the benchmark failed ({exc.code}).")
     _print_benchmark(report)
