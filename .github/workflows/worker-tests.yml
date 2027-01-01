@@ -50,7 +50,7 @@ jobs:
           python -m pip install
           -r server/requirements.txt
           -r worker/requirements.txt
-          pytest pytest-asyncio hypothesis
+          pytest pytest-asyncio hypothesis httpx2
 
       # Tests that need PostgreSQL or Docker skip themselves when those are absent.
       - name: Run Worker and server unit tests
