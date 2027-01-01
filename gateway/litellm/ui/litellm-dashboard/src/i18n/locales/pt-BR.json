@@ -22607,6 +22607,82 @@
     "opKind": {
       "push": "Instalação",
       "removal": "Remoção"
+    },
+    "workerAdmin": {
+      "useScopeNote": "O dono altera esta configuração no próprio Worker. O Painel apenas a mostra.",
+      "safety": {
+        "title": "Segurança",
+        "state": "Estado de segurança",
+        "states": {
+          "ok": "OK",
+          "degraded": "Degradado, sem novos jobs",
+          "cooldown": "Em espera após uma falha"
+        },
+        "updatedAt": "Informado em {{when}}",
+        "neverReported": "Nenhum estado informado ainda",
+        "recent": "Eventos de segurança recentes",
+        "noEvents": "Este Worker não informou nenhum evento de segurança.",
+        "when": "Quando",
+        "kind": "Evento",
+        "detail": "Detalhes"
+      },
+      "scope": {
+        "title": "Escopo de modelos",
+        "form": "Escopo de modelos do Worker",
+        "help": "Escolha quais modelos este Worker pode atender para o cluster e quantas requisições de cada modelo ele pode executar ao mesmo tempo. Só as linhas alteradas são salvas.",
+        "empty": "O Worker ainda não tem modelos. Digite o nome de um modelo para adicioná-lo.",
+        "authorized": "Autorizado",
+        "concurrency": "Requisições simultâneas",
+        "notSet": "Não definido",
+        "authorizeSwitch": "Autorizar {{model}} neste Worker",
+        "noLimit": "Sem limite",
+        "concurrencyFor": "Requisições simultâneas de {{model}}",
+        "concurrencyInvalid": "As requisições simultâneas devem ser um número inteiro de 1 a 1024, ou vazio para não ter limite.",
+        "newModel": "Nome do modelo a adicionar",
+        "addModel": "Adicionar modelo",
+        "duplicate": "Este modelo já está na lista.",
+        "save": "Salvar escopo de modelos"
+      },
+      "schedule": {
+        "title": "Agenda de disponibilidade",
+        "form": "Agenda de disponibilidade do Worker",
+        "help": "Os jobs do cluster vão para este Worker somente dentro destas janelas. Os horários são em UTC, no formato HH:MM, e uma janela termina às 24:00 no máximo. Sem janelas, não há agenda.",
+        "empty": "Sem agenda. O Worker fica disponível a qualquer hora.",
+        "window": "Janela {{n}}",
+        "weekdayOf": "Dia da semana da janela {{n}}",
+        "startOf": "Início da janela {{n}} (UTC)",
+        "endOf": "Fim da janela {{n}} (UTC)",
+        "remove": "Remover a janela {{n}}",
+        "weekdays": {
+          "0": "Segunda-feira",
+          "1": "Terça-feira",
+          "2": "Quarta-feira",
+          "3": "Quinta-feira",
+          "4": "Sexta-feira",
+          "5": "Sábado",
+          "6": "Domingo"
+        },
+        "issues": {
+          "invalid_time": "Use um horário como 08:30.",
+          "end_before_start": "O fim deve ser depois do início.",
+          "overlap": "Esta janela se sobrepõe a outra janela do mesmo dia."
+        },
+        "add": "Adicionar janela",
+        "save": "Salvar agenda"
+      },
+      "token": {
+        "title": "Token do Worker",
+        "help": "A rotação envia um novo token ao Worker conectado. O novo token nunca é exibido aqui. O token antigo continua valendo durante a sobreposição. Deixe um campo vazio para usar o padrão do Gateway. Para revogar o Worker, use Remover abaixo.",
+        "overlapHours": "Sobreposição (horas)",
+        "expiresInHours": "O novo token expira em (horas)",
+        "rotate": "Rotacionar token",
+        "hoursInvalid": "Use um número de horas maior que 0 e menor que um ano, ou deixe o campo vazio.",
+        "done": "Token rotacionado. O token antigo vale até {{when}}.",
+        "expiresAt": "O novo token expira em {{when}}.",
+        "confirmTitle": "Rotacionar o token de {{worker}}?",
+        "confirmText": "O Worker precisa estar conectado para receber o novo token. Se estiver offline, o Gateway recusa a rotação e nada muda.",
+        "confirm": "Rotacionar"
+      }
     }
   }
 }

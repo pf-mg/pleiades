@@ -6,6 +6,7 @@ import pytest
 
 from cli import agent as agent_module
 from cli.agent import VRAM_REPORT, Agent, RuntimeSettings
+from cli.safety_settings import SafetySettings
 from cli.model_push import ModelOperations, push_refusal, reference_kind
 from runtimes.base import Chunk, ModelMemory, RuntimeInfo
 
@@ -18,6 +19,7 @@ USER = [{"role": "user", "content": "x"}]
 def home(tmp_path, monkeypatch):
     monkeypatch.setenv("PLEIADES_WORKER_HOME", str(tmp_path / "state"))
     monkeypatch.setattr(agent_module, "CONTROL_POLL_SECONDS", 0.01)
+    monkeypatch.setattr(agent_module, "gpu_temperature_c", lambda: None)  # never call the real nvidia-smi
 
 
 class FakeWs:
@@ -241,3 +243,57 @@ def test_a_push_the_installed_runtimes_cannot_perform_ends_failed_with_a_clear_c
 
     asyncio.run(scenario())
     assert sent and sent[-1]["status"] == "failed" and sent[-1]["code"] == "runtime_not_supported"
+
+
+def test_a_hot_gpu_degrades_the_worker_and_the_resume_margin_is_the_hysteresis(monkeypatch):
+    adapter = ContractAdapter(loaded={"m": (4 * GIB, 0)})
+    agent, ws = make_agent(adapter), FakeWs()
+    monkeypatch.setattr(agent_module, "gpu_memory_gb", lambda: (20.0, 8.0))
+    temperature = {"c": 90.0}
+    monkeypatch.setattr(agent_module, "gpu_temperature_c", lambda: temperature["c"])
+
+    async def scenario():
+        states = []
+        for c in (90.0, 82.0, 80.0, 80.0, 80.0):  # limit 85, margin 5: recovery needs 80 or lower
+            temperature["c"] = c
+            await agent._safety_poll(ws)
+            states.append(agent._safety.state)
+        return states
+
+    assert asyncio.run(scenario()) == ["degraded", "degraded", "cooldown", "cooldown", "ok"]
+    assert [e["kind"] for e in ws.of("safety_event")] == ["thermal_degraded", "thermal_cooldown", "thermal_ok"]
+    assert ws.of("safety_event")[0]["detail"]["temperature_c"] == 90.0
+
+
+def test_an_idle_worker_without_a_model_still_degrades_when_hot(monkeypatch):
+    agent, ws = make_agent(ContractAdapter()), FakeWs()
+    monkeypatch.setattr(agent_module, "gpu_memory_gb", lambda: (20.0, 0.1))  # free memory is not judged without a model
+    monkeypatch.setattr(agent_module, "gpu_temperature_c", lambda: 95.0)
+    asyncio.run(agent._safety_poll(ws))
+    assert agent._safety.state == "degraded" and agent._safety.cause == "thermal"
+
+
+def test_the_gateway_policy_safety_object_replaces_the_local_thresholds():
+    settings = RuntimeSettings(runtime="auto", safety=SafetySettings(recovery_readings=4))
+    agent = Agent("https://s:4001", TOKEN, "box", settings)
+    assert agent._safety.config.recovery_readings == 4
+    agent._safety = agent._safety.observe(0)  # degraded
+    agent._apply_safety_policy({"recovery_readings": 2, "free_vram_safety_gb": 1, "free_vram_recovery_gb": 3,
+                                "safety_poll_s": 9, "thermal_limit_c": 70, "resume_margin_c": 10})
+    cfg = agent._safety.config
+    assert agent._safety.state == "degraded"  # the state survives the new thresholds
+    assert (cfg.safety_free_bytes, cfg.recovery_free_bytes, cfg.recovery_readings) == (GIB, 3 * GIB, 2)
+    assert (cfg.thermal_limit_c, cfg.thermal_resume_c, agent._safety_settings.poll_seconds) == (70, 60, 9)
+    # Each policy message is a full snapshot over the local settings; a bad one never crashes and never leaves a bad value.
+    agent._apply_safety_policy("garbage")
+    assert agent._safety.config.recovery_readings == 4
+    agent._apply_safety_policy({"recovery_readings": "x", "free_vram_safety_gb": 5, "resume_margin_c": 3})
+    assert agent._safety.config.recovery_readings == 4 and agent._safety.config.safety_free_bytes == GIB // 2
+    agent._apply_safety_policy({"recovery_readings": 6})
+    assert agent._safety.config.recovery_readings == 6
+
+
+def test_the_gateway_poll_interval_drives_the_safety_loop():
+    agent = make_agent(ContractAdapter())
+    agent._apply_safety_policy({"safety_poll_s": 7})
+    assert agent._safety_settings.poll_seconds == 7

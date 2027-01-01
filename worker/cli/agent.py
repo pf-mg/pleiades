@@ -72,7 +72,8 @@ from .owner_use import (
     ready_capacity,
     update_activity,
 )
-from .system_info import collect_hardware, gpu_memory_gb, gpu_utilization
+from .safety_settings import SafetySettings
+from .system_info import collect_hardware, gpu_memory_gb, gpu_temperature_c, gpu_utilization
 from .tls import (
     TLS_FAILURE_WAIT_SECONDS,
     InsecureServerUrlError,
@@ -112,9 +113,7 @@ _GIB = 1024**3
 # Capability an adapter lists when it reports the video memory of each loaded model (``memory()``). The Worker checks
 # GPU-only placement and plans loads only for such adapters.
 VRAM_REPORT = "vram_report"
-SAFETY_POLL_SECONDS = 5.0
-SAFETY_FREE_BYTES = _GIB // 2  # below this much free video memory the Worker stops taking jobs (``degraded``)
-SAFETY_RECOVERY_BYTES = _GIB  # and takes them again after three readings at or above this much
+# The safety thresholds (poll interval, free video memory, readings, thermal limit) are in ``SafetySettings``.
 LLAMACPP_SUPERVISE_SECONDS = 5.0
 MAX_SAFETY_EVENTS = 50  # queued events kept while the connection is down
 MAX_EVENT_MODEL = 200
@@ -148,6 +147,7 @@ class RuntimeSettings:
     vllm_start_timeout: float = DEFAULT_VLLM_START_TIMEOUT
     owner_unload: bool = False  # opt-in: unload the Owner's own idle models (Requirement 3.4)
     owner_idle_seconds: int = OWNER_IDLE_SECONDS  # idle time before that unload
+    safety: SafetySettings = field(default_factory=SafetySettings)  # Requirements 5.8, 5.10, 5.11
 
     def limit_for(self, model: str) -> int:
         """Jobs this worker runs at the same time for ``model``."""
@@ -184,6 +184,7 @@ class RuntimeSettings:
             vllm_start_timeout=_float_env("PLEIADES_VLLM_START_TIMEOUT", DEFAULT_VLLM_START_TIMEOUT),
             owner_unload=_flag(os.environ.get("PLEIADES_OWNER_UNLOAD"), config.get("owner_unload")),
             owner_idle_seconds=max(1, int(_float_env("PLEIADES_OWNER_IDLE_SECONDS", float(config.get("owner_idle_seconds") or OWNER_IDLE_SECONDS)))),
+            safety=SafetySettings.from_sources(config),
         )
 
 
@@ -374,7 +375,8 @@ class Agent:
         wanted = {"ollama": [self._ollama], "vllm": [self._vllm_adapter]}.get(settings.runtime)
         self._manager = RuntimeManager(wanted if wanted is not None else [self._ollama, self._vllm_adapter, self._llamacpp])
         # Safety state of the free video memory (Requirement 5.8) and the ``safety_event`` messages waiting to be sent.
-        self._safety = SafetyMachine(SafetyConfig(SAFETY_FREE_BYTES, SAFETY_RECOVERY_BYTES))
+        self._safety_settings = settings.safety
+        self._safety = SafetyMachine(self._safety_config(settings.safety))
         self._free_vram_gb: Optional[float] = None
         self._events: list[dict[str, Any]] = []
         self._no_gpu = False  # no NVIDIA GPU the Worker can read: it connects and serves nothing (Requirement 4.3)
@@ -559,6 +561,7 @@ class Agent:
                 mirror = message.get("registry_mirror")
                 self.registry_mirror = mirror if valid_mirror(mirror) else None  # a host name, never a credential
                 self.auto_update_enabled = message.get("auto_update_enabled") is not False
+                self._apply_safety_policy(message.get("safety"))
                 await self._updater.on_policy(ws, message)
             elif kind == "model_push":
                 if self._draining:  # an update is about to start: the Gateway may try again later
@@ -712,6 +715,29 @@ class Agent:
                 self._emit(serving_decision(False).reason or "no_gpu")
         return changed
 
+    @staticmethod
+    def _safety_config(values: SafetySettings) -> SafetyConfig:
+        return SafetyConfig(
+            values.safety_free_bytes,
+            values.recovery_free_bytes,
+            values.recovery_readings,
+            values.thermal_limit_c,
+            values.thermal_resume_margin_c,
+        )
+
+    def _apply_safety_policy(self, policy: Any) -> None:
+        """Apply ``policy.safety`` over the local settings (the Gateway value wins). Never raises."""
+        try:
+            values = self.settings.safety.with_policy(policy)
+            if values == self._safety_settings:
+                return
+            self._safety_settings = values
+            machine = self._safety
+            self._safety = SafetyMachine(self._safety_config(values), machine.state, machine.good_readings, machine.cause)
+            logger.info("safety settings updated from the Gateway policy")
+        except Exception:  # noqa: BLE001 - a bad policy must not stop the worker
+            logger.exception("could not apply policy.safety: the current safety settings stay")
+
     async def _safety_loop(self, ws) -> None:
         while True:
             try:
@@ -720,7 +746,7 @@ class Agent:
                 raise
             except Exception:  # noqa: BLE001 - this rule must never stop the worker
                 logger.exception("safety poll failed")
-            await asyncio.sleep(SAFETY_POLL_SECONDS)
+            await asyncio.sleep(self._safety_settings.poll_seconds)
 
     async def _safety_poll(self, ws) -> None:
         """One reading of the free video memory: move the safety state machine and announce a change (Requirement 5.8)."""
@@ -733,11 +759,21 @@ class Agent:
         holds_model = bool(snapshot) and any(memory for _, memory in snapshot)
         if snapshot:
             await self._unload_offloaded(snapshot)
-        if holds_model or self._safety.state != "ok":
-            following = self._safety.observe(int(free * _GIB))
+        temperature = await asyncio.to_thread(gpu_temperature_c)
+        limit = self._safety.config.thermal_limit_c
+        hot = temperature is not None and limit is not None and temperature > limit
+        if holds_model or self._safety.state != "ok" or hot:
+            # Without a model the free video memory is not judged (the Owner may be using it); only heat degrades.
+            judged = holds_model or self._safety.state != "ok"
+            free_bytes = int(free * _GIB) if judged else max(int(free * _GIB), self._safety.config.recovery_free_bytes)
+            following = self._safety.observe(free_bytes, temperature)
             if following.state != self._safety.state:
-                logger.info("video memory safety state: %s -> %s", self._safety.state, following.state)
-                self._emit(f"vram_{following.state}", detail={"free_vram_gb": round(free, 2)})
+                kind = "thermal" if "thermal" in (following.cause, self._safety.cause) else "vram"
+                logger.info("%s safety state: %s -> %s", kind, self._safety.state, following.state)
+                detail: dict[str, Any] = {"free_vram_gb": round(free, 2)}
+                if temperature is not None:
+                    detail["temperature_c"] = round(temperature, 1)
+                self._emit(f"{kind}_{following.state}", detail=detail)
                 self._last_capacity = None
             self._safety = following
         await self._flush_events(ws)

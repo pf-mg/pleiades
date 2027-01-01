@@ -18,6 +18,7 @@ def test_defaults_match_the_design():
     assert SafetyConfig.from_env({}).policy_object() == {
         "system_reserve_gb": 2.0, "min_context": 16384, "context_ceiling": 131072, "thermal_limit_c": 85.0,
         "resume_margin_gb": 0.5, "resume_margin_c": 5.0, "failure_cooldown_s": 300, "settle_s": 30,
+        "free_vram_safety_gb": 0.5, "free_vram_recovery_gb": 1.0, "recovery_readings": 3, "safety_poll_s": 5,
     }  # fmt: skip
 
 
@@ -37,6 +38,10 @@ def test_values_are_read_from_the_environment():
         ("PLEIADES_GPU_RESUME_MARGIN_C", "-1"),
         ("PLEIADES_FAILURE_COOLDOWN_SECONDS", "1"),
         ("PLEIADES_WORKER_SETTLE_SECONDS", "99999"),
+        ("PLEIADES_VRAM_SAFETY_FREE_GB", "0"),
+        ("PLEIADES_VRAM_RECOVERY_FREE_GB", "65"),
+        ("PLEIADES_VRAM_RECOVERY_READINGS", "0"),
+        ("PLEIADES_SAFETY_POLL_SECONDS", "301"),
     ],
 )
 def test_a_value_out_of_range_names_the_setting(name, value):
@@ -47,6 +52,14 @@ def test_a_value_out_of_range_names_the_setting(name, value):
 def test_minimum_context_above_the_ceiling_is_refused():
     with pytest.raises(ConfigError, match="PLEIADES_VRAM_MIN_CONTEXT"):
         SafetyConfig.from_env({"PLEIADES_VRAM_MIN_CONTEXT": "65536", "PLEIADES_CONTEXT_CEILING": "32768"})
+
+
+def test_recovery_threshold_must_be_above_the_safety_threshold():
+    with pytest.raises(ConfigError, match="PLEIADES_VRAM_RECOVERY_FREE_GB"):
+        SafetyConfig.from_env({"PLEIADES_VRAM_SAFETY_FREE_GB": "2", "PLEIADES_VRAM_RECOVERY_FREE_GB": "1"})
+    cfg = SafetyConfig.from_env({"PLEIADES_VRAM_SAFETY_FREE_GB": "1", "PLEIADES_VRAM_RECOVERY_FREE_GB": "2.5",
+                                 "PLEIADES_VRAM_RECOVERY_READINGS": "5", "PLEIADES_SAFETY_POLL_SECONDS": "10"})
+    assert (cfg.free_vram_safety_gb, cfg.free_vram_recovery_gb, cfg.recovery_readings, cfg.safety_poll_s) == (1.0, 2.5, 5, 10)
 
 
 def test_policy_body_carries_the_safety_object_only_when_set():

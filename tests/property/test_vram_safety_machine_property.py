@@ -55,3 +55,46 @@ def test_safety_state_machine(scenario):
         # While not ok, readings below the recovery threshold keep it not ok.
         if prev.state != "ok" and free < cfg.recovery_free_bytes:
             assert machine.state != "ok"
+
+
+@st.composite
+def thermal_scenarios(draw):
+    cfg = draw(configs())
+    limit = draw(st.integers(min_value=50, max_value=110))
+    margin = draw(st.integers(min_value=0, max_value=40))
+    cfg = SafetyConfig(cfg.safety_free_bytes, cfg.recovery_free_bytes, cfg.recovery_readings, float(limit), float(margin))
+    temperature = st.one_of(st.none(), st.integers(min_value=limit - margin - 3, max_value=limit + 3), st.integers(0, 130))
+    readings = st.tuples(st.one_of(st.integers(cfg.safety_free_bytes - 5, cfg.recovery_free_bytes + 5).map(lambda v: max(0, v)), BYTES), temperature)
+    return cfg, draw(st.lists(readings, max_size=40))
+
+
+# Feature: distributed-inference-workers, Property 7: Safety state machine (thermal limit with hysteresis)
+# **Validates: Requirements 5.8, 5.10**
+@settings(max_examples=200, deadline=None)
+@given(scenario=thermal_scenarios())
+def test_safety_state_machine_with_a_thermal_limit(scenario):
+    cfg, readings = scenario
+    machine = SafetyMachine(cfg)
+    streak = 0  # consecutive readings that satisfy both the recovery memory and the resume temperature
+    for free, temp in readings:
+        prev = machine
+        machine = prev.observe(free, temp)
+        cool = temp is None or temp <= cfg.thermal_resume_c
+        streak = streak + 1 if free >= cfg.recovery_free_bytes and cool else 0
+
+        # Above the thermal limit or below the safety threshold: always degraded.
+        if temp is not None and temp > cfg.thermal_limit_c:
+            assert machine.state == "degraded" and machine.cause == "thermal"
+        elif free < cfg.safety_free_bytes:
+            assert machine.state == "degraded"
+        assert machine.accepts_jobs == (machine.state == "ok")
+        # Recovery needs a cool enough reading and enough consecutive good readings.
+        if prev.state != "ok" and machine.state == "ok":
+            assert free >= cfg.recovery_free_bytes and cool
+            assert streak >= cfg.recovery_readings
+        # A reading inside the thermal hysteresis band gives no progress toward recovery.
+        if prev.state != "ok" and not cool:
+            assert machine.state != "ok"
+        # A healthy machine stays healthy under the limit.
+        if prev.state == "ok" and free >= cfg.safety_free_bytes and not (temp is not None and temp > cfg.thermal_limit_c):
+            assert machine.state == "ok"

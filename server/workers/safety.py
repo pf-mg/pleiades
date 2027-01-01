@@ -1,6 +1,6 @@
 """Worker safety on the Gateway side (spec distributed-inference-workers, Requirements 5.8, 5.10, 5.11).
 
-* ``SafetyConfig`` reads the eight safety settings from the environment and sends them to every worker in the
+* ``SafetyConfig`` reads the twelve safety settings from the environment and sends them to every worker in the
   ``safety`` object of ``policy``. A value outside its range stops the start with the name of the setting.
 * ``SafetyEventStore`` keeps the ``safety_event`` messages a worker reports in ``pleiades.worker_safety_events``
   (migration 0017), the 200 most recent per worker. An event holds a kind, a model name and numbers, never prompt text.
@@ -35,7 +35,7 @@ def _read(env: Mapping[str, str], name: str, default: float, low: float, high: f
 
 @dataclass(frozen=True)
 class SafetyConfig:
-    """The eight settings of the worker safety rules, with the defaults of the design."""
+    """The settings of the worker safety rules, with the defaults of the design."""
 
     system_reserve_gb: float = 2.0
     min_context: int = 16384
@@ -45,8 +45,14 @@ class SafetyConfig:
     resume_margin_c: float = 5.0
     failure_cooldown_s: int = 300
     settle_s: int = 30
+    free_vram_safety_gb: float = 0.5  # below this much free video memory a worker is degraded
+    free_vram_recovery_gb: float = 1.0  # at or above this, for ``recovery_readings`` readings, it takes jobs again
+    recovery_readings: int = 3
+    safety_poll_s: int = 5
 
     def __post_init__(self) -> None:
+        if self.free_vram_recovery_gb <= self.free_vram_safety_gb:
+            raise ConfigError("PLEIADES_VRAM_RECOVERY_FREE_GB must be above PLEIADES_VRAM_SAFETY_FREE_GB")
         if self.min_context > self.context_ceiling:
             raise ConfigError("PLEIADES_VRAM_MIN_CONTEXT must not be above PLEIADES_CONTEXT_CEILING")
 
@@ -63,6 +69,10 @@ class SafetyConfig:
             resume_margin_c=_read(env, "PLEIADES_GPU_RESUME_MARGIN_C", d.resume_margin_c, 0, 40, whole=False),
             failure_cooldown_s=int(_read(env, "PLEIADES_FAILURE_COOLDOWN_SECONDS", d.failure_cooldown_s, 10, 86400, whole=True)),
             settle_s=int(_read(env, "PLEIADES_WORKER_SETTLE_SECONDS", d.settle_s, 0, 3600, whole=True)),
+            free_vram_safety_gb=_read(env, "PLEIADES_VRAM_SAFETY_FREE_GB", d.free_vram_safety_gb, 0.1, 64, whole=False),
+            free_vram_recovery_gb=_read(env, "PLEIADES_VRAM_RECOVERY_FREE_GB", d.free_vram_recovery_gb, 0.1, 64, whole=False),
+            recovery_readings=int(_read(env, "PLEIADES_VRAM_RECOVERY_READINGS", d.recovery_readings, 1, 20, whole=True)),
+            safety_poll_s=int(_read(env, "PLEIADES_SAFETY_POLL_SECONDS", d.safety_poll_s, 1, 300, whole=True)),
         )  # fmt: skip
 
     def policy_object(self) -> dict[str, Any]:
@@ -76,6 +86,10 @@ class SafetyConfig:
             "resume_margin_c": self.resume_margin_c,
             "failure_cooldown_s": self.failure_cooldown_s,
             "settle_s": self.settle_s,
+            "free_vram_safety_gb": self.free_vram_safety_gb,
+            "free_vram_recovery_gb": self.free_vram_recovery_gb,
+            "recovery_readings": self.recovery_readings,
+            "safety_poll_s": self.safety_poll_s,
         }
 
 

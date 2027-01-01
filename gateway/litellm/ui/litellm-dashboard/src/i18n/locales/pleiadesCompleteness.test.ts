@@ -17,7 +17,7 @@ const english = new Map(leaves(en.pleiades as Tree));
 const portuguese = new Map(leaves(ptBR.pleiades as Tree));
 
 const GATEWAY_ERROR_CODES = resolve(__dirname, "../../../../../../..", "server/admin/error_codes.py");
-const NEW_GROUPS = ["detail", "useScope", "opState", "opKind", "errors", "models", "fleet", "pause", "updateState", "cluster", "backends"];
+const NEW_GROUPS = ["detail", "useScope", "opState", "opKind", "errors", "models", "fleet", "pause", "updateState", "cluster", "backends", "workerAdmin"];
 
 const gatewayCodes = (): string[] => {
   const source = readFileSync(GATEWAY_ERROR_CODES, "utf8");

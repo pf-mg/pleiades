@@ -672,9 +672,26 @@ Other settings of the gateway, all read from `deploy/.env` (defaults match `depl
 | `PLEIADES_GPU_RESUME_MARGIN_C` | `5` | Degrees (0 to 40) below the thermal limit that the temperature must reach before a degraded worker takes jobs again. |
 | `PLEIADES_FAILURE_COOLDOWN_SECONDS` | `300` | Seconds (10 to 86400) a model gets no jobs on a worker after a runtime failure. |
 | `PLEIADES_WORKER_SETTLE_SECONDS` | `30` | Seconds (0 to 3600) a worker waits after it starts before it takes jobs. |
+| `PLEIADES_VRAM_SAFETY_FREE_GB` | `0.5` | Free video memory (GiB, 0.1 to 64) below which a worker stops taking jobs. Sent in `policy.safety` as `free_vram_safety_gb`. |
+| `PLEIADES_VRAM_RECOVERY_FREE_GB` | `1` | Free video memory (GiB, 0.1 to 64, above `PLEIADES_VRAM_SAFETY_FREE_GB`) a degraded worker must reach to recover. Sent as `free_vram_recovery_gb`. |
+| `PLEIADES_VRAM_RECOVERY_READINGS` | `3` | Consecutive readings (1 to 20) at or above the recovery value before the worker takes jobs again. Sent as `recovery_readings`. |
+| `PLEIADES_SAFETY_POLL_SECONDS` | `5` | Seconds (1 to 300) between the safety readings of a worker. Sent as `safety_poll_s`. |
 | `PLEIADES_SSO_REDIRECT_URI` | empty | Redirect URI registered at the OIDC provider. Empty: derived from the address the browser used. |
 | `PLEIADES_SSO_ROLES_CLAIM` | `roles` | Claim of the ID token that lists the roles checked against `PLEIADES_SSO_REQUIRED_ROLE`. |
-A worker safety setting (the eight `PLEIADES_VRAM_*`, `PLEIADES_CONTEXT_CEILING`, `PLEIADES_GPU_*`, `PLEIADES_FAILURE_COOLDOWN_SECONDS` and `PLEIADES_WORKER_SETTLE_SECONDS` rows above) outside its range stops the gateway at start, and the error names the setting. Workers report `safety_event` messages; the gateway keeps the 200 most recent per worker in `worker_safety_events`.
+A worker safety setting (the eight `PLEIADES_VRAM_*`, `PLEIADES_CONTEXT_CEILING`, `PLEIADES_GPU_*`, `PLEIADES_FAILURE_COOLDOWN_SECONDS` and `PLEIADES_WORKER_SETTLE_SECONDS` rows above) outside its range stops the gateway at start, and the error names the setting. The same rule covers the four rows above that list a free video memory, readings or poll value. Workers report `safety_event` messages; the gateway keeps the 200 most recent per worker in `worker_safety_events`.
+
+**Worker-side safety settings.** A worker has the same thresholds as local settings, so it also protects itself when it has no gateway policy. Environment variables win over the `worker.json` file, and the gateway `policy.safety` object wins over both, field by field. A value outside its range is logged and ignored (the next source, then the default, applies); it never stops the worker.
+
+| Environment variable | `worker.json` key | Gateway `policy.safety` key | Default | Range |
+|---|---|---|---|---|
+| `PLEIADES_WORKER_VRAM_SAFETY_GB` | `vram_safety_gb` | `free_vram_safety_gb` | `0.5` | 0.1 to 64 GiB |
+| `PLEIADES_WORKER_VRAM_RECOVERY_GB` | `vram_recovery_gb` | `free_vram_recovery_gb` | `1` | 0.1 to 64 GiB, above the safety value |
+| `PLEIADES_WORKER_RECOVERY_READINGS` | `recovery_readings` | `recovery_readings` | `3` | 1 to 20 |
+| `PLEIADES_WORKER_SAFETY_POLL_SECONDS` | `safety_poll_seconds` | `safety_poll_s` | `5` | 1 to 300 seconds |
+| `PLEIADES_WORKER_THERMAL_LIMIT_C` | `thermal_limit_c` | `thermal_limit_c` | `85` | 50 to 110 Celsius |
+| `PLEIADES_WORKER_THERMAL_RESUME_MARGIN_C` | `thermal_resume_margin_c` | `resume_margin_c` | `5` | 0 to 40 Celsius |
+
+Each poll the worker reads the free video memory and the hottest GPU temperature with `nvidia-smi`. A temperature above the thermal limit makes the worker `degraded` (the event kind is `thermal_degraded`); it recovers only when the temperature is at or below the limit minus the resume margin and the free memory has been at or above the recovery value for the configured readings. A GPU that reports no temperature skips the thermal rule.
 
 Rocket Web has one related setting: `API_KEY_DEFAULT_EXPIRY_DAYS` (Admin Settings > General, 0 to 3650, 0 for no expiry), which sets the expiry of new keys. Rocket Web finds the gateway for the revocation signal in the first entry of `OPENAI_API_BASE_URLS` and `OPENAI_API_KEYS` and needs no extra setting.
 

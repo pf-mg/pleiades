@@ -24,6 +24,8 @@ from server.admin.overview_routes import build_router as build_overview_router
 from server.admin.routes import build_router as build_panel_router
 from server.admin.worker_detail import WorkerDetailService
 from server.admin.worker_detail import build_router as build_worker_detail_router
+from server.admin.worker_safety_events import SafetyEventsService
+from server.admin.worker_safety_events import build_router as build_safety_events_router
 from server.admin.user_detail import user_detail
 from server.admin.routes import gateway_upstreams
 from server.audit import AuditSink, PostgresAuditLog, log_sink
@@ -365,6 +367,8 @@ def install_pleiades(
         app.include_router(build_agent_update_router(agent_updates))
     if worker_detail is not None:
         app.include_router(build_worker_detail_router(worker_detail))
+    if panel_reader is not None:
+        app.include_router(build_safety_events_router(SafetyEventsService(panel_reader)))
     if worker_settings is not None:
         app.include_router(build_worker_settings_router(worker_settings))
     if pause_service is not None:

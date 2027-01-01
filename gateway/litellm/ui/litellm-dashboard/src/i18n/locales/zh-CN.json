@@ -22603,6 +22603,82 @@
     "opKind": {
       "push": "安装",
       "removal": "移除"
+    },
+    "workerAdmin": {
+      "useScopeNote": "所有者在 Worker 上更改此设置。面板只显示它，不能更改。",
+      "safety": {
+        "title": "安全",
+        "state": "安全状态",
+        "states": {
+          "ok": "正常",
+          "degraded": "已降级，不接收新作业",
+          "cooldown": "故障后冷却中"
+        },
+        "updatedAt": "报告时间：{{when}}",
+        "neverReported": "尚未报告状态",
+        "recent": "最近的安全事件",
+        "noEvents": "此 Worker 没有报告安全事件。",
+        "when": "时间",
+        "kind": "事件",
+        "detail": "详情"
+      },
+      "scope": {
+        "title": "模型范围",
+        "form": "Worker 的模型范围",
+        "help": "选择此 Worker 可为集群提供哪些模型，以及每个模型可同时运行多少个请求。只保存有改动的行。",
+        "empty": "此 Worker 还没有模型。输入模型名称即可添加。",
+        "authorized": "已授权",
+        "concurrency": "并发请求数",
+        "notSet": "未设置",
+        "authorizeSwitch": "在此 Worker 上授权 {{model}}",
+        "noLimit": "不限",
+        "concurrencyFor": "{{model}} 的并发请求数",
+        "concurrencyInvalid": "并发请求数必须是 1 到 1024 的整数，留空表示不限。",
+        "newModel": "要添加的模型名称",
+        "addModel": "添加模型",
+        "duplicate": "此模型已在列表中。",
+        "save": "保存模型范围"
+      },
+      "schedule": {
+        "title": "可用时间表",
+        "form": "Worker 的可用时间表",
+        "help": "集群作业只会在这些时间窗口内发送到此 Worker。时间为 UTC，格式为 HH:MM，窗口最晚在 24:00 结束。没有窗口表示没有时间表。",
+        "empty": "没有时间表。Worker 任何时间都可用。",
+        "window": "窗口 {{n}}",
+        "weekdayOf": "窗口 {{n}} 的星期",
+        "startOf": "窗口 {{n}} 的开始时间 (UTC)",
+        "endOf": "窗口 {{n}} 的结束时间 (UTC)",
+        "remove": "删除窗口 {{n}}",
+        "weekdays": {
+          "0": "星期一",
+          "1": "星期二",
+          "2": "星期三",
+          "3": "星期四",
+          "4": "星期五",
+          "5": "星期六",
+          "6": "星期日"
+        },
+        "issues": {
+          "invalid_time": "请使用类似 08:30 的时间。",
+          "end_before_start": "结束时间必须晚于开始时间。",
+          "overlap": "此窗口与同一天的另一个窗口重叠。"
+        },
+        "add": "添加窗口",
+        "save": "保存时间表"
+      },
+      "token": {
+        "title": "Worker 令牌",
+        "help": "轮换会向已连接的 Worker 发送新令牌。新令牌不会在此显示。重叠期内旧令牌仍然有效。字段留空则使用 Gateway 默认值。要吊销 Worker，请使用下方的“删除”。",
+        "overlapHours": "重叠时间（小时）",
+        "expiresInHours": "新令牌过期时间（小时）",
+        "rotate": "轮换令牌",
+        "hoursInvalid": "请输入大于 0 且小于一年的小时数，或将字段留空。",
+        "done": "令牌已轮换。旧令牌在 {{when}} 前有效。",
+        "expiresAt": "新令牌将于 {{when}} 过期。",
+        "confirmTitle": "轮换 {{worker}} 的令牌？",
+        "confirmText": "Worker 必须在线才能收到新令牌。如果它离线，Gateway 会拒绝轮换，且不会有任何改动。",
+        "confirm": "轮换"
+      }
     }
   }
 }

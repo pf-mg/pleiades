@@ -122,6 +122,8 @@ class WorkerDetailService:
                 "vram": vram_figures(worker_id, hardware, self._reserve_gb),
                 "agent": agent,
                 "pause": pause_summary(row, now),
+                "safety_state": row.get("safety_state") or "ok",
+                "safety_updated_at": row.get("safety_updated_at"),
                 "active_jobs": row.get("active_jobs", 0),
                 "capacity": row.get("capacity", 0),
             },

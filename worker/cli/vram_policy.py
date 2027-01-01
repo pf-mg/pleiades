@@ -9,7 +9,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Collection, Literal
+from typing import Collection, Literal, Optional
 
 OFFLOADED_REASON = "offloaded"
 
@@ -73,41 +73,64 @@ class SafetyConfig:
     """``safety_free_bytes`` < ``recovery_free_bytes`` gives the hysteresis band.
 
     ``recovery_readings`` is the number of consecutive readings at or above the recovery threshold needed to
-    return to ``ok``.
+    return to ``ok``. ``thermal_limit_c`` (``None``: no thermal rule) degrades the machine when a GPU temperature
+    is above it, and ``thermal_resume_margin_c`` is the hysteresis: a temperature above
+    ``thermal_limit_c - thermal_resume_margin_c`` gives no progress toward recovery.
     """
 
     safety_free_bytes: int
     recovery_free_bytes: int
     recovery_readings: int = 3
+    thermal_limit_c: Optional[float] = None
+    thermal_resume_margin_c: float = 5.0
 
     def __post_init__(self) -> None:
         if self.recovery_free_bytes <= self.safety_free_bytes:
             raise ValueError("recovery threshold must be higher than the safety threshold")
         if self.recovery_readings < 1:
             raise ValueError("recovery_readings must be at least 1")
+        if self.thermal_resume_margin_c < 0:
+            raise ValueError("thermal_resume_margin_c must not be negative")
+
+    @property
+    def thermal_resume_c(self) -> Optional[float]:
+        """Highest temperature that counts as recovered, or ``None`` without a thermal rule."""
+        if self.thermal_limit_c is None:
+            return None
+        return self.thermal_limit_c - self.thermal_resume_margin_c
 
 
 @dataclass(frozen=True)
 class SafetyMachine:
-    """Immutable safety state. ``observe`` returns the next state."""
+    """Immutable safety state. ``observe`` returns the next state.
+
+    ``cause`` is ``thermal`` when the last degradation came from the temperature, else ``vram``.
+    """
 
     config: SafetyConfig
     state: SafetyState = "ok"
     good_readings: int = 0
+    cause: Literal["vram", "thermal"] = "vram"
 
-    def observe(self, free_bytes: int) -> "SafetyMachine":
+    def observe(self, free_bytes: int, temperature_c: Optional[float] = None) -> "SafetyMachine":
+        """One reading. ``temperature_c`` is the hottest GPU, or ``None`` when it cannot be read (thermal rule skipped)."""
         cfg = self.config
+        limit, resume = cfg.thermal_limit_c, cfg.thermal_resume_c
+        hot = limit is not None and temperature_c is not None and temperature_c > limit
+        if hot:
+            return SafetyMachine(cfg, "degraded", 0, "thermal")
         if free_bytes < cfg.safety_free_bytes:
-            return SafetyMachine(cfg, "degraded", 0)
+            return SafetyMachine(cfg, "degraded", 0, "vram")
         if self.state == "ok":
             return self
-        if free_bytes < cfg.recovery_free_bytes:
-            # Inside the hysteresis band: no progress toward recovery.
-            return SafetyMachine(cfg, self.state, 0)
+        warm = resume is not None and temperature_c is not None and temperature_c > resume
+        if free_bytes < cfg.recovery_free_bytes or warm:
+            # Inside a hysteresis band: no progress toward recovery.
+            return SafetyMachine(cfg, self.state, 0, self.cause)
         good = self.good_readings + 1
         if good >= cfg.recovery_readings:
-            return SafetyMachine(cfg, "ok", 0)
-        return SafetyMachine(cfg, "cooldown", good)
+            return SafetyMachine(cfg, "ok", 0, "vram")
+        return SafetyMachine(cfg, "cooldown", good, self.cause)
 
     @property
     def accepts_jobs(self) -> bool:
