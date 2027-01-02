@@ -49,6 +49,7 @@ class StartCheckError(InstallError):
 class PinAsset:
     name: str
     sha256: str | None
+    url: str | None = None  # full URL; when unset the URL is built from the pin's base_url and tag
 
 
 @dataclass(frozen=True)
@@ -58,6 +59,8 @@ class Pin:
     assets: dict[str, tuple[PinAsset, ...]]
 
     def url_for(self, asset: PinAsset) -> str:
+        if asset.url:
+            return asset.url
         return f"{self.base_url.rstrip('/')}/{self.tag}/{asset.name}"
 
 
@@ -68,10 +71,24 @@ StartCheck = Callable[[Path], bool]
 def load_pin(path: Path | None = None) -> Pin:
     data = json.loads((path or PIN_PATH).read_text(encoding="utf-8"))
     assets = {
-        key: tuple(PinAsset(a["name"], a.get("sha256")) for a in items)
+        key: tuple(PinAsset(a["name"], a.get("sha256"), a.get("url")) for a in items)
         for key, items in data["assets"].items()
     }
     return Pin(tag=data["tag"], base_url=data["base_url"], assets=assets)
+
+
+def load_variant_pin(name: str, path: Path | None = None) -> Pin:
+    """Return the Pin of a named build (`variants` in the pin file); the default pin is not affected."""
+    data = json.loads((path or PIN_PATH).read_text(encoding="utf-8"))
+    try:
+        variant = data["variants"][name]
+    except KeyError:
+        raise InstallError(f"unknown llama.cpp variant: {name}") from None
+    assets = {
+        key: tuple(PinAsset(a["name"], a.get("sha256"), a.get("url")) for a in items)
+        for key, items in variant["assets"].items()
+    }
+    return Pin(tag=variant["tag"], base_url=variant["base_url"], assets=assets)
 
 
 def is_hash_set(value: str | None) -> bool:

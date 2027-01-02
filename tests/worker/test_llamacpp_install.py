@@ -94,3 +94,24 @@ def test_pin_json_loads(tmp_path):
     p = tmp_path / "p.json"
     p.write_text(json.dumps({"tag": "t", "base_url": "u", "assets": {"k": [{"name": "n"}]}}))
     assert li.load_pin(p).assets["k"][0].sha256 is None
+
+
+def test_variant_pin_has_hashes_and_explicit_urls_and_default_pin_is_unchanged():
+    default = li.load_pin()
+    variant = li.load_variant_pin("loyal-explicit-post")
+    assert default.tag == "b13876"
+    assert variant.tag != default.tag
+    assert set(variant.assets) == set(default.assets)
+    for key, items in variant.assets.items():
+        assert len(items) == 2, key
+        assert all(li.is_hash_set(a.sha256) and a.url and a.url.startswith("https://") for a in items), key
+        assert variant.url_for(items[0]) == items[0].url
+        # the cudart archive is the official one of the default pin
+        assert items[1].sha256 == default.assets[key][1].sha256
+
+
+def test_unknown_variant_is_refused_and_asset_without_url_uses_base_url():
+    with pytest.raises(li.InstallError):
+        li.load_variant_pin("nope")
+    pin = li.Pin("t1", "https://example.invalid/dl/", {"k": (li.PinAsset("a.zip", None),)})
+    assert pin.url_for(pin.assets["k"][0]) == "https://example.invalid/dl/t1/a.zip"
