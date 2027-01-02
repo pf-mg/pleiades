@@ -68,6 +68,7 @@ from server.governance.catalog import (
     VramRequired,
 )
 from server.governance.fit import preferred_runtime
+from server.governance.llamacpp_options import OPTION_SPECS, known_builds
 from server.quotas.limits import QuotaService
 from server.workers.model_operations import ModelOperation
 from server.workers.pause import active_pause
@@ -98,6 +99,8 @@ class ProfileIn(BaseModel):
     tier: int = 1
     multiplier: float = 1.0
     vllm_args: dict[str, Any] = Field(default_factory=dict)
+    llamacpp_build: Optional[str] = Field(default=None, max_length=64)
+    llamacpp_options: dict[str, Any] = Field(default_factory=dict)
 
 
 class AllocationItemIn(BaseModel):
@@ -136,6 +139,8 @@ def _profile_json(profile: Optional[ModelProfile]) -> Optional[dict[str, Any]]:
         "tier": profile.tier,
         "multiplier": profile.multiplier,
         "vllm_args": dict(profile.vllm_args),
+        "llamacpp_build": profile.llamacpp_build,
+        "llamacpp_options": dict(profile.llamacpp_options),
         "provisional": profile.provisional,
         "updated_by": profile.updated_by,
         "updated_at": iso(profile.updated_at),
@@ -330,12 +335,25 @@ def build_router(
                 tier=body.tier,
                 multiplier=body.multiplier,
                 vllm_args=body.vllm_args,
+                llamacpp_build=body.llamacpp_build,
+                llamacpp_options=body.llamacpp_options,
             )
             try:
                 stored = await catalog.save_profile(profile, actor=actor, origin_ip=origin(request))
             except InvalidCatalogInput as exc:
                 raise _bad_request(str(exc)) from None
             return _profile_json(stored) or {}
+
+        @router.get("/models/llamacpp")
+        async def llamacpp_settings(actor: str = Depends(admin_dependency)) -> dict[str, Any]:
+            """The builds of the Worker pin file and the allow-listed server options, for the profile form."""
+            return {
+                "builds": known_builds(),
+                "options": {
+                    key: ({"type": spec[0], "values": list(spec[1])} if spec[0] == "enum" else {"type": spec[0]} if spec[0] == "bool" else {"type": spec[0], "min": spec[1], "max": spec[2]})
+                    for key, spec in OPTION_SPECS.items()
+                },
+            }
 
         @router.delete("/models/profile")
         async def delete_profile(

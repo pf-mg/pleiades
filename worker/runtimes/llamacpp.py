@@ -31,8 +31,8 @@ from .base import (
     RuntimeStreamError,
     is_out_of_memory,
 )
-from .llamacpp_args import LOOPBACK_HOST, build_llama_server_args, redact_args, restart_delay
-from .llamacpp_install import get_current
+from .llamacpp_args import LOOPBACK_HOST, InvalidOptions, build_llama_server_args, clean_options, redact_args, restart_delay
+from .llamacpp_install import OFFICIAL, InstallError, build_root, get_current, installed_builds, valid_variant_name
 from .model_fetch import HfArtifact, ModelFetcher, installed_models, remove_reference
 
 logger = logging.getLogger(__name__)
@@ -53,6 +53,7 @@ class ProcessHandle(Protocol):
 
 
 Spawn = Callable[[list[str]], ProcessHandle]
+BuildInstaller = Callable[[Path, str], Path]  # (root, variant) -> version folder; ``llamacpp_setup.install_llamacpp``
 HttpFactory = Callable[[], httpx.AsyncClient]
 GpuApps = Callable[[], dict[int, int]]  # pid -> bytes of video memory
 Sleep = Callable[[float], Awaitable[None]]
@@ -107,6 +108,12 @@ def nvidia_smi_process_memory() -> dict[int, int]:
     return result
 
 
+def default_build_installer(root: Path, variant: str) -> Path:
+    from .llamacpp_setup import install_llamacpp  # noqa: PLC0415 - the real download and start check
+
+    return install_llamacpp(root, variant=variant)
+
+
 @dataclass(frozen=True)
 class LlamaLoadPlan:
     """What ``load`` needs: the GGUF file, the context size and the number of parallel slots."""
@@ -133,6 +140,8 @@ class _Server:
     weights_bytes: int
     failures: int = 0
     failed: bool = False
+    build: str | None = None  # the named build this process runs; None is the official build
+    options: Any = None
 
 
 def _field(source: Any, name: str, default: Any = None) -> Any:
@@ -159,8 +168,11 @@ class LlamaCppAdapter:
         max_restarts: int = MAX_RESTARTS,
         on_failure: Callable[[str, str], None] | None = None,
         fetcher: ModelFetcher | None = None,
+        build_installer: BuildInstaller = default_build_installer,
     ):
         self.root = Path(root)
+        self._build_installer = build_installer
+        self._settings: dict[str, tuple[str | None, dict[str, Any]]] = {}  # model -> (build, options) of its profile
         self.models_dir = self.root / "models"  # <owner>__<repo>/<revision>/<file>, see ``model_fetch``
         self.fetcher = fetcher or ModelFetcher(self.models_dir)
         self._plans: dict[str, Any] = {}  # model -> LlamaLoadPlan chosen from the allocation (``set_plan``)
@@ -171,10 +183,14 @@ class LlamaCppAdapter:
         self._on_failure = on_failure
         self._servers: dict[str, _Server] = {}
         self._lock = asyncio.Lock()
+        self._install_lock = asyncio.Lock()
 
     # -- discovery -------------------------------------------------------
-    def executable(self) -> Path | None:
-        current = get_current(self.root)
+    def executable(self, build: str | None = None) -> Path | None:
+        """The ``llama-server`` of a build: the official one by default, a named one side by side under ``builds/<name>``."""
+        if build and build != OFFICIAL and not valid_variant_name(build):
+            return None
+        current = get_current(build_root(self.root, build))
         if current is None:
             return None
         for exe in ("llama-server.exe", "llama-server"):
@@ -183,33 +199,75 @@ class LlamaCppAdapter:
                     return found
         return None
 
+    def builds(self) -> list[dict[str, str]]:
+        """``{variant, version, commit}`` of every build that is installed and has a server executable."""
+        return [b for b in installed_builds(self.root) if self.executable(b["variant"]) is not None]
+
     async def discover(self) -> RuntimeInfo | None:
-        exe = self.executable()
-        if exe is None:
+        builds = self.builds()
+        if not builds:
             return None
-        current = get_current(self.root)
-        return RuntimeInfo(NAME, version=current.name if current else "", managed=True, backend="cuda", status=STATUS_AVAILABLE)
+        main = next((b for b in builds if b["variant"] == OFFICIAL), builds[0])
+        return RuntimeInfo(NAME, version=main["version"], managed=True, backend="cuda", status=STATUS_AVAILABLE, builds=tuple(builds))
+
+    async def ensure_build(self, build: str | None) -> None:
+        """Make the named build available, installing it on demand with the verified, side-by-side installer.
+
+        The official build (``None``) is never installed here. Raises ``InstallError`` (its ``code`` is the Error_Code)
+        when the name is unknown, has no asset for this system, or fails the hash or the start check.
+        """
+        if not build or build == OFFICIAL or self.executable(build) is not None:
+            return
+        async with self._install_lock:
+            if self.executable(build) is None:  # another allocation may have installed it meanwhile
+                await asyncio.to_thread(self._build_installer, self.root, build)
+            if self.executable(build) is None:
+                raise InstallError("the installed build has no llama-server")
 
     def capabilities(self) -> frozenset[str]:
         return frozenset({"chat", "stream", "reasoning", "vram_report", "install_model"})
 
     # -- lifecycle -------------------------------------------------------
+    def set_profile(self, model: str, build: str | None, options: Any = None) -> None:
+        """The llama.cpp build and allow-listed server defaults of the model profile (from the allocation or the push).
+
+        Raises ``InvalidOptions`` for an option outside the allow-list and ``InstallError`` for a malformed build name.
+        """
+        clean = clean_options(options)
+        if build is not None and not isinstance(build, str):
+            raise InstallError("unknown llama.cpp variant")
+        if build and build != OFFICIAL and not valid_variant_name(build):
+            raise InstallError("unknown llama.cpp variant")
+        self._settings[model] = (build if build and build != OFFICIAL else None, clean)
+
+    def profile_for(self, model: str) -> tuple[str | None, dict[str, Any]]:
+        return self._settings.get(model, (None, {}))
+
     def _launch(self, model: str, plan: Any, failures: int = 0) -> _Server:
-        exe = self.executable()
+        build, options = self.profile_for(model)
+        exe = self.executable(build)
         if exe is None:
-            raise RuntimeStreamError("runtime_not_installed", retryable=False)
+            raise RuntimeStreamError("runtime_not_installed" if build is None else "llamacpp_build_not_installed", retryable=False)
         model_path = str(_field(plan, "model_path"))
         context = int(_field(plan, "context"))
         parallel = int(_field(plan, "parallel", 1) or 1)
         port, key = self._pick_port(), self._make_key()
-        args = build_llama_server_args(model_path, port, key, context, parallel)
+        try:
+            args = build_llama_server_args(model_path, port, key, context, parallel, options)
+            from cli.gpu_only import assert_gpu_only_args  # noqa: PLC0415 - every start is checked, whatever the options
+
+            assert_gpu_only_args(args)
+        except InvalidOptions as exc:
+            raise RuntimeStreamError(exc.code, retryable=False) from None
+        except ValueError:
+            raise RuntimeStreamError("runtime_not_gpu_only", retryable=False) from None
         logger.info("Starting llama-server: %s", " ".join(redact_args([str(exe), *args])))
         process = self._spawn([str(exe), *args])
         try:
             weights = Path(model_path).stat().st_size
         except OSError:
             weights = 0
-        return _Server(model, plan, process, port, key, context, parallel, weights, failures)
+        return _Server(model, plan, process, port, key, context, parallel, weights, failures, build=build, options=options)
 
     def _url(self, server: _Server, path: str) -> str:
         return f"http://{LOOPBACK_HOST}:{server.port}{path}"
@@ -268,6 +326,7 @@ class LlamaCppAdapter:
         """Stop the server of ``model`` and delete its files. Returns the number of files removed."""
         await self.unload(model)
         self._plans.pop(model, None)
+        self._settings.pop(model, None)
         return await asyncio.to_thread(remove_reference, self.models_dir, model)
 
     async def load(self, model: str, plan: Any) -> LoadResult:
@@ -278,7 +337,8 @@ class LlamaCppAdapter:
         async with self._lock:
             existing = self._servers.get(model)
             context = int(_field(plan, "context"))
-            if existing and not existing.failed and existing.process.poll() is None and existing.context == context:
+            same = existing is not None and (existing.build, existing.options) == self.profile_for(model)
+            if existing and same and not existing.failed and existing.process.poll() is None and existing.context == context:
                 return LoadResult(model, existing.context)
             if existing:
                 await self._stop(existing)  # the context is fixed at start: a new context needs a new process

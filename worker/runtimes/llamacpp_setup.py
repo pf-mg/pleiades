@@ -27,7 +27,19 @@ from urllib.parse import urljoin, urlsplit
 import httpx
 
 from .llamacpp_args import select_cuda_build
-from .llamacpp_install import Fetch, InstallError, Pin, StartCheck, asset_key, install, load_pin
+from .llamacpp_install import (
+    OFFICIAL,
+    Fetch,
+    InstallError,
+    Pin,
+    StartCheck,
+    VariantUnsupportedError,
+    asset_key,
+    install,
+    load_pin,
+    load_variant_pin,
+    variant_root,
+)
 
 MAX_ASSET_BYTES = 2 * 1024**3  # the largest pinned archive is well under this
 MAX_REDIRECTS = 5
@@ -42,9 +54,13 @@ Run = Callable[..., "subprocess.CompletedProcess[str]"]
 class SetupRefused(InstallError):
     """The machine cannot take the pinned build (no NVIDIA driver, driver too old, unsupported system)."""
 
+    code = "llamacpp_setup_refused"
+
 
 class DownloadError(InstallError):
     """The asset could not be downloaded within the limits."""
+
+    code = "llamacpp_download_failed"
 
 
 def os_name(platform_name: Optional[str] = None, machine: Optional[str] = None) -> str:
@@ -190,13 +206,25 @@ def install_llamacpp(
     read_driver: Optional[Callable[[], Optional[str]]] = None,
     system: Optional[str] = None,
     pin: Optional[Pin] = None,
+    variant: Optional[str] = None,
+    pin_path: Optional[Path] = None,
 ) -> Path:
     """Install the pinned build for this machine under ``root`` and return the version directory.
+
+    ``variant`` names a build of the pin file: it is installed side by side under ``<root>/builds/<variant>/`` with its
+    own ``current`` pointer, and the official build is not touched. An unknown name raises ``UnknownVariantError`` and a
+    build without an asset for this system raises ``VariantUnsupportedError``, both before any download.
 
     Refuses (``SetupRefused``) before any download when the system is not supported or no NVIDIA driver can be
     read. Any other failure raises an ``InstallError`` and leaves the current version as it was.
     """
     chosen_system = system or os_name()
     found = driver if driver is not None else (read_driver or read_nvidia_driver)()
+    if variant and variant != OFFICIAL:
+        chosen = pin or load_variant_pin(variant, pin_path)
+        key = select_asset_key(found, chosen_system)
+        if not chosen.assets.get(key):
+            raise VariantUnsupportedError(f"the build {variant} has no asset for {key}")
+        return install(chosen, key, variant_root(root, variant), fetch or https_fetch, start_check or run_start_check)
     key = select_asset_key(found, chosen_system)
-    return install(pin or load_pin(), key, root, fetch or https_fetch, start_check or run_start_check)
+    return install(pin or (load_pin(pin_path) if pin_path else load_pin()), key, root, fetch or https_fetch, start_check or run_start_check)

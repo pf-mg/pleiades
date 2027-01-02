@@ -81,6 +81,7 @@ class RuntimeInfo:
     managed: bool = False
     backend: str = ""  # e.g. "cuda"; empty when the runtime does not say
     status: str = STATUS_AVAILABLE
+    builds: tuple = ()  # llama.cpp builds installed side by side: ``{variant, version, commit}``
 
     @property
     def kind(self) -> str:
@@ -88,7 +89,10 @@ class RuntimeInfo:
 
     def to_hello(self) -> dict[str, object]:
         """Wire shape of one ``hello.runtimes`` entry."""
-        return {"name": self.name, "version": self.version, "managed": self.managed, "kind": self.kind, "backend": self.backend, "status": self.status}
+        hello: dict[str, object] = {"name": self.name, "version": self.version, "managed": self.managed, "kind": self.kind, "backend": self.backend, "status": self.status}
+        if self.builds:
+            hello["builds"] = [dict(b) for b in self.builds]
+        return hello
 
 
 @dataclass(frozen=True)

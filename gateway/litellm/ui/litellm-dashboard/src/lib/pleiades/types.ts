@@ -118,6 +118,8 @@ export interface Profile {
   tier: number;
   multiplier: number;
   vllm_args: Record<string, unknown>;
+  llamacpp_build?: string | null;
+  llamacpp_options?: Record<string, string | number | boolean>;
   provisional: boolean;
 }
 

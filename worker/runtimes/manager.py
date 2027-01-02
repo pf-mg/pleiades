@@ -23,7 +23,7 @@ class RuntimeManager:
         results = await asyncio.gather(*(self._probe(a) for a in self._adapters.values()))
         for adapter, info in zip(self._adapters.values(), results):
             if info is not None:
-                found[adapter.name] = RuntimeInfo(info.name, info.version, adapter.managed, info.backend, info.status)
+                found[adapter.name] = RuntimeInfo(info.name, info.version, adapter.managed, info.backend, info.status, info.builds)
         for name in found.keys() - self._info.keys():
             logger.info("Runtime %s discovered", name)
         self._info = found

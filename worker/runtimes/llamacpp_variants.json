@@ -1,0 +1,69 @@
+{
+  "_comment": "Declarative description of the llama.cpp builds made by .github/workflows/llamacpp-variant-build.yml for models that need a dedicated build. Everything here is pinned: full commit SHAs, a patch URL pinned to a Hugging Face revision commit (never a branch) and SHA-256 values. Changing this file rebuilds the variant.",
+  "schema": 1,
+  "variants": {
+    "loyal-explicit-post": {
+      "description": "llama-server for Loyal 6GB: llama.cpp at the published base commit plus the model's explicit-post patch.",
+      "release_tag": "llamacpp-loyal-explicit-post-1f1e6cb",
+      "asset_stem": "loyal-explicit-post-1f1e6cb",
+      "upstream": {
+        "repository": "ggml-org/llama.cpp",
+        "commit": "1f1e6cb26a478c772d8d1c1d456f62ecd1a3be6c"
+      },
+      "patch": {
+        "source": "https://huggingface.co/LoyalAI/loyal-6gb",
+        "revision": "5a1e0aadca6e25468146e0ef18e1f191102de693",
+        "path": "runtime/llama-cpp-explicit-post.patch",
+        "url": "https://huggingface.co/LoyalAI/loyal-6gb/resolve/5a1e0aadca6e25468146e0ef18e1f191102de693/runtime/llama-cpp-explicit-post.patch",
+        "bytes": 16336,
+        "sha256": "ca5c760cb0879a83279f9d0675892b1b8b9e0f7b62a736bb960a87f8784c39b6"
+      },
+      "licenses": {
+        "llama.cpp": "MIT",
+        "patch": "Apache-2.0"
+      },
+      "official_cudart": {
+        "_comment": "The CUDA runtime archives are redistributables and do not depend on the patch. The variant reuses the official ones from the tag in llamacpp_pin.json when the CUDA version of the key matches (it does for all four keys).",
+        "tag": "b13876"
+      },
+      "builds": {
+        "linux-cuda12": {
+          "os": "linux",
+          "runner": "ubuntu-22.04",
+          "image": "nvidia/cuda:12.8.2-devel-ubuntu22.04",
+          "cuda_label": "12.8",
+          "cccl_version": "v3.4.3"
+        },
+        "linux-cuda13": {
+          "os": "linux",
+          "runner": "ubuntu-22.04",
+          "image": "nvidia/cuda:13.5.0-devel-ubuntu22.04",
+          "cuda_label": "13.5",
+          "cccl_version": ""
+        },
+        "windows-cuda12": {
+          "os": "windows",
+          "runner": "windows-2022",
+          "cuda_label": "12.4",
+          "cccl_version": "v3.4.3",
+          "redist": {
+            "manifest": "https://developer.download.nvidia.com/compute/cuda/redist/redistrib_12.4.1.json",
+            "manifest_sha256": "9cd815f3b71c2e3686ef2219b7794b81044f9dcefaa8e21dacfcb5bc4d931892",
+            "components": ["cuda_cudart", "cuda_nvcc", "cuda_nvrtc", "libcublas", "cuda_nvtx", "cuda_profiler_api", "visual_studio_integration", "cuda_cccl", "cuda_nvml_dev"]
+          }
+        },
+        "windows-cuda13": {
+          "os": "windows",
+          "runner": "windows-2022",
+          "cuda_label": "13.5",
+          "cccl_version": "",
+          "redist": {
+            "manifest": "https://developer.download.nvidia.com/compute/cuda/redist/redistrib_13.5.0.json",
+            "manifest_sha256": "401529e951b845788177f999c0756c520c4d0db1cd4cd05c0a295e331884b596",
+            "components": ["cuda_crt", "cuda_cudart", "cuda_nvcc", "cuda_nvrtc", "libcublas", "libnvvm", "cuda_nvtx", "cuda_profiler_api", "visual_studio_integration", "cccl", "cuda_nvml_dev"]
+          }
+        }
+      }
+    }
+  }
+}

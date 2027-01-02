@@ -106,6 +106,8 @@ def _runtime_documents(hello: Hello) -> list[dict[str, Any]]:
                 value = getattr(info, key)
                 if value is not None:
                     doc[key] = value
+            if info.builds:
+                doc["builds"] = [dict(b) for b in info.builds]
         documents.append(doc)
     return documents
 
@@ -930,11 +932,13 @@ class WorkerHub:
             known.pop(model, None)
 
     async def send_model_push(
-        self, worker_id: str, model: str, mirror: Optional[str] = None, artifact: Optional[Mapping[str, Any]] = None
+        self, worker_id: str, model: str, mirror: Optional[str] = None, artifact: Optional[Mapping[str, Any]] = None,
+        llamacpp: Optional[Mapping[str, Any]] = None,
     ) -> bool:
         """Tell a worker to download ``model``. ``mirror`` is the Gateway's Registry_Mirror host, never a request value.
-        ``artifact`` is what the Gateway resolved for a GGUF model (revision, file, SHA-256, size)."""
-        return await self.send(worker_id, proto.model_push_message(model, mirror, artifact))
+        ``artifact`` is what the Gateway resolved for a GGUF model (revision, file, SHA-256, size); ``llamacpp`` is the
+        build and server defaults of its profile."""
+        return await self.send(worker_id, proto.model_push_message(model, mirror, artifact, llamacpp))
 
     async def send_model_push_cancel(self, worker_id: str, model: str) -> bool:
         return await self.send(worker_id, proto.model_push_cancel_message(model))

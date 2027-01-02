@@ -31,6 +31,7 @@ from server.audit import AuditEvent, AuditSink, log_sink
 from server.governance.allocation import ACTIVE, ADMIN, OWNER, PENDING_OWNER, Allocation, parse_hardware
 from server.governance.model_id import PublicModelId, derive, format as format_public_id
 from server.governance.fit import FITS, TOO_LARGE, UNKNOWN_VRAM, FitStatus, required_vram_gb
+from server.governance.llamacpp_options import wire_settings
 from server.privacy.log_filter import redact_text
 from server.workers import protocol as proto
 from server.workers.hf_artifacts import (
@@ -494,7 +495,8 @@ class PushTransport(Protocol):
     def installed_models(self, worker_id: str) -> Optional[frozenset[str]]: ...
 
     async def send_model_push(
-        self, worker_id: str, model: str, mirror: Optional[str] = None, artifact: Optional[Mapping[str, Any]] = None
+        self, worker_id: str, model: str, mirror: Optional[str] = None, artifact: Optional[Mapping[str, Any]] = None,
+        llamacpp: Optional[Mapping[str, Any]] = None,
     ) -> bool: ...
 
     async def send_model_push_cancel(self, worker_id: str, model: str) -> bool: ...
@@ -1122,7 +1124,20 @@ class ModelPushService:
         """Send ``model_push``. ``artifact`` goes only when there is one, so a transport without the argument still works."""
         if artifact is None:
             return await self._transport.send_model_push(worker_id, model, self._registry.mirror)
-        return await self._transport.send_model_push(worker_id, model, self._registry.mirror, artifact.to_wire())
+        settings = await self._llamacpp_settings(model)
+        if not settings:
+            return await self._transport.send_model_push(worker_id, model, self._registry.mirror, artifact.to_wire())
+        return await self._transport.send_model_push(worker_id, model, self._registry.mirror, artifact.to_wire(), llamacpp=settings)
+
+    async def _llamacpp_settings(self, model: str) -> dict[str, Any]:
+        """The llama.cpp build and server defaults of the model profile (a GGUF push only); empty when the profile sets none."""
+        try:
+            profile = await self._catalog.get_profile(model)
+        except Exception:  # noqa: BLE001 - the push still goes out with the official build
+            return {}
+        if profile is None:
+            return {}
+        return wire_settings(getattr(profile, "llamacpp_build", None), getattr(profile, "llamacpp_options", None))
 
     def _since_interruption(self, op: ModelOperation) -> float:
         since = op.interrupted_at or op.started_at

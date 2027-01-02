@@ -7,6 +7,7 @@ otherwise. Only the keys the memory plan needs are kept.
 """
 from __future__ import annotations
 
+import math
 import struct
 from dataclasses import dataclass
 from typing import BinaryIO, Optional
@@ -22,7 +23,15 @@ _STRING, _ARRAY = 8, 9
 _WANTED_SUFFIXES = (
     ".block_count", ".embedding_length", ".context_length", ".attention.head_count",
     ".attention.head_count_kv", ".attention.key_length", ".attention.value_length",
+    ".full_attention_interval", ".nextn_predict_layers", ".ssm.conv_kernel", ".ssm.state_size", ".ssm.group_count",
+    ".ssm.time_step_rank", ".ssm.inner_size",
 )
+
+# Bytes per element of the KV cache types ``--cache-type-k`` and ``--cache-type-v`` accept (ggml block sizes).
+CACHE_ELEMENT_BYTES = {"f16": 2.0, "q8_0": 34 / 32, "q4_0": 18 / 32}
+# Recurrent layers of an architecture that publishes no ``<arch>.ssm.*`` keys: a conservative state per layer.
+FALLBACK_STATE_ELEMENTS_PER_EMBD = 1024
+STATE_ELEMENT_BYTES = 4  # the recurrent state is kept in f32
 
 
 class GgufError(Exception):
@@ -41,10 +50,56 @@ class GgufInfo:
     context_length: int
     key_length: int
     value_length: int
+    kv_heads_by_layer: tuple[int, ...] = ()  # the per-layer list of KV heads when the header has one (0: no cache)
+    full_attention_interval: int = 0  # hybrid models: every Nth layer is full attention, the others are recurrent
+    nextn_layers: int = 0  # multi-token-prediction layers at the end of the stack
+    ssm_conv_kernel: int = 0
+    ssm_state_size: int = 0
+    ssm_group_count: int = 0
+    ssm_inner_size: int = 0
 
-    def kv_bytes_per_token(self, bytes_per_element: int = 2) -> int:
-        """KV cache bytes for one token of one slot: keys and values of every layer, in f16 by default."""
-        return self.n_layers * self.n_head_kv * (self.key_length + self.value_length) * bytes_per_element
+    def kv_layer_heads(self) -> tuple[int, ...]:
+        """KV heads of each layer that has a KV cache.
+
+        A per-layer list in the header wins (a 0 means no cache). Otherwise every layer has one, except in a hybrid model
+        (``full_attention_interval`` N > 1) where only every Nth layer of the main stack does. The multi-token-prediction
+        layers are counted as attention layers, which may overestimate and never underestimates.
+        """
+        if self.kv_heads_by_layer:
+            return tuple(h for h in self.kv_heads_by_layer if h > 0)
+        if self.full_attention_interval > 1:
+            main = max(0, self.n_layers - self.nextn_layers)
+            full = sum(1 for i in range(main) if (i + 1) % self.full_attention_interval == 0)
+            return (self.n_head_kv,) * (full + min(self.nextn_layers, self.n_layers))
+        return (self.n_head_kv,) * self.n_layers
+
+    @property
+    def n_kv_layers(self) -> int:
+        return len(self.kv_layer_heads())
+
+    def kv_bytes_per_token(self, bytes_per_element: float = 2, bytes_per_value: Optional[float] = None) -> int:
+        """KV cache bytes for one token of one slot, rounded up. Only layers with a cache count, and the cache does not
+        depend on the recurrent layers. ``bytes_per_element`` is for keys, ``bytes_per_value`` (default: the same) for values."""
+        heads = sum(self.kv_layer_heads())
+        values = bytes_per_element if bytes_per_value is None else bytes_per_value
+        return math.ceil(heads * (self.key_length * bytes_per_element + self.value_length * values))
+
+    def recurrent_state_bytes(self) -> int:
+        """Fixed bytes of the recurrent state of one slot (it does not grow with the context).
+
+        With the ``<arch>.ssm.*`` keys: per recurrent layer, the convolution state ``(kernel - 1) * (inner + 2 * groups *
+        state)`` plus the state ``state * inner``, in f32. Without them: ``n_embd * 1024`` elements per layer (an
+        overestimate for the known architectures, about 6 times the real figure of a 5120-wide qwen35). Dense models: 0.
+        """
+        layers = self.n_layers - self.n_kv_layers
+        if layers <= 0:
+            return 0
+        if self.ssm_inner_size and self.ssm_state_size:
+            conv = max(0, self.ssm_conv_kernel - 1) * (self.ssm_inner_size + 2 * self.ssm_group_count * self.ssm_state_size)
+            per_layer = conv + self.ssm_state_size * self.ssm_inner_size
+        else:
+            per_layer = self.n_embd * FALLBACK_STATE_ELEMENTS_PER_EMBD
+        return layers * per_layer * STATE_ELEMENT_BYTES
 
 
 def _take(handle: BinaryIO, size: int) -> bytes:
@@ -115,6 +170,7 @@ def read_gguf_info(handle: BinaryIO) -> GgufInfo:
     if entries > MAX_ENTRIES:
         raise GgufError("too many entries")
     values: dict[str, int] = {}
+    lists: dict[str, list[int]] = {}
     architecture = ""
     for _ in range(entries):
         key = _string(handle, MAX_KEY_BYTES).decode("utf-8", "replace")
@@ -124,6 +180,7 @@ def read_gguf_info(handle: BinaryIO) -> GgufInfo:
             items = _array(handle, wanted)
             if wanted and items:
                 values[key] = max(items)  # a per-layer list (for example the KV heads): the largest bounds the cache
+                lists[key] = items
             continue
         if kind == _STRING:
             text = _string(handle, MAX_STRING_BYTES)
@@ -146,7 +203,13 @@ def read_gguf_info(handle: BinaryIO) -> GgufInfo:
     kv_heads = get("attention.head_count_kv") or heads
     key_len = get("attention.key_length") or max(1, embd // heads)
     value_len = get("attention.value_length") or key_len
-    return GgufInfo(architecture, layers, embd, heads, kv_heads, context, key_len, value_len)
+    per_layer = lists.get(f"{architecture}.attention.head_count_kv", [])
+    by_layer = tuple(per_layer) if len(per_layer) == layers else ()
+    return GgufInfo(
+        architecture, layers, embd, heads, kv_heads, context, key_len, value_len, by_layer,
+        get("full_attention_interval") or 0, get("nextn_predict_layers") or 0, get("ssm.conv_kernel") or 0,
+        get("ssm.state_size") or 0, get("ssm.group_count") or 0, get("ssm.inner_size") or 0,
+    )
 
 
 def read_gguf_file(path: str) -> GgufInfo:

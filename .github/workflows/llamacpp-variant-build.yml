@@ -1,0 +1,346 @@
+name: llamacpp-variant-build
+
+# Reproducible llama-server builds for models that need a dedicated build.
+# Source of truth: worker/runtimes/llamacpp_variants.json (commits, patch URL and SHA-256, CUDA versions).
+# Build flags mirror the official llama.cpp release workflow at the same base commit
+# (.github/workflows/release.yml): BACKEND_DL, CPU_ALL_VARIANTS, RPC, no CMAKE_CUDA_ARCHITECTURES
+# (the default set of ggml-cuda includes Blackwell sm_120 when the toolkit supports it).
+# Differences from the official Windows package: one MSVC build for CPU and CUDA (the official one builds
+# the CPU backends with clang and ships libomp.dll); OpenMP is off here so no extra runtime DLL is needed.
+# The web UI is not embedded (LLAMA_USE_PREBUILT_UI=OFF) so the build needs no download other than the
+# pinned patch, the CUDA toolkit and CCCL.
+
+on:
+  push:
+    branches: ["feat/llamacpp-builds"]
+    paths:
+      - "worker/runtimes/llamacpp_variants.json"
+      - ".github/workflows/llamacpp-variant-build.yml"
+  workflow_dispatch:
+    inputs:
+      variant:
+        description: "Variant name in llamacpp_variants.json"
+        required: false
+        default: "loyal-explicit-post"
+      replace_release:
+        description: "Replace the assets of an existing release (changes the SHA-256 values)"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: llamacpp-variant-build-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  VARIANT: ${{ inputs.variant || 'loyal-explicit-post' }}
+  # same CMake arguments as the official release workflow at the base commit
+  CMAKE_ARGS: "-DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_TOOLS=ON -DLLAMA_BUILD_SERVER=ON -DGGML_RPC=ON -DLLAMA_CONNECT=ON -DLLAMA_USE_PREBUILT_UI=OFF"
+
+jobs:
+  plan:
+    name: plan
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    outputs:
+      linux: ${{ steps.plan.outputs.linux }}
+      windows: ${{ steps.plan.outputs.windows }}
+      base_commit: ${{ steps.plan.outputs.base_commit }}
+      upstream: ${{ steps.plan.outputs.upstream }}
+      patch_url: ${{ steps.plan.outputs.patch_url }}
+      patch_sha256: ${{ steps.plan.outputs.patch_sha256 }}
+      stem: ${{ steps.plan.outputs.stem }}
+      release_tag: ${{ steps.plan.outputs.release_tag }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - name: Read the variant
+        id: plan
+        run: |
+          set -euo pipefail
+          f=worker/runtimes/llamacpp_variants.json
+          v=$(jq -e --arg n "$VARIANT" '.variants[$n]' "$f")
+          commit=$(jq -r '.upstream.commit' <<<"$v")
+          patch_url=$(jq -r '.patch.url' <<<"$v")
+          patch_sha=$(jq -r '.patch.sha256' <<<"$v")
+          [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || { echo "base commit must be a full SHA"; exit 1; }
+          [[ "$patch_sha" =~ ^[0-9a-f]{64}$ ]] || { echo "patch sha256 invalid"; exit 1; }
+          [[ "$patch_url" =~ /resolve/[0-9a-f]{40}/ ]] || { echo "patch URL must be pinned to a revision commit"; exit 1; }
+          {
+            echo "base_commit=$commit"
+            echo "upstream=$(jq -r '.upstream.repository' <<<"$v")"
+            echo "patch_url=$patch_url"
+            echo "patch_sha256=$patch_sha"
+            echo "stem=$(jq -r '.asset_stem' <<<"$v")"
+            echo "release_tag=$(jq -r '.release_tag' <<<"$v")"
+            echo "linux=$(jq -c '[.builds | to_entries[] | select(.value.os=="linux") | {key, runner: .value.runner, image: .value.image, label: .value.cuda_label, cccl: .value.cccl_version}]' <<<"$v")"
+            echo "windows=$(jq -c '[.builds | to_entries[] | select(.value.os=="windows") | {key, runner: .value.runner, label: .value.cuda_label, cccl: .value.cccl_version, manifest: .value.redist.manifest, manifest_sha256: .value.redist.manifest_sha256, components: (.value.redist.components | join(","))}]' <<<"$v")"
+          } >> "$GITHUB_OUTPUT"
+
+  build-linux:
+    name: build ${{ matrix.key }}
+    needs: plan
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.linux) }}
+    container: ${{ matrix.image }}
+    env:
+      BASE_COMMIT: ${{ needs.plan.outputs.base_commit }}
+      PATCH_URL: ${{ needs.plan.outputs.patch_url }}
+      PATCH_SHA256: ${{ needs.plan.outputs.patch_sha256 }}
+      STEM: ${{ needs.plan.outputs.stem }}
+      CCCL_ARG: ${{ matrix.cccl != '' && format('-DGGML_CUDA_CCCL_VERSION={0}', matrix.cccl) || '' }}
+    steps:
+      - name: Install git and tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends git ca-certificates curl build-essential cmake ninja-build libssl-dev jq
+      - name: Checkout llama.cpp at the base commit
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: ${{ needs.plan.outputs.upstream }}
+          ref: ${{ needs.plan.outputs.base_commit }}
+          fetch-depth: 1
+      - name: Git safe directory
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Check the checked out commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$BASE_COMMIT"
+      - name: Download and verify the patch
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/model.patch" "$PATCH_URL"
+          actual=$(sha256sum "$RUNNER_TEMP/model.patch" | cut -d' ' -f1)
+          if [ "$actual" != "$PATCH_SHA256" ]; then
+            echo "::error::patch SHA-256 mismatch (got $actual)"
+            exit 1
+          fi
+      - name: Apply the patch
+        run: git apply --index --whitespace=nowarn "$RUNNER_TEMP/model.patch" && git status --short
+      - name: Build
+        shell: bash
+        run: |
+          set -euo pipefail
+          start=$(date +%s)
+          cmake -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_RPATH='$ORIGIN' \
+            -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON \
+            -DGGML_BACKEND_DL=ON \
+            -DGGML_NATIVE=OFF \
+            -DGGML_CPU_ALL_VARIANTS=ON \
+            -DGGML_CUDA=ON \
+            -DGGML_CUDA_NCCL=OFF \
+            $CMAKE_ARGS $CCCL_ARG
+          cmake --build build --config Release -j "$(nproc)"
+          echo "BUILD_SECONDS=$(( $(date +%s) - start ))" >> "$GITHUB_ENV"
+      - name: Package
+        shell: bash
+        run: |
+          set -euo pipefail
+          name="llama-${STEM}-bin-ubuntu-cuda-${{ matrix.label }}-x64"
+          cp LICENSE build/bin/
+          {
+            echo "llama.cpp (MIT) at $BASE_COMMIT with a model patch (Apache-2.0)"
+            echo "patch: $PATCH_URL"
+            echo "patch sha256: $PATCH_SHA256"
+          } > build/bin/VARIANT-NOTICE.txt
+          test -x build/bin/llama-server
+          tar -czf "$name.tar.gz" --transform "s,^\.,llama-${STEM}," -C ./build/bin .
+          mkdir -p out
+          mv "$name.tar.gz" out/
+          nvcc_version=$(nvcc --version | tail -n1)
+          jq -n --arg key "${{ matrix.key }}" --arg runner "${{ matrix.runner }}" --arg image "${{ matrix.image }}" \
+            --arg cuda "${{ matrix.label }}" --arg nvcc "$nvcc_version" --arg secs "$BUILD_SECONDS" \
+            --arg asset "$name.tar.gz" --arg imgver "${ImageVersion:-}" \
+            '{key:$key, asset:$asset, runner:$runner, container_image:$image, runner_image_version:$imgver, cuda:$cuda, nvcc:$nvcc, build_seconds:($secs|tonumber)}' > "out/meta-${{ matrix.key }}.json"
+      - name: Upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: variant-${{ matrix.key }}
+          path: out/*
+          compression-level: 0
+          if-no-files-found: error
+
+  build-windows:
+    name: build ${{ matrix.key }}
+    needs: plan
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.windows) }}
+    env:
+      BASE_COMMIT: ${{ needs.plan.outputs.base_commit }}
+      PATCH_URL: ${{ needs.plan.outputs.patch_url }}
+      PATCH_SHA256: ${{ needs.plan.outputs.patch_sha256 }}
+      STEM: ${{ needs.plan.outputs.stem }}
+      CCCL_ARG: ${{ matrix.cccl != '' && format('-DGGML_CUDA_CCCL_VERSION={0}', matrix.cccl) || '' }}
+    steps:
+      - name: Checkout llama.cpp at the base commit
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: ${{ needs.plan.outputs.upstream }}
+          ref: ${{ needs.plan.outputs.base_commit }}
+          fetch-depth: 1
+      - name: Check the checked out commit
+        shell: pwsh
+        run: |
+          if ((git rev-parse HEAD).Trim() -ne $env:BASE_COMMIT) { throw "unexpected commit" }
+      - name: Download and verify the patch
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dest = Join-Path $env:RUNNER_TEMP 'model.patch'
+          Invoke-WebRequest -Uri $env:PATCH_URL -OutFile $dest -UseBasicParsing
+          $actual = (Get-FileHash $dest -Algorithm SHA256).Hash.ToLower()
+          if ($actual -ne $env:PATCH_SHA256) { throw "patch SHA-256 mismatch (got $actual)" }
+      - name: Apply the patch
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          git apply --index --whitespace=nowarn (Join-Path $env:RUNNER_TEMP 'model.patch')
+          if ($LASTEXITCODE -ne 0) { throw "git apply failed" }
+          git status --short
+      - name: Install the CUDA toolkit from NVIDIA redistributables (hash checked)
+        shell: pwsh
+        env:
+          MANIFEST_URL: ${{ matrix.manifest }}
+          MANIFEST_SHA256: ${{ matrix.manifest_sha256 }}
+          COMPONENTS: ${{ matrix.components }}
+          CUDA_LABEL: ${{ matrix.label }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = "C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v$env:CUDA_LABEL"
+          New-Item -ItemType Directory -Force $root | Out-Null
+          $tmp = Join-Path $env:RUNNER_TEMP 'cuda-redist'
+          New-Item -ItemType Directory -Force $tmp | Out-Null
+          $manifestPath = Join-Path $tmp 'manifest.json'
+          Invoke-WebRequest -Uri $env:MANIFEST_URL -OutFile $manifestPath -UseBasicParsing
+          if ((Get-FileHash $manifestPath -Algorithm SHA256).Hash.ToLower() -ne $env:MANIFEST_SHA256) { throw "redistributable manifest hash mismatch" }
+          $manifest = Get-Content $manifestPath -Raw | ConvertFrom-Json
+          foreach ($name in $env:COMPONENTS.Split(',')) {
+            $entry = $manifest.$name.'windows-x86_64'
+            if (-not $entry) { throw "component $name not in manifest" }
+            $zip = Join-Path $tmp ([IO.Path]::GetFileName($entry.relative_path))
+            Invoke-WebRequest -Uri "https://developer.download.nvidia.com/compute/cuda/redist/$($entry.relative_path)" -OutFile $zip -UseBasicParsing
+            if ((Get-FileHash $zip -Algorithm SHA256).Hash.ToLower() -ne $entry.sha256) { throw "hash mismatch for $name" }
+            $out = Join-Path $tmp ("x-" + $name)
+            7z x -y "-o$out" $zip | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "extract failed for $name" }
+            $inner = Get-ChildItem $out -Directory | Select-Object -First 1
+            Copy-Item -Path (Join-Path $inner.FullName '*') -Destination $root -Recurse -Force
+            Remove-Item $zip, $out -Recurse -Force
+          }
+          $key = "CUDA_PATH_V" + $env:CUDA_LABEL.Replace('.', '_')
+          "$root\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          "CUDA_PATH=$root" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "$key=$root" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Install Ninja
+        run: choco install ninja -y
+      - name: Build
+        shell: cmd
+        run: |
+          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvarsall.bat" x64
+          cmake -S . -B build -G "Ninja Multi-Config" ^
+            -DGGML_BACKEND_DL=ON ^
+            -DGGML_NATIVE=OFF ^
+            -DGGML_CPU_ALL_VARIANTS=ON ^
+            -DGGML_OPENMP=OFF ^
+            -DGGML_CUDA=ON ^
+            -DLLAMA_BUILD_BORINGSSL=ON %CMAKE_ARGS% %CCCL_ARG%
+          if errorlevel 1 exit /b 1
+          set /A NINJA_JOBS=%NUMBER_OF_PROCESSORS%
+          cmake --build build --config Release -j %NINJA_JOBS%
+          if errorlevel 1 exit /b 1
+      - name: Package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $bin = '.\build\bin\Release'
+          if (-not (Test-Path "$bin\llama-server.exe")) { throw "llama-server.exe not built" }
+          Copy-Item LICENSE $bin
+          @(
+            "llama.cpp (MIT) at $env:BASE_COMMIT with a model patch (Apache-2.0)",
+            "patch: $env:PATCH_URL",
+            "patch sha256: $env:PATCH_SHA256"
+          ) | Set-Content "$bin\VARIANT-NOTICE.txt"
+          $name = "llama-$env:STEM-bin-win-cuda-${{ matrix.label }}-x64"
+          New-Item -ItemType Directory -Force out | Out-Null
+          7z a -snl "out\$name.zip" "$bin\*"
+          if ($LASTEXITCODE -ne 0) { throw "7z failed" }
+          $nvcc = (nvcc --version | Select-Object -Last 1)
+          [ordered]@{
+            key = '${{ matrix.key }}'; asset = "$name.zip"; runner = '${{ matrix.runner }}'
+            runner_image_version = "$env:ImageVersion"; cuda = '${{ matrix.label }}'; nvcc = $nvcc
+          } | ConvertTo-Json | Set-Content "out\meta-${{ matrix.key }}.json"
+      - name: Upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: variant-${{ matrix.key }}
+          path: out/*
+          compression-level: 0
+          if-no-files-found: error
+
+  release:
+    name: release
+    needs: [plan, build-linux, build-windows]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_TAG: ${{ needs.plan.outputs.release_tag }}
+      BASE_COMMIT: ${{ needs.plan.outputs.base_commit }}
+      PATCH_URL: ${{ needs.plan.outputs.patch_url }}
+      PATCH_SHA256: ${{ needs.plan.outputs.patch_sha256 }}
+      REPLACE: ${{ inputs.replace_release && 'true' || 'false' }}
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: variant-*
+          path: dl
+          merge-multiple: true
+      - name: Publish the release
+        run: |
+          set -euo pipefail
+          cd dl
+          ls -l
+          archives=$(ls llama-*.zip llama-*.tar.gz)
+          test "$(wc -w <<<"$archives")" = 4
+          sha256sum $archives > SHA256SUMS
+          cat SHA256SUMS
+          jq -s --arg base "$BASE_COMMIT" --arg patch_url "$PATCH_URL" --arg patch_sha "$PATCH_SHA256" \
+             --arg run "$GITHUB_RUN_ID" --arg repo "$GITHUB_REPOSITORY" --arg sha "$GITHUB_SHA" \
+             '{variant: "'"$VARIANT"'", base_commit: $base, patch: {url: $patch_url, sha256: $patch_sha},
+               workflow_run_id: $run, workflow_run_url: ("https://github.com/" + $repo + "/actions/runs/" + $run),
+               workflow_commit: $sha, licenses: {"llama.cpp": "MIT", patch: "Apache-2.0"},
+               cudart: "official archives of the pinned official release (see llamacpp_pin.json)",
+               builds: .}' meta-*.json > build-info.json
+          cat build-info.json
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            is_draft=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft -q .isDraft)
+            if [ "$is_draft" = "true" ] || [ "$REPLACE" = "true" ]; then
+              gh release delete "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag
+            else
+              echo "::warning::release $RELEASE_TAG already exists; assets are immutable, skipping (use replace_release to rebuild)"
+              exit 0
+            fi
+          fi
+          gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft \
+            --title "llama.cpp $VARIANT (base ${BASE_COMMIT:0:7})" \
+            --notes "llama-server built from ggml-org/llama.cpp at $BASE_COMMIT with the patch $PATCH_URL (sha256 $PATCH_SHA256). llama.cpp is MIT, the patch is Apache-2.0. The CUDA runtime archives are the official ones from the pinned official release. Built by workflow run $GITHUB_RUN_ID." \
+            $archives SHA256SUMS build-info.json
+          gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false
