@@ -24,6 +24,7 @@ from datetime import datetime
 from typing import Any, Awaitable, Callable, Mapping, Optional, Protocol
 
 from server.audit import AuditEvent, AuditSink, log_sink
+from server.governance.llamacpp_options import InvalidLlamacppSettings, validate_build, validate_options
 
 logger = logging.getLogger(__name__)
 
@@ -91,6 +92,8 @@ class ModelProfile:
     tier: int = MIN_TIER
     multiplier: float = 1.0
     vllm_args: Mapping[str, Any] = field(default_factory=dict)
+    llamacpp_build: Optional[str] = None  # a variant of the Worker pin file; None is the official build
+    llamacpp_options: Mapping[str, Any] = field(default_factory=dict)  # allow-listed server defaults
     provisional: bool = False
     updated_at: Optional[datetime] = None
 
@@ -139,7 +142,12 @@ def validate_profile(profile: ModelProfile) -> ModelProfile:
     unknown = set(profile.capabilities) - set(CAPABILITIES)
     if unknown:
         raise InvalidCatalogInput(f"unknown capabilities: {sorted(unknown)}")
-    return replace(profile, model=_clean_name(profile.model))
+    try:
+        build = validate_build(profile.llamacpp_build)
+        options = validate_options(profile.llamacpp_options)
+    except InvalidLlamacppSettings as exc:
+        raise InvalidCatalogInput(str(exc)) from None
+    return replace(profile, model=_clean_name(profile.model), llamacpp_build=build, llamacpp_options=options)
 
 
 def _is_figure(value: Any) -> bool:
@@ -251,7 +259,7 @@ class MemoryCatalogStore:
 _MODEL_COLUMNS = "model, alias, state, reason, max_input_tokens, max_output_tokens, timeout_seconds, updated_by, updated_at"
 _PROFILE_COLUMNS = (
     "model, family, size_b, quantization, context_window, vram_gb, capabilities, tier, multiplier, "
-    "vllm_args, provisional, updated_by, updated_at"
+    "vllm_args, llamacpp_build, llamacpp_options, provisional, updated_by, updated_at"
 )
 
 
@@ -294,6 +302,8 @@ class PostgresCatalogStore:
             tier=int(row.tier),
             multiplier=float(row.multiplier),
             vllm_args=row.vllm_args or {},
+            llamacpp_build=row.llamacpp_build,
+            llamacpp_options=row.llamacpp_options or {},
             provisional=bool(row.provisional),
             updated_by=row.updated_by,
             updated_at=row.updated_at,
@@ -312,13 +322,15 @@ class PostgresCatalogStore:
             "tier": profile.tier,
             "multiplier": profile.multiplier,
             "vllm_args": json.dumps(dict(profile.vllm_args)),
+            "llamacpp_build": profile.llamacpp_build,
+            "llamacpp_options": json.dumps(dict(profile.llamacpp_options)),
             "provisional": profile.provisional,
             "by": profile.updated_by,
         }
 
     _PROFILE_VALUES = (
         ":model, :family, :size_b, :quantization, :context_window, CAST(:vram_gb AS jsonb), "
-        "CAST(:capabilities AS jsonb), :tier, :multiplier, CAST(:vllm_args AS jsonb), :provisional, :by, now()"
+        "CAST(:capabilities AS jsonb), :tier, :multiplier, CAST(:vllm_args AS jsonb), :llamacpp_build, CAST(:llamacpp_options AS jsonb), :provisional, :by, now()"
     )
 
     # -- models --
@@ -445,7 +457,8 @@ class PostgresCatalogStore:
                     "ON CONFLICT (model) DO UPDATE SET family = EXCLUDED.family, size_b = EXCLUDED.size_b, "
                     "quantization = EXCLUDED.quantization, context_window = EXCLUDED.context_window, "
                     "vram_gb = EXCLUDED.vram_gb, capabilities = EXCLUDED.capabilities, tier = EXCLUDED.tier, "
-                    "multiplier = EXCLUDED.multiplier, vllm_args = EXCLUDED.vllm_args, "
+                    "multiplier = EXCLUDED.multiplier, vllm_args = EXCLUDED.vllm_args, llamacpp_build = EXCLUDED.llamacpp_build, "
+                    "llamacpp_options = EXCLUDED.llamacpp_options, "
                     "provisional = EXCLUDED.provisional, updated_by = EXCLUDED.updated_by, updated_at = now() "
                     f"RETURNING {_PROFILE_COLUMNS}"
                 ),

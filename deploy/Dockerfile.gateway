@@ -211,6 +211,8 @@ COPY --from=builder --chown=65532:0 /var/lib/litellm /var/lib/litellm
 # Owned by the runtime user, so the named volume mounted here is writable with a read-only root file system.
 COPY --from=builder --chown=65532:65532 /var/lib/pleiades /var/lib/pleiades
 COPY server/ /app/server/
+# The Gateway validates the llama.cpp build of a model profile against the variants of the Worker pin file.
+COPY worker/runtimes/llamacpp_pin.json /app/worker/runtimes/llamacpp_pin.json
 # Installer scripts served at /install.sh and /install.ps1.
 COPY worker/install/install.sh /app/worker/install/install.sh
 COPY worker/install/templates/install.ps1 /app/worker/install/templates/install.ps1

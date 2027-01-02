@@ -37,6 +37,7 @@ from typing import Any, Awaitable, Callable, Iterable, Mapping, Optional, Protoc
 from server.audit import AuditEvent, AuditSink, log_sink
 from server.governance.catalog import CatalogService, ModelProfile, ModelState
 from server.governance.fit import AllocationCheck, AllocationItem, check_allocation, required_vram_gb
+from server.governance.llamacpp_options import wire_settings
 
 __all__ = ["AllocationCheck", "AllocationItem", "check_allocation", "required_vram_gb"]
 
@@ -362,6 +363,9 @@ class AllocationService:
                 "vllm_args": dict(profiles[a.model].vllm_args) if a.model in profiles else {},
                 **({"runtime": a.runtime} if a.runtime else {}),  # absent: the Worker picks by preference
             }
+            profile = profiles.get(a.model)
+            if profile is not None and a.runtime in ("", "llamacpp"):  # a llama.cpp target: the build and defaults of the profile
+                item.update(wire_settings(profile.llamacpp_build, profile.llamacpp_options))
             artifact = await self._artifact_of(a.model)
             if artifact is not None:
                 item["artifact"] = artifact  # revision, file, SHA-256 and size resolved by the Gateway, never by a Worker

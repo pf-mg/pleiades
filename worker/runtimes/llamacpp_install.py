@@ -25,24 +25,47 @@ from typing import Callable
 PIN_PATH = Path(__file__).with_name("llamacpp_pin.json")
 CURRENT_POINTER = "current"
 VERSIONS_DIR = "versions"
+BUILDS_DIR = "builds"  # named builds live in ``<root>/builds/<variant>/`` with their own ``current`` pointer
+OFFICIAL = "official"
 DOWNLOADS_DIR = "downloads"
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+_VARIANT_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
 
 
 class InstallError(Exception):
-    """Base error for the llama.cpp installer."""
+    """Base error for the llama.cpp installer. ``code`` is the Error_Code the Worker reports."""
+
+    code = "llamacpp_install_failed"
+
+
+class UnknownVariantError(InstallError):
+    """The named build is not in the pin file."""
+
+    code = "llamacpp_variant_unknown"
+
+
+class VariantUnsupportedError(InstallError):
+    """The named build has no asset for this operating system and driver."""
+
+    code = "llamacpp_variant_unsupported"
 
 
 class UnsetHashError(InstallError):
     """The pin has no usable SHA-256 for an asset."""
 
+    code = "llamacpp_hash_unset"
+
 
 class HashMismatchError(InstallError):
     """The downloaded asset does not match the pinned SHA-256."""
 
+    code = "llamacpp_hash_mismatch"
+
 
 class StartCheckError(InstallError):
     """The new version failed its start check."""
+
+    code = "llamacpp_start_check_failed"
 
 
 @dataclass(frozen=True)
@@ -79,16 +102,55 @@ def load_pin(path: Path | None = None) -> Pin:
 
 def load_variant_pin(name: str, path: Path | None = None) -> Pin:
     """Return the Pin of a named build (`variants` in the pin file); the default pin is not affected."""
+    if not valid_variant_name(name):
+        raise UnknownVariantError("unknown llama.cpp variant")
     data = json.loads((path or PIN_PATH).read_text(encoding="utf-8"))
     try:
-        variant = data["variants"][name]
+        variant = (data.get("variants") or {})[name]
     except KeyError:
-        raise InstallError(f"unknown llama.cpp variant: {name}") from None
+        raise UnknownVariantError(f"unknown llama.cpp variant: {name}") from None
     assets = {
         key: tuple(PinAsset(a["name"], a.get("sha256"), a.get("url")) for a in items)
         for key, items in variant["assets"].items()
     }
     return Pin(tag=variant["tag"], base_url=variant["base_url"], assets=assets)
+
+
+def valid_variant_name(name: object) -> bool:
+    """A build name is a short, lower-case token: it becomes a folder name, so nothing else is accepted."""
+    return isinstance(name, str) and _VARIANT_RE.match(name) is not None
+
+
+def variant_root(root: Path, name: str) -> Path:
+    """The folder of a named build: ``<root>/builds/<name>``. The official build stays in ``root``."""
+    if not valid_variant_name(name):
+        raise UnknownVariantError("unknown llama.cpp variant")
+    return root / BUILDS_DIR / name
+
+
+def build_root(root: Path, variant: str | None) -> Path:
+    return root if not variant or variant == OFFICIAL else variant_root(root, variant)
+
+
+def _commit_of(tag: str) -> str:
+    """The source commit in a version folder name such as ``<tag>-<commit>-windows-cuda12``; empty when there is none."""
+    match = re.search(r"-([0-9a-f]{7,40})-(?:windows|linux)-cuda\d+$", tag)
+    return match.group(1) if match else ""
+
+
+def installed_builds(root: Path) -> list[dict[str, str]]:
+    """``{variant, version, commit}`` of the official build and of every named build that has a ``current`` version."""
+    found: list[dict[str, str]] = []
+    official = get_current(root)
+    if official is not None:
+        found.append({"variant": OFFICIAL, "version": official.name, "commit": ""})
+    base = root / BUILDS_DIR
+    if base.is_dir():
+        for child in sorted(base.iterdir()):
+            current = get_current(child) if child.is_dir() and valid_variant_name(child.name) else None
+            if current is not None:
+                found.append({"variant": child.name, "version": current.name, "commit": _commit_of(current.name)})
+    return found
 
 
 def is_hash_set(value: str | None) -> bool:

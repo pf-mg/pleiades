@@ -22,6 +22,8 @@ from websockets.exceptions import ConnectionClosed, InvalidStatus
 
 from runtimes.base import ModelMemory, RuntimeStreamError
 from runtimes.llamacpp import LlamaCppAdapter
+from runtimes.llamacpp_args import InvalidOptions, context_cap
+from runtimes.llamacpp_install import InstallError
 from runtimes.llamacpp_plan import DEFAULT_CEILING as DEFAULT_CONTEXT_CEILING
 from runtimes.llamacpp_plan import DEFAULT_MIN_CONTEXT, PlanError, build_load_plan
 from runtimes.model_fetch import FetchError, ModelFetcher
@@ -341,6 +343,7 @@ class Agent:
         self._allocation: Optional[set[str]] = None  # models the server allocated; None: not managed
         self._allocation_runtimes: dict[str, str] = {}  # runtime the Admin named per model; absent: the Worker's preference
         self._allocation_task: Optional[asyncio.Task] = None
+        self._allocation_llamacpp: dict[str, tuple[Any, Any]] = {}  # llama.cpp build and server defaults per model (from the Gateway)
         self._allocation_artifacts: dict[str, Any] = {}  # approved revision, hash and size per GGUF model (from the Gateway)
         self._allocation_slots: dict[str, int] = {}  # the allocation's max concurrency per model: the llama.cpp slots
         self._llama_contexts: dict[str, tuple[int, Optional[int]]] = {}  # model -> (context per slot, model window) announced
@@ -1355,6 +1358,7 @@ class Agent:
             wanted: Optional[dict[str, dict[str, Any]]] = None
             named: dict[str, str] = {}
             artifacts: dict[str, Any] = {}
+            llama_settings: dict[str, tuple[Any, Any]] = {}
             slots: dict[str, int] = {}
             if message.get("managed"):
                 wanted = {}
@@ -1367,11 +1371,14 @@ class Agent:
                             named[name] = item["runtime"].strip()
                         if isinstance(item.get("artifact"), dict):
                             artifacts[name] = item["artifact"]
+                        if "llamacpp_build" in item or "llamacpp_options" in item:
+                            llama_settings[name] = (item.get("llamacpp_build"), item.get("llamacpp_options"))
                         count = item.get("max_concurrency")
                         if isinstance(count, int) and not isinstance(count, bool) and count >= 1:
                             slots[name] = count
             self._allocation_runtimes = named
             self._allocation_artifacts = artifacts
+            self._allocation_llamacpp = llama_settings
             self._allocation_slots = slots
             self._allocation = None if wanted is None else set(wanted)
             for adapter in self._reporting_adapters():  # an allocated model that was already resident is the Worker's own
@@ -1456,6 +1463,13 @@ class Agent:
         path = adapter.model_path(model, artifact)
         if path is None:
             return {"model": model, "status": FAILED, "code": "model_not_available"}
+        build, options = self._allocation_llamacpp.get(model, (None, None))
+        try:
+            adapter.set_profile(model, build, options)  # the model starts with the binary of its build and its server defaults
+            await adapter.ensure_build(build)  # a named build is installed on demand, hash-checked, side by side
+        except (InvalidOptions, InstallError) as exc:
+            logger.warning("model %s: llama.cpp build or options refused: %s", model, exc.code)
+            return {"model": model, "status": FAILED, "code": exc.code}
         planned = await self._plan_llama(adapter, model, path)
         adapter.set_plan(model, planned.plan)
         window = None
@@ -1479,8 +1493,10 @@ class Agent:
         total = free + (held.vram_bytes if held is not None else 0)
         budget = vram_budget(total, self._safety_settings.safety_free_bytes)
         slots = self._allocation_slots.get(model) or self.settings.limit_for(model)
+        cap = context_cap(adapter.profile_for(model)[1])  # the profile's ``ctx_size`` caps the context, never raises it
+        ceiling = self._context_ceiling if cap is None else max(1, min(self._context_ceiling, cap))
         return await asyncio.to_thread(
-            lambda: build_load_plan(path, budget_bytes=budget, slots=slots, ceiling=self._context_ceiling, min_context=self._min_context)
+            lambda: build_load_plan(path, budget_bytes=budget, slots=slots, ceiling=ceiling, min_context=min(self._min_context, ceiling))
         )
 
     def _runtime_for(self, model: str, arguments: dict[str, Any], llama_ok: bool = True) -> Optional[str]:

@@ -26,6 +26,8 @@ from typing import Any, Awaitable, Callable, Mapping, Optional
 
 import httpx
 
+from runtimes.llamacpp_args import InvalidOptions
+from runtimes.llamacpp_install import InstallError
 from runtimes.model_fetch import FetchError, HfArtifact
 
 from .allocation import cloud_names, is_cloud_model
@@ -255,7 +257,8 @@ class ModelOperations:
         model = message.get("model") if isinstance(message.get("model"), str) else ""
         try:
             try:
-                await self._pull(ws, model, message.get("mirror"), message.get("artifact"))
+                settings = {k: message[k] for k in ("llamacpp_build", "llamacpp_options") if k in message}
+                await self._pull(ws, model, message.get("mirror"), message.get("artifact"), settings)
             except PushFailed as exc:
                 logger.warning("push of %s failed: %s", model[:MAX_NAME], exc.code)
                 await self._finish_push(ws, model, "failed", exc.code)
@@ -273,13 +276,13 @@ class ModelOperations:
             self._cancelling = False
             self._push = None
 
-    async def _pull(self, ws, model: str, mirror: Any, artifact: Any = None) -> None:
+    async def _pull(self, ws, model: str, mirror: Any, artifact: Any = None, settings: Any = None) -> None:
         # The runtime check, the Reference_Format, cloud, source and disk checks are repeated here, whatever the Gateway checked.
         refusal = self._refusal_for(model) if self._refusal_for is not None else None
         if refusal is not None:
             raise PushFailed(refusal)
         if reference_kind(model) != "ollama":
-            await self._pull_artifact(ws, model, artifact)
+            await self._pull_artifact(ws, model, artifact, settings)
             return
         if not valid_reference(model):
             raise PushFailed(INVALID_MODEL_REFERENCE)
@@ -297,7 +300,7 @@ class ModelOperations:
         async with self._lock:  # one download at a time: a push and an Allocation pull never run together
             await self._pull_locked(ws, model, host)
 
-    async def _pull_artifact(self, ws, model: str, raw: Any) -> None:
+    async def _pull_artifact(self, ws, model: str, raw: Any, settings: Any = None) -> None:
         """A GGUF push: the llama.cpp adapter downloads, hashes and installs the file. Only the Gateway\x27s hash is trusted."""
         adapter = self._llama()
         if adapter is None or not hasattr(adapter, "install_model"):
@@ -310,6 +313,12 @@ class ModelOperations:
             raise PushFailed(exc.code) from None
         if not reference_matches(model, artifact):
             raise PushFailed(INVALID_MODEL_REFERENCE)
+        if settings:  # the build and server defaults of the profile: checked here, and the named build is installed on demand
+            try:
+                adapter.set_profile(model, settings.get("llamacpp_build"), settings.get("llamacpp_options"))
+                await adapter.ensure_build(settings.get("llamacpp_build"))
+            except (InvalidOptions, InstallError) as exc:
+                raise PushFailed(exc.code) from None
         if adapter.is_installed(model, artifact):
             await self._finish_push(ws, model, "completed", size_of=model)
             return

@@ -659,14 +659,15 @@ def cmd_runtime(args: argparse.Namespace) -> int:
     from runtimes.llamacpp_setup import SetupRefused, install_llamacpp
 
     root = Path(args.root) if args.root else state.state_dir() / "llamacpp"
+    variant = getattr(args, "variant", None)
     try:
-        print("Installing llama.cpp (pinned build, SHA-256 checked) ...")
-        version = install_llamacpp(root)
+        print(f"Installing llama.cpp ({'build ' + variant if variant else 'pinned build'}, SHA-256 checked) ...")
+        version = install_llamacpp(root, variant=variant) if variant else install_llamacpp(root)
     except SetupRefused as exc:
         return _fail(f"llama.cpp was not installed: {exc}.")
     except (InstallError, OSError) as exc:
-        return _fail(f"llama.cpp was not installed: {exc}. The worker keeps using the runtimes it detects.")
-    print(f"llama.cpp {version.name} is installed in {root}.")
+        return _fail(f"llama.cpp was not installed ({getattr(exc, 'code', 'install_failed')}): {exc}. The worker keeps using the runtimes it detects.")
+    print(f"llama.cpp {version.name} is installed in {version.parent.parent}.")
     return 0
 
 
@@ -788,6 +789,7 @@ def build_parser() -> argparse.ArgumentParser:
     runtime_cmd.add_argument("action", choices=("install",))
     runtime_cmd.add_argument("name", choices=("llamacpp",))
     runtime_cmd.add_argument("--root", help="install folder (default: <state folder>/llamacpp)")
+    runtime_cmd.add_argument("--variant", help="install a named build of the pin file side by side (default: the official build)")
     runtime_cmd.set_defaults(func=cmd_runtime)
     default_runtime = sub.add_parser("default-runtime", help="use this runtime unless one was already chosen (used by the installer)")
     default_runtime.add_argument("runtime", choices=("auto", "ollama", "vllm"))

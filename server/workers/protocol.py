@@ -202,6 +202,7 @@ class RuntimeInfo:
     managed: Optional[bool] = None
     backend: Optional[str] = None
     status: Optional[str] = None
+    builds: tuple[Mapping[str, str], ...] = ()  # llama.cpp builds installed side by side: variant, version, commit
 
 
 @dataclass(frozen=True)
@@ -209,6 +210,27 @@ class SafetyEvent:
     kind: str
     model: Optional[str] = None
     detail: Mapping[str, Any] = field(default_factory=dict)
+
+
+MAX_BUILDS = 8
+
+
+def parse_builds(raw: Any) -> tuple[Mapping[str, str], ...]:
+    """``builds`` of a ``hello.runtimes`` object: up to ``MAX_BUILDS`` entries of short texts. Anything else is dropped."""
+    if not isinstance(raw, list):
+        return ()
+    builds: list[Mapping[str, str]] = []
+    for item in raw[:MAX_BUILDS]:
+        if not isinstance(item, Mapping):
+            continue
+        entry = {
+            key: " ".join(str(item[key]).split())[:MAX_VERSION_LENGTH * 2]
+            for key in ("variant", "version", "commit")
+            if isinstance(item.get(key), str) and item[key].strip()
+        }
+        if entry.get("variant"):
+            builds.append(entry)
+    return tuple(builds)
 
 
 def parse_runtimes(raw: Any) -> tuple[tuple[str, ...], tuple[RuntimeInfo, ...]]:
@@ -235,6 +257,7 @@ def parse_runtimes(raw: Any) -> tuple[tuple[str, ...], tuple[RuntimeInfo, ...]]:
                 managed if isinstance(managed, bool) else None,
                 _text(item.get("backend"), "backend", limit=50),
                 _text(item.get("status"), "status", limit=50),
+                parse_builds(item.get("builds")),
             ),
         )
     return tuple(infos), tuple(infos.values())
@@ -574,7 +597,9 @@ def policy_body(
     return body
 
 
-def model_push_message(model: str, mirror: Optional[str] = None, artifact: Optional[Mapping[str, Any]] = None) -> dict[str, Any]:
+def model_push_message(
+    model: str, mirror: Optional[str] = None, artifact: Optional[Mapping[str, Any]] = None, llamacpp: Optional[Mapping[str, Any]] = None
+) -> dict[str, Any]:
     """Server -> worker ``model_push``. The registry host is the Gateway's Registry_Mirror, never a request value.
 
     ``artifact`` is the revision, file, SHA-256 and size the Gateway resolved from Hugging Face for a GGUF model.
@@ -584,6 +609,10 @@ def model_push_message(model: str, mirror: Optional[str] = None, artifact: Optio
         message["mirror"] = mirror
     if artifact:
         message["artifact"] = dict(artifact)
+    if llamacpp:  # ``llamacpp_build`` and ``llamacpp_options`` of the model profile, only what it sets
+        for key in ("llamacpp_build", "llamacpp_options"):
+            if llamacpp.get(key):
+                message[key] = llamacpp[key]
     return message
 
 
