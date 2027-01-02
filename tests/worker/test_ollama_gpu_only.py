@@ -304,3 +304,18 @@ def test_heartbeat_omits_loaded_when_api_ps_fails(monkeypatch):
         agent, _ = make_agent(server)
         beat = _first_heartbeat(agent, FakeWs())
     assert "loaded" not in beat
+
+
+def test_heartbeat_keeps_the_managed_runtime_reported_safe_by_the_hello(monkeypatch):
+    """A beat replaced the security of the hello and dropped llama.cpp, so the Gateway refused pushes with
+    runtime_not_safe and the Worker stopped announcing the managed models in strict mode."""
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(agent_module, "HEARTBEAT_SECONDS", 0.01)
+    with FakeOllama(tags={"m": 100}) as server:
+        agent, _ = make_agent(server)
+        managed = SimpleNamespace(name="llamacpp", managed=True)
+        monkeypatch.setattr(agent._manager, "active", lambda: [managed])
+        beat = _first_heartbeat(agent, FakeWs())
+    assert beat["security"]["runtimes"]["llamacpp"] == {"ok": True, "issues": []}
+    assert agent._security["runtimes"]["llamacpp"]["ok"] is True

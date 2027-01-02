@@ -635,6 +635,8 @@ class Agent:
         while True:
             await asyncio.sleep(HEARTBEAT_SECONDS)
             security = await asyncio.to_thread(security_reports, self.settings, self._registry) if self._registry else None
+            if security is not None:
+                security["runtimes"].update(self._managed_security())  # the hello lists them; a beat must not drop them
             beat: dict[str, Any] = {"type": "heartbeat", "load": len(self._jobs) / self._capacity()}
             loaded = await self._ollama_loaded()
             if loaded is not None:
