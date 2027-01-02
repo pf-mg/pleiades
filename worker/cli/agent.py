@@ -22,7 +22,7 @@ from websockets.exceptions import ConnectionClosed, InvalidStatus
 
 from runtimes.base import ModelMemory, RuntimeStreamError
 from runtimes.llamacpp import LlamaCppAdapter
-from runtimes.llamacpp_args import InvalidOptions, context_cap
+from runtimes.llamacpp_args import InvalidOptions, clean_options, context_cap
 from runtimes.llamacpp_install import InstallError
 from runtimes.llamacpp_plan import DEFAULT_CEILING as DEFAULT_CONTEXT_CEILING
 from runtimes.llamacpp_plan import DEFAULT_MIN_CONTEXT, PlanError, build_load_plan
@@ -97,7 +97,7 @@ WS_PATH = "/pleiades/worker/ws"
 # The Agent_Version. It equals ``version`` in worker/pyproject.toml, which is the version of the Worker_Bundle in
 # the Bundle_Manifest (scripts/build-worker-bundle.py refuses to build when they differ). A change that must reach the
 # fleet raises this number: an agent updates itself only to a version higher than its own.
-VERSION = "1.1.1"
+VERSION = "1.1.2"
 # What this build supports. The Gateway refuses a ``hello`` that lacks any of the first three (``agent_too_old``); the others are optional and extra names are accepted.
 CAPABILITIES = (
     "model_push",
@@ -1495,8 +1495,12 @@ class Agent:
         slots = self._allocation_slots.get(model) or self.settings.limit_for(model)
         cap = context_cap(adapter.profile_for(model)[1])  # the profile's ``ctx_size`` caps the context, never raises it
         ceiling = self._context_ceiling if cap is None else max(1, min(self._context_ceiling, cap))
+        options = clean_options(adapter.profile_for(model)[1])  # the KV cache types of the profile change the KV size
         return await asyncio.to_thread(
-            lambda: build_load_plan(path, budget_bytes=budget, slots=slots, ceiling=ceiling, min_context=min(self._min_context, ceiling))
+            lambda: build_load_plan(
+                path, budget_bytes=budget, slots=slots, ceiling=ceiling, min_context=min(self._min_context, ceiling),
+                cache_type_k=str(options.get("cache_type_k", "f16")), cache_type_v=str(options.get("cache_type_v", "f16")),
+            )
         )
 
     def _runtime_for(self, model: str, arguments: dict[str, Any], llama_ok: bool = True) -> Optional[str]:
