@@ -89,7 +89,7 @@ def test_a_dense_model_keeps_a_cache_in_every_layer(tmp_path):
     k=st.sampled_from(["f16", "q8_0", "q4_0"]),
 )
 def test_planned_bytes_are_monotone_in_context_and_slots_for_a_hybrid_model(tmp_path_factory, small, extra, slots, more_slots, k):
-    """**Validates: Requirements 6.1**"""
+    """**Validates: Requirements 5.1, 5.2, 5.7**"""
     model = write_loyal_like(tmp_path_factory.getbasetemp() / "hybrid.gguf", size=1 << 20)
     lower, _ = model_figures(model, slots=slots, cache_type_k=k, cache_type_v=k)
     higher, _ = model_figures(model, slots=slots + more_slots, cache_type_k=k, cache_type_v=k)
