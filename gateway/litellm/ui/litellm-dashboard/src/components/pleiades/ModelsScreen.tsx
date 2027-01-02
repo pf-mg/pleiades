@@ -8,6 +8,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { PleiadesApiError, usePleiadesChange, usePleiadesQuery } from "@/lib/pleiades/api";
+import { optionsFromForm, optionsToForm, type LlamacppSettings } from "@/lib/pleiades/llamacppOptions";
 import { parseOptionalNumber, requiredVram, workerHref } from "@/lib/pleiades/logic";
 import { modelLabel } from "@/lib/pleiades/modelLabel";
 import type { Benchmark, Catalog, CatalogModel, ModelRequests, Profile } from "@/lib/pleiades/types";
@@ -35,6 +36,8 @@ interface ProfileForm {
   capabilities: Record<string, boolean>;
   tier: string;
   multiplier: string;
+  llamacpp_build: string;
+  llamacpp_options: Record<string, string>;
 }
 
 const emptyForm = (model: string): ProfileForm => ({
@@ -47,6 +50,8 @@ const emptyForm = (model: string): ProfileForm => ({
   capabilities: {},
   tier: "1",
   multiplier: "1",
+  llamacpp_build: "",
+  llamacpp_options: {},
 });
 
 const formFromProfile = (model: string, profile: Profile | null, runtimes: string[]): ProfileForm => {
@@ -61,6 +66,8 @@ const formFromProfile = (model: string, profile: Profile | null, runtimes: strin
     capabilities: { ...profile.capabilities },
     tier: String(profile.tier),
     multiplier: String(profile.multiplier),
+    llamacpp_build: profile.llamacpp_build ?? "",
+    llamacpp_options: optionsToForm(profile.llamacpp_options),
   };
 };
 
@@ -78,6 +85,7 @@ function ProfileEditor({
   const [form, setForm] = useState(initial);
   const [invalid, setInvalid] = useState(false);
   const isNew = initial.model === "";
+  const llamacpp = usePleiadesQuery<LlamacppSettings>("/pleiades/admin/models/llamacpp").data;
 
   const save = () => {
     const size = parseOptionalNumber(form.size_b);
@@ -90,7 +98,9 @@ function ProfileEditor({
       if (value === "invalid") bad = true;
       else if (value !== null) vram[runtime] = value;
     }
-    if (bad || size === "invalid" || context === "invalid" || multiplier === "invalid" || multiplier === null) {
+    const llamacppOptions = optionsFromForm(form.llamacpp_options, llamacpp?.options ?? {});
+    if (llamacppOptions === "invalid") bad = true;
+    if (bad || llamacppOptions === "invalid" || size === "invalid" || context === "invalid" || multiplier === "invalid" || multiplier === null) {
       setInvalid(true);
       return;
     }
@@ -109,6 +119,8 @@ function ProfileEditor({
           capabilities: form.capabilities,
           tier: Number(form.tier),
           multiplier,
+          llamacpp_build: form.llamacpp_build || null,
+          llamacpp_options: llamacppOptions,
         },
       },
       { onSuccess: onClose },
@@ -183,6 +195,49 @@ function ProfileEditor({
             {t(`pleiades.capability.${capability}` as ParseKeys, { defaultValue: capability })}
           </label>
         ))}
+      </fieldset>
+      <fieldset className="flex flex-wrap gap-3">
+        <legend className="text-xs font-medium text-muted-foreground">{t("pleiades.models.llamacppOptions")}</legend>
+        <Field label={t("pleiades.models.llamacppBuild")} htmlFor="profile-llamacpp-build">
+          <select id="profile-llamacpp-build" className={FIELD_CLASS} value={form.llamacpp_build} onChange={set("llamacpp_build")}>
+            <option value="">{t("pleiades.models.llamacppBuildOfficial")}</option>
+            {(llamacpp?.builds ?? []).map((build) => (
+              <option key={build} value={build}>
+                {build}
+              </option>
+            ))}
+          </select>
+        </Field>
+        {Object.entries(llamacpp?.options ?? {}).map(([key, spec]) => {
+          const id = `profile-llamacpp-${key}`;
+          const value = form.llamacpp_options[key] ?? "";
+          const setOption = (next: string) =>
+            setForm((c) => ({ ...c, llamacpp_options: { ...c.llamacpp_options, [key]: next } }));
+          const choices = spec.type === "bool" ? ["true", "false"] : spec.type === "enum" ? spec.values : null;
+          return (
+            <Field key={key} label={key} htmlFor={id}>
+              {choices ? (
+                <select id={id} className={FIELD_CLASS} value={value} onChange={(event) => setOption(event.target.value)}>
+                  <option value="">{t("pleiades.models.llamacppDefault")}</option>
+                  {choices.map((choice) => (
+                    <option key={choice} value={choice}>
+                      {spec.type === "bool" ? t(choice === "true" ? "pleiades.models.llamacppYes" : "pleiades.models.llamacppNo") : choice}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  id={id}
+                  inputMode="decimal"
+                  className={FIELD_CLASS}
+                  value={value}
+                  placeholder={spec.type === "int" || spec.type === "float" ? t("pleiades.models.llamacppRange", { min: spec.min, max: spec.max }) : undefined}
+                  onChange={(event) => setOption(event.target.value)}
+                />
+              )}
+            </Field>
+          );
+        })}
       </fieldset>
       {invalid && (
         <p role="alert" className="text-sm text-destructive">

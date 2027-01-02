@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import ModelsScreen from "./ModelsScreen";
@@ -42,6 +42,50 @@ describe("ModelsScreen", () => {
     const other = screen.getByText("qwen-y").closest("tr") as HTMLElement;
     expect(within(other).getByText("laptop")).toBeInTheDocument();
     expect(screen.queryByText("No model is waiting for approval.")).not.toBeInTheDocument();
+  });
+
+  it("saves the llama.cpp build and the typed server defaults of a model sheet and refuses a value out of range", async () => {
+    const calls = stubFetch((call) => {
+      if (call.url.endsWith("/model-requests")) return { body: { requests: [] } };
+      if (call.url.endsWith("/models/llamacpp")) {
+        return {
+          body: {
+            builds: ["loyal-explicit-post"],
+            options: {
+              temp: { type: "float", min: 0, max: 5 },
+              flash_attn: { type: "enum", values: ["on", "off", "auto"] },
+              jinja: { type: "bool" },
+            },
+          },
+        };
+      }
+      if (call.method === "PUT") return { body: {} };
+      if (call.url.endsWith("/models")) return { body: CATALOG };
+      return undefined;
+    });
+    renderWithClient(<ModelsScreen />);
+    await userEvent.click(await screen.findByRole("button", { name: "New model sheet" }));
+    const form = await screen.findByRole("form", { name: "Model sheet" });
+    fireEvent.change(within(form).getByLabelText("Model"), { target: { value: "hf.co/acme/tiny-gguf:Q4_K_M" } });
+    await userEvent.selectOptions(await within(form).findByLabelText("llama.cpp build"), "loyal-explicit-post");
+    await userEvent.selectOptions(within(form).getByLabelText("flash_attn"), "auto");
+    await userEvent.selectOptions(within(form).getByLabelText("jinja"), "Yes");
+    fireEvent.change(within(form).getByLabelText("temp"), { target: { value: "9" } });
+    await userEvent.click(within(form).getByRole("button", { name: "Save" }));
+    expect(await within(form).findByRole("alert")).toHaveTextContent("Check the numbers");
+    expect(calls.some((c) => c.method === "PUT")).toBe(false);
+    fireEvent.change(within(form).getByLabelText("temp"), { target: { value: "0.6" } });
+    await userEvent.click(within(form).getByRole("button", { name: "Save" }));
+    const put = await vi.waitFor(() => {
+      const found = calls.find((c) => c.method === "PUT");
+      expect(found).toBeDefined();
+      return found;
+    });
+    expect(put?.body).toMatchObject({
+      model: "hf.co/acme/tiny-gguf:Q4_K_M",
+      llamacpp_build: "loyal-explicit-post",
+      llamacpp_options: { flash_attn: "auto", jinja: true, temp: 0.6 },
+    });
   });
 
   it("shows the empty state when no model is waiting for approval", async () => {
